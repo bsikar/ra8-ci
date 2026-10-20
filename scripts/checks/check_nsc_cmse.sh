@@ -43,8 +43,19 @@ case "$#" in
     ;;
 esac
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
+
+# Resolve the pinned 13.3 toolchain the same way the ci.sh gates do, so a
+# direct run does not pick up whatever arm-none-eabi-gcc is first on PATH (a
+# distro 12.2 rejects -mcpu=cortex-m85; a newer release is different codegen).
+# ARM_GCC stays an explicit override and skips the lookup.
+# shellcheck source=scripts/ci/lib/arm_toolchain.sh
+. "$SCRIPT_DIR/../ci/lib/arm_toolchain.sh"
+if [[ -z "${ARM_GCC:-}" ]]; then
+  use_pinned_arm_toolchain
+fi
 
 GCC="${ARM_GCC:-arm-none-eabi-gcc}"
 if ! command -v "$GCC" >/dev/null 2>&1; then
@@ -110,6 +121,17 @@ EOF
 if [[ "$mode" == "selftest" ]]; then
   selftest_cmse
   exit $?
+fi
+
+# The scan uses the real M85 ABI. A compiler that predates cortex-m85 would
+# fail every TU with "unrecognized -mcpu target", which this loop would then
+# misreport as veneer argument spills. Name the real problem and fail instead.
+if ! "$GCC" -mcpu=cortex-m85 -E - </dev/null >/dev/null 2>&1; then
+  echo "check_nsc_cmse: FATAL -- $(command -v "$GCC") does not accept -mcpu=cortex-m85." >&2
+  echo "  Install the pinned Arm GNU Toolchain 13.3.rel1 under" >&2
+  echo "  /opt/arm-gnu-toolchain-13.3 or \$HOME/opt/arm-gnu-toolchain-13.3, or set" >&2
+  echo "  RA8_ARM_TOOLCHAIN_BIN (or ARM_GCC) to it." >&2
+  exit 2
 fi
 
 incs=()
