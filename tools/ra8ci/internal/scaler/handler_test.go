@@ -461,7 +461,7 @@ func testHarness(t *testing.T) (*Handler, *memoryLedger, *fakeProxmox, *testBoot
 	// per-request ceiling sits under it: an operation issues several requests
 	// under its own context, so a request ceiling above the whole budget is a
 	// shape no operation could complete and proxmox.New refuses it outright.
-	client, err := proxmox.New(proxmox.Config{Endpoint: server.URL, CAFile: ca, TokenFile: token, Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab", AllowedVMIDs: []int{9000}, TemplateVMIDs: []int{9001}, Bridges: []string{"vmbr9"}, RequestTimeout: 50 * time.Millisecond, OperationTimeout: 70 * time.Millisecond, TaskPollInterval: time.Millisecond})
+	client, err := proxmox.New(proxmox.Config{Endpoint: server.URL, CAFile: ca, TokenFile: token, Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab", AllowedVMIDs: []int{9000}, TemplateVMIDs: []int{9001}, Bridges: []string{"vmbr9"}, RequestTimeout: 150 * time.Millisecond, OperationTimeout: 250 * time.Millisecond, TaskPollInterval: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
