@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/board"
 )
 
 // Two more commands whose retry has to answer to the caller's context, and one

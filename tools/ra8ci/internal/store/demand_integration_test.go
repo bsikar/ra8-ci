@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/demand"
+	"github.com/bsikar/ra8ci/internal/demand"
 )
 
 func demandFixture(t *testing.T, jobID int64, attempt int, phase demand.Phase, deliveryID string) demand.Event {

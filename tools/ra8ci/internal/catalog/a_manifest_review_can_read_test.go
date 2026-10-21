@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	embedded "github.com/bsikar/ra8-firmware/tools/ra8ci/catalog"
+	embedded "github.com/bsikar/ra8ci/catalog"
 )
 
 // checkoutForTest writes a tree carrying the embedded catalog and returns its

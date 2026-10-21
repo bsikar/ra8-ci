@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testfirmwaretree"
+	"github.com/bsikar/ra8ci/internal/testfirmwaretree"
 )
 
 // repositoryRoot is the firmware tree whose HIL manifests these tests read.

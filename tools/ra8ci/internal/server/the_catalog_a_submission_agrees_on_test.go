@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/catalog"
 )
 
 // the_arguments_a_submitted_door_takes_test.go pins everything run creation

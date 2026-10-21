@@ -7,7 +7,7 @@ package provision
 
 import (
 	bytes "bytes"
-	store "github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	store "github.com/bsikar/ra8ci/internal/store"
 	http "net/http"
 	os "os"
 	filepath "path/filepath"

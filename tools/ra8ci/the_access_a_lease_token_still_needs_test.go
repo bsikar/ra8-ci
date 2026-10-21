@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/board"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/boardclient"
+	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/boardclient"
 )
 
 // unprivileged skips a case whose whole subject is a permission bit. Root

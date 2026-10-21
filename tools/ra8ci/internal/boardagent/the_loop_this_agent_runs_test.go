@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/board"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/boardclient"
+	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/boardclient"
 )
 
 // Run is the loop a service manager actually starts, and the deadline fence is

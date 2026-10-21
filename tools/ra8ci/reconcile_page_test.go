@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/github"
+	"github.com/bsikar/ra8ci/internal/github"
 )
 
 // surveyOf builds a survey the way the command builds one, from real plans

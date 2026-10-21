@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/catalog"
 )
 
 // The justfile is the repository's front door for a person, and ra8ci is the

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/spool"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/spool"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 // measuredStream states the pair a real run would state for the given output: the

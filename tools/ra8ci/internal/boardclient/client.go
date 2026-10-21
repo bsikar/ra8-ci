@@ -18,15 +18,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/board"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/hilspec"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/privatefile"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/protocol"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/source"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/hilspec"
+	"github.com/bsikar/ra8ci/internal/privatefile"
+	"github.com/bsikar/ra8ci/internal/protocol"
+	"github.com/bsikar/ra8ci/internal/source"
+	"github.com/bsikar/ra8ci/internal/store"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/mtls"
+	"github.com/bsikar/ra8ci/internal/mtls"
 )
 
 const maxResponseBytes = 1 << 20

@@ -11,8 +11,8 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/boardagent"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/boardclient"
+	"github.com/bsikar/ra8ci/internal/boardagent"
+	"github.com/bsikar/ra8ci/internal/boardclient"
 )
 
 // runBoardAgent operates with a board-agent-only certificate and a durable,

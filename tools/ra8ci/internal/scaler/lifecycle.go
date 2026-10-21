@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/github"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/github"
+	"github.com/bsikar/ra8ci/internal/proxmox"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 func (h *Handler) assigned(ctx context.Context, job github.Job) error {

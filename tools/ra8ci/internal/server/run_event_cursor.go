@@ -3,7 +3,7 @@
 
 package server
 
-import "github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+import "github.com/bsikar/ra8ci/internal/store"
 
 // Holding a run event page's cursor to the events it actually delivered.
 //

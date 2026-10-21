@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/proxmox"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 // A mutation is only resolved against evidence, and the evidence has to

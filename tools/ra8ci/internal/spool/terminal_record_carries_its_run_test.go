@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/executor"
+	"github.com/bsikar/ra8ci/internal/executor"
 )
 
 // The honest record this package writes passes the door untouched, which is

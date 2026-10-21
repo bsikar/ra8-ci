@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testprivatefile"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func validProfileFixture() Profile {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/proxmox"
+	"github.com/bsikar/ra8ci/internal/proxmox"
 )
 
 func cloneTargetIdentity() proxmox.Identity {

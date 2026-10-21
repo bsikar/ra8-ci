@@ -13,8 +13,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/privatefile"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/privatefile"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 func TestSSHAccessStorePersistsOnePrivateKeyPerReservation(t *testing.T) {

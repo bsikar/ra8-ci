@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/hilspec"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/hilspec"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 // A HIL assignment carries the timing the agent will hold the fixture to,

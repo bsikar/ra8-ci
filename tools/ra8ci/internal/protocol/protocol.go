@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/source"
+	"github.com/bsikar/ra8ci/internal/source"
 )
 
 const (

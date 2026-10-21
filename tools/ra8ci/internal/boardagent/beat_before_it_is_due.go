@@ -6,7 +6,7 @@ package boardagent
 import (
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/boardclient"
+	"github.com/bsikar/ra8ci/internal/boardclient"
 )
 
 // A beat comes back carrying the stamp the holder is supposed to act on.

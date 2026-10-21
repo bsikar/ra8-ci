@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/mtls"
+	"github.com/bsikar/ra8ci/internal/mtls"
 )
 
 // shapedBackendConfig mints a CA, a client leaf the caller may shape, and the
