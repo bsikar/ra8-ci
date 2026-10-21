@@ -39,6 +39,7 @@ import (
 	"github.com/bsikar/ra8ci/internal/sincegate"
 	"github.com/bsikar/ra8ci/internal/source"
 	"github.com/bsikar/ra8ci/internal/spool"
+	"github.com/bsikar/ra8ci/internal/staleness"
 	"github.com/bsikar/ra8ci/internal/store"
 	"github.com/bsikar/ra8ci/internal/testsreadme"
 	"github.com/bsikar/ra8ci/migrations"
@@ -162,6 +163,9 @@ func topLevelCommands() []topLevelCommand {
 		}},
 		{Name: "tests-readme", Usage: "tests-readme [--selftest]", Run: func(ctx context.Context, args []string) int {
 			return runCheckoutGate(ctx, "tests-readme", args, testsreadme.Run)
+		}},
+		{Name: "staleness", Usage: "staleness [--inventory PATH] [--json] [--authority NAME] [--only-stale] [--selftest]", Run: func(ctx context.Context, args []string) int {
+			return staleness.Run(ctx, args, os.Stdout, os.Stderr)
 		}},
 		{Name: "inclusive-terminology-commits", Usage: "inclusive-terminology-commits [--selftest]", Run: func(ctx context.Context, args []string) int {
 			if len(args) == 0 {
