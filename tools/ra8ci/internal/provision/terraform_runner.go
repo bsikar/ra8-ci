@@ -54,14 +54,14 @@ func validLifecycleVMID(vmid int) bool {
 // Both ends still refuse vmbr0 by name, and this set is a subset of any
 // allowlist the client would accept. Widening it is a review decision, not a
 // deployment one.
-var reviewedRunnerBridges = []string{"vmbr8", "vmbr9"}
+var reviewedRunnerBridges = []string{"vmbr9"}
 
 func reviewedRunnerBridge(name string) bool {
 	return slices.Contains(reviewedRunnerBridges, name)
 }
 
 // runnerBridgeSegment is the third octet of the lab network a reviewed bridge
-// carries: vmbr8 carries 10.250.8.0/24 and vmbr9 carries 10.250.9.0/24, the
+// carries: vmbr9 carries 10.250.9.0/24, the
 // pairing every lab script already assumes (scripts/dev/proxmox_lab_ci.sh,
 // proxmox_lab_server_runner.sh, prepare_proxmox_lab_windows_template.sh).
 //
@@ -87,7 +87,7 @@ func runnerBridgeSegment(bridge string) (byte, bool) {
 // validRunnerIPv4 answers a different question. It asks whether an address is
 // a lab address at all, and it accepts either segment because it never sees
 // which bridge the profile names. That leaves a reviewed profile able to pass
-// admission with bridge vmbr8 and an address out of vmbr9's /24: a guest on
+// admission with bridge vmbr9 and an address out of another /24: a guest on
 // one segment addressed for the other, which does not fail at the provisioning
 // boundary but in the lab, as a runner that never answers.
 func runnerAddressOnBridge(bridge, address, gateway string) bool {
