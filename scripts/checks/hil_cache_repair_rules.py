@@ -19,7 +19,6 @@ import authored_token_census as atc
 import hil_cache_isolation_rules as hci
 import yaml
 from check_shebangs import PRIVILEGED_BODY_PREFIX
-
 from scripts.dev.git_environment import trusted_git_executable
 
 RULES_SOURCE = "scripts/checks/hil_cache_repair_rules.py"

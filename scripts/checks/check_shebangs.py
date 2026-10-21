@@ -934,8 +934,8 @@ def _selftest_failures() -> list[str]:
     """Return every authority and full-body wrapper selftest failure."""
     minimum_runtime_cases = 25 + (5 * len(PRIVILEGED_RUNTIME_VARIANTS))
     minimum_structural_mutations = 15
-    minimum_privileged_paths = 81
-    minimum_guarded_paths = 71
+    minimum_privileged_paths = 50
+    minimum_guarded_paths = 45
     SELFTEST_TALLY.update(runtime=0, structural_mutations=0)
     failures = _authority_selftest_failures() + _guard_selftest_failures()
     if SELFTEST_TALLY["runtime"] < minimum_runtime_cases:

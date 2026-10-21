@@ -115,7 +115,8 @@ EXIT_VACUOUS = 2
 # numbers deliberately. Re-measured 2026-10-02 (RA8FW-385): FlatBuffers, gemmlowp
 # and ruy left the tree for pinned upstream tarballs in build.zig.zon, whose Zig
 # content hash is their upstream proof, so 16 components remain here. LevelX
-# followed the same day (RA8FW-385), leaving 15, then TFLite-micro, leaving 14. TFLite-micro took 278
+# followed the same day (RA8FW-385), leaving 15, then TFLite-micro, leaving 14.
+# TFLite-micro took 278
 # files with it (8530 covered, 8511 identical), so the file floors were re-measured
 # with the same slack. NetX Duo followed (RA8FW-385): 13 components, 7303 files
 # covered, file floors re-measured with the same slack again.
