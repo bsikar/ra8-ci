@@ -10,11 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testfirmwaretree"
 )
 
-// repositoryRoot is the tree this package ships in, four levels above the
-// package directory a test runs from.
-func repositoryRoot() string { return filepath.Join("..", "..", "..", "..") }
+// repositoryRoot is the firmware tree this gate guards. The gate ships in
+// ra8ci, so the tree comes from RA8CI_FIRMWARE_ROOT.
+func repositoryRoot(t *testing.T) string { return testfirmwaretree.Root(t) }
 
 // The self-test is the gate's claim that it still works on the repository it
 // ships in, so it has to hold against that repository and not only against
@@ -23,7 +25,7 @@ func repositoryRoot() string { return filepath.Join("..", "..", "..", "..") }
 // it was scanning correctly.
 func TestTheSelfTestHoldsOverTheRepositoryItShipsIn(t *testing.T) {
 	var out, errors bytes.Buffer
-	code := Run(context.Background(), repositoryRoot(), []string{"--selftest"}, &out, &errors)
+	code := Run(context.Background(), repositoryRoot(t), []string{"--selftest"}, &out, &errors)
 	if code != 0 {
 		t.Fatalf("the gate calls itself broken over its own tree: code=%d stderr=%q", code, errors.String())
 	}
@@ -40,7 +42,7 @@ func TestTheSelfTestHoldsOverTheRepositoryItShipsIn(t *testing.T) {
 // derived scope, since a hook the gate never reads is a hook that can carry
 // anything.
 func TestEveryHookScriptIsInTheDerivedScope(t *testing.T) {
-	root := repositoryRoot()
+	root := repositoryRoot(t)
 	targets, err := derivedTargets(context.Background(), root)
 	if err != nil {
 		t.Fatalf("the scope could not be derived: %v", err)
@@ -60,7 +62,7 @@ func TestEveryHookScriptIsInTheDerivedScope(t *testing.T) {
 func TestRunWithoutAPlaceToReport(t *testing.T) {
 	var errors bytes.Buffer
 	var stdout io.Writer
-	if code := Run(context.Background(), repositoryRoot(), nil, stdout, &errors); code != 2 {
+	if code := Run(context.Background(), t.TempDir(), nil, stdout, &errors); code != 2 {
 		t.Fatalf("an invocation with nowhere to report was not refused: %d", code)
 	}
 	if !strings.Contains(errors.String(), "invalid input") {

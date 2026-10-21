@@ -47,7 +47,14 @@ func recipeWords(t *testing.T) []justInvocation {
 	t.Helper()
 	root := filepath.Join("..", "..")
 
-	files := []string{filepath.Join(root, "justfile")}
+	// ra8ci ships its recipes as just/ modules and no root justfile since it
+	// left the firmware tree; a checkout that has one still has it read.
+	var files []string
+	if _, err := os.Stat(filepath.Join(root, "justfile")); err == nil {
+		files = append(files, filepath.Join(root, "justfile"))
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
 	entries, err := os.ReadDir(filepath.Join(root, "just"))
 	if err != nil {
 		t.Fatal(err)
