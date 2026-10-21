@@ -13,3 +13,7 @@ default:
     @echo "  just infra::list    List declared fleet hosts in infra/fleet.yml"
     @echo ""
     @echo "Run 'just --list' or 'just infra' for available commands."
+
+# Run report-only staleness report of pinned vs latest upstream versions
+staleness *args:
+    go -C tools/ra8ci run . staleness {{ args }}
