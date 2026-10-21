@@ -7,15 +7,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testfirmwaretree"
 )
 
+// repositoryRoot is the firmware tree whose HIL manifests these tests read.
+// The parser ships in ra8ci, so the tree comes from RA8CI_FIRMWARE_ROOT.
 func repositoryRoot(t *testing.T) string {
 	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return root
+	return testfirmwaretree.Root(t)
 }
 
 func TestParsesEveryCurrentHILManifestAsData(t *testing.T) {

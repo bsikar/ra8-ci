@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testfirmwaretree"
 )
 
 func TestValueAndPresenceChecks(t *testing.T) {
@@ -62,8 +64,8 @@ func TestPresenceLookbackLimit(t *testing.T) {
 	}
 }
 
-func TestRunRejectsBadArgumentsAndSelfTestsLiveScope(t *testing.T) {
-	root := filepath.Clean(filepath.Join("..", "..", "..", ".."))
+func TestRunRejectsBadArguments(t *testing.T) {
+	root := t.TempDir()
 	var out, stderr bytes.Buffer
 	if code := Run(nil, root, []string{"--all"}, &out, &stderr); code != 2 {
 		t.Fatalf("nil context code = %d", code)
@@ -71,6 +73,13 @@ func TestRunRejectsBadArgumentsAndSelfTestsLiveScope(t *testing.T) {
 	if code := Run(context.Background(), root, nil, &out, &stderr); code != 2 {
 		t.Fatalf("empty args code = %d", code)
 	}
+}
+
+// The self-test reads the firmware tree this gate guards, from
+// RA8CI_FIRMWARE_ROOT: the gate ships in ra8ci, not in that tree.
+func TestSelfTestsLiveScope(t *testing.T) {
+	root := testfirmwaretree.Root(t)
+	var out, stderr bytes.Buffer
 	if code := Run(context.Background(), root, []string{"--selftest"}, &out, &stderr); code != 0 {
 		t.Fatalf("selftest code = %d: %s", code, stderr.String())
 	}
