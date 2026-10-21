@@ -1,0 +1,49 @@
+{
+  "pins": [
+    {
+      "authority": "zig toolchain",
+      "name": "zig",
+      "pinned": "0.17.0",
+      "upstream": "https://github.com/ziglang/zig",
+      "latest": "0.17.0",
+      "age": "0d",
+      "status": "current"
+    },
+    {
+      "authority": "clang-format",
+      "name": "clang-format",
+      "pinned": "22",
+      "upstream": "https://github.com/llvm/llvm-project",
+      "latest": "22.1.8",
+      "age": "0d",
+      "status": "current"
+    },
+    {
+      "authority": "vendored SOUP trees and their upstreams",
+      "name": "libwebp",
+      "pinned": "1.5.0",
+      "upstream": "https://chromium.googlesource.com/webm/libwebp",
+      "latest": "1.5.0",
+      "age": "0d",
+      "status": "current"
+    },
+    {
+      "authority": "Python packages",
+      "name": "ruff",
+      "pinned": "0.15.19",
+      "upstream": "https://pypi.org/project/ruff",
+      "latest": "0.15.19",
+      "age": "0d",
+      "status": "current"
+    },
+    {
+      "authority": "devcontainer base",
+      "name": "ubuntu",
+      "pinned": "24.04@sha256:786a8b558f7be160c6c8c4a54f9a57274f3b4fb1491cf65146521ae77ff1dc54",
+      "upstream": "docker.io/library/ubuntu:24.04",
+      "latest": "24.04@sha256:786a8b558f7be160c6c8c4a54f9a57274f3b4fb1491cf65146521ae77ff1dc54",
+      "age": "0d",
+      "status": "current"
+    }
+  ]
+}
