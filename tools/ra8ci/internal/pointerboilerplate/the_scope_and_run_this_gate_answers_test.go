@@ -113,16 +113,25 @@ func TestOnlyAppAndExampleSourceIsScoped(t *testing.T) {
 }
 
 // The extension is lowered before it is looked up, so a shouted extension is
-// still C source. The prefix is not lowered, so a shouted directory is not.
-func TestAShoutedExtensionIsStillSourceButAShoutedPrefixIsNotTheScope(t *testing.T) {
+// still C source.
+func TestAShoutedExtensionIsStillSource(t *testing.T) {
 	root := plantRepo(t, map[string]string{
-		"apps/legacy.C":     "",
-		"apps/legacy.CPP":   "",
-		"apps/legacy.HXX":   "",
+		"apps/legacy.C":   "",
+		"apps/legacy.CPP": "",
+		"apps/legacy.HXX": "",
+	})
+	holds(t, derivedScope(t, root), "apps/legacy.C", "apps/legacy.CPP", "apps/legacy.HXX")
+}
+
+// The prefix is not lowered, so a shouted directory is not the scope. Its own
+// tree: next to apps/ on a case-insensitive filesystem, APPS/ would be the same
+// directory and git would report it as apps/.
+func TestAShoutedPrefixIsNotTheScope(t *testing.T) {
+	root := plantRepo(t, map[string]string{
 		"APPS/legacy.c":     "",
 		"Examples/hello.cc": "",
 	})
-	holds(t, derivedScope(t, root), "apps/legacy.C", "apps/legacy.CPP", "apps/legacy.HXX")
+	holds(t, derivedScope(t, root))
 }
 
 // The two prefixes carry their own trailing slash, which is what keeps a
@@ -381,6 +390,10 @@ func TestAnUnreadableSourceFileIsRefusedNamingIt(t *testing.T) {
 			t.Errorf("restore source permissions: %v", err)
 		}
 	})
+	// root on Unix, and an elevated administrator on Windows, read it anyway.
+	if _, err := os.ReadFile(sealed); err == nil {
+		t.Skip("this process can read a sealed file")
+	}
 	got := run(t, context.Background(), root)
 	if got.code != 2 {
 		t.Fatalf("= %d, want 2", got.code)
