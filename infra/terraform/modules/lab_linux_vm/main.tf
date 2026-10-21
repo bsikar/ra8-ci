@@ -81,8 +81,8 @@ resource "proxmox_virtual_environment_vm" "this" {
     prevent_destroy = true
 
     precondition {
-      condition     = lower(trimspace(var.bridge)) == "vmbr8" || lower(trimspace(var.bridge)) == "vmbr9"
-      error_message = "The lab VM must attach only to the dedicated lab bridge (vmbr8 or vmbr9)."
+      condition     = lower(trimspace(var.bridge)) == "vmbr9"
+      error_message = "The lab VM must attach only to the dedicated lab bridge (vmbr9)."
     }
 
     precondition {

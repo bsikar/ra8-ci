@@ -282,9 +282,9 @@ func TestTwoProfilesMayNotShareAStaticAddress(t *testing.T) {
 // that never answers rather than at this boundary.
 func TestAProfileIsAddressedForTheBridgeItNames(t *testing.T) {
 	crossed := withProfile(t, func(p *TerraformRunnerProfile) {
-		p.Bridge = "vmbr8"
-		p.IPv4Address = "10.250.9.42/24"
-		p.IPv4Gateway = "10.250.9.1"
+		p.Bridge = "vmbr9"
+		p.IPv4Address = "10.250.8.42/24"
+		p.IPv4Gateway = "10.250.8.1"
 	})
 	if !validRunnerIPv4("10.250.9.42/24", "10.250.9.1") {
 		t.Fatal("the crossed address is not a lab address at all, so the test proves nothing")
@@ -306,13 +306,10 @@ func TestAProfileIsAddressedForTheBridgeItNames(t *testing.T) {
 // does. This is what keeps the pairing out of a second table that could
 // disagree with the reviewed set.
 func TestABridgeCarriesTheSegmentItsNameStates(t *testing.T) {
-	if segment, reviewed := runnerBridgeSegment("vmbr8"); !reviewed || segment != 8 {
-		t.Fatalf("vmbr8 carries segment %d (reviewed=%t)", segment, reviewed)
-	}
 	if segment, reviewed := runnerBridgeSegment("vmbr9"); !reviewed || segment != 9 {
 		t.Fatalf("vmbr9 carries segment %d (reviewed=%t)", segment, reviewed)
 	}
-	for _, name := range []string{"", "vmbr0", "vmbr7", "vmbr10", "VMBR8", "br8"} {
+	for _, name := range []string{"", "vmbr0", "vmbr7", "vmbr8", "vmbr10", "VMBR8", "br8"} {
 		if segment, reviewed := runnerBridgeSegment(name); reviewed || segment != 0 {
 			t.Fatalf("unreviewed bridge %q carries segment %d", name, segment)
 		}
