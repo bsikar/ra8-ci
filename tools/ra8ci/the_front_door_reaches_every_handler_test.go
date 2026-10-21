@@ -90,6 +90,7 @@ func TestEveryWordTheFrontDoorNamesReachesItsOwnHandler(t *testing.T) {
 		"final-newline":                 {"--nope"},
 		"runner-clock":                  {"--nope"},
 		"tests-readme":                  {"--nope"},
+		"staleness":                     {"--nope"},
 		"inclusive-terminology-commits": {"--nope"},
 	}
 	// The table is the source of truth, so every command in it has to be
