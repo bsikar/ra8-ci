@@ -149,7 +149,8 @@ def scan(root: Path, usbx: Path) -> list[str]:
     host = compiled_host_classes(root)
 
     findings: list[str] = [
-        f"{CMAKE_REL}: glob {glob} matches no source under the usbx package's {DEV_CLS_SRC_REL}" for glob in vacuous
+        f"{CMAKE_REL}: glob {glob} matches no source under the usbx package's {DEV_CLS_SRC_REL}"
+        for glob in vacuous
     ]
     if len(device) < CLASS_FLOOR and not vacuous:
         findings.append(
