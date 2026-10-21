@@ -6,9 +6,10 @@ package testsreadme
 import (
 	"bytes"
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testfirmwaretree"
 )
 
 func TestDocumentedSubdirsReadsOnlyFirstMarkdownCell(t *testing.T) {
@@ -71,10 +72,7 @@ func TestSelfTestCoversGitignoreAndDrift(t *testing.T) {
 }
 
 func TestRunChecksCurrentRepository(t *testing.T) {
-	root, err := filepath.Abs("../../../../")
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := testfirmwaretree.Root(t)
 	var stdout, stderr bytes.Buffer
 	if code := Run(context.Background(), root, nil, &stdout, &stderr); code != exitOK {
 		t.Fatalf("Run current repository = %d; stdout=%q stderr=%q", code, stdout.String(), stderr.String())

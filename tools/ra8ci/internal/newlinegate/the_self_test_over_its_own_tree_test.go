@@ -6,25 +6,19 @@ package newlinegate
 import (
 	"bytes"
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testfirmwaretree"
 )
 
-// This gate's self-test derives its scope from the repository it ships in, so
+// This gate's self-test derives its scope from the firmware tree it guards, so
 // it can go red because the TREE moved rather than because the gate did. CI
-// runs it that way, so the tests do too.
+// runs it that way, so the tests do too. The gate ships in ra8ci, not in that
+// tree, so the tree comes from RA8CI_FIRMWARE_ROOT.
 func treeTheGateShipsIn(t *testing.T) string {
 	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
-	if err != nil {
-		t.Fatalf("repository root: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(root, ".git")); err != nil {
-		t.Skipf("not running inside a checkout: %v", err)
-	}
-	return root
+	return testfirmwaretree.Root(t)
 }
 
 func TestTheSelfTestHoldsOverTheTreeItShipsIn(t *testing.T) {
