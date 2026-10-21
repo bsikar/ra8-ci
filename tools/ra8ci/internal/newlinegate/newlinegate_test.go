@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testfirmwaretree"
 )
 
 func TestRunExplicitFilesAndEmptyFile(t *testing.T) {
@@ -71,7 +73,7 @@ func TestDirectoryScanUsesOnlyFirstPartySources(t *testing.T) {
 }
 
 func TestSelfTestLiveScope(t *testing.T) {
-	root := filepath.Clean(filepath.Join("..", "..", "..", ".."))
+	root := testfirmwaretree.Root(t)
 	var stdout, stderr bytes.Buffer
 	if code := Run(context.Background(), root, []string{"--selftest"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("selftest code = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
