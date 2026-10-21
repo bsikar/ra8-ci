@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/privatefile"
+	"github.com/bsikar/ra8ci/internal/privatefile"
 )
 
 // A spool record is read back by a sweep that no longer has the run in front

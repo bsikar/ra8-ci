@@ -9,8 +9,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 // A shadow run exists to be compared against Actions, not to move a pull

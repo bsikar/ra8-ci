@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/protocol"
+	"github.com/bsikar/ra8ci/internal/protocol"
 )
 
 // What a heartbeat has to state before the plane will look at it.

@@ -3,7 +3,7 @@
 
 package server
 
-import "github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+import "github.com/bsikar/ra8ci/internal/store"
 
 // Holding a run log page to the window the reader asked for.
 //

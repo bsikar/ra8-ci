@@ -6,7 +6,7 @@ package boardclient
 import (
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/board"
 )
 
 // extensionIsLater reports whether asking for expiry actually extends the

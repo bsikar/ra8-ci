@@ -6,7 +6,7 @@ package mtls
 import (
 	"fmt"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/privatefile"
+	"github.com/bsikar/ra8ci/internal/privatefile"
 )
 
 // checkPrivateKeyFileAccess refuses a key whose underlying file is not

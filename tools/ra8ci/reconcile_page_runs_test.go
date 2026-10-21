@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/github"
+	"github.com/bsikar/ra8ci/internal/github"
 )
 
 // unplannedRunOf is one run no task plans, as the listing carries it.

@@ -24,12 +24,12 @@ import (
 	"testing"
 	"time"
 
-	embedded "github.com/bsikar/ra8-firmware/tools/ra8ci/catalog"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/executor"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/protocol"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/source"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testprivatefile"
+	embedded "github.com/bsikar/ra8ci/catalog"
+	"github.com/bsikar/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/executor"
+	"github.com/bsikar/ra8ci/internal/protocol"
+	"github.com/bsikar/ra8ci/internal/source"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 const (

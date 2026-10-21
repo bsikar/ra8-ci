@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/spool"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/spool"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 // exited builds a record stating one attempt-level code and one step code, so

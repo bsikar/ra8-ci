@@ -6,7 +6,7 @@ package server
 import (
 	"net/http"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/correlate"
+	"github.com/bsikar/ra8ci/internal/correlate"
 )
 
 // correlationHeader carries one request's identifier on the way in and on the

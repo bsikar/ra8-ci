@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/github"
+	"github.com/bsikar/ra8ci/internal/github"
 )
 
 // agreeingCommit is one pull request's comparison where the single covered

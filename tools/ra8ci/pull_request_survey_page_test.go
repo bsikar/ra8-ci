@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/github"
+	"github.com/bsikar/ra8ci/internal/github"
 )
 
 // renderedCandidateSurvey is the page for one report, or a fatal test failure. Every

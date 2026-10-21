@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/mtls"
+	"github.com/bsikar/ra8ci/internal/mtls"
 )
 
 // stateClientPair mints a client key pair from a template the caller shaped,

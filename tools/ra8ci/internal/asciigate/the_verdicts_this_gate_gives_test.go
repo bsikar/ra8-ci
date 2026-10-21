@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/privatefile"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testprivatefile"
+	"github.com/bsikar/ra8ci/internal/privatefile"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // What the gate actually reports once it has a scope: the verdict lines a

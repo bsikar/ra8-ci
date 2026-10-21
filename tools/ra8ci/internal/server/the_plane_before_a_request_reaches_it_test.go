@@ -8,7 +8,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 // Three seams decide what a plane is before any request reaches it: the floor

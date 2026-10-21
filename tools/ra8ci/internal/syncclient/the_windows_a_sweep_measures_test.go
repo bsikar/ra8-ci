@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/executor"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/spool"
+	"github.com/bsikar/ra8ci/internal/executor"
+	"github.com/bsikar/ra8ci/internal/spool"
 )
 
 // The doors held here are the ones that judge a record's WINDOWS and its

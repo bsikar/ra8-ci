@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/demand"
+	"github.com/bsikar/ra8ci/internal/demand"
 )
 
 // The rules below are the ones a caller meets before anything reaches

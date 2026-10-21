@@ -3,8 +3,8 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/protocol"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/protocol"
+	"github.com/bsikar/ra8ci/internal/store"
 	"net/http"
 )
 

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/hilpolicy"
+	"github.com/bsikar/ra8ci/internal/hilpolicy"
 )
 
 const maxHistoryRows = 10000

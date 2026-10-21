@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 // The two lease-bound HIL doors: a board agent claims the next attempt and

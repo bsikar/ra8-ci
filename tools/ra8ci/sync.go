@@ -11,9 +11,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/mtls"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/spool"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/syncclient"
+	"github.com/bsikar/ra8ci/internal/mtls"
+	"github.com/bsikar/ra8ci/internal/spool"
+	"github.com/bsikar/ra8ci/internal/syncclient"
 )
 
 // syncLocalRuns reports historical evidence. It cannot schedule a task, and

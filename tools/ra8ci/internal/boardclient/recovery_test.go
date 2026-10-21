@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/board"
 )
 
 const testPlanID = "018f3a2b-7c41-7a2e-8c9d-3b5f6a7c8d90"

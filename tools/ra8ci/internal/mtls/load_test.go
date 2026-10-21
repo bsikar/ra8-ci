@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testprivatefile"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // clientKeyPairPEM mints a client certificate and its key in PEM form, the

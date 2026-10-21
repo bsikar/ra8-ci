@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	embedded "github.com/bsikar/ra8-firmware/tools/ra8ci/catalog"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
+	embedded "github.com/bsikar/ra8ci/catalog"
+	"github.com/bsikar/ra8ci/internal/catalog"
 )
 
 func TestMain(m *testing.M) {

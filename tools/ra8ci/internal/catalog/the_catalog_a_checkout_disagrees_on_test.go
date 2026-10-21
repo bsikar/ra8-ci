@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	embedded "github.com/bsikar/ra8-firmware/tools/ra8ci/catalog"
+	embedded "github.com/bsikar/ra8ci/catalog"
 )
 
 // Two disagreements a manifest can carry that every check ahead of them is

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testprivatefile"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // bindBoardAgentEnvironment gives the service mode everything it asks for: a

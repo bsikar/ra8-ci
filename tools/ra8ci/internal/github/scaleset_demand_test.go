@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/demand"
+	"github.com/bsikar/ra8ci/internal/demand"
 )
 
 type demandRecorderStub struct {

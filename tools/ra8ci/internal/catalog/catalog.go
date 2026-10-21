@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	embedded "github.com/bsikar/ra8-firmware/tools/ra8ci/catalog"
+	embedded "github.com/bsikar/ra8ci/catalog"
 )
 
 const SchemaVersion = 1

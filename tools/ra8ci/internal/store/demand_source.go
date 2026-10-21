@@ -7,7 +7,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/demand"
+	"github.com/bsikar/ra8ci/internal/demand"
 )
 
 // DemandSource is the store seen through the demand package's contracts: the

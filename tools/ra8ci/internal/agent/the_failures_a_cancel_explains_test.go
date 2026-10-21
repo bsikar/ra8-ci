@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/executor"
+	"github.com/bsikar/ra8ci/internal/executor"
 )
 
 // cancelledRun is an attempt whose single step was torn down by a cancel: it

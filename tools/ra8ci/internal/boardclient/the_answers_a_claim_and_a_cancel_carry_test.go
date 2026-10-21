@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/board"
 )
 
 // A cancellation, a liveness report and a HIL claim all answer about one

@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/hilspec"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/hilspec"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 // hilSubcommand is one thing `ra8ci hil` does, named the way it is typed.

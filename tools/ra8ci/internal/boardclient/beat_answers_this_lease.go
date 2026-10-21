@@ -3,7 +3,7 @@
 
 package boardclient
 
-import "github.com/bsikar/ra8-firmware/tools/ra8ci/internal/board"
+import "github.com/bsikar/ra8ci/internal/board"
 
 // beatAnswersThisLease reports whether what came back from a heartbeat is an
 // answer about the lease the beat was made under.

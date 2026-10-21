@@ -8,9 +8,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/board"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/boardclient"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/boardclient"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 // HeartbeatClient is the holder-authenticated report that this agent is still

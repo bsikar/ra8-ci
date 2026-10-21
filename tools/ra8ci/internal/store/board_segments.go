@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/board"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )

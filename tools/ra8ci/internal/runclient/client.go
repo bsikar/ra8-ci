@@ -21,10 +21,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/correlate"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/correlate"
+	"github.com/bsikar/ra8ci/internal/store"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/mtls"
+	"github.com/bsikar/ra8ci/internal/mtls"
 )
 
 const maxResponseBytes = 1 << 20
