@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 
@@ -30,7 +31,9 @@ _BUNDLE_ON = re.compile(r"\bbundle_compiler_rt\s*=\s*true\b")
 
 # Each entry is a repo-relative path and why its bare `true` is fine.
 ALLOWED: dict[str, str] = {
-    "apps/host/firmware_pipeline/zig/build.zig": "host adapter, linked by cmake and cargo on the host",
+    "apps/host/firmware_pipeline/zig/build.zig": (
+        "host adapter, linked by cmake and cargo on the host"
+    ),
     "tests/abi_chain_fixture/build.zig": "host ABI fixture",
     "tests/zig_abi_fixture/build.zig": "host ABI fixture",
 }
@@ -59,8 +62,9 @@ def violations(path: str, text: str) -> list[str]:
 
 def _tracked_zig(root: pathlib.Path) -> list[str]:
     """First-party Zig sources: tracked, outside vendored trees."""
-    out = subprocess.run(
-        ["git", "ls-files", "*.zig"], cwd=root, check=True, capture_output=True, text=True
+    git_bin = shutil.which("git") or "git"
+    out = subprocess.run(  # noqa: S603 -- fixed git argv
+        [git_bin, "ls-files", "*.zig"], cwd=root, check=True, capture_output=True, text=True
     ).stdout
     return [p for p in out.splitlines() if "third_party/" not in p]
 
@@ -69,7 +73,8 @@ def selftest() -> int:
     """Prove the rule fires, stays quiet on the accepted forms, and the allowlist exists."""
     bad = "    lib.bundle_compiler_rt = true;\n"
     good = (
-        "    lib.bundle_compiler_rt = lib.root_module.resolved_target.?.result.os.tag != .freestanding;\n"
+        "    lib.bundle_compiler_rt = "
+        "lib.root_module.resolved_target.?.result.os.tag != .freestanding;\n"
         "    lib.bundle_compiler_rt = false;\n"
         "    // bundle_compiler_rt = true would be wrong here\n"
     )

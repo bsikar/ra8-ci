@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 ---
+# FILE-SIZE-OK: complete Windows Server template provisioning and CI playbook
 # Disposable Windows CI guest playbook. Deliberately separate from persistent
 # fleet playbooks: no inventory host group overlap, no production runner
 # registration, and strictly constrained to disposable lab guests on vmbr9.

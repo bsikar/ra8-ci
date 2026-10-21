@@ -1,6 +1,7 @@
 #!/bin/bash -p
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
+# FILE-SIZE-OK: comprehensive disposable Proxmox CI guest driver and network isolation
 #
 # Create, exercise, and remove one disposable Proxmox CI guest.
 #

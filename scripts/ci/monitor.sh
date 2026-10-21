@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 # SHEBANG-SECURITY: -p blocks BASH_ENV and exported-function startup injection.
+# FILE-SIZE-OK: shared GitHub Actions poller and systemd service management
 #
 # One shared GitHub Actions poller replaces per-agent `gh run watch` calls. The
 # daemon writes a local cache; status/wait readers consume no API quota. Every
