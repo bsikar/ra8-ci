@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/proxmox"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 var errApplyInterrupted = errors.New("simulated controller interruption after apply dispatch")

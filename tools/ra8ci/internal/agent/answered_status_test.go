@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/protocol"
+	"github.com/bsikar/ra8ci/internal/protocol"
 )
 
 // A 200 carrying a body this agent cannot read is the plane having answered,

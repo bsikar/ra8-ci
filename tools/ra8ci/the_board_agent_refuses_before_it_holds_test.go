@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testprivatefile"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // boardAgentSurface sets the whole board-agent environment to values that

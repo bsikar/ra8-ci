@@ -6,7 +6,7 @@ package server
 import (
 	"net/http"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {

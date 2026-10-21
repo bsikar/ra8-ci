@@ -14,8 +14,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/github"
+	"github.com/bsikar/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/github"
 )
 
 func TestCommandSelectionRejectsUnknownAndUnsafeArguments(t *testing.T) {

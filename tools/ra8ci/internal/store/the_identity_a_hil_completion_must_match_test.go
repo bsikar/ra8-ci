@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/board"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/catalog"
 )
 
 // The identity a HIL completion has to match before any evidence is read.

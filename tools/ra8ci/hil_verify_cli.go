@@ -13,7 +13,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/hilspec"
+	"github.com/bsikar/ra8ci/internal/hilspec"
 )
 
 const maxHILCaptureBytes = 8 << 20

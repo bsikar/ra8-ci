@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testfirmwaretree"
+	"github.com/bsikar/ra8ci/internal/testfirmwaretree"
 )
 
 func TestDocumentedSubdirsReadsOnlyFirstMarkdownCell(t *testing.T) {

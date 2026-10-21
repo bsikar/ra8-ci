@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 func (q *fakeUnclaimedQueue) GetRunnerVM(_ context.Context, id string) (store.RunnerVM, error) {

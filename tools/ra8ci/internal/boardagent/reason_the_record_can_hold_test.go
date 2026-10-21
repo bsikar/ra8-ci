@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/catalog"
 )
 
 // A reason the record can already hold is handed back byte for byte. Nothing

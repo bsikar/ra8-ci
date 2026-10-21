@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/catalog"
 )
 
 // The attempts a board agent cannot report a terminal result for, taken

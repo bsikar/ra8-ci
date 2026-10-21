@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/protocol"
+	"github.com/bsikar/ra8ci/internal/protocol"
 )
 
 // countingSender keeps the totals rather than the bytes, so a case may stream

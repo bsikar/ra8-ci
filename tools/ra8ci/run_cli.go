@@ -14,10 +14,10 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/runclient"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/source"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/runclient"
+	"github.com/bsikar/ra8ci/internal/source"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 // runSubcommand is one thing `ra8ci run` dispatches, named the way it is

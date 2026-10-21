@@ -1,4 +1,4 @@
-module github.com/bsikar/ra8-firmware/tools/ra8ci
+module github.com/bsikar/ra8ci
 
 go 1.27.1
 

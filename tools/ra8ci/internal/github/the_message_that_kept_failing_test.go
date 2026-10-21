@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/demand"
+	"github.com/bsikar/ra8ci/internal/demand"
 )
 
 // One scale-set message can carry a whole batch of jobs. A message the forge

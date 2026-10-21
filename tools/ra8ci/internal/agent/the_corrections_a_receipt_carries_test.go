@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/executor"
+	"github.com/bsikar/ra8ci/internal/executor"
 )
 
 // terminalReceipt has two corrections that fire after the outcome is chosen and

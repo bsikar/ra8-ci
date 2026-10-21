@@ -10,7 +10,7 @@ import (
 
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testprivatefile"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // Every read in this package looks at a name before it reads it, and the look

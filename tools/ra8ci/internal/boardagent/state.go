@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/privatefile"
+	"github.com/bsikar/ra8ci/internal/privatefile"
 )
 
 var (

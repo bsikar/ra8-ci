@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/executor"
+	"github.com/bsikar/ra8ci/internal/executor"
 )
 
 // stamped builds a terminal record with the stamps a caller would see after a

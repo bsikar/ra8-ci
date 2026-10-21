@@ -22,9 +22,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/privatefile"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/privatefile"
+	"github.com/bsikar/ra8ci/internal/proxmox"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 var terraformRunnerVersionPattern = regexp.MustCompile("^[0-9]+[.][0-9]+[.][0-9]+$")

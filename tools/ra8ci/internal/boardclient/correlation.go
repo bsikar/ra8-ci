@@ -6,7 +6,7 @@ package boardclient
 import (
 	"context"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/correlate"
+	"github.com/bsikar/ra8ci/internal/correlate"
 )
 
 // correlationHeader carries one request's identifier out to the server and

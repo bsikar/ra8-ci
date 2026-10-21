@@ -1,0 +1,31 @@
+# Private bench network configuration
+/infra/network/fortigate-bench.conf
+
+# Python / virtualenvs
+__pycache__/
+*.py[cod]
+*.pyc
+.venv/
+venv/
+/.tools/
+
+# OS / Editor artifacts
+.DS_Store
+._*
+*.swp
+*~
+*.bak
+*.tmp
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/settings.json
+!.vscode/tasks.json
+
+# Go build & test artifacts
+coverage.out
+/tools/ra8ci/ra8ci
+
+# Workspace indexes
+/.codegraph/

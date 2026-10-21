@@ -9,7 +9,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/privatefile"
+	"github.com/bsikar/ra8ci/internal/privatefile"
 )
 
 func assertPublishedAttestationProtection(t *testing.T, path string, _ os.FileInfo) {

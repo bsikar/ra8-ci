@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/executor"
+	"github.com/bsikar/ra8ci/internal/executor"
 )
 
 // errResultNamesAnotherTask names the one thing this rule refuses: a result

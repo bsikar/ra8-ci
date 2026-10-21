@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/asciigate"
+	"github.com/bsikar/ra8ci/internal/asciigate"
 )
 
 // A gate named on the command line has two quite different jobs behind one

@@ -6,8 +6,8 @@ package scaler
 import (
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/proxmox"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 // Drift is the list an operator reads by hand, one guest at a time, against a

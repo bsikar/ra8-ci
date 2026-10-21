@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/board"
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/store"
 )
 
 // Reporting that a board holder is still there, over HTTP.

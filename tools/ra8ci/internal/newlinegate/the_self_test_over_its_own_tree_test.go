@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8-firmware/tools/ra8ci/internal/testfirmwaretree"
+	"github.com/bsikar/ra8ci/internal/testfirmwaretree"
 )
 
 // This gate's self-test derives its scope from the firmware tree it guards, so

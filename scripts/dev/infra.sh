@@ -73,18 +73,35 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export ANSIBLE_COLLECTIONS_PATH="$ROOT/.ansible/collections"
 FLEET="${ROOT}/scripts/dev/fleet.py"
 MUTATION_LOCK="${ROOT}/scripts/dev/fleet_mutation_lock.py"
-MANAGED_VENV="$ROOT/.venv"
-MANAGED_BIN="$MANAGED_VENV/bin"
-MANAGED_PATH="$MANAGED_BIN:/usr/local/bin:/usr/bin:/bin"
-[[ -x "$MANAGED_BIN/python3" && -x "$MANAGED_BIN/ansible-playbook" ]] || {
-  echo "error: locked Python/Ansible environment is absent; run 'just setup'" >&2
-  exit 1
-}
-[[ ! -L "$MANAGED_VENV" ]] || {
-  echo "error: repository Python environment must not be a symlink" >&2
-  exit 1
-}
-PYTHON_TARGET="$(readlink -f "$MANAGED_BIN/python3")"
+if [[ -d "$ROOT/.venv" ]]; then
+  MANAGED_VENV="$ROOT/.venv"
+elif [[ -n "${RA8CI_FIRMWARE_ROOT:-}" && -d "${RA8CI_FIRMWARE_ROOT}/.venv" ]]; then
+  MANAGED_VENV="${RA8CI_FIRMWARE_ROOT}/.venv"
+else
+  MANAGED_VENV=""
+fi
+
+if [[ -n "$MANAGED_VENV" ]]; then
+  MANAGED_BIN="$MANAGED_VENV/bin"
+  MANAGED_PATH="$MANAGED_BIN:/usr/local/bin:/usr/bin:/bin"
+  [[ -x "$MANAGED_BIN/python3" && -x "$MANAGED_BIN/ansible-playbook" ]] || {
+    echo "error: locked Python/Ansible environment is absent; run 'just setup'" >&2
+    exit 1
+  }
+  [[ ! -L "$MANAGED_VENV" ]] || {
+    echo "error: repository Python environment must not be a symlink" >&2
+    exit 1
+  }
+  PYTHON_TARGET="$(readlink -f "$MANAGED_BIN/python3")"
+else
+  MANAGED_BIN="/usr/bin"
+  MANAGED_PATH="/usr/local/bin:/usr/bin:/bin"
+  [[ -x "$MANAGED_BIN/python3" && -x "$MANAGED_BIN/ansible-playbook" ]] || {
+    echo "error: locked Python/Ansible environment is absent; run 'just setup'" >&2
+    exit 1
+  }
+  PYTHON_TARGET="$(readlink -f "$MANAGED_BIN/python3")"
+fi
 case "$(/usr/bin/uname -s)" in
   Linux)
     [[ "$PYTHON_TARGET" == "$(readlink -f /usr/bin/python3)" ]] || {
@@ -117,6 +134,7 @@ esac
 readonly PYTHON_TARGET VERIFY_PYTHON
 
 verify_managed_python_environment() {
+  [[ -f "$ROOT/pyproject.toml" && -f "$ROOT/uv.lock" && -f "$ROOT/scripts/dev/bootstrap_uv.py" ]] || return 0
   (
     cd "$ROOT"
     UV_PROJECT_ENVIRONMENT="$MANAGED_VENV" UV_PYTHON_DOWNLOADS=never \
