@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func TestLoginAppRoleUsesProtectedCredentialsAndRevokesShortLivedToken(t *testing.T) {
@@ -53,6 +55,9 @@ func TestLoginAppRoleUsesProtectedCredentialsAndRevokesShortLivedToken(t *testin
 		t.Helper()
 		if err := os.WriteFile(file, []byte(value), 0o600); err != nil {
 			t.Fatal(err)
+		}
+		if err := testprivatefile.OwnerOnly(file); err != nil {
+			t.Fatalf("make %s owner-only: %v", file, err)
 		}
 	}
 	writePrivate(roleFile, "role-id-1234567890\n")
@@ -103,6 +108,11 @@ func TestLoginAppRoleRejectsInvalidConfigurationAndLongLease(t *testing.T) {
 		file := filepath.Join(directory, name)
 		if err := os.WriteFile(file, []byte(value), mode); err != nil {
 			t.Fatal(err)
+		}
+		if mode == 0o600 {
+			if err := testprivatefile.OwnerOnly(file); err != nil {
+				t.Fatalf("make %s owner-only: %v", file, err)
+			}
 		}
 		return file
 	}

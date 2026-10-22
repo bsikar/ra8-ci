@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // The backup signing key is the root of the off-VM backup gate, so the only
@@ -18,6 +20,9 @@ import (
 func keyPaths(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
+	if err := testprivatefile.OwnerOnly(dir); err != nil {
+		t.Fatalf("make %s owner-only: %v", dir, err)
+	}
 	return filepath.Join(dir, "private.key"), filepath.Join(dir, "public.key")
 }
 

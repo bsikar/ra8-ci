@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // Both of these readers load the App key when they are built and mint a token
@@ -33,6 +35,9 @@ func badKeyFiles(t *testing.T) []string {
 		"-----BEGIN RSA PRIVATE KEY-----\nnot a key\n-----END RSA PRIVATE KEY-----\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(unreadable); err != nil {
+		t.Fatalf("make %s owner-only: %v", unreadable, err)
+	}
 	return []string{unreadable, filepath.Join(t.TempDir(), "absent.pem")}
 }
 
@@ -48,6 +53,9 @@ func soundKeyFile(t *testing.T) string {
 		Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key),
 	}), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(keyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", keyPath, err)
 	}
 	return keyPath
 }

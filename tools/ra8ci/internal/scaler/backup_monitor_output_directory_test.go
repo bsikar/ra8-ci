@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // monitorWithOutputDirectory holds the fixture's attestation directory at
@@ -43,6 +45,9 @@ func TestCreateBackupSigningKeyPairStillAcceptsAProtectedParent(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "keys")
 	if err := os.Mkdir(directory, 0o750); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
 	}
 	if err := CreateBackupSigningKeyPair(filepath.Join(directory, "private.key"), filepath.Join(directory, "public.key")); err != nil {
 		t.Fatalf("protected signing key parent was refused: %v", err)

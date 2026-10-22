@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // Everything this client does begins with the cluster listing, so what the
@@ -41,6 +43,9 @@ func clientAllowing(t *testing.T, allowed []int, answer http.HandlerFunc) *Clien
 	token := filepath.Join(dir, "token")
 	if err := os.WriteFile(token, []byte("ra8ci@pve!client=secret-token\n"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(token); err != nil {
+		t.Fatalf("make %s owner-only: %v", token, err)
 	}
 	client, err := New(Config{Endpoint: server.URL, CAFile: ca, TokenFile: token,
 		Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab",

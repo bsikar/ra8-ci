@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // Resolved metadata is what binds a queued scale-set job to one workflow
@@ -42,6 +44,9 @@ func forge(t *testing.T, jobs http.HandlerFunc, run *workflowRunResponse) (*Meta
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 	if err := os.WriteFile(keyPath, keyPEM, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(keyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", keyPath, err)
 	}
 
 	asked := map[string]int{}
@@ -247,6 +252,9 @@ func TestAnAnswerTheResolverCannotReadIsRefused(t *testing.T) {
 		Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key),
 	}), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(keyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", keyPath, err)
 	}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "access_tokens") {

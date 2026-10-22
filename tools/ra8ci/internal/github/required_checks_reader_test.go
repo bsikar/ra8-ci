@@ -20,6 +20,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 type protectionServer struct {
@@ -42,6 +44,9 @@ func newRequiredCheckReader(t *testing.T) (*RequiredCheckReader, *protectionServ
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 	if err := os.WriteFile(keyPath, keyPEM, 0600); err != nil {
 		t.Fatalf("write key: %v", err)
+	}
+	if err := testprivatefile.OwnerOnly(keyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", keyPath, err)
 	}
 	state := &protectionServer{status: http.StatusOK, body: `{"required_status_checks":{"checks":[]}}`}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -291,6 +296,9 @@ func TestRequiredCheckReaderRefusesInvalidConfiguration(t *testing.T) {
 	}
 	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}), 0600); err != nil {
 		t.Fatalf("write key: %v", err)
+	}
+	if err := testprivatefile.OwnerOnly(keyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", keyPath, err)
 	}
 	valid := RequiredCheckReaderConfig{AppClientID: "Iv1.test", InstallationID: 7, PrivateKeyFile: keyPath,
 		Owner: "bsikar", Repository: "ra8-firmware"}

@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // authorityPEM issues a self-signed certificate from template and returns it
@@ -60,6 +62,9 @@ func clientWithCA(t *testing.T, bundle []byte) error {
 	token := filepath.Join(dir, "token")
 	if err := os.WriteFile(token, []byte("ra8ci@pve!client=secret-token\n"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(token); err != nil {
+		t.Fatalf("make %s owner-only: %v", token, err)
 	}
 	_, err := New(Config{
 		Endpoint: "https://pve.lab.example:8006", CAFile: ca, TokenFile: token,

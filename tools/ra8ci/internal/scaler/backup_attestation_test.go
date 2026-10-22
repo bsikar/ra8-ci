@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func backupGateFixture(t *testing.T) (*SignedBackupGate, BackupAttestation, ed25519.PrivateKey) {
@@ -40,6 +42,9 @@ func writeSignedBackupFixture(t *testing.T, path string, attestation BackupAttes
 	if err := os.WriteFile(path, raw, 0o640); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(path); err != nil {
+		t.Fatalf("make %s owner-only: %v", path, err)
+	}
 }
 
 func TestSignedBackupGateAcceptsFreshTrustedEvidence(t *testing.T) {
@@ -68,6 +73,9 @@ func TestSignedBackupGateRejectsTamperingAndWrongApproval(t *testing.T) {
 	raw, _ = json.Marshal(envelope)
 	if err := os.WriteFile(gate.path, raw, 0o640); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(gate.path); err != nil {
+		t.Fatalf("make %s owner-only: %v", gate.path, err)
 	}
 	if err := gate.Check(context.Background(), gate.approvalID); err == nil {
 		t.Fatal("modified signed evidence was accepted")
