@@ -23,6 +23,7 @@ import (
 // needs to know the value is the problem. Conflating the two would send them
 // round the loop.
 func TestHILBudgetReportsADatabaseItWasGivenAndCannotOpen(t *testing.T) {
+	plantFirmwareTree(t)
 	for name, dsn := range map[string]string{
 		"not a connection string at all": "this is not a dsn",
 		"a scheme nothing serves":        "carrier-pigeon://ra8ci/timings",
@@ -59,6 +60,7 @@ func TestHILBudgetReportsADatabaseItWasGivenAndCannotOpen(t *testing.T) {
 // the unopenable ones above, and an operator who exported an empty string is
 // told to set it rather than told it could not be opened.
 func TestHILBudgetTreatsAWhitespaceDatabaseAsNoneAtAll(t *testing.T) {
+	plantFirmwareTree(t)
 	for name, dsn := range map[string]string{
 		"a single space": " ",
 		"a tab":          "\t",

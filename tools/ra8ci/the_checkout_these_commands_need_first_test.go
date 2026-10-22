@@ -10,26 +10,26 @@ import (
 	"testing"
 )
 
-// Five commands read the checkout, and each one calls findCheckout before it
-// reaches anything expensive: a database, a source snapshot, a gate that
-// walks the tree. The ORDER is the property. A command that opened its
-// database first and only then discovered it was not standing in a
-// repository would spend a connection, and in the HIL case a fifteen second
-// timeout, to arrive at a refusal it could have made immediately.
+// Each command below looks up what it stands on before it reaches anything
+// expensive: a database, a source snapshot, a gate that walks the tree. The
+// ORDER is the property. A command that opened its database first and only
+// then discovered it had nothing to stand on would spend a connection, and in
+// the HIL case a fifteen second timeout, to arrive at a refusal it could have
+// made immediately.
 //
-// runLocalTask and hilVerifyCaptureCommand already carry this assertion
-// (how_a_cancelled_local_run_ends_test.go and
-// the_capture_a_verification_can_still_reach_test.go). These are the other
-// three.
+// run submit and the checkout gates look for the ra8ci checkout (findCheckout).
+// The HIL commands look for the ra8-firmware checkout named by
+// RA8CI_FIRMWARE_ROOT (findFirmwareRoot), because their manifests live there.
+// runLocalTask and hilVerifyCaptureCommand carry this assertion in
+// how_a_cancelled_local_run_ends_test.go and
+// the_capture_a_verification_can_still_reach_test.go.
 
 // hil budget names a database in its environment and still never looks at
 // it. The DSN below is deliberately one that would fail loudly if it were
-// ever dialled, so the refusal naming the checkout is evidence the command
-// stopped in front of it.
-func TestHILBudgetRefusesOutsideACheckoutBeforeItReadsItsDatabase(t *testing.T) {
-	directory := t.TempDir()
-	noCheckoutAbove(t, directory)
-	t.Chdir(directory)
+// ever dialled, so the refusal naming the absent firmware root is evidence
+// the command stopped in front of it.
+func TestHILBudgetRefusesWithoutAFirmwareRootBeforeItReadsItsDatabase(t *testing.T) {
+	t.Setenv(firmwareRootEnv, "")
 	t.Setenv("RA8CI_DATABASE_URL", "postgres://nobody@127.0.0.1:1/nothing")
 
 	err := hilBudgetCommand(context.Background(), []string{
@@ -40,10 +40,10 @@ func TestHILBudgetRefusesOutsideACheckoutBeforeItReadsItsDatabase(t *testing.T) 
 		"--flash-restore-bound", "30s",
 	})
 	if err == nil {
-		t.Fatal("hil budget ran outside a checkout")
+		t.Fatal("hil budget ran without a firmware root")
 	}
-	if !strings.Contains(err.Error(), "no repository checkout found") {
-		t.Fatalf("error = %q; want the absent checkout named, not a database failure", err)
+	if err.Error() != "ra8ci hil requires RA8CI_FIRMWARE_ROOT naming an ra8-firmware checkout" {
+		t.Fatalf("error = %q; want the absent firmware root named, not a database failure", err)
 	}
 }
 

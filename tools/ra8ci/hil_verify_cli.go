@@ -52,7 +52,7 @@ func hilVerifyCaptureCommand(ctx context.Context, args []string) error {
 	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) || opened.Size() > maxHILCaptureBytes {
 		return errors.New("HIL capture changed or became unsafe while opening")
 	}
-	root, err := findCheckout()
+	root, err := findFirmwareRoot()
 	if err != nil {
 		return err
 	}
