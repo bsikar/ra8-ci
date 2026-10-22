@@ -49,6 +49,12 @@ type TerraformConfig struct {
 	OperationTimeout     time.Duration
 	Backend              HTTPBackendConfig
 	AppRole              AppRoleConfig
+	// ProxmoxCAFile is the Proxmox cluster CA bundle the Go client already
+	// pins. On a Linux controller without the macOS wrapper, every tofu
+	// command except init gets it as SSL_CERT_FILE, because the Proxmox
+	// provider has no CA option and otherwise trusts only system roots.
+	// Empty leaves the child's trust store alone.
+	ProxmoxCAFile string
 }
 
 // TerraformRuntime verifies the pinned executable before allowing a session.
@@ -98,6 +104,11 @@ func OpenTerraformRuntime(ctx context.Context, config TerraformConfig) (*Terrafo
 		return nil, errors.New("Terraform operation timeout is outside bounded policy")
 	}
 	config.OperationTimeout = timeout
+	if config.ProxmoxCAFile != "" {
+		if err := checkProxmoxCAFile(config.ProxmoxCAFile, time.Now()); err != nil {
+			return nil, fmt.Errorf("invalid Proxmox CA for the OpenTofu provider: %w", err)
+		}
+	}
 	binaryDigest, err := fileSHA256(config.BinaryPath, maxTerraformBinaryBytes)
 	if err != nil || binaryDigest != config.BinarySHA256 {
 		return nil, errors.New("Terraform executable digest differs from pinned configuration")
@@ -295,7 +306,8 @@ func (session *TerraformSession) run(ctx context.Context, stdout io.Writer, args
 	defer cancel()
 	command := exec.CommandContext(commandCtx, terraformCommandPath(session.runtime.config), args...)
 	command.Dir = session.runtime.config.EnvironmentDirectory
-	command.Env = session.environment
+	command.Env = append(append([]string(nil), session.environment...),
+		providerTrustEnvironment(session.runtime.config, goruntime.GOOS, args)...)
 	command.Stdout = stdout
 	if command.Stdout == nil {
 		command.Stdout = io.Discard
