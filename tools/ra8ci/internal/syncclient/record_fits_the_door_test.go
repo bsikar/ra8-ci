@@ -10,13 +10,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/executor"
 	"github.com/bsikar/ra8ci/internal/spool"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func bodyOf(size int) []byte { return []byte(strings.Repeat("x", size)) }
@@ -120,8 +120,8 @@ func TestTheRuleCountsBytesNotRunes(t *testing.T) {
 func oversizedOutbox(t *testing.T) *spool.Spool {
 	t.Helper()
 	directory := t.TempDir()
-	if err := os.Chmod(directory, 0700); err != nil {
-		t.Fatal(err)
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
 	}
 	outbox, err := spool.Open(directory)
 	if err != nil {
@@ -189,8 +189,8 @@ func TestTheOversizedRecordIsLeftInTheOutbox(t *testing.T) {
 
 func TestAnOrdinaryRecordIsNowhereNearTheDoor(t *testing.T) {
 	directory := t.TempDir()
-	if err := os.Chmod(directory, 0700); err != nil {
-		t.Fatal(err)
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
 	}
 	outbox, err := spool.Open(directory)
 	if err != nil {

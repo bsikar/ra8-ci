@@ -17,6 +17,7 @@ import (
 
 	"github.com/bsikar/ra8ci/internal/executor"
 	"github.com/bsikar/ra8ci/internal/spool"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func versioned(version int) spool.Entry {
@@ -203,8 +204,8 @@ func TestTheRefusalIsTheSameOnEveryPass(t *testing.T) {
 func openOutbox(t *testing.T) (*spool.Spool, string) {
 	t.Helper()
 	directory := t.TempDir()
-	if err := os.Chmod(directory, 0700); err != nil {
-		t.Fatal(err)
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
 	}
 	outbox, err := spool.Open(directory)
 	if err != nil {
@@ -245,5 +246,8 @@ func writeRecord(t *testing.T, path string, value any) {
 	}
 	if err := os.WriteFile(path, append(raw, '\n'), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(path); err != nil {
+		t.Fatalf("make %s owner-only: %v", path, err)
 	}
 }

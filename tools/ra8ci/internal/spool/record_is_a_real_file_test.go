@@ -9,6 +9,8 @@ import (
 
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // linkOver replaces one name under the spool with a symlink to target,
@@ -84,6 +86,9 @@ func TestTheRefusalIsAboutTheLinkNotItsContents(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(s.directory, entry.ID+".finished.json"), raw, 0600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(filepath.Join(s.directory, entry.ID+".finished.json")); err != nil {
+		t.Fatalf("make %s owner-only: %v", filepath.Join(s.directory, entry.ID+".finished.json"), err)
 	}
 	pending, err := s.Pending()
 	if err != nil || len(pending) != 1 || pending[0].ID != entry.ID {

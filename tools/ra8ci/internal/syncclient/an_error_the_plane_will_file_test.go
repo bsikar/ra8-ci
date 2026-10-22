@@ -8,13 +8,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/executor"
 	"github.com/bsikar/ra8ci/internal/spool"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func failedWith(message string) spool.Entry {
@@ -109,8 +109,8 @@ func TestSyncPendingRefusesAMessageTheFreezeWillinglyWrote(t *testing.T) {
 	// deliberately does not bound the length, so this record is frozen
 	// through the ordinary path and must be stopped at the sweep.
 	directory := t.TempDir()
-	if err := os.Chmod(directory, 0700); err != nil {
-		t.Fatal(err)
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
 	}
 	outbox, err := spool.Open(directory)
 	if err != nil {

@@ -5,16 +5,17 @@ package spool
 
 import (
 	"errors"
-	"os"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func beganWith(t *testing.T, tier, scope string) error {
 	t.Helper()
 	directory := t.TempDir()
-	if err := os.Chmod(directory, 0700); err != nil {
-		t.Fatal(err)
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
 	}
 	outbox, err := Open(directory)
 	if err != nil {

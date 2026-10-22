@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -17,12 +16,13 @@ import (
 	"github.com/bsikar/ra8ci/internal/executor"
 	"github.com/bsikar/ra8ci/internal/spool"
 	"github.com/bsikar/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func TestSyncPendingNeedsMatchingDurableReceipt(t *testing.T) {
 	directory := t.TempDir()
-	if err := os.Chmod(directory, 0700); err != nil {
-		t.Fatal(err)
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
 	}
 	outbox, err := spool.Open(directory)
 	if err != nil {
@@ -89,8 +89,8 @@ func TestSyncPendingNeedsMatchingDurableReceipt(t *testing.T) {
 
 func TestSyncPendingLeavesLegacyOutboxUnverified(t *testing.T) {
 	directory := t.TempDir()
-	if err := os.Chmod(directory, 0700); err != nil {
-		t.Fatal(err)
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
 	}
 	outbox, err := spool.Open(directory)
 	if err != nil {

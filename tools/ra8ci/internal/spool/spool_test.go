@@ -8,10 +8,18 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/executor"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func TestLifecycleKeepsUnsyncedRecordUntilReceipt(t *testing.T) {
-	spool, err := Open(filepath.Join(t.TempDir(), "outbox"))
+	directory := filepath.Join(t.TempDir(), "outbox")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
+	}
+	spool, err := Open(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +67,14 @@ func TestLifecycleKeepsUnsyncedRecordUntilReceipt(t *testing.T) {
 }
 
 func TestBeginWithMetadataFreezesSourceAndTaskBeforeExecution(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "outbox"))
+	directory := filepath.Join(t.TempDir(), "outbox")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
+	}
+	s, err := Open(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +165,14 @@ func TestDefaultDirectoryModes(t *testing.T) {
 }
 
 func TestSpoolRejectsInvalidTransitionsAndCorruptRecords(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "outbox"))
+	directory := filepath.Join(t.TempDir(), "outbox")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
+	}
+	s, err := Open(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
