@@ -89,7 +89,6 @@ extend-exclude = [
   "tests/build", # generated test build output
   "tests/build-cov", # generated coverage build output
   "tests/build-fuzz", # generated fuzz build output
-  "scripts/dev/proxmox_lab_manage.py", # lab management script
 ]
 
 [tool.ruff.lint]
