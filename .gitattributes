@@ -1,0 +1,4 @@
+# Keep LF in every checkout, including Windows, so digests, scripts and
+# fixtures read the same bytes on every platform.
+* text=auto eol=lf
+*.pdf binary
