@@ -161,6 +161,7 @@ SUFFIX_LANG = {
     ".yml": "yaml",
     ".yaml": "yaml",
     ".mk": "make",
+    ".go": "go",
     ".just": "just",
     ".ld": "ld",
     ".zig": "zig",
@@ -185,7 +186,7 @@ SHEBANG_LANG = {
     "python3": "python",
 }
 
-LANGUAGES = ("c", "python", "shell", "cmake", "yaml", "just", "ld", "zig")
+LANGUAGES = ("c", "python", "shell", "cmake", "yaml", "just", "ld", "zig", "go")
 
 
 def is_build_output_path(path: object) -> bool:
