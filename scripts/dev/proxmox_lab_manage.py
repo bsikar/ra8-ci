@@ -358,7 +358,7 @@ def cmd_start(args: argparse.Namespace) -> int:
     keep_str = "true" if getattr(args, "keep", False) else "false"
     launch_cmd = (
         f"sudo -n chmod +x {shlex.quote(runner_remote)} && "
-        f"(sudo -n nohup /bin/bash {shlex.quote(runner_remote)} {profile} {run_id} "
+        f"(sudo -n nohup /bin/bash -p {shlex.quote(runner_remote)} {profile} {run_id} "
         f"{shlex.quote(paths['archive'])} {keep_str} {vmid} {shlex.quote(guest_ip)} "
         f"</dev/null >/dev/null 2>&1 &)"
     )
