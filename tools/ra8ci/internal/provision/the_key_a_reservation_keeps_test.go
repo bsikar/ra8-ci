@@ -65,6 +65,9 @@ func planted(t *testing.T, root, reservationID string, mode os.FileMode, content
 		if err := testprivatefile.OwnerOnly(file); err != nil {
 			t.Fatalf("make %s owner-only: %v", file, err)
 		}
+		if err := os.Chmod(file, mode); err != nil {
+			t.Fatalf("restore key mode %v: %v", mode, err)
+		}
 	}
 	return file
 }
