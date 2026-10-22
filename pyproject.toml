@@ -91,7 +91,6 @@ extend-exclude = [
   "tests/build-fuzz", # generated fuzz build output
   "infra", # lab and runner infrastructure code
   "scripts/dev/proxmox_lab_manage.py", # lab management script
-  "scripts/hil/lib", # hardware bench probe drivers
 ]
 
 [tool.ruff.lint]
