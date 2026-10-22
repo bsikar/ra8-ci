@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-from ansible.errors import AnsibleError
 from ansible.plugins.action import ActionBase
 from ansible.utils.vars import merge_hash
 
@@ -144,8 +143,7 @@ class ActionModule(ActionBase):
                     metrics = self._collect_linux_metrics()
                 if metrics:
                     results["system_metrics"] = metrics
-            except (AnsibleError, AttributeError, OSError, TypeError, ValueError):
-                # Metrics are best-effort; polling must continue if sampling fails.
-                pass
+            except Exception as exc:  # noqa: BLE001 -- best-effort metrics; any failure must not break polling
+                self._display.vvv(f"async_status: guest metrics unavailable: {exc}")
 
         return results
