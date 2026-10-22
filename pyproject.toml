@@ -89,7 +89,6 @@ extend-exclude = [
   "tests/build", # generated test build output
   "tests/build-cov", # generated coverage build output
   "tests/build-fuzz", # generated fuzz build output
-  "infra", # lab and runner infrastructure code
   "scripts/dev/proxmox_lab_manage.py", # lab management script
 ]
 
@@ -223,6 +222,13 @@ ignore = [
 # about the driver, and so the rule keeps firing everywhere else in the tree.
 # If python-kasa ever grows a public seam for this, delete the line.
 "scripts/hil/tapo_control.py" = ["SLF001"]
+# Ansible's plugin API exposes a task result, its host and the connection's
+# shell only through private attributes (result._result, result._host,
+# self._connection._shell); there is no public accessor. Recorded once here
+# rather than as inline noqa lines so the coupling reads as one fact about
+# the plugin API and the rule keeps firing everywhere else.
+"infra/ansible/plugins/callback/lab_ci_reporter.py" = ["SLF001"]
+"infra/ansible/plugins/action/async_status.py" = ["SLF001"]
 # These are intentionally stdlib unittest suites because the gate is runnable
 # without pytest. PT009 asks for bare asserts and PT027 asks for pytest.raises;
 # both would make the syntax disagree with the portable stdlib runner. Normal
