@@ -7,7 +7,7 @@
 # WHY THIS EXISTS
 # ---------------
 # Every other real capability in this tree is one Just recipe: `just ci`,
-# `just hil`, `just workspace::new`, `just quality::local::gate ci-status-contract`. Infrastructure was the exception
+# `just hil`, `just workspace::new`. Infrastructure was the exception
 # -- bare `ansible-playbook -i inventory/hosts.ini playbooks/<something>.yml`
 # invocations known only to whoever wrote the role. That is the same tribal
 # knowledge the roles themselves were written to abolish, one level up.

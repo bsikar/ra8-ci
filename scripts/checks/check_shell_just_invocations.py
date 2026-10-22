@@ -86,7 +86,6 @@ SENSITIVE_BOUNDARY_LINES = (
         "scripts/ci/gates/hygiene.sh",
         (
             ("/bin/bash -p scripts/dev/setup_python.sh --selftest", 1),
-            ("/bin/bash -p scripts/ci/monitor.sh selftest", 1),
         ),
     ),
     (
@@ -375,11 +374,7 @@ def caller_files(shell_rels: list[str]) -> list[str]:
     )
     callers = set(shell_rels)
     for rel in proc.stdout.decode("utf-8", errors="strict").split("\0"):
-        if (
-            not rel
-            or rel.startswith(EXCLUDED_PREFIXES)
-            or rel in {"tools/ra8ci-script-inventory.json", "tools/ra8ci-work-units.json"}
-        ):
+        if not rel or rel.startswith(EXCLUDED_PREFIXES):
             continue
         path = Path(rel)
         if (
@@ -439,15 +434,13 @@ def scan_root_justfile(text: str) -> list[str]:
 
 
 def scan_workspace_justfile(text: str) -> list[str]:
-    """Require fixed Bash for workspace lifecycle and monitor boundaries."""
+    """Require fixed Bash for workspace lifecycle boundaries."""
     required = (
         "/bin/bash -p scripts/dev/agent_workspace.sh create",
         "/bin/bash -p scripts/dev/agent_workspace.sh release",
         "/bin/bash -p scripts/dev/agent_workspace.sh list",
         "/bin/bash -p scripts/dev/agent_workspace.sh doctor",
         "/bin/bash -p scripts/dev/agent_workspace.sh reap",
-        "/bin/bash -p scripts/ci/monitor.sh status",
-        "/bin/bash -p scripts/ci/monitor.sh quota",
     )
     findings = [
         f"workspace recipe lost exact privileged entry: {line}"
@@ -775,7 +768,7 @@ def _root_just_selftest_failures() -> tuple[list[str], int]:
 
 
 def _workspace_just_selftest_failures() -> tuple[list[str], int]:
-    """Exercise exact workspace lifecycle and monitor entry points."""
+    """Exercise exact workspace lifecycle entry points."""
     safe = (
         "#!/bin/bash -p\n#!/bin/bash -p\n#!/bin/bash -p\n"
         "/bin/bash -p scripts/dev/agent_workspace.sh create\n"
@@ -783,16 +776,9 @@ def _workspace_just_selftest_failures() -> tuple[list[str], int]:
         "/bin/bash -p scripts/dev/agent_workspace.sh list\n"
         "/bin/bash -p scripts/dev/agent_workspace.sh doctor\n"
         "/bin/bash -p scripts/dev/agent_workspace.sh reap\n"
-        "/bin/bash -p scripts/ci/monitor.sh status\n"
-        "/bin/bash -p scripts/ci/monitor.sh quota\n"
     )
     cases = (
         (safe, 0, "privileged workspace recipes stay quiet"),
-        (
-            safe.replace("/bin/bash -p scripts/ci/monitor.sh", "bash scripts/ci/monitor.sh", 1),
-            1,
-            "PATH Bash monitor entry fires",
-        ),
         (
             safe.replace(
                 "/bin/bash -p scripts/dev/agent_workspace.sh",

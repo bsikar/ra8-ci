@@ -136,7 +136,7 @@ gate_fuzz_sweep() (
 # Scheduled rather than per-push: it is a statement about the FLEET, not about
 # the commit, and it costs one API call per run scanned. In CI that spends the
 # workflow's own GITHUB_TOKEN budget, which is per-repository and separate from
-# the shared user quota `just quality::local::gate ci-status-contract` exists to protect.
+# the shared user quota.
 gate_runner_clock() (
   set -e
   # The native task uses the workflow-scoped GH_TOKEN / GITHUB_TOKEN and the

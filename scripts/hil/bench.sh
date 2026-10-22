@@ -30,8 +30,7 @@
 #                           claim that killing the ssh CLIENT drops the lock
 #   help
 #
-# Exit codes are the contract and there are exactly three, matching
-# scripts/ci/monitor.sh:
+# Exit codes are the contract and there are exactly three:
 #   0  free / acquired / OK
 #   1  held / denied
 #   3  UNKNOWN -- no verdict could be established (host unreachable, state
@@ -62,7 +61,7 @@
 # unbounded release there would be exactly the stale lock this design exists to
 # rule out.
 #
-# Like monitor.sh this runs `set -uo pipefail` and deliberately NOT `set -e`:
+# This runs `set -uo pipefail` and deliberately NOT `set -e`:
 # with 1 meaning "denied", an unrelated abort exiting 1 would silently become a
 # verdict.
 if [[ "$-" == *p* ]]; then
@@ -240,8 +239,8 @@ if [[ "$-" == *p* ]]; then
     esac
   }
 
-  # Evidence channel, never a verdict: it changes no exit code, exactly like
-  # monitor.sh's stalled-queue `warning:` line.
+  # Evidence channel, never a verdict: it is advisory output only and changes
+  # no exit code.
   bench_print_health() {
     local probe="$1" evidence
     evidence="$(bench_field "$probe" activity_evidence)"
