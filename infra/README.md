@@ -272,15 +272,6 @@ the workflow. Nothing had to be added to the image. All three now target
 stopped, disabled and removed along with their drop-in directories and the
 runner installs under the node's home directory.
 
-One in-repo default depended on that pool and moved with it.
-`scripts/ci/monitor.sh runner-status` -- the zero-quota fallback that reads job
-outcomes straight off a runner's `_diag` logs -- pointed at the legacy runner
-tree on the k3s node. It needs a LONG-LIVED runner, which an ephemeral ARC pod
-can never be, so it now reads a container runner's `_diag` (on a dataset
-outside the container). That is a fix rather than a relocation: by the end the
-legacy pool only ever ran those three workflows, so it could not show a
-firmware result at all.
-
 ## Vendor artifacts that cannot be fetched unattended
 
 Every downloadable a role installs is pinned by version *and* sha256, and the

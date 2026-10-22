@@ -20,8 +20,6 @@ Every component is assigned exactly one maturity label:
 
 The repository is the executable source of truth. This PDF supplies boundaries and contracts; these machine-readable files supply exhaustive item-level input:
 
-- `tools/ra8ci-script-inventory.json`: every in-scope helper, its references, and verdict.
-- `tools/ra8ci-work-units.json`: planner input and dependency information.
 - `tools/ra8ci/catalog/tasks.json`: exact task declarations embedded in the current binary.
 - `tools/ra8ci/migrations/*.sql`: exact database DDL and constraints.
 - `tools/ra8ci/internal/protocol/protocol.go`: current agent wire structs and validation.
@@ -68,7 +66,7 @@ The target architecture remains approved. The rows below separate code that exis
   [GitHub scale-set control], [INCOMPLETE / FAIL-CLOSED], [Compose the production GitHub session/controller in `serve()`; add fixed reviewed config, singleton-controller fencing, durable reconciliation loops, concrete metadata resolution, guest bootstrap, runner observation, cancellation, and graceful shutdown. Until then the server must advertise zero managed capacity.],
   [Disposable VM dispatch], [INCOMPLETE], [Resolve Terraform protection/identity/state contracts and implement Linux and Windows Ansible readiness. Deliver one-use JIT data through a protected channel only after reservation-bound guest proof. Test lost acknowledgments, restart, cancellation, busy drain, runner deregistration, and identity-checked cleanup on disposable VMs.],
   [Board and HIL], [INCOMPLETE / PRODUCTION-DISABLED], [Implement and enroll the persistent board agent with key rotation, real device adapters, and independently verified neutral/restore proof. Integrate checkpoints, human > CI > AI ordering, yield/requeue, expiry, and recovery. Shadow then cut over from `bench.sh` without two live authorities; run emulator first and only one matching hardware case under lease.],
-  [Scripts and recipes], [EARLY], [Rebuild `tools/ra8ci-script-inventory.json` and `tools/ra8ci-work-units.json` from the current tree. Delete only evidenced dead files in planner-owned units. Port each used helper's behavior to a native task/package or explicitly retain it as provisioning/out-of-scope; repoint callers in the same change. 532 script files and 28 Justfiles remain as raw counts, not a promise to port every file.],
+  [Scripts and recipes], [EARLY], [Inventory the current tree before deleting anything. Delete only evidenced dead files in planner-owned units. Port each used helper's behavior to a native task/package or explicitly retain it as provisioning/out-of-scope; repoint callers in the same change. 532 script files and 28 Justfiles remain as raw counts, not a promise to port every file.],
   [Just, hooks, and workflows], [EARLY], [Repoint the remaining recipes and hook entries to semantic ra8ci task names. Keep GitHub's official Actions runner for workflow and `uses:` semantics; switch `runs-on` demand to ra8ci-managed scale sets only after end-to-end capacity acceptance. Remove old dispatch entry points only after parity.],
   [Control VM and operations], [NOT DEPLOYED], [Obtain approved least-privilege Proxmox and GitHub credentials, node/pool/template/storage/bridge/network inputs, and encrypted off-VM backup target. Plan the VM in the 9000+ range, review before apply, configure TLS/firewall/monitoring, and complete a restore drill before starting dispatch.],
   [Security and deployment acceptance], [INCOMPLETE], [Test workflow admission, RCE boundaries, secret/JIT non-disclosure, Windows service ACLs, Linux process isolation, network denies, agent identity/fencing, database outage behavior, disk/backup/certificate alarms, recovery and rollback. Record operator approval; tests alone do not authorize live infrastructure changes.],
@@ -115,7 +113,7 @@ This is the start-here section for the next engineer or AI taking over integrati
   [Hardware rule], [The board is single-holder. For any later HIL change, run the matching emulator case first, then at most one matching hardware case under a lease. Do not run a full hardware sweep.],
 )
 
-The detailed machine contracts remain in the repository: `tools/ra8ci/catalog/tasks.json`, `tools/ra8ci/migrations/`, `tools/ra8ci/internal/protocol/protocol.go`, `tools/ra8ci-script-inventory.json`, and `tools/ra8ci-work-units.json`. The inventory is stale relative to the current tree and must be regenerated before using it as an exhaustive deletion or migration plan.
+The detailed machine contracts remain in the repository: `tools/ra8ci/catalog/tasks.json`, `tools/ra8ci/migrations/`, and `tools/ra8ci/internal/protocol/protocol.go`.
 
 === What dev added and what it proves
 

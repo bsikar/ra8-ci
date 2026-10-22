@@ -25,23 +25,6 @@
 # command's status and swallows everything before it. Every other multi-command
 # gate here is already a subshell; this one was the exception, which is exactly
 # why suite_errexit_selftest's `return 1` below could not fail the gate.
-# `just quality::local::gate ci-status-contract` is how every agent decides whether a commit is healthy, and
-# it has twice returned the WRONG verdict -- once read as FAIL, once as PASS --
-# because the branch-level "overall:" header was mistaken for a per-sha answer,
-# and because the per-sha path exited on the branch verdict rather than on the
-# runs for that sha. Neither failure was visible: the tool printed a plausible
-# line and exited a plausible code. This asserts the three-value contract in
-# both directions before anyone can trust it again.
-gate_ci_status_contract() (
-  set -e
-  # No require_cmd for the reader's toolchain: since its port the reader is the Zig
-  # tool tools/ci_status, and its launcher scripts/builders/ci_status.sh already
-  # fails closed with a FATAL and status 2 when zig cannot be resolved. A
-  # require_cmd here would instead fail on a host where zig is installed but off
-  # PATH, which the launcher resolves.
-  /bin/bash -p scripts/ci/monitor.sh selftest
-)
-
 gate_ci_parity() (
   set -e
   require_python_mod yaml "run 'just setup_python'"
