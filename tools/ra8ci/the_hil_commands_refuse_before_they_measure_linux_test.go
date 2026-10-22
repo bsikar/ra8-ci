@@ -185,6 +185,7 @@ func TestHILVerifyCaptureRefusesEveryInvocationBeforeItOpensAnything(t *testing.
 }
 
 func TestHILVerifyCaptureRefusesACaptureThatIsNotAPlainFileUnderTheBound(t *testing.T) {
+	plantFirmwareTree(t)
 	home := t.TempDir()
 	directory := filepath.Join(home, "capture.d")
 	if err := os.Mkdir(directory, 0o700); err != nil {
