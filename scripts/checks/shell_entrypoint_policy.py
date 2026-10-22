@@ -291,6 +291,13 @@ _BASE_SHELL_POLICIES: dict[str, ShellPolicy] = {
         executable=True,
         source_requires_privileged_parent=False,
     ),
+    "scripts/dev/lib/proxmox_lab_network.sh": ShellPolicy(
+        ShellSecurity.PRIVILEGED,
+        ShellUsage.SOURCED_ONLY,
+        ShellDialect.BASH,
+        executable=False,
+        source_requires_privileged_parent=True,
+    ),
     "scripts/dev/provision_dev_box_toolchain.sh": ShellPolicy(
         ShellSecurity.PRIVILEGED,
         ShellUsage.ENTRY,
