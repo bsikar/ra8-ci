@@ -78,12 +78,13 @@ from __future__ import annotations
 
 import argparse
 import csv
+import ctypes
 import importlib.util
 import io
 import json
-import os
 import sys
 import time
+from pathlib import Path
 
 REPORT = 0
 USAGE = 2
@@ -98,6 +99,9 @@ SCHEMA = "ra8-hil-sleep-probe/1"
 # drop a single-sample glitch without swallowing a genuine transition; the rig
 # samples far faster than a core takes to enter or leave WFI.
 DEFAULT_SETTLE_SAMPLES = 2
+
+# At least two timestamped samples are needed to derive a sample rate from a CSV span.
+_MIN_RATE_SAMPLES = 2
 
 # libdwf reports failure as 0 and success as non-zero (its own convention).
 DWF_FAILURE = 0
@@ -142,6 +146,19 @@ def _first_stable(levels: list[int], want: bool, start: int, active_low: bool, s
     return -1
 
 
+def _validate_probe_inputs(
+    levels: list[int], sample_hz: float, settle_samples: int
+) -> tuple[int, dict | None, str] | None:
+    """Return an early-exit verdict when the capture parameters or sample list cannot be scored."""
+    if sample_hz <= 0:
+        return USAGE, None, "sample rate must be positive"
+    if settle_samples < 1:
+        return USAGE, None, "settle-samples must be at least 1"
+    if not levels:
+        return INCONCLUSIVE, None, "empty capture: no samples to read"
+    return None
+
+
 def classify_probe(
     levels: list[int],
     sample_hz: float,
@@ -166,15 +183,16 @@ def classify_probe(
         status ``REPORT``; every other status deliberately returns None so no
         caller can write a claim this capture does not support.
     """
-    if sample_hz <= 0:
-        return USAGE, None, "sample rate must be positive"
-    if settle_samples < 1:
-        return USAGE, None, "settle-samples must be at least 1"
-    if not levels:
-        return INCONCLUSIVE, None, "empty capture: no samples to read"
+    early = _validate_probe_inputs(levels, sample_hz, settle_samples)
+    if early is not None:
+        return early
 
     began_asserted = _asserted(levels[0], active_low)
-    assert_at = 0 if began_asserted else _first_stable(levels, True, 0, active_low, settle_samples)
+    assert_at = (
+        0
+        if began_asserted
+        else _first_stable(levels, want=True, start=0, active_low=active_low, settle=settle_samples)
+    )
     if assert_at < 0:
         return (
             INCONCLUSIVE,
@@ -183,7 +201,9 @@ def classify_probe(
             "sleep, and a report claiming no wake would be scored as a failure",
         )
 
-    release_at = _first_stable(levels, False, assert_at + 1, active_low, settle_samples)
+    release_at = _first_stable(
+        levels, want=False, start=assert_at + 1, active_low=active_low, settle=settle_samples
+    )
     if release_at < 0:
         if not strict_assert:
             return (
@@ -282,7 +302,7 @@ def parse_waveforms_csv(text: str, channel: int) -> tuple[list[int], float | Non
         return [], None, "header only, no samples"
 
     sample_hz = None
-    if len(times) >= 2:
+    if len(times) >= _MIN_RATE_SAMPLES:
         span = times[-1] - times[0]
         if span > 0:
             sample_hz = (len(times) - 1) / span
@@ -319,6 +339,66 @@ def _level(cell: str) -> int | None:
 # ---------------------------------------------------------------------------
 # Live capture. Never executed in CI or in any sandbox: it needs an AD2.
 # ---------------------------------------------------------------------------
+def _open_ad2() -> tuple[ctypes.CDLL | None, ctypes.c_int, str]:
+    """Load libdwf.so and open the first Analog Discovery 2 device."""
+    try:
+        dwf = ctypes.CDLL("libdwf.so")
+    except OSError as exc:
+        return (
+            None,
+            ctypes.c_int(),
+            f"cannot load libdwf.so ({exc}); re-run the ad2_tools Ansible role",
+        )
+
+    handle = ctypes.c_int()
+    if dwf.FDwfDeviceOpen(ctypes.c_int(-1), ctypes.byref(handle)) == DWF_FAILURE:
+        return None, handle, f"no AD2 opened: {_dwf_error(dwf)}"
+    if handle.value == DWF_BAD_HANDLE:
+        return None, handle, "no AD2 opened: device handle is null"
+    return dwf, handle, ""
+
+
+def _configure_ad2_digital_in(
+    dwf: ctypes.CDLL, handle: ctypes.c_int, sample_hz: float, samples: int
+) -> str:
+    """Configure the AD2 digital-in clock divider, format, buffer size, and acquisition."""
+    base_hz = ctypes.c_double()
+    if dwf.FDwfDigitalInInternalClockInfo(handle, ctypes.byref(base_hz)) == DWF_FAILURE:
+        return f"cannot read the digital-in clock: {_dwf_error(dwf)}"
+    divider = max(int(base_hz.value / sample_hz), 1)
+    ok = (
+        dwf.FDwfDigitalInDividerSet(handle, ctypes.c_int(divider)) != DWF_FAILURE
+        and dwf.FDwfDigitalInSampleFormatSet(handle, ctypes.c_int(16)) != DWF_FAILURE
+        and dwf.FDwfDigitalInBufferSizeSet(handle, ctypes.c_int(samples)) != DWF_FAILURE
+        and dwf.FDwfDigitalInConfigure(handle, ctypes.c_int(0), ctypes.c_int(1)) != DWF_FAILURE
+    )
+    if not ok:
+        return f"cannot configure the digital-in instrument: {_dwf_error(dwf)}"
+    return ""
+
+
+def _poll_and_read_ad2(
+    dwf: ctypes.CDLL, handle: ctypes.c_int, channel: int, seconds: float, samples: int
+) -> tuple[list[int], str]:
+    """Poll until the AD2 single-shot acquisition finishes and unpack the target channel."""
+    deadline = time.monotonic() + seconds + 1.0
+    state = ctypes.c_byte()
+    while time.monotonic() < deadline:
+        if dwf.FDwfDigitalInStatus(handle, ctypes.c_int(1), ctypes.byref(state)) == DWF_FAILURE:
+            return [], f"acquisition failed: {_dwf_error(dwf)}"
+        if state.value == DWF_STATE_DONE:
+            break
+        time.sleep(AD2_STATUS_POLL_S)
+    else:
+        return [], "acquisition never reached the done state within the window"
+
+    raw = (ctypes.c_uint16 * samples)()
+    if dwf.FDwfDigitalInStatusData(handle, raw, ctypes.c_int(samples * 2)) == DWF_FAILURE:
+        return [], f"cannot read back the captured buffer: {_dwf_error(dwf)}"
+    mask = 1 << channel
+    return [1 if word & mask else 0 for word in raw], ""
+
+
 def capture_ad2(channel: int, sample_hz: float, seconds: float) -> tuple[list[int], str]:
     """Sample one DIO line with the Analog Discovery 2 through ``libdwf``.
 
@@ -332,8 +412,6 @@ def capture_ad2(channel: int, sample_hz: float, seconds: float) -> tuple[list[in
         taken, and names which of load / open / configure / acquire failed so
         the failure states its own fix.
     """
-    import ctypes  # local: the offline path must not need the SDK present.
-
     samples = int(sample_hz * seconds)
     if samples < 1:
         return [], "capture window is shorter than one sample"
@@ -343,55 +421,21 @@ def capture_ad2(channel: int, sample_hz: float, seconds: float) -> tuple[list[in
             f"({AD2_MAX_BUFFER_SAMPLES}); lower --sample-hz or --seconds"
         )
 
-    try:
-        dwf = ctypes.CDLL("libdwf.so")
-    except OSError as exc:
-        return [], f"cannot load libdwf.so ({exc}); re-run the ad2_tools Ansible role"
-
-    handle = ctypes.c_int()
-    if dwf.FDwfDeviceOpen(ctypes.c_int(-1), ctypes.byref(handle)) == DWF_FAILURE:
-        return [], f"no AD2 opened: {_dwf_error(dwf)}"
-    if handle.value == DWF_BAD_HANDLE:
-        return [], "no AD2 opened: device handle is null"
+    dwf, handle, err = _open_ad2()
+    if dwf is None:
+        return [], err
 
     try:
-        base_hz = ctypes.c_double()
-        if dwf.FDwfDigitalInInternalClockInfo(handle, ctypes.byref(base_hz)) == DWF_FAILURE:
-            return [], f"cannot read the digital-in clock: {_dwf_error(dwf)}"
-        divider = max(int(base_hz.value / sample_hz), 1)
-        ok = (
-            dwf.FDwfDigitalInDividerSet(handle, ctypes.c_int(divider)) != DWF_FAILURE
-            and dwf.FDwfDigitalInSampleFormatSet(handle, ctypes.c_int(16)) != DWF_FAILURE
-            and dwf.FDwfDigitalInBufferSizeSet(handle, ctypes.c_int(samples)) != DWF_FAILURE
-            and dwf.FDwfDigitalInConfigure(handle, ctypes.c_int(0), ctypes.c_int(1)) != DWF_FAILURE
-        )
-        if not ok:
-            return [], f"cannot configure the digital-in instrument: {_dwf_error(dwf)}"
-
-        deadline = time.monotonic() + seconds + 1.0
-        state = ctypes.c_byte()
-        while time.monotonic() < deadline:
-            if dwf.FDwfDigitalInStatus(handle, ctypes.c_int(1), ctypes.byref(state)) == DWF_FAILURE:
-                return [], f"acquisition failed: {_dwf_error(dwf)}"
-            if state.value == DWF_STATE_DONE:
-                break
-            time.sleep(AD2_STATUS_POLL_S)
-        else:
-            return [], "acquisition never reached the done state within the window"
-
-        raw = (ctypes.c_uint16 * samples)()
-        if dwf.FDwfDigitalInStatusData(handle, raw, ctypes.c_int(samples * 2)) == DWF_FAILURE:
-            return [], f"cannot read back the captured buffer: {_dwf_error(dwf)}"
-        mask = 1 << channel
-        return [1 if word & mask else 0 for word in raw], ""
+        err = _configure_ad2_digital_in(dwf, handle, sample_hz, samples)
+        if err:
+            return [], err
+        return _poll_and_read_ad2(dwf, handle, channel, seconds, samples)
     finally:
         dwf.FDwfDeviceClose(handle)
 
 
 def _dwf_error(dwf: object) -> str:
     """Read the most recent libdwf error message."""
-    import ctypes
-
     buf = ctypes.create_string_buffer(DWF_ERROR_BUFFER_BYTES)
     dwf.FDwfGetLastErrorMsg(buf)  # type: ignore[attr-defined]
     return buf.value.decode(errors="replace").strip() or "(no message)"
@@ -407,7 +451,7 @@ def _levels(pattern: str) -> list[int]:
 
 def _load_consumer() -> object | None:
     """Import the sleep_verdict module this producer feeds, if it is present."""
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sleep_verdict.py")
+    path = Path(__file__).resolve().parent / "sleep_verdict.py"
     spec = importlib.util.spec_from_file_location("sleep_verdict", path)
     if spec is None or spec.loader is None:
         return None
@@ -525,17 +569,15 @@ def _selftest_classify(failures: list[str]) -> None:
 
 def _selftest_csv(failures: list[str]) -> None:
     """Parse a WaveForms-shaped export, both a good one and three bad ones."""
-    good = "\n".join(
-        [
-            "# Digilent WaveForms Logic Analyzer",
-            "Time (s),DIO 0,DIO 1",
-            "0.000,0,1",
-            "0.001,0,1",
-            "0.002,1,1",
-            "0.003,1,0",
-            "0.004,0,0",
-            "0.005,0,0",
-        ]
+    good = (
+        "# Digilent WaveForms Logic Analyzer\n"
+        "Time (s),DIO 0,DIO 1\n"
+        "0.000,0,1\n"
+        "0.001,0,1\n"
+        "0.002,1,1\n"
+        "0.003,1,0\n"
+        "0.004,0,0\n"
+        "0.005,0,0"
     )
     levels, rate, err = parse_waveforms_csv(good, 0)
     if err or levels != [0, 0, 1, 1, 0, 0]:
@@ -614,12 +656,42 @@ def _emit(report: dict, out: str) -> int:
     """Write the record to ``out`` or stdout, and return the REPORT status."""
     text = json.dumps(report, indent=2, sort_keys=False) + "\n"
     if out:
-        with open(out, "w", encoding="utf-8") as handle:
+        with Path(out).open("w", encoding="utf-8") as handle:
             handle.write(text)
         print(f"[ad2_sleep_probe] wrote {out}: {report['reason']}")
     else:
         sys.stdout.write(text)
     return REPORT
+
+
+def _load_capture(args: argparse.Namespace) -> tuple[list[int], float] | None:
+    """Load or sample the requested capture, printing a usage error on failure."""
+    sample_hz: float = args.sample_hz
+    if args.csv:
+        try:
+            with Path(args.csv).open(encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+        except OSError as exc:
+            print(f"error: cannot read capture {args.csv}: {exc}", file=sys.stderr)
+            return None
+        levels, derived, err = parse_waveforms_csv(text, args.channel)
+        if err:
+            print(f"error: {args.csv}: {err}", file=sys.stderr)
+            return None
+        if sample_hz <= 0:
+            if derived is None:
+                print("error: export carries no time column; pass --sample-hz", file=sys.stderr)
+                return None
+            sample_hz = derived
+    else:
+        if sample_hz <= 0:
+            print("error: --capture-ad2 needs --sample-hz", file=sys.stderr)
+            return None
+        levels, err = capture_ad2(args.channel, sample_hz, args.seconds)
+        if err:
+            print(f"error: {err}", file=sys.stderr)
+            return None
+    return levels, sample_hz
 
 
 def main(argv: list[str]) -> int:
@@ -653,31 +725,10 @@ def main(argv: list[str]) -> int:
         print("error: pass exactly one of --csv or --capture-ad2", file=sys.stderr)
         return USAGE
 
-    sample_hz = args.sample_hz
-    if args.csv:
-        try:
-            with open(args.csv, "r", encoding="utf-8", errors="replace") as handle:
-                text = handle.read()
-        except OSError as exc:
-            print(f"error: cannot read capture {args.csv}: {exc}", file=sys.stderr)
-            return USAGE
-        levels, derived, err = parse_waveforms_csv(text, args.channel)
-        if err:
-            print(f"error: {args.csv}: {err}", file=sys.stderr)
-            return USAGE
-        if sample_hz <= 0:
-            if derived is None:
-                print("error: export carries no time column; pass --sample-hz", file=sys.stderr)
-                return USAGE
-            sample_hz = derived
-    else:
-        if sample_hz <= 0:
-            print("error: --capture-ad2 needs --sample-hz", file=sys.stderr)
-            return USAGE
-        levels, err = capture_ad2(args.channel, sample_hz, args.seconds)
-        if err:
-            print(f"error: {err}", file=sys.stderr)
-            return USAGE
+    loaded = _load_capture(args)
+    if loaded is None:
+        return USAGE
+    levels, sample_hz = loaded
 
     status, report, reason = classify_probe(
         levels,

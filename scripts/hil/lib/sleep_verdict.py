@@ -69,6 +69,7 @@ import argparse
 import json
 import re
 import sys
+from pathlib import Path
 
 PASS = 0
 FAIL = 1
@@ -93,6 +94,34 @@ TRAILING_SLACK = 16
 def _decode(raw: bytes) -> str:
     """Render a capture as text without losing byte offsets to a decode error."""
     return raw.decode("utf-8", errors="replace")
+
+
+def _classify_probe_report(probe: dict) -> tuple[int, str]:
+    """Score a rig probe record when the UART capture carries no wake banner."""
+    if not isinstance(probe, dict):
+        return USAGE, "probe report is not a JSON object"
+    if "wake_observed" not in probe:
+        return USAGE, "probe report has no 'wake_observed' field"
+    if probe.get("wake_observed") is True:
+        asleep = probe.get("asleep_observed")
+        detail = "" if asleep is None else f", asleep_observed={asleep}"
+        return PASS, f"rig probe observed the wake{detail}"
+    return FAIL, "rig probe was attached and observed no wake"
+
+
+def _classify_unprobed_tail(after: str, enter: str, wake: str) -> tuple[int, str]:
+    """Decide between quiet sleep and continued UART chatter when no wake or probe settled it."""
+    residue = after.strip()
+    if residue and len(residue) > TRAILING_SLACK:
+        return INCONCLUSIVE, (
+            f"kept emitting {len(residue)} bytes after {enter!r} and never "
+            f"{'woke' if wake else 'reported a wake'}: it did not sleep"
+        )
+
+    return SLEEPING_UNPROBED, (
+        f"announced sleep entry ({enter!r}) and went quiet; a UART cannot tell "
+        "that from hung-inside-WFI -- needs a rig probe (--probe-report)"
+    )
 
 
 def classify(
@@ -127,31 +156,13 @@ def classify(
         return PASS, f"announced sleep entry, then woke: saw {wake!r} after {enter!r}"
 
     if probe is not None:
-        if not isinstance(probe, dict):
-            return USAGE, "probe report is not a JSON object"
-        if "wake_observed" not in probe:
-            return USAGE, "probe report has no 'wake_observed' field"
-        if probe.get("wake_observed") is True:
-            asleep = probe.get("asleep_observed")
-            detail = "" if asleep is None else f", asleep_observed={asleep}"
-            return PASS, f"rig probe observed the wake{detail}"
-        return FAIL, "rig probe was attached and observed no wake"
+        return _classify_probe_report(probe)
 
-    residue = after.strip()
-    if residue and len(residue) > TRAILING_SLACK:
-        return INCONCLUSIVE, (
-            f"kept emitting {len(residue)} bytes after {enter!r} and never "
-            f"{'woke' if wake else 'reported a wake'}: it did not sleep"
-        )
-
-    return SLEEPING_UNPROBED, (
-        f"announced sleep entry ({enter!r}) and went quiet; a UART cannot tell "
-        "that from hung-inside-WFI -- needs a rig probe (--probe-report)"
-    )
+    return _classify_unprobed_tail(after, enter, wake)
 
 
 def _load_probe(path: str) -> dict | None:
-    with open(path, "rb") as handle:
+    with Path(path).open("rb") as handle:
         return json.loads(handle.read().decode("utf-8"))
 
 
@@ -244,9 +255,9 @@ def _selftest() -> int:
 
     failures = 0
     for name, capture, kwargs, want in cases:
-        kwargs = dict(kwargs)
-        marker = kwargs.pop("enter", enter)
-        got, reason = classify(capture, marker, **kwargs)
+        call_kwargs = dict(kwargs)
+        marker = call_kwargs.pop("enter", enter)
+        got, reason = classify(capture, marker, **call_kwargs)
         if got != want:
             failures += 1
             print(
@@ -273,6 +284,7 @@ def _selftest() -> int:
 
 
 def main(argv: list[str]) -> int:
+    """Parse arguments, read the UART capture, and print the sleep verdict."""
     ap = argparse.ArgumentParser(add_help=True, description=__doc__.splitlines()[0])
     ap.add_argument("--capture", help="path to the raw UART capture")
     ap.add_argument("--enter", default="", help="banner emitted just before the sleep instruction")
@@ -292,7 +304,7 @@ def main(argv: list[str]) -> int:
         return USAGE
 
     try:
-        with open(args.capture, "rb") as handle:
+        with Path(args.capture).open("rb") as handle:
             capture = handle.read()
     except OSError as exc:
         print(f"error: cannot read capture {args.capture}: {exc}", file=sys.stderr)
