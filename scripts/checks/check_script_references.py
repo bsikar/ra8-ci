@@ -218,8 +218,6 @@ def _git_ls_files(root: Path) -> list[str]:
 HISTORICAL_DATA_FILES = frozenset(
     {
         ".github/suppression-review-ledger.tsv",
-        "tools/ra8ci-script-inventory.json",
-        "tools/ra8ci-work-units.json",
     }
 )
 

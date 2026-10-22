@@ -442,7 +442,7 @@ def _selftest_cases() -> list[tuple[str, str, bool]]:
         ),
         (
             "the subcommand selftest spelling counts as running one",
-            "gate_x() (\n  set -e\n  bash scripts/ci/monitor.sh selftest\n)\n",
+            "gate_x() (\n  set -e\n  bash scripts/hil/bench.sh selftest\n)\n",
             False,
         ),
         (
@@ -547,7 +547,7 @@ def _taxonomy_cases() -> list[tuple[str, bool]]:
         ("scripts/builders/ is NOT a detector", not is_detector("scripts/builders/docs.sh")),
         ("scripts/report/ is NOT a detector", not is_detector("scripts/report/app_sizes.py")),
         ("the flag selftest spelling is detected", has_selftest("scripts/checks/check_asm.py")),
-        ("the subcommand selftest spelling is detected", has_selftest("scripts/ci/monitor.sh")),
+        ("the subcommand selftest spelling is detected", has_selftest("scripts/hil/bench.sh")),
     ]
 
 

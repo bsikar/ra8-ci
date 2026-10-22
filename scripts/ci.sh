@@ -48,8 +48,7 @@
 #   /bin/bash -p scripts/ci.sh --list-gates    # machine-readable registry dump
 #   /bin/bash -p scripts/ci.sh                 # containerised (macOS path)
 #
-# The suite's exit status is a THREE-value contract, the same one
-# scripts/ci/monitor.sh uses:
+# The suite's exit status is a THREE-value contract:
 #
 #   0  PASS      every selected gate passed
 #   1  FAIL      a gate failed, or nothing was selected to run
@@ -156,7 +155,6 @@ if [[ "$-" == *p* ]]; then
   # ===========================================================================
   RA8_GATE_REGISTRY=(
     "ci-parity|fast|gate registry, runner and gate-body self-tests"
-    "ci-status-contract|fast|ci-status exit codes: PASS/FAIL/UNKNOWN never conflated"
     "toolchain-parity|fast|pinned host tools match .devcontainer/Dockerfile versions"
     "ascii|fast|ASCII-only source files"
     "copyright|fast|SPDX + copyright headers"
@@ -277,9 +275,9 @@ if [[ "$-" == *p* ]]; then
 
   # The abort machinery: a run that was KILLED, or whose snapshot vanished
   # under it, reports UNKNOWN and stops -- it never invents gate failures against
-  # a tree that is no longer there. Exit 3, the same "no verdict" code
-  # scripts/ci/monitor.sh uses. Read that file's header before changing any of
-  # it; the trap shape in particular is load-bearing.
+  # a tree that is no longer there. Exit 3 means no verdict could be
+  # established (0 pass, 1 fail, 3 unknown). Read that file's header before
+  # changing any of it; the trap shape in particular is load-bearing.
   # shellcheck source=scripts/ci/lib/abort.sh
   . "${SCRIPT_DIR}/ci/lib/abort.sh"
 

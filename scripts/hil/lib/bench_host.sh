@@ -46,10 +46,9 @@
 #   1  held / denied
 #   3  UNKNOWN: no verdict could be established. NEVER collapse this into 0.
 #
-# No `set -e`, deliberately, for the reason scripts/ci/monitor.sh gives: with 1
-# meaning "denied", an unrelated abort exiting 1 would silently become a
-# verdict. Every command below either handles its own failure or feeds an
-# explicit exit-code decision.
+# No `set -e`, deliberately: with 1 meaning "denied", an unrelated abort
+# exiting 1 would silently become a verdict. Every command below either handles
+# its own failure or feeds an explicit exit-code decision.
 set -uo pipefail
 
 # Removing our own file while bash still holds the fd is safe on Linux (and the

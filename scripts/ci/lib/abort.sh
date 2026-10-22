@@ -43,9 +43,9 @@
 # ===========================================================================
 # THE CONTRACT: "I WAS KILLED" IS UNKNOWN, NOT FAIL
 # ===========================================================================
-# This tree already has an exit-code contract for a verdict that could not be
-# established -- scripts/ci/monitor.sh, whose `3` means UNKNOWN and is neither
-# a pass nor a fail. An aborted suite is exactly that answer, so it reports
+# This tree's exit-code contract for a verdict that could not be established
+# is `3` (0 pass, 1 fail, 3 UNKNOWN -- neither a pass nor a fail). An aborted
+# suite is exactly that answer, so it reports
 # exactly that code. A killed run is not a failing run, and printing FAIL for
 # one is the same class of lie as printing PASS for a check that never ran.
 #
@@ -71,7 +71,7 @@
 if [ -z "${_RA8_ABORT_SH:-}" ]; then
   _RA8_ABORT_SH=1
 
-  # The exit-code contract, deliberately identical to scripts/ci/monitor.sh's.
+  # The three-value exit-code contract (0 pass, 1 fail, 3 unknown).
   # One meaning of 3 across the tooling: no verdict could be established.
   RA8_CI_EXIT_ABORTED=3
 

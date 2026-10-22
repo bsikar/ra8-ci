@@ -46,15 +46,3 @@ reap force="0":
     extra=()
     [ "{{ force }}" = "1" ] && extra=(--force)
     /bin/bash -p scripts/dev/agent_workspace.sh reap "${extra[@]}"
-
-# Query CI verdict from the shared monitor (costs zero GitHub API quota)
-status sha="":
-    #!/bin/bash -p
-    set -euo pipefail
-    extra=()
-    [ -n "{{ sha }}" ] && extra=(--sha "{{ sha }}")
-    /bin/bash -p scripts/ci/monitor.sh status "${extra[@]}"
-
-# Query GitHub Actions API quota usage
-quota:
-    /bin/bash -p scripts/ci/monitor.sh quota
