@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/bsikar/ra8ci/internal/privatefile"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // `ra8ci backup` is two quite different jobs behind one word: keygen mints the
@@ -23,6 +24,9 @@ import (
 
 func TestBackupKeygenMintsAPairAtThePathsTheEnvironmentNames(t *testing.T) {
 	home := t.TempDir()
+	if err := testprivatefile.OwnerOnly(home); err != nil {
+		t.Fatalf("make %s owner-only: %v", home, err)
+	}
 	private := filepath.Join(home, "backup.key")
 	public := filepath.Join(home, "backup.pub")
 	t.Setenv("RA8CI_BACKUP_SIGNING_KEY", private)
@@ -50,6 +54,9 @@ func TestBackupKeygenMintsAPairAtThePathsTheEnvironmentNames(t *testing.T) {
 
 func TestBackupKeygenRefusesToReplaceAPairThatIsAlreadyThere(t *testing.T) {
 	home := t.TempDir()
+	if err := testprivatefile.OwnerOnly(home); err != nil {
+		t.Fatalf("make %s owner-only: %v", home, err)
+	}
 	private := filepath.Join(home, "backup.key")
 	public := filepath.Join(home, "backup.pub")
 	t.Setenv("RA8CI_BACKUP_SIGNING_KEY", private)

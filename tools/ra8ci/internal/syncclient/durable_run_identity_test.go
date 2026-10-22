@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"github.com/bsikar/ra8ci/internal/executor"
 	"github.com/bsikar/ra8ci/internal/spool"
 	"github.com/bsikar/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func TestASecondReceiptForOneDurableRunIsRefused(t *testing.T) {
@@ -68,8 +68,8 @@ func TestAnAbsentClaimSetRefusesNothing(t *testing.T) {
 // before MarkSynced, so nothing durable records the collision.
 func TestOneDurableRunForTwoRecordsStopsTheSweepBeforeTheSecondMarker(t *testing.T) {
 	directory := t.TempDir()
-	if err := os.Chmod(directory, 0700); err != nil {
-		t.Fatal(err)
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
 	}
 	outbox, err := spool.Open(directory)
 	if err != nil {

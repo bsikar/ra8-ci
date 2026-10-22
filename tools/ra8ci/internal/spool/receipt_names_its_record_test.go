@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/bsikar/ra8ci/internal/executor"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // writeReceipt puts raw bytes under the receipt name for a record, which is
@@ -24,6 +25,9 @@ func writeReceipt(t *testing.T, s *Spool, id, body string) {
 	}
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(path); err != nil {
+		t.Fatalf("make %s owner-only: %v", path, err)
 	}
 }
 

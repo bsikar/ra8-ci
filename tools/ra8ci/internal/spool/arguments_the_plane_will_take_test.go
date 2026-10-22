@@ -5,9 +5,12 @@ package spool
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // repeated builds an argument list of the given length, each element distinct
@@ -81,7 +84,14 @@ func TestTheCeilingIsTheOneThePlaneFiles(t *testing.T) {
 }
 
 func TestBeginRefusesArgumentsThePlaneWillNotFile(t *testing.T) {
-	spool, err := Open(filepath.Join(t.TempDir(), "outbox"))
+	directory := filepath.Join(t.TempDir(), "outbox")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
+	}
+	spool, err := Open(directory)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -102,7 +112,14 @@ func TestBeginRefusesArgumentsThePlaneWillNotFile(t *testing.T) {
 }
 
 func TestBeginStillFreezesAnOrdinaryArgumentList(t *testing.T) {
-	spool, err := Open(filepath.Join(t.TempDir(), "outbox"))
+	directory := filepath.Join(t.TempDir(), "outbox")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
+	}
+	spool, err := Open(directory)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

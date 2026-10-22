@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // A CLI on a laptop never opens PostgreSQL: it asks the plane over mutual TLS
@@ -107,6 +108,9 @@ func mintReportMaterial(t *testing.T) reportMaterial {
 		if err := os.WriteFile(keyPath,
 			pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: encoded}), 0o600); err != nil {
 			t.Fatal(err)
+		}
+		if err := testprivatefile.OwnerOnly(keyPath); err != nil {
+			t.Fatalf("make %s owner-only: %v", keyPath, err)
 		}
 		pair, err := tls.LoadX509KeyPair(certPath, keyPath)
 		if err != nil {

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/bsikar/ra8ci/internal/executor"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // spooledRun begins an unverified attempt and finishes it honestly, leaving a
@@ -41,6 +42,9 @@ func editTerminalRecord(t *testing.T, s *Spool, entry Entry, change func(*Entry)
 	}
 	if err := os.WriteFile(path, raw, 0600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(path); err != nil {
+		t.Fatalf("make %s owner-only: %v", path, err)
 	}
 }
 
