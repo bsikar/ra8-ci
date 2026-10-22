@@ -103,7 +103,7 @@ func hilBudgetCommand(ctx context.Context, args []string) error {
 			return errors.New("safety-maximum must be greater than zero and no longer than 1h")
 		}
 	}
-	root, err := findCheckout()
+	root, err := findFirmwareRoot()
 	if err != nil {
 		return err
 	}

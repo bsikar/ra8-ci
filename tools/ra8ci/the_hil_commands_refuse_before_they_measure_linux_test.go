@@ -120,6 +120,7 @@ func withBudgetFlag(t *testing.T, flag, value string) []string {
 }
 
 func TestHILBudgetReadsItsManifestBeforeItAsksForADatabase(t *testing.T) {
+	plantFirmwareTree(t)
 	t.Setenv("RA8CI_DATABASE_URL", "")
 	// A manifest that is not there stops the command at the manifest, never at
 	// the database: an operator who mistyped a path is told about the path.
@@ -139,6 +140,7 @@ func TestHILBudgetReadsItsManifestBeforeItAsksForADatabase(t *testing.T) {
 }
 
 func TestHILBudgetWithADatabaseNamedStillRefusesAnAbsentContext(t *testing.T) {
+	plantFirmwareTree(t)
 	t.Setenv("RA8CI_DATABASE_URL", "postgres://ra8ci@127.0.0.1:1/ra8ci")
 	//lint:ignore SA1012 the refusal of a nil context is the behaviour under test
 	err := hilBudgetCommand(nil, soundBudgetArguments()) //nolint:staticcheck

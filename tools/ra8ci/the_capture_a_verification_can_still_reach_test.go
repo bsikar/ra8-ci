@@ -61,27 +61,21 @@ func TestHILVerifyCaptureRefusesACaptureItCannotOpen(t *testing.T) {
 	}
 }
 
-// The manifest is resolved against the checkout, so a command run outside one
-// has nothing to resolve it against. The order is what this pins: the capture
-// is opened and re-stated first, and only then is the checkout looked for, so
-// an operator who is simply standing in the wrong directory is told that
-// rather than told something about their capture file.
-func TestHILVerifyCaptureRefusesWhenItIsRunOutsideACheckout(t *testing.T) {
+// The capture is opened and re-stated first, and only then is the firmware
+// root looked for, so an operator who has not named a firmware checkout is
+// told that, rather than told something about their capture file.
+func TestHILVerifyCaptureRefusesWithoutAFirmwareRoot(t *testing.T) {
 	capture := plantedCapture(t)
-	elsewhere := t.TempDir()
-	if _, err := os.Stat(filepath.Join(elsewhere, ".git")); err == nil {
-		t.Skip("temporary directory unexpectedly sits inside a checkout")
-	}
-	t.Chdir(elsewhere)
+	t.Setenv(firmwareRootEnv, "")
 
 	err := hilVerifyCaptureCommand(context.Background(), []string{
 		"--manifest", "examples/does-not-matter/hil.conf", "--capture", capture,
 	})
 	if err == nil {
-		t.Fatal("a capture verification outside a checkout was accepted")
+		t.Fatal("a capture verification without a firmware root was accepted")
 	}
-	if err.Error() != "no repository checkout found" {
-		t.Fatalf("refusal = %q, want the missing checkout", err)
+	if err.Error() != "ra8ci hil requires RA8CI_FIRMWARE_ROOT naming an ra8-firmware checkout" {
+		t.Fatalf("refusal = %q, want the missing firmware root error", err)
 	}
 }
 
