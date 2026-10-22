@@ -60,20 +60,38 @@ func TestASelfTestOverATreeWithNoScopeNamesTheFloor(t *testing.T) {
 	}
 }
 
-// Past the floor, the self-test still checks that the scope reaches the two
-// roots the gate exists to cover. A scope of the right size drawn from the
-// wrong part of the tree is the failure this catches, and it reports which
-// root was missing rather than only that something was.
-func TestASelfTestWhoseScopeMissesTheRootsNamesThem(t *testing.T) {
+// Past the floor, the self-test checks that the scope reaches the just/
+// root the gate exists to cover, and says so when it does not.
+func TestASelfTestWhoseScopeMissesTheJustRootNamesIt(t *testing.T) {
 	code, stdout, stderr := scan(t, scopeOfPlenty(t, nil), "--selftest")
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2: %s %s", code, stdout, stderr)
 	}
-	if !strings.Contains(stderr, "just=false") || !strings.Contains(stderr, "infra=false") {
+	if !strings.Contains(stderr, "just=false") {
 		t.Fatalf("the refusal does not say which roots were missing: %q", stderr)
 	}
+	if strings.Contains(stderr, "infra") {
+		t.Fatalf("the refusal still names the infra root, which firmware no longer has: %q", stderr)
+	}
 	if strings.Contains(stdout, "selftest passed") {
-		t.Fatalf("a scope missing both roots reported a passing self-test: %s", stdout)
+		t.Fatalf("a scope missing the just root reported a passing self-test: %s", stdout)
+	}
+}
+
+func TestASelfTestNoLongerNeedsAnInfraRoot(t *testing.T) {
+	root := scopeOfPlenty(t, map[string]string{
+		"just/build.py": "x = 1\n",
+	})
+
+	code, stdout, stderr := scan(t, root, "--selftest")
+	if code != 2 {
+		t.Fatalf("exit = %d, want 2: %s %s", code, stdout, stderr)
+	}
+	if strings.Contains(stderr, "derived scope roots") {
+		t.Fatalf("the refusal still required derived scope roots: %q", stderr)
+	}
+	if strings.Contains(stdout, "selftest passed") {
+		t.Fatalf("a scope without scripts reported a passing self-test: %s", stdout)
 	}
 }
 
