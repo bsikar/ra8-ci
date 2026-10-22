@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func TestRefreshBackupAttestationEndToEnd(t *testing.T) {
@@ -19,10 +21,16 @@ func TestRefreshBackupAttestationEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
+	if err := testprivatefile.OwnerOnly(root); err != nil {
+		t.Fatalf("make %s owner-only: %v", root, err)
+	}
 	keyPath := filepath.Join(root, "signing.key")
 	key := []byte(base64.StdEncoding.EncodeToString(private))
 	if err := os.WriteFile(keyPath, key, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(keyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", keyPath, err)
 	}
 	clear(key)
 	approvalID := "018d1234-5678-7abc-8def-123456789abc"
@@ -32,6 +40,9 @@ func TestRefreshBackupAttestationEndToEnd(t *testing.T) {
 	if err := os.WriteFile(drillPath, receipt, 0o640); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(drillPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", drillPath, err)
+	}
 	command := []byte("#!/bin/sh\nprintf '[{\"name\":\"ra8ci\",\"backup\":[{\"type\":\"full\",\"timestamp\":{\"stop\":%s}}]}]' \"$(date +%s)\"\n")
 	commandPath, err := installPgBackRestFixture(t, root, string(command), 0o750)
 	if err != nil {
@@ -40,6 +51,9 @@ func TestRefreshBackupAttestationEndToEnd(t *testing.T) {
 	outputDir := filepath.Join(root, "out")
 	if err := os.Mkdir(outputDir, 0o750); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(outputDir); err != nil {
+		t.Fatalf("make %s owner-only: %v", outputDir, err)
 	}
 	outputPath := filepath.Join(outputDir, "backup.json")
 	config := BackupMonitorConfig{PgBackRestPath: commandPath, PrivateKeyPath: keyPath,
@@ -58,9 +72,15 @@ func TestRefreshBackupAttestationEndToEnd(t *testing.T) {
 
 func TestRefreshBackupAttestationRejectsUntrustedRestoreReceipt(t *testing.T) {
 	root := t.TempDir()
+	if err := testprivatefile.OwnerOnly(root); err != nil {
+		t.Fatalf("make %s owner-only: %v", root, err)
+	}
 	receipt := filepath.Join(root, "restore.json")
 	if err := os.WriteFile(receipt, []byte(`{"approval_id":"other","restore_drill_at":"2026-09-23T00:00:00Z"}`), 0o640); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(receipt); err != nil {
+		t.Fatalf("make %s owner-only: %v", receipt, err)
 	}
 	config := BackupMonitorConfig{PgBackRestPath: filepath.Join(root, "pgbackrest"),
 		PrivateKeyPath: filepath.Join(root, "key"), RestoreDrillPath: receipt,

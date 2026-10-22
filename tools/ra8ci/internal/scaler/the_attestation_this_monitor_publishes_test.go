@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // The attestation is what the gate believes, so where it is published is as
@@ -53,6 +55,9 @@ func TestPublishingAnAttestationReplacesWhatWasThereAtOnce(t *testing.T) {
 	if err := os.Mkdir(directory, 0o750); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
+	}
 	path := filepath.Join(directory, "backup.json")
 	if err := os.WriteFile(path, []byte("an older attestation"), 0o640); err != nil {
 		t.Fatal(err)
@@ -88,6 +93,9 @@ func TestPublishingOverADirectoryFails(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "out")
 	if err := os.Mkdir(directory, 0o750); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
 	}
 	path := filepath.Join(directory, "backup.json")
 	if err := os.Mkdir(path, 0o750); err != nil {

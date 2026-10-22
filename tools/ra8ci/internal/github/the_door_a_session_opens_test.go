@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // Opening a session sends App credentials to GitHub, so everything that can
@@ -27,6 +29,9 @@ func openable(t *testing.T, key []byte) SessionConfig {
 	}
 	if err := os.Chmod(file, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(file); err != nil {
+		t.Fatalf("make %s owner-only: %v", file, err)
 	}
 	return SessionConfig{
 		GitHubConfigURL: "https://github.com/bsikar/ra8-firmware", AppClientID: "Iv1.0123456789abcdef",

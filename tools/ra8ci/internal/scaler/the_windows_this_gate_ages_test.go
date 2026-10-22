@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // The gate ages three timestamps against its own clock, each with its own
@@ -102,6 +104,9 @@ func TestTheGateNamesAbsentEvidenceRatherThanAgingIt(t *testing.T) {
 	attestation.LatestFullBackup = time.Time{}
 	if err := os.WriteFile(gate.path, signRawAttestation(t, attestation, key), 0o640); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(gate.path); err != nil {
+		t.Fatalf("make %s owner-only: %v", gate.path, err)
 	}
 
 	err := gate.Check(context.Background(), gate.approvalID)

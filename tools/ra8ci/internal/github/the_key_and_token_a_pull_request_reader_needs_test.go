@@ -40,6 +40,10 @@ func appKeyAt(t *testing.T, path string, perm os.FileMode) string {
 		if err := testprivatefile.OtherUsersReadable(path); err != nil {
 			t.Fatalf("make shared-key fixture readable: %v", err)
 		}
+	} else {
+		if err := testprivatefile.OwnerOnly(path); err != nil {
+			t.Fatalf("make %s owner-only: %v", path, err)
+		}
 	}
 	return path
 }
@@ -53,9 +57,15 @@ func TestAPullRequestReaderIsNotBuiltOnKeyMaterialItCannotLoad(t *testing.T) {
 	if err := os.WriteFile(notPEM, []byte("this is not a key\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(notPEM); err != nil {
+		t.Fatalf("make %s owner-only: %v", notPEM, err)
+	}
 	empty := filepath.Join(dir, "empty.pem")
 	if err := os.WriteFile(empty, nil, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(empty); err != nil {
+		t.Fatalf("make %s owner-only: %v", empty, err)
 	}
 	shared := appKeyAt(t, filepath.Join(dir, "shared.pem"), 0o644)
 	directory := filepath.Join(dir, "a-directory.pem")

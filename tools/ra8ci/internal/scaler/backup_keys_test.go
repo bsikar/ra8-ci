@@ -9,13 +9,21 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func TestCreateBackupSigningKeyPairIsExclusiveAndParseable(t *testing.T) {
 	dir := t.TempDir()
+	if err := testprivatefile.OwnerOnly(dir); err != nil {
+		t.Fatalf("make %s owner-only: %v", dir, err)
+	}
 	privatePath, publicPath := filepath.Join(dir, "private.key"), filepath.Join(dir, "public.key")
 	if err := CreateBackupSigningKeyPair(privatePath, publicPath); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(publicPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", publicPath, err)
 	}
 	privateRaw, err := os.ReadFile(privatePath)
 	if err != nil {

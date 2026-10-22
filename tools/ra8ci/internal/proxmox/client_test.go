@@ -221,6 +221,9 @@ func testClient(t *testing.T, f *fakePVE) (*Client, *httptest.Server) {
 	if err := os.WriteFile(token, []byte("ra8ci@pve!client=secret-token\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(token); err != nil {
+		t.Fatalf("make %s owner-only: %v", token, err)
+	}
 	client, err := New(Config{
 		Endpoint: server.URL, CAFile: ca, TokenFile: token,
 		Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab",

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/bsikar/ra8ci/internal/privatefile"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // The three pure inputs a Terraform run is handed before anything is planned:
@@ -88,6 +89,9 @@ func TestEachReservationKeepsItsOwnStateIdentity(t *testing.T) {
 
 func TestVariablesAreWrittenPrivatelyUnderTheirOwnOperation(t *testing.T) {
 	workspace := t.TempDir()
+	if err := testprivatefile.OwnerOnly(workspace); err != nil {
+		t.Fatalf("make %s owner-only: %v", workspace, err)
+	}
 	body := []byte(`{"runner":{"vm_id":9001}}`)
 
 	file, err := writeTerraformVariables(workspace, tfOperationID, body)

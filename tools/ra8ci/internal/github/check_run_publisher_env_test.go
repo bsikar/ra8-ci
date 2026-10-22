@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // publisherEnvironment sets a complete, valid check-run publisher
@@ -178,6 +180,9 @@ func TestPublisherConfigIsOneNewCheckRunPublisherAccepts(t *testing.T) {
 	encoded := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 	if err := os.WriteFile(keyFile, encoded, 0o600); err != nil {
 		t.Fatalf("write key: %v", err)
+	}
+	if err := testprivatefile.OwnerOnly(keyFile); err != nil {
+		t.Fatalf("make %s owner-only: %v", keyFile, err)
 	}
 
 	config, enabled, err := LoadCheckRunPublisherConfigFromEnv(ModeShadow)

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // The directory tests beside this file judge where the monitor's inputs live.
@@ -43,6 +45,9 @@ func writeDrillReceipt(t *testing.T, config BackupMonitorConfig, raw string) {
 	if err := os.Chmod(config.RestoreDrillPath, 0o640); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(config.RestoreDrillPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", config.RestoreDrillPath, err)
+	}
 }
 
 func TestASigningKeyThatIsNotThereNamesTheKey(t *testing.T) {
@@ -72,6 +77,9 @@ func TestASigningKeyOverTheSizeBoundNamesTheKey(t *testing.T) {
 	if err := os.WriteFile(config.PrivateKeyPath, []byte(strings.Repeat("A", 257)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(config.PrivateKeyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", config.PrivateKeyPath, err)
+	}
 	monitorRefusal(t, config, "backup signing key must be a bounded private regular file")
 }
 
@@ -79,6 +87,9 @@ func TestASigningKeyAtTheSizeBoundIsStillReadAndThenJudgedOnItsContent(t *testin
 	config, _ := backupMonitorFixture(t, 0o750)
 	if err := os.WriteFile(config.PrivateKeyPath, []byte(strings.Repeat("A", 256)), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(config.PrivateKeyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", config.PrivateKeyPath, err)
 	}
 	// Exactly at the bound the file is read, so the refusal has to come from
 	// the key material rather than the size rule.
@@ -89,6 +100,9 @@ func TestASigningKeyThatIsNotBase64NamesTheKeyMaterial(t *testing.T) {
 	config, _ := backupMonitorFixture(t, 0o750)
 	if err := os.WriteFile(config.PrivateKeyPath, []byte("not base64 at all !!!"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(config.PrivateKeyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", config.PrivateKeyPath, err)
 	}
 	monitorRefusal(t, config, "backup signing key is not a base64 Ed25519 private key")
 }
@@ -104,6 +118,9 @@ func TestAPublicKeyAtThePrivateKeyPathIsRefusedOnItsLength(t *testing.T) {
 	if err := os.WriteFile(config.PrivateKeyPath, []byte(base64.StdEncoding.EncodeToString(public)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(config.PrivateKeyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", config.PrivateKeyPath, err)
+	}
 	monitorRefusal(t, config, "backup signing key is not a base64 Ed25519 private key")
 }
 
@@ -117,6 +134,9 @@ func TestASigningKeyWithATrailingNewlineIsStillAccepted(t *testing.T) {
 	}
 	if err := os.WriteFile(config.PrivateKeyPath, append(raw, '\n'), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(config.PrivateKeyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", config.PrivateKeyPath, err)
 	}
 	if err := RefreshBackupAttestation(context.Background(), config); err != nil {
 		t.Fatalf("a key with a trailing newline was refused: %v", err)

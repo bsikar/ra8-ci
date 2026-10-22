@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // The tests beside this file judge the gate's dates: staleness, skew, and
@@ -42,6 +44,9 @@ func writeRawAttestation(t *testing.T, gate *SignedBackupGate, raw []byte) {
 	}
 	if err := os.Chmod(gate.path, 0o640); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(gate.path); err != nil {
+		t.Fatalf("make %s owner-only: %v", gate.path, err)
 	}
 }
 

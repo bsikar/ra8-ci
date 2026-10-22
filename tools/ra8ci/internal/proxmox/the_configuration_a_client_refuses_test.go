@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // reviewedConfig states a configuration this client accepts, so a test that
@@ -25,6 +27,9 @@ func reviewedConfig(t *testing.T) Config {
 	token := filepath.Join(dir, "token")
 	if err := os.WriteFile(token, []byte("ra8ci@pve!client=secret-token\n"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(token); err != nil {
+		t.Fatalf("make %s owner-only: %v", token, err)
 	}
 	return Config{
 		Endpoint: "https://pve.lab.example:8006", CAFile: ca, TokenFile: token,
@@ -138,6 +143,9 @@ func TestATokenOfTheWrongShapeIsRefused(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "token")
 			if err := os.WriteFile(path, []byte(one.body), 0600); err != nil {
 				t.Fatal(err)
+			}
+			if err := testprivatefile.OwnerOnly(path); err != nil {
+				t.Fatalf("make %s owner-only: %v", path, err)
 			}
 			cfg.TokenFile = path
 			err := refused(t, cfg)

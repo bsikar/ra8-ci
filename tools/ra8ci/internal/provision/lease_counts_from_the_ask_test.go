@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func TestTheLeaseIsCountedFromTheAskNotTheAnswer(t *testing.T) {
@@ -98,6 +100,9 @@ func vaultLoginServer(t *testing.T, delay time.Duration, leaseSeconds int) (*htt
 		file := filepath.Join(directory, name)
 		if err := os.WriteFile(file, []byte(value), 0o600); err != nil {
 			t.Fatal(err)
+		}
+		if err := testprivatefile.OwnerOnly(file); err != nil {
+			t.Fatalf("make %s owner-only: %v", file, err)
 		}
 		return file
 	}
