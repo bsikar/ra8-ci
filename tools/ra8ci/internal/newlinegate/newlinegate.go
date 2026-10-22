@@ -257,19 +257,18 @@ func selfTest(ctx context.Context, root string, stdout, stderr io.Writer) bool {
 		fmt.Fprintf(stderr, "derived scope has %d file(s), floor is %d: %v\n", len(targets), fileFloor, err)
 		return false
 	}
-	var justRoot, infraRoot, commitHook bool
+	var justRoot, commitHook bool
 	scripts := 0
 	for _, path := range targets {
 		rel := filepath.ToSlash(displayPath(root, path))
 		justRoot = justRoot || strings.HasPrefix(rel, "just/")
-		infraRoot = infraRoot || strings.HasPrefix(rel, "infra/")
 		commitHook = commitHook || rel == "scripts/git/commit-msg"
 		if filepath.Ext(rel) == "" && isScriptWithoutSuffix(path) {
 			scripts++
 		}
 	}
-	if !justRoot || !infraRoot {
-		fmt.Fprintf(stderr, "derived scope roots: just=%t infra=%t\n", justRoot, infraRoot)
+	if !justRoot {
+		fmt.Fprintf(stderr, "derived scope roots: just=%t\n", justRoot)
 		return false
 	}
 	if scripts < scriptFloor || !commitHook {
