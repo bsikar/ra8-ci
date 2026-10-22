@@ -11,6 +11,8 @@ import (
 
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 const monitorApprovalID = "018d1234-5678-7abc-8def-123456789abc"
@@ -25,10 +27,16 @@ func backupMonitorFixture(t *testing.T, binaryMode os.FileMode) (BackupMonitorCo
 		t.Fatal(err)
 	}
 	root := t.TempDir()
+	if err := testprivatefile.OwnerOnly(root); err != nil {
+		t.Fatalf("make %s owner-only: %v", root, err)
+	}
 	keyPath := filepath.Join(root, "signing.key")
 	key := []byte(base64.StdEncoding.EncodeToString(private))
 	if err := os.WriteFile(keyPath, key, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(keyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", keyPath, err)
 	}
 	clear(key)
 	drillPath := filepath.Join(root, "restore.json")
@@ -36,6 +44,9 @@ func backupMonitorFixture(t *testing.T, binaryMode os.FileMode) (BackupMonitorCo
 	receipt := []byte(`{"approval_id":"` + monitorApprovalID + `","restore_drill_at":"` + restoreAt.Format(time.RFC3339) + `"}`)
 	if err := os.WriteFile(drillPath, receipt, 0o640); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(drillPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", drillPath, err)
 	}
 	command := []byte("#!/bin/sh\nprintf '[{\"name\":\"ra8ci\",\"backup\":[{\"type\":\"full\",\"timestamp\":{\"stop\":%s}}]}]' \"$(date +%s)\"\n")
 	commandPath, err := installPgBackRestFixture(t, root, string(command), binaryMode)
@@ -45,6 +56,9 @@ func backupMonitorFixture(t *testing.T, binaryMode os.FileMode) (BackupMonitorCo
 	outputDir := filepath.Join(root, "out")
 	if err := os.Mkdir(outputDir, 0o750); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(outputDir); err != nil {
+		t.Fatalf("make %s owner-only: %v", outputDir, err)
 	}
 	config := BackupMonitorConfig{PgBackRestPath: commandPath, PrivateKeyPath: keyPath,
 		RestoreDrillPath: drillPath, AttestationPath: filepath.Join(outputDir, "backup.json"),

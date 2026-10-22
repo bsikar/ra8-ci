@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // The key pair is generated once and never replaced, so every refusal here is
@@ -45,6 +47,9 @@ func TestExistingKeyMaterialIsNeverReplaced(t *testing.T) {
 	for _, existing := range []string{"signing.key", "signing.pub"} {
 		t.Run(existing, func(t *testing.T) {
 			root := t.TempDir()
+			if err := testprivatefile.OwnerOnly(root); err != nil {
+				t.Fatalf("make %s owner-only: %v", root, err)
+			}
 			private := filepath.Join(root, "signing.key")
 			public := filepath.Join(root, "signing.pub")
 			planted := filepath.Join(root, existing)

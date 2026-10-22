@@ -21,6 +21,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // appRoleConfigWithCA writes a working AppRole credential set beside the CA
@@ -33,6 +35,9 @@ func appRoleConfigWithCA(t *testing.T, address string, bundle []byte) AppRoleCon
 		file := filepath.Join(directory, name)
 		if err := os.WriteFile(file, value, 0o600); err != nil {
 			t.Fatal(err)
+		}
+		if err := testprivatefile.OwnerOnly(file); err != nil {
+			t.Fatalf("make %s owner-only: %v", file, err)
 		}
 		return file
 	}

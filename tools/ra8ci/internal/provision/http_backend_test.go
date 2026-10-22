@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func testHTTPBackendConfig(t *testing.T) HTTPBackendConfig {
@@ -69,6 +70,11 @@ func testHTTPBackendConfig(t *testing.T) HTTPBackendConfig {
 		body := pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der})
 		if err := os.WriteFile(file, body, mode); err != nil {
 			t.Fatal(err)
+		}
+		if mode == 0o600 {
+			if err := testprivatefile.OwnerOnly(file); err != nil {
+				t.Fatalf("make %s owner-only: %v", file, err)
+			}
 		}
 	}
 	writePEM(certPath, "CERTIFICATE", clientDER, 0o644)

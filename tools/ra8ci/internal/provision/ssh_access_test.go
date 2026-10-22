@@ -15,6 +15,7 @@ import (
 
 	"github.com/bsikar/ra8ci/internal/privatefile"
 	"github.com/bsikar/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func TestSSHAccessStorePersistsOnePrivateKeyPerReservation(t *testing.T) {
@@ -22,6 +23,9 @@ func TestSSHAccessStorePersistsOnePrivateKeyPerReservation(t *testing.T) {
 	keys, err := NewSSHAccessStore(root)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(root); err != nil {
+		t.Fatalf("make %s owner-only: %v", root, err)
 	}
 	reservationID, err := store.NewID()
 	if err != nil {

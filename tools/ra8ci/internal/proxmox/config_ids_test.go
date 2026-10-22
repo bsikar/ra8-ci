@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func idSet(ids ...int) map[int]struct{} {
@@ -79,6 +81,9 @@ func configFixture(t *testing.T) Config {
 	token := filepath.Join(dir, "token")
 	if err := os.WriteFile(token, []byte("ra8ci@pve!client=secret-token\n"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(token); err != nil {
+		t.Fatalf("make %s owner-only: %v", token, err)
 	}
 	return Config{
 		Endpoint: server.URL, CAFile: ca, TokenFile: token,

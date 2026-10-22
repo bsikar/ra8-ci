@@ -21,6 +21,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 const actionsRunHead = "0123456789abcdef0123456789abcdef01234567"
@@ -48,6 +50,9 @@ func newActionsOutcomeReader(t *testing.T) (*ActionsOutcomeReader, *actionsRunSe
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 	if err := os.WriteFile(keyPath, keyPEM, 0600); err != nil {
 		t.Fatalf("write key: %v", err)
+	}
+	if err := testprivatefile.OwnerOnly(keyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", keyPath, err)
 	}
 	state := &actionsRunServer{
 		runStatus: http.StatusOK,

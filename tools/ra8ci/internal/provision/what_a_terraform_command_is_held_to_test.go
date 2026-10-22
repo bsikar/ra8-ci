@@ -275,6 +275,9 @@ func TestAPlanIsBoundToOneOperationAndItsOwnDigest(t *testing.T) {
 	if err := os.WriteFile(variableFile, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(variableFile); err != nil {
+		t.Fatalf("make %s owner-only: %v", variableFile, err)
+	}
 	planFile, digest, err := session.Plan(context.Background(), operationID, variableFile, false)
 	if err != nil {
 		t.Fatal(err)
@@ -310,6 +313,9 @@ func TestADestroyPlanIsTheSameCommandWithOneFlag(t *testing.T) {
 	if err := os.WriteFile(variableFile, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(variableFile); err != nil {
+		t.Fatalf("make %s owner-only: %v", variableFile, err)
+	}
 	if _, _, err := session.Plan(context.Background(), mustProvisionID(t), variableFile, true); err != nil {
 		t.Fatal(err)
 	}
@@ -330,6 +336,9 @@ func TestAPlanIsRefusedBeforeTerraformRuns(t *testing.T) {
 		if err := os.WriteFile(variableFile, []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		if err := testprivatefile.OwnerOnly(variableFile); err != nil {
+			t.Fatalf("make %s owner-only: %v", variableFile, err)
+		}
 		for _, operationID := range []string{"", "operation-1", strings.ToUpper(mustProvisionID(t))} {
 			_, _, err := session.Plan(context.Background(), operationID, variableFile, false)
 			if err == nil || err.Error() != "invalid Terraform plan request" {
@@ -346,6 +355,9 @@ func TestAPlanIsRefusedBeforeTerraformRuns(t *testing.T) {
 		outside := filepath.Join(t.TempDir(), "runner.tfvars.json")
 		if err := os.WriteFile(outside, []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
+		}
+		if err := testprivatefile.OwnerOnly(outside); err != nil {
+			t.Fatalf("make %s owner-only: %v", outside, err)
 		}
 		_, _, err := session.Plan(context.Background(), mustProvisionID(t), outside, false)
 		if err == nil || !strings.Contains(err.Error(), "inside its reservation workspace") {
@@ -380,6 +392,9 @@ func TestAPlanIsRefusedBeforeTerraformRuns(t *testing.T) {
 		if err := os.WriteFile(variableFile, []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		if err := testprivatefile.OwnerOnly(variableFile); err != nil {
+			t.Fatalf("make %s owner-only: %v", variableFile, err)
+		}
 		operationID := mustProvisionID(t)
 		if _, _, err := session.Plan(context.Background(), operationID, variableFile, false); err != nil {
 			t.Fatal(err)
@@ -402,6 +417,9 @@ func TestAFailedPlanLeavesNoSavedPlanBehind(t *testing.T) {
 	if err := os.WriteFile(variableFile, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(variableFile); err != nil {
+		t.Fatalf("make %s owner-only: %v", variableFile, err)
+	}
 	operationID := mustProvisionID(t)
 	if _, _, err := session.Plan(context.Background(), operationID, variableFile, false); err == nil {
 		t.Fatal("a failed plan was reported as a plan")
@@ -421,6 +439,9 @@ func TestApplyRunsOnlyThePlanItWasApprovedFor(t *testing.T) {
 	variableFile := filepath.Join(session.workspace, "runner.tfvars.json")
 	if err := os.WriteFile(variableFile, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(variableFile); err != nil {
+		t.Fatalf("make %s owner-only: %v", variableFile, err)
 	}
 	planFile, digest, err := session.Plan(context.Background(), mustProvisionID(t), variableFile, false)
 	if err != nil {
@@ -445,6 +466,9 @@ func TestApplyRunsOnlyThePlanItWasApprovedFor(t *testing.T) {
 		outside := filepath.Join(t.TempDir(), "saved.tfplan")
 		if err := os.WriteFile(outside, []byte("PLAN"), 0o600); err != nil {
 			t.Fatal(err)
+		}
+		if err := testprivatefile.OwnerOnly(outside); err != nil {
+			t.Fatalf("make %s owner-only: %v", outside, err)
 		}
 		err := session.Apply(context.Background(), outside, digest)
 		if err == nil || !strings.Contains(err.Error(), "inside its reservation workspace") {

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // The bounds New applies to each duration on its own, restated here so a test
@@ -159,6 +161,9 @@ func TestADefaultedDurationIsJudgedLikeAStatedOne(t *testing.T) {
 	if err := os.WriteFile(token, []byte("ra8ci@pve!client=secret-token\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(token); err != nil {
+		t.Fatalf("make %s owner-only: %v", token, err)
+	}
 	base := Config{
 		Endpoint: server.URL, CAFile: ca, TokenFile: token,
 		Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab",
@@ -203,6 +208,9 @@ func TestNewRefusesAnInvertedBudget(t *testing.T) {
 	token := filepath.Join(dir, "token")
 	if err := os.WriteFile(token, []byte("ra8ci@pve!client=secret-token\n"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(token); err != nil {
+		t.Fatalf("make %s owner-only: %v", token, err)
 	}
 	cfg := Config{
 		Endpoint: server.URL, CAFile: ca, TokenFile: token,

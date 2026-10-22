@@ -31,6 +31,9 @@ func reservationKeyStore(t *testing.T) (*SSHAccessStore, string) {
 	if err != nil {
 		t.Fatalf("open SSH access-key store: %v", err)
 	}
+	if err := testprivatefile.OwnerOnly(root); err != nil {
+		t.Fatalf("make %s owner-only: %v", root, err)
+	}
 	return keys, root
 }
 
@@ -57,6 +60,10 @@ func planted(t *testing.T, root, reservationID string, mode os.FileMode, content
 	if mode&0o077 != 0 {
 		if err := testprivatefile.OtherUsersReadable(file); err != nil {
 			t.Fatalf("make shared-key fixture readable: %v", err)
+		}
+	} else {
+		if err := testprivatefile.OwnerOnly(file); err != nil {
+			t.Fatalf("make %s owner-only: %v", file, err)
 		}
 	}
 	return file

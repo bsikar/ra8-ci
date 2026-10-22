@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // signRawAttestation signs an envelope the way the monitor does but without
@@ -38,6 +40,9 @@ func TestSignedBackupGateRefusesABackupDatedAfterItsCheck(t *testing.T) {
 	if err := os.WriteFile(gate.path, signRawAttestation(t, attestation, key), 0o640); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(gate.path); err != nil {
+		t.Fatalf("make %s owner-only: %v", gate.path, err)
+	}
 	err := gate.Check(context.Background(), gate.approvalID)
 	if err == nil {
 		t.Fatal("a full backup dated after the check that signed it was accepted")
@@ -54,6 +59,9 @@ func TestSignedBackupGateRefusesADrillDatedAfterItsCheck(t *testing.T) {
 	if err := os.WriteFile(gate.path, signRawAttestation(t, attestation, key), 0o640); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(gate.path); err != nil {
+		t.Fatalf("make %s owner-only: %v", gate.path, err)
+	}
 	if err := gate.Check(context.Background(), gate.approvalID); err == nil {
 		t.Fatal("a restore drill dated after the check that signed it was accepted")
 	}
@@ -69,6 +77,9 @@ func TestSignedBackupGateAcceptsAnObservationInsideTheSkewAllowance(t *testing.T
 	if err := os.WriteFile(gate.path, signRawAttestation(t, attestation, key), 0o640); err != nil {
 		t.Fatal(err)
 	}
+	if err := testprivatefile.OwnerOnly(gate.path); err != nil {
+		t.Fatalf("make %s owner-only: %v", gate.path, err)
+	}
 	if err := gate.Check(context.Background(), gate.approvalID); err != nil {
 		t.Fatalf("Check refused an observation within clock skew: %v", err)
 	}
@@ -81,6 +92,9 @@ func TestSignedBackupGateAcceptsObservationsAtTheCheckInstant(t *testing.T) {
 	attestation.RestoreDrillAt = attestation.CheckedAt
 	if err := os.WriteFile(gate.path, signRawAttestation(t, attestation, key), 0o640); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(gate.path); err != nil {
+		t.Fatalf("make %s owner-only: %v", gate.path, err)
 	}
 	if err := gate.Check(context.Background(), gate.approvalID); err != nil {
 		t.Fatalf("Check refused evidence observed at the check instant: %v", err)
@@ -99,6 +113,9 @@ func TestSignedBackupGateStillRefusesAnUnsignedIncoherentAttestation(t *testing.
 	attestation.LatestFullBackup = gate.now().Add(-time.Minute)
 	if err := os.WriteFile(gate.path, signRawAttestation(t, attestation, other), 0o640); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(gate.path); err != nil {
+		t.Fatalf("make %s owner-only: %v", gate.path, err)
 	}
 	err = gate.Check(context.Background(), gate.approvalID)
 	if err == nil {

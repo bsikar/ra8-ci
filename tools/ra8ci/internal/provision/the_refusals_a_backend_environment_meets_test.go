@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/mtls"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // shapedBackendConfig mints a CA, a client leaf the caller may shape, and the
@@ -91,6 +92,11 @@ func writeBackendPEM(t *testing.T, file, kind string, der []byte, mode os.FileMo
 	body := pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der})
 	if err := os.WriteFile(file, body, mode); err != nil {
 		t.Fatal(err)
+	}
+	if mode == 0o600 {
+		if err := testprivatefile.OwnerOnly(file); err != nil {
+			t.Fatalf("make %s owner-only: %v", file, err)
+		}
 	}
 }
 

@@ -22,6 +22,7 @@ import (
 	"github.com/bsikar/ra8ci/internal/github"
 	"github.com/bsikar/ra8ci/internal/proxmox"
 	"github.com/bsikar/ra8ci/internal/store"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 const (
@@ -455,6 +456,9 @@ func testHarness(t *testing.T) (*Handler, *memoryLedger, *fakeProxmox, *testBoot
 	token := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(token, []byte("scaler@pve!api=secret"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(token); err != nil {
+		t.Fatalf("make %s owner-only: %v", token, err)
 	}
 	// The operation budget is deliberately tight so a hung fake task is
 	// reconciled inside a test rather than a wall-clock minute, and the

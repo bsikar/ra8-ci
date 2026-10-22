@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // A check run cannot be taken back once it is on a commit, so every refusal
@@ -41,6 +43,9 @@ func unsteady(t *testing.T, mode CheckRunMode, answer http.HandlerFunc) *CheckRu
 		Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key),
 	}), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(keyPath); err != nil {
+		t.Fatalf("make %s owner-only: %v", keyPath, err)
 	}
 	server := httptest.NewTLSServer(answer)
 	t.Cleanup(server.Close)
@@ -165,6 +170,9 @@ func TestAPublisherIsRefusedWhenItsKeyIsNotAKey(t *testing.T) {
 	unreadable := filepath.Join(t.TempDir(), "app.pem")
 	if err := os.WriteFile(unreadable, []byte("-----BEGIN RSA PRIVATE KEY-----\nnot a key\n-----END RSA PRIVATE KEY-----\n"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(unreadable); err != nil {
+		t.Fatalf("make %s owner-only: %v", unreadable, err)
 	}
 	for _, keyFile := range []string{unreadable, filepath.Join(t.TempDir(), "absent.pem")} {
 		publisher, err := NewCheckRunPublisher(CheckRunPublisherConfig{
