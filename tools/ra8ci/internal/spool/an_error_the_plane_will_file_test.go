@@ -5,11 +5,13 @@ package spool
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/bsikar/ra8ci/internal/executor"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 func TestAnErrorThePlaneWillFileAcceptsEveryOrdinaryMessage(t *testing.T) {
@@ -76,7 +78,14 @@ func TestTheDoorDoesNotJudgeWhenAMessageMayBePresent(t *testing.T) {
 }
 
 func TestFinishRefusesAnErrorThePlaneWillNotFile(t *testing.T) {
-	spool, err := Open(filepath.Join(t.TempDir(), "outbox"))
+	directory := filepath.Join(t.TempDir(), "outbox")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
+	}
+	spool, err := Open(directory)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

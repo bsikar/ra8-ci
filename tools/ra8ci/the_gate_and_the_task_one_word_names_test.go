@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/bsikar/ra8ci/internal/asciigate"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // A gate named on the command line has two quite different jobs behind one
@@ -24,6 +25,12 @@ import (
 func privateOutbox(t *testing.T) string {
 	t.Helper()
 	outbox := filepath.Join(t.TempDir(), "outbox")
+	if err := os.MkdirAll(outbox, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(outbox); err != nil {
+		t.Fatalf("make %s owner-only: %v", outbox, err)
+	}
 	t.Setenv("RA8CI_STATE_DIR", outbox)
 	return outbox
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/executor"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // Every freeze door has its own test beside it, holding what the check
@@ -23,7 +24,14 @@ import (
 
 func aRunningSpool(t *testing.T) (*Spool, Entry) {
 	t.Helper()
-	s, err := Open(filepath.Join(t.TempDir(), "outbox"))
+	directory := filepath.Join(t.TempDir(), "outbox")
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
+	}
+	s, err := Open(directory)
 	if err != nil {
 		t.Fatal(err)
 	}

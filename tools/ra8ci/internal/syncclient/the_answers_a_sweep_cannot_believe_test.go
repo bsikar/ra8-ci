@@ -7,13 +7,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/executor"
 	"github.com/bsikar/ra8ci/internal/spool"
+	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
 
 // A sweep runs on a host that has already done the work, so the one thing it
@@ -27,8 +27,8 @@ func anOutboxHoldingOneRun(t *testing.T) *spool.Spool {
 	directory := t.TempDir()
 	// The spool refuses a directory other users can read, so the fixture
 	// has to be as private as a real outbox is.
-	if err := os.Chmod(directory, 0o700); err != nil {
-		t.Fatal(err)
+	if err := testprivatefile.OwnerOnly(directory); err != nil {
+		t.Fatalf("make %s owner-only: %v", directory, err)
 	}
 	outbox, err := spool.Open(directory)
 	if err != nil {
