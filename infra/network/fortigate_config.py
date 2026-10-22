@@ -19,6 +19,7 @@ def private_config_path() -> Path | None:
     configured = os.environ.get(PRIVATE_CONF_ENV, "").strip()
     return Path(configured).expanduser() if configured else None
 
+
 MIN_CONFIG_COMMANDS = 120
 MIN_CONFIG_BLOCKS = 10
 EXPECTED_RESERVATION_COUNT = 3
