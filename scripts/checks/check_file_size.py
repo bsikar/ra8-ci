@@ -17,8 +17,9 @@ well-known basename, or ``#!`` shebang). A new top-level directory is
 covered the day it is added, and an extensionless executable cannot
 escape by having no suffix.
 
-Every code language tracked in ra8ci is in scope: Python, shell, YAML,
-Just, and Zig. Markdown is deliberately NOT: prose is not code, and
+Every code language tracked in ra8ci is in scope: Python, shell, YAML and Just.
+Go is not yet in scope; RA8FW-1043 brings it under the cap.
+Markdown is deliberately NOT: prose is not code, and
 a long reference document is not a maintainability defect.
 
 Waivers
@@ -213,7 +214,7 @@ def _selftest_scope() -> tuple[list[str], dict[str, list[str]]]:
     failures = [
         f"  FAIL live scope: language {lang!r} resolved to zero files"
         for lang, paths in grouped.items()
-        if not paths and lang in ("python", "shell", "yaml", "just", "zig")
+        if not paths and lang in ("python", "shell", "yaml", "just")
     ]
     return failures, grouped
 

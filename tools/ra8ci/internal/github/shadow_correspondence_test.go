@@ -104,8 +104,8 @@ func TestCorrespondenceReportsWhatItCovers(t *testing.T) {
 // The end the collector exists for: raw outcomes in, a graded report out.
 func TestCollectProducesObservationsCompareShadowRunGrades(t *testing.T) {
 	correspondence := testCorrespondence(t, map[string]string{
-		"format": "lint-format",
-		"unit-tests":   "lint-tidy",
+		"format":     "lint-format",
+		"unit-tests": "lint-tidy",
 	})
 	collection, err := correspondence.Collect(
 		[]PlaneOutcome{
@@ -181,9 +181,9 @@ func TestCollectIgnoresAnActionsJobOutsideTheCorrespondence(t *testing.T) {
 // A commit that did not exercise a covered task is a normal commit, not a gap.
 func TestCollectCountsCoveredTasksThisCommitDidNotRun(t *testing.T) {
 	correspondence := testCorrespondence(t, map[string]string{
-		"format": "lint-format",
-		"unit-tests":   "lint-tidy",
-		"lint-go":  "static-misra",
+		"format":     "lint-format",
+		"unit-tests": "lint-tidy",
+		"lint-go":    "static-misra",
 	})
 	collection, err := correspondence.Collect(
 		[]PlaneOutcome{{Task: "format", HeadSHA: headA, Observed: "success"}},
@@ -331,8 +331,8 @@ func TestCollectAcceptsEveryConclusionATaskCanEndWith(t *testing.T) {
 // Actions concluded. It is named, it stays in NotRun, and it is not a pairing.
 func TestCollectNamesATaskActionsJudgedThatThisPlaneDidNotRun(t *testing.T) {
 	correspondence := testCorrespondence(t, map[string]string{
-		"format": "lint-format",
-		"unit-tests":   "lint-tidy",
+		"format":     "lint-format",
+		"unit-tests": "lint-tidy",
 	})
 	collection, err := correspondence.Collect(
 		[]PlaneOutcome{{Task: "format", HeadSHA: headA, Observed: "success"}},
@@ -370,8 +370,8 @@ func TestCollectNamesATaskActionsJudgedThatThisPlaneDidNotRun(t *testing.T) {
 // absent job, an unfinished one and an outcome Actions lost are all silent.
 func TestANotRunTaskWithNoActionsVerdictIsNotJudged(t *testing.T) {
 	correspondence := testCorrespondence(t, map[string]string{
-		"format": "lint-format",
-		"unit-tests":   "lint-tidy",
+		"format":     "lint-format",
+		"unit-tests": "lint-tidy",
 	})
 	for _, testCase := range []struct {
 		name    string
@@ -404,8 +404,8 @@ func TestANotRunTaskWithNoActionsVerdictIsNotJudged(t *testing.T) {
 // one worth acting on indistinguishable from the one that is routine.
 func TestTheActionsConclusionForANotRunTaskIsCarriedVerbatim(t *testing.T) {
 	correspondence := testCorrespondence(t, map[string]string{
-		"format": "lint-format",
-		"unit-tests":   "lint-tidy",
+		"format":     "lint-format",
+		"unit-tests": "lint-tidy",
 	})
 	for _, conclusion := range []string{"success", "failure", "cancelled", "skipped", "timed_out", "neutral", "action_required"} {
 		t.Run(conclusion, func(t *testing.T) {
@@ -427,9 +427,9 @@ func TestTheActionsConclusionForANotRunTaskIsCarriedVerbatim(t *testing.T) {
 // the three lists can be read beside each other.
 func TestTheJudgedTasksThatDidNotRunAreNamedInTaskOrder(t *testing.T) {
 	correspondence := testCorrespondence(t, map[string]string{
-		"format": "lint-format",
-		"unit-tests":   "lint-tidy",
-		"lint-go":  "static-misra",
+		"format":     "lint-format",
+		"unit-tests": "lint-tidy",
+		"lint-go":    "static-misra",
 	})
 	collection, err := correspondence.Collect(
 		[]PlaneOutcome{{Task: "format", HeadSHA: headA, Observed: "success"}},

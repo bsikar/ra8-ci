@@ -35,6 +35,14 @@ For live-tree gate verification against an `ra8-firmware` checkout, set `RA8CI_F
 RA8CI_FIRMWARE_ROOT=/path/to/ra8-firmware go test ./...
 ```
 
+### Repository checks
+
+```bash
+just check
+```
+
+Runs gofmt, `go vet` (linux, windows, darwin) and `go test` for `tools/ra8ci`, then the file-size, line-citation, shebang and ruff checks, each with its selftest first. It is the merge gate: a change goes in only when `just check` passes on the Linux dev box. Set `RA8CI_FIRMWARE_ROOT` to an `ra8-firmware` checkout to also run the live-tree Go tests.
+
 ## License
 
 MIT
