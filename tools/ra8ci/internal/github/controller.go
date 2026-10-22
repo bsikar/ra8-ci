@@ -33,6 +33,16 @@ type Admission interface {
 	Allow(context.Context, Job) error
 }
 
+// DemandObserver is told about every scale-set message the controller has
+// finished handing to its handler. ScaleSetSource is the one implementation:
+// it states the message's jobs as demand when the scale-set adapter is on,
+// and reads nothing when it is off.
+type DemandObserver interface {
+	Observe(context.Context, Message) (ScaleSetReport, error)
+}
+
+var _ DemandObserver = (*ScaleSetSource)(nil)
+
 // Controller polls the official scale-set client while preserving an inbox
 // across acknowledgement and callback failures. It never runs workflow code.
 type Controller struct {
@@ -43,6 +53,8 @@ type Controller struct {
 	scaleSetID     int
 	maxRunners     int
 	processTimeout time.Duration
+	demand         DemandObserver
+	demandReport   func(ScaleSetReport, error)
 }
 
 // NewController requires every safety dependency and a bounded callback time.
@@ -55,6 +67,18 @@ func NewController(client listener.Client, inbox ReplayInbox, handler Handler, a
 		return nil, err
 	}
 	return &Controller{client: guard, inbox: inbox, handler: handler, admission: admission, scaleSetID: scaleSetID, maxRunners: maxRunners, processTimeout: processTimeout}, nil
+}
+
+// ObserveDemand attaches the optional demand observer. Call it before Run.
+// report, when not nil, receives every observation's report and error so the
+// caller can log them; an observation never fails the message it describes.
+func (c *Controller) ObserveDemand(observer DemandObserver, report func(ScaleSetReport, error)) error {
+	if c == nil || observer == nil {
+		return errors.New("demand observation requires a controller and an observer")
+	}
+	c.demand = observer
+	c.demandReport = report
+	return nil
 }
 
 // Run replays acknowledged messages before fetching new ones. A failure stops
@@ -169,10 +193,25 @@ func (c *Controller) process(parent context.Context, entry Message) error {
 	if err := c.handler.Process(ctx, entry); err != nil {
 		return fmt.Errorf("process github message: %w", err)
 	}
+	c.observeDemand(ctx, entry)
 	if err := c.inbox.MarkProcessed(ctx, entry); err != nil {
 		return fmt.Errorf("mark github message processed: %w", err)
 	}
 	return nil
+}
+
+// observeDemand hands a processed message to the demand observer, if any.
+// It never returns an error: the scale-set adapter is optional evidence, the
+// webhook and the reconcile pass cover what it misses, and a metadata outage
+// must not hold up runners.
+func (c *Controller) observeDemand(ctx context.Context, entry Message) {
+	if c.demand == nil {
+		return
+	}
+	report, err := c.demand.Observe(ctx, entry)
+	if c.demandReport != nil {
+		c.demandReport(report, err)
+	}
 }
 
 func (c *Controller) reconcile(parent context.Context, statistics Statistics) error {

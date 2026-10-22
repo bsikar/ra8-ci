@@ -227,6 +227,18 @@ func newControllerSession(session *Session, controller *Controller) (*Controller
 	return &ControllerSession{controller: controller, session: session}, nil
 }
 
+// ObserveDemand attaches the scale-set demand observer to this session's
+// controller. Call it before Run.
+// TODO(RA8FW-356): the controller service turns this on from config when
+// demand.ScaleSetAdapter is in the enabled set, and logs Registry.Adapters()
+// at startup.
+func (s *ControllerSession) ObserveDemand(observer DemandObserver, report func(ScaleSetReport, error)) error {
+	if s == nil || s.controller == nil {
+		return errors.New("demand observation requires an open controller session")
+	}
+	return s.controller.ObserveDemand(observer, report)
+}
+
 // ComposeControllerSession binds an already-open session to a newly built
 // handler and controller. This seam supports safe production dependency
 // composition and deterministic tests without making HTTP calls.
