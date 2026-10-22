@@ -138,16 +138,8 @@ class CallbackModule(DefaultCallback):
             if proc.returncode == 0:
                 out = proc.stdout.strip()
                 return out or None
-        except (
-            AttributeError,
-            KeyError,
-            OSError,
-            subprocess.SubprocessError,
-            TypeError,
-            ValueError,
-        ):
-            # Metrics are best-effort; polling output continues without them.
-            pass
+        except Exception as exc:  # noqa: BLE001 -- best-effort metrics; any failure must not break polling
+            self._display.vvv(f"lab_ci_reporter: guest metrics unavailable: {exc}")
         return None
 
     def v2_runner_on_async_poll(self, result: object) -> None:
