@@ -836,13 +836,14 @@ def _live_argument_error(mode: str, argument_count: int) -> int | None:
     return usage_error(f"{mode} accepts no arguments")
 
 
-def _live_declaration(mode: str, args: list[str]) -> tuple[Path, list[str]]:
+def _live_declaration(mode: str, _args: list[str]) -> tuple[Path, list[str]]:
     """Load and validate the declaration before any live dependency is used."""
     if mode not in {"bootstrap", "configure"}:
         return DEFAULT_CONF, []
     declaration_path = private_config_path()
     if declaration_path is None or not declaration_path.is_file():
-        raise ValueError("private FortiGate declaration is missing; set RA8_FORTIGATE_CONF")
+        msg = "private FortiGate declaration is missing; set RA8_FORTIGATE_CONF"
+        raise ValueError(msg)
     return declaration_path, read_valid_config(declaration_path)
 
 

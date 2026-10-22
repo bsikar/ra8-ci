@@ -1,21 +1,24 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
+"""Ansible async_status action plugin that attaches live guest system metrics."""
 
 from __future__ import annotations
 
+from ansible.errors import AnsibleError
 from ansible.plugins.action import ActionBase
 from ansible.utils.vars import merge_hash
 
 
 class ActionModule(ActionBase):
+    """Poll or clean up an async job and sample guest metrics while it runs."""
 
-    def _get_async_dir(self):
-        async_dir = self.get_shell_option('async_dir', default="~/.ansible_async")
+    def _get_async_dir(self) -> str:
+        async_dir = self.get_shell_option("async_dir", default="~/.ansible_async")
         return self._remote_expand_user(async_dir)
 
-    def _collect_linux_metrics(self):
+    def _collect_linux_metrics(self) -> str | None:
         cmd = (
-            "python3 -c \""
+            'python3 -c "'
             "import os, time, shutil; "
             "try:\n"
             "    load = ', '.join(f'{x:.2f}' for x in os.getloadavg())\n"
@@ -53,15 +56,15 @@ class ActionModule(ActionBase):
             "except Exception:\n"
             "    cpu = 'N/A'\n"
             "print(f'load: [{load}] | cpu: {cpu} | ram: {ram} | disk: {disk}')\n"
-            "\" 2>/dev/null"
+            '" 2>/dev/null'
         )
         res = self._low_level_execute_command(cmd, sudo=False)
-        out = res.get('stdout', '').strip()
+        out = res.get("stdout", "").strip()
         return out or None
 
-    def _collect_windows_metrics(self):
+    def _collect_windows_metrics(self) -> str | None:
         cmd = (
-            "powershell.exe -NoProfile -NonInteractive -Command \""
+            'powershell.exe -NoProfile -NonInteractive -Command "'
             "$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue; "
             "$tot = if ($os) { [math]::Round($os.TotalVisibleMemorySize/1MB,1) } else { 0 }; "
             "$free = if ($os) { [math]::Round($os.FreePhysicalMemory/1MB,1) } else { 0 }; "
@@ -71,68 +74,78 @@ class ActionModule(ActionBase):
             "$fd = if ($d) { [math]::Round($d.Free/1GB, 1) } else { 0 }; "
             "$td = if ($d) { [math]::Round(($d.Used+$d.Free)/1GB, 1) } else { 0 }; "
             "$dp = if ($td -gt 0) { [math]::Round($fd/$td*100) } else { 0 }; "
-            "$cpu = (Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Measure-Object -Property LoadPercentage -Average).Average; "
+            "$cpu = (Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue"
+            " | Measure-Object -Property LoadPercentage -Average).Average; "
             "$cpus = [Environment]::ProcessorCount; "
             "$load = if ($cpu) { '{0:N2}' -f ($cpu * $cpus / 100) } else { '0.00' }; "
-            "Write-Host ('load: [{0}] | cpu: {1}% | ram: {2}G/{3}G ({4}%) | disk: {5}G free ({6}%)' -f $load, $cpu, $used, $tot, $rp, $fd, $dp)"
-            "\""
+            "Write-Host ('load: [{0}] | cpu: {1}% | ram: {2}G/{3}G ({4}%)"
+            " | disk: {5}G free ({6}%)' -f $load, $cpu, $used, $tot, $rp, $fd, $dp)"
+            '"'
         )
         res = self._low_level_execute_command(cmd, sudo=False)
-        out = res.get('stdout', '').strip()
+        out = res.get("stdout", "").strip()
         return out or None
 
-    def run(self, tmp=None, task_vars=None):
+    def run(
+        self,
+        tmp: str | None = None,
+        task_vars: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        """Execute async_status and attach guest metrics while the job is running."""
         results = super().run(tmp, task_vars)
 
-        validation_result, new_module_args = self.validate_argument_spec(
+        _validation_result, new_module_args = self.validate_argument_spec(
             argument_spec={
-                'jid': {'type': 'str', 'required': True},
-                'mode': {'type': 'str', 'choices': ['status', 'cleanup'], 'default': 'status'},
+                "jid": {"type": "str", "required": True},
+                "mode": {"type": "str", "choices": ["status", "cleanup"], "default": "status"},
             },
         )
 
-        results['started'] = results['finished'] = False
-        results['stdout'] = results['stderr'] = ''
-        results['stdout_lines'] = results['stderr_lines'] = []
+        results["started"] = results["finished"] = False
+        results["stdout"] = results["stderr"] = ""
+        results["stdout_lines"] = results["stderr_lines"] = []
 
         jid = new_module_args["jid"]
         mode = new_module_args["mode"]
 
-        results['ansible_job_id'] = jid
+        results["ansible_job_id"] = jid
         async_dir = self._get_async_dir()
         log_path = self._connection._shell.join_path(async_dir, jid)
 
-        if mode == 'cleanup':
-            results['erased'] = log_path
+        if mode == "cleanup":
+            results["erased"] = log_path
         else:
-            results['results_file'] = log_path
-            results['started'] = True
+            results["results_file"] = log_path
+            results["started"] = True
 
-        new_module_args['_async_dir'] = async_dir
+        new_module_args["_async_dir"] = async_dir
         results = merge_hash(
             results,
             self._execute_module(
-                module_name='ansible.legacy.async_status',
+                module_name="ansible.legacy.async_status",
                 task_vars=task_vars,
-                module_args=new_module_args
-            )
+                module_args=new_module_args,
+            ),
         )
 
-        for convert in ('started', 'finished'):
+        for convert in ("started", "finished"):
             results[convert] = bool(results[convert])
 
         # If the job is active, sample live guest system metrics
-        if results.get('started') and not results.get('finished'):
+        if results.get("started") and not results.get("finished"):
             try:
-                shell_type = getattr(self._connection, '_shell', None)
-                shell_name = getattr(shell_type, 'SHELL_FAMILY', '') or getattr(shell_type, '_SHELL_FAMILY', '')
-                if 'powershell' in str(shell_name).lower():
+                shell_type = getattr(self._connection, "_shell", None)
+                shell_name = getattr(shell_type, "SHELL_FAMILY", "") or getattr(
+                    shell_type, "_SHELL_FAMILY", ""
+                )
+                if "powershell" in str(shell_name).lower():
                     metrics = self._collect_windows_metrics()
                 else:
                     metrics = self._collect_linux_metrics()
                 if metrics:
-                    results['system_metrics'] = metrics
-            except Exception:
+                    results["system_metrics"] = metrics
+            except (AnsibleError, AttributeError, OSError, TypeError, ValueError):
+                # Metrics are best-effort; polling must continue if sampling fails.
                 pass
 
         return results
