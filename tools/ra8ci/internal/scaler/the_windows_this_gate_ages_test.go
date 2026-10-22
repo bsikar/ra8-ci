@@ -60,8 +60,6 @@ func TestEvidenceJustInsideEveryWindowIsStillAccepted(t *testing.T) {
 	}
 }
 
-
-
 // The monitor signs nothing it could not have observed, so the same coherence
 // rule the gate applies on the way in is applied on the way out. A signing
 // request that carries no check time is refused before a signature exists,
