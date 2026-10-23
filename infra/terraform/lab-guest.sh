@@ -115,6 +115,9 @@ tofu_pin_for() {
     Darwin/arm64)
       printf '%s\n' '632f95ef06da253a12bbaf4e1ae88718f1fb1882f407915435492b93461a6bc1'
       ;;
+    Linux/amd64)
+      printf '%s\n' '1d57b45894d3b646811dccd9837eb8f4cd22b37186c5a241aad0263660582770'
+      ;;
     *)
       return 1
       ;;
