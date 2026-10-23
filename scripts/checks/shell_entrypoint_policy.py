@@ -298,6 +298,13 @@ _BASE_SHELL_POLICIES: dict[str, ShellPolicy] = {
         executable=True,
         source_requires_privileged_parent=False,
     ),
+    "scripts/dev/git_environment.sh": ShellPolicy(
+        ShellSecurity.PRIVILEGED,
+        ShellUsage.SOURCED_ONLY,
+        ShellDialect.BASH,
+        executable=False,
+        source_requires_privileged_parent=True,
+    ),
     "scripts/dev/hil_cache_repair.sh": ShellPolicy(
         ShellSecurity.PRIVILEGED,
         ShellUsage.ENTRY,
