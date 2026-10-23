@@ -68,7 +68,16 @@ umask 077
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
 operator_home="${HOME:?HOME is required}"
-bao_env_file="${RA8_OPENBAO_ENV:-$operator_home/.config/hil/openbao.env}"
+host_os="$(/usr/bin/uname -s)"
+linux_credentials="${RA8_TERRAFORM_CREDENTIALS:-$operator_home/.config/ra8ci/openbao-terraform.env}"
+case "$host_os" in
+  Darwin) bao_env_file="${RA8_OPENBAO_ENV:-$operator_home/.config/hil/openbao.env}" ;;
+  Linux) bao_env_file="${RA8_OPENBAO_ENV:-$linux_credentials}" ;;
+  *)
+    printf '%s\n' 'error: unsupported host OS for OpenBao credentials.' >&2
+    exit 1
+    ;;
+esac
 terraform_environment="${RA8_TOFU_ENV:-lab}"
 case "$terraform_environment" in
   lab | lab-guest | ra8ci-runner) ;;
@@ -97,15 +106,39 @@ case "$bao_address" in
     ;;
 esac
 
-terraform_role_id="$(security find-generic-password \
-  -s 'ra8-firmware/openbao/terraform-proxmox-role' \
-  -a 'terraform-proxmox' -w)"
-terraform_secret_id="$(security find-generic-password \
-  -s 'ra8-firmware/openbao/terraform-proxmox-secret' \
-  -a 'terraform-proxmox' -w)"
-terraform_state_key="$(security find-generic-password \
-  -s "ra8-firmware/opentofu/state-encryption/$terraform_environment" \
-  -a 'terraform-proxmox' -w)"
+if [[ "$host_os" == Darwin ]]; then
+  terraform_role_id="$(security find-generic-password \
+    -s 'ra8-firmware/openbao/terraform-proxmox-role' \
+    -a 'terraform-proxmox' -w)"
+  terraform_secret_id="$(security find-generic-password \
+    -s 'ra8-firmware/openbao/terraform-proxmox-secret' \
+    -a 'terraform-proxmox' -w)"
+  terraform_state_key="$(security find-generic-password \
+    -s "ra8-firmware/opentofu/state-encryption/$terraform_environment" \
+    -a 'terraform-proxmox' -w)"
+else
+  # Linux keeps the same three values in one owner-only file instead of a
+  # keychain: a regular file (not a symlink) owned by the caller, mode 0600 or 0400.
+  if [[ ! -f "$linux_credentials" || -L "$linux_credentials" || ! -O "$linux_credentials" ]]; then
+    printf '%s\n' 'error: OpenBao credentials file is missing, not owned by the caller, or a symlink.' >&2
+    exit 1
+  fi
+  case "$(/usr/bin/stat -c %a "$linux_credentials")" in
+    600 | 400) ;;
+    *)
+      printf '%s\n' 'error: OpenBao credentials file must be mode 0600 or 0400.' >&2
+      exit 1
+      ;;
+  esac
+  read_credential() {
+    awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); print; exit}' "$linux_credentials"
+  }
+  state_key_name="STATE_KEY_$(printf '%s' "$terraform_environment" | tr 'a-z-' 'A-Z_')"
+  terraform_role_id="$(read_credential TERRAFORM_ROLE_ID)"
+  terraform_secret_id="$(read_credential TERRAFORM_SECRET_ID)"
+  terraform_state_key="$(read_credential "$state_key_name")"
+  unset -f read_credential
+fi
 
 if [[ -z "$terraform_role_id" || -z "$terraform_secret_id" || -z "$terraform_state_key" ]]; then
   printf '%s\n' 'error: protected OpenBao credentials or the lab state key are unavailable.' >&2
