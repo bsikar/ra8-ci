@@ -160,6 +160,9 @@ func (s *Spool) begin(task, digest string, metadata Metadata) (Entry, error) {
 	if s == nil || task == "" || !hexDigest(digest, 64) {
 		return Entry{}, errors.New("invalid local run identity")
 	}
+	if err := s.checkRoomForARun(); err != nil {
+		return Entry{}, err
+	}
 	var entropy [16]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
 		return Entry{}, err
@@ -354,6 +357,14 @@ func (s *Spool) write(name string, value any) error {
 	if strings.ContainsAny(name, `/\\`) {
 		return errors.New("invalid spool name")
 	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	encoded = append(encoded, '\n')
+	if len(encoded) > MaxRecordBytes {
+		return fmt.Errorf("spool record %s is %d bytes, more than the %d a record may hold", name, len(encoded), MaxRecordBytes)
+	}
 	file, err := os.CreateTemp(s.directory, ".ra8ci-*")
 	if err != nil {
 		return err
@@ -363,8 +374,7 @@ func (s *Spool) write(name string, value any) error {
 		file.Close()
 		return fmt.Errorf("restrict private spool record: %w", err)
 	}
-	enc := json.NewEncoder(file)
-	if err := enc.Encode(value); err != nil {
+	if _, err := file.Write(encoded); err != nil {
 		file.Close()
 		return err
 	}
