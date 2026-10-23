@@ -12,6 +12,7 @@ default:
     @echo "COMMANDS:"
     @echo "  just infra::list    List declared fleet hosts in infra/fleet.yml"
     @echo "  just check          Run every repository check (Go and Python)"
+    @echo "  just check-integration  Run the store integration tests (needs podman)"
     @echo "  just setup-python   Create .venv from uv.lock"
     @echo ""
     @echo "Run 'just --list' or 'just infra' for available commands."
@@ -51,3 +52,25 @@ check-scripts:
         python3 "scripts/checks/${check}.py"
     done
     .venv/bin/python3 -B -I infra/network/fg_bringup.py --selftest
+
+# Store integration tests against a throwaway loopback Postgres in podman (Linux)
+check-integration:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name="ra8ci-itest-$$"
+    podman run -d --rm --name "$name" -p 127.0.0.1::5432 \
+        -e POSTGRES_PASSWORD=itest -e POSTGRES_DB=ra8ci_test \
+        docker.io/library/postgres:17-alpine >/dev/null
+    trap 'podman rm -f "$name" >/dev/null' EXIT
+    for _ in $(seq 60); do
+        if podman exec "$name" pg_isready -U postgres -d ra8ci_test >/dev/null 2>&1; then
+            break
+        fi
+        sleep 1
+    done
+    podman exec "$name" pg_isready -U postgres -d ra8ci_test
+    port="$(podman port "$name" 5432/tcp | head -n1)"
+    port="${port##*:}"
+    export RA8CI_TEST_PG_DSN="postgres://postgres:itest@127.0.0.1:${port}/ra8ci_test?sslmode=disable"
+    cd tools/ra8ci
+    go test -count=1 -tags integration ./...
