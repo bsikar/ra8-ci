@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/bsikar/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/runapi"
 	"github.com/bsikar/ra8ci/internal/store"
 )
 
@@ -24,7 +25,7 @@ import (
 // here is how the two definitions drift. An absent Args and an empty Args are
 // the same statement, "no arguments", because that is the shape every request
 // written before Values existed has.
-func checkSubmittedArgumentsAreBound(definition catalog.Task, requested taskRequest) error {
+func checkSubmittedArgumentsAreBound(definition catalog.Task, requested runapi.Task) error {
 	bound, err := definition.BindArguments(requested.Values)
 	if err != nil {
 		return fmt.Errorf("%w: %s", store.ErrInvalid, err)

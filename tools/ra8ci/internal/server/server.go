@@ -15,6 +15,7 @@ import (
 
 	"github.com/bsikar/ra8ci/internal/catalog"
 	"github.com/bsikar/ra8ci/internal/protocol"
+	"github.com/bsikar/ra8ci/internal/runapi"
 	"github.com/bsikar/ra8ci/internal/store"
 	"github.com/bsikar/ra8ci/migrations"
 )
@@ -195,36 +196,6 @@ func (s *Server) checkReadiness(ctx context.Context) error {
 	return nil
 }
 
-type createRequest struct {
-	Trigger       string        `json:"trigger"`
-	Source        sourceRequest `json:"source"`
-	CatalogDigest string        `json:"catalog_digest"`
-	Tasks         []taskRequest `json:"tasks"`
-	ParentRunID   string        `json:"parent_run_id"`
-}
-
-type sourceRequest struct {
-	Repository     string `json:"repo"`
-	Branch         string `json:"branch"`
-	CommitSHA      string `json:"commit"`
-	SnapshotSHA256 string `json:"snapshot_sha256"`
-}
-
-// taskRequest asks for one task within a run.
-//
-// Values carries the task's arguments by NAME. Args is the older field and
-// must stay empty: the plane derives argv itself, from these names and the
-// reviewed schema it already holds, under the catalog digest both sides have
-// agreed on. A submitter therefore cannot state an argv element, which means
-// it cannot state one that no binding of a reviewed argument could produce.
-type taskRequest struct {
-	Key           string            `json:"key"`
-	Name          string            `json:"name"`
-	Args          []string          `json:"args"`
-	Values        map[string]string `json:"values"`
-	DependsOnKeys []string          `json:"depends_on_keys"`
-}
-
 // persistedTaskArguments writes what a task will run with: the argv the plane
 // bound, and the named values it bound them from.
 //
@@ -269,7 +240,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "invalid_argument", "request body exceeds limit or is unreadable", false)
 		return
 	}
-	var req createRequest
+	var req runapi.SubmitRequest
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
@@ -337,7 +308,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Location", "/v1/runs/"+run.ID)
-	writeJSON(w, http.StatusCreated, map[string]any{"id": run.ID, "state": run.State})
+	writeJSON(w, http.StatusCreated, runapi.Receipt{ID: run.ID, State: run.State})
 }
 
 func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
