@@ -12,6 +12,7 @@ default:
     @echo "COMMANDS:"
     @echo "  just infra::list    List declared fleet hosts in infra/fleet.yml"
     @echo "  just check          Run every repository check (Go and Python)"
+    @echo "  just setup-python   Create .venv from uv.lock"
     @echo ""
     @echo "Run 'just --list' or 'just infra' for available commands."
 
@@ -19,8 +20,12 @@ default:
 staleness *args:
     go -C tools/ra8ci run . staleness {{ args }}
 
+# Create or update .venv from uv.lock (the dev and infra dependency groups)
+setup-python:
+    uv sync --locked
+
 # Run every repository check: Go format, vet and tests, then the Python checks (Linux)
-check: check-go check-scripts
+check: setup-python check-go check-scripts
 
 # Go: gofmt must be clean, vet for linux/windows/darwin, then the test suite
 check-go:
@@ -45,3 +50,4 @@ check-scripts:
         python3 "scripts/checks/${check}.py" --selftest
         python3 "scripts/checks/${check}.py"
     done
+    .venv/bin/python3 -B -I infra/network/fg_bringup.py --selftest
