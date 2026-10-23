@@ -63,7 +63,7 @@ func submitted(t *testing.T, handle func(*Server, http.ResponseWriter, *http.Req
 }
 
 // createRunDocument is a submission whose only interesting field is the
-// repository, as the caller spells it. Note "repo": createRequest names the
+// repository, as the caller spells it. Note "repo": runapi.SubmitRequest names the
 // field differently from the spooled offline record, which says
 // "repository", and a document written with the other door's spelling is
 // refused by the decoder rather than by the repository check.

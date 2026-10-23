@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/bsikar/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/runapi"
 	"github.com/bsikar/ra8ci/internal/store"
 )
 
@@ -19,11 +20,11 @@ func boundTask() catalog.Task {
 func TestASubmittedArgvMustBeTheBindingOfItsValues(t *testing.T) {
 	definition := boundTask()
 	values := map[string]string{"target": "ra8p1", "profile": "release"}
-	agreeing := taskRequest{Name: "hil-run", Args: []string{"ra8p1", "--profile=release"}, Values: values}
+	agreeing := runapi.Task{Name: "hil-run", Args: []string{"ra8p1", "--profile=release"}, Values: values}
 	if err := checkSubmittedArgumentsAreBound(definition, agreeing); err != nil {
 		t.Fatalf("a request whose argv is the binding was refused: %v", err)
 	}
-	disagreeing := taskRequest{Name: "hil-run", Args: []string{"ra8d2", "--profile=release"}, Values: values}
+	disagreeing := runapi.Task{Name: "hil-run", Args: []string{"ra8d2", "--profile=release"}, Values: values}
 	if err := checkSubmittedArgumentsAreBound(definition, disagreeing); err == nil {
 		t.Fatal("a request stating an argv its values do not bind was admitted")
 	}
@@ -34,7 +35,7 @@ func TestASubmittedArgvMustBeTheBindingOfItsValues(t *testing.T) {
 // an argv element is still refused and an empty one still admitted.
 func TestTheOldPositionalRuleStillHoldsForAnArgumentFreeTask(t *testing.T) {
 	definition := catalog.Task{Name: "test-go"}
-	for _, requested := range []taskRequest{
+	for _, requested := range []runapi.Task{
 		{Name: "test-go"},
 		{Name: "test-go", Args: []string{}},
 	} {
@@ -42,7 +43,7 @@ func TestTheOldPositionalRuleStillHoldsForAnArgumentFreeTask(t *testing.T) {
 			t.Fatalf("an argument-free submission was refused: %v", err)
 		}
 	}
-	stated := taskRequest{Name: "test-go", Args: []string{"-race"}}
+	stated := runapi.Task{Name: "test-go", Args: []string{"-race"}}
 	if err := checkSubmittedArgumentsAreBound(definition, stated); err == nil {
 		t.Fatal("a submitter stated an argv element for a task that declares none")
 	}
@@ -53,11 +54,11 @@ func TestTheOldPositionalRuleStillHoldsForAnArgumentFreeTask(t *testing.T) {
 func TestAnAbsentArgvIsTheSameStatementAsAnEmptyOne(t *testing.T) {
 	definition := boundTask()
 	values := map[string]string{"target": "ra8p1"}
-	absent := taskRequest{Name: "hil-run", Values: values}
+	absent := runapi.Task{Name: "hil-run", Values: values}
 	if err := checkSubmittedArgumentsAreBound(definition, absent); err == nil {
 		t.Fatal("an absent argv was admitted beside values that bind one element")
 	}
-	empty := taskRequest{Name: "hil-run", Args: []string{}, Values: values}
+	empty := runapi.Task{Name: "hil-run", Args: []string{}, Values: values}
 	if errors.Is(checkSubmittedArgumentsAreBound(definition, absent), store.ErrInvalid) !=
 		errors.Is(checkSubmittedArgumentsAreBound(definition, empty), store.ErrInvalid) {
 		t.Fatal("an absent argv and an empty argv were judged differently")
@@ -73,7 +74,7 @@ func TestValuesTheCatalogRefusesAreRefusedHere(t *testing.T) {
 		"missing":    {"profile": "release"},
 		"shell":      {"target": "a;rm -rf /"},
 	} {
-		requested := taskRequest{Name: "hil-run", Values: values}
+		requested := runapi.Task{Name: "hil-run", Values: values}
 		if err := checkSubmittedArgumentsAreBound(definition, requested); err == nil {
 			t.Fatalf("%s values were admitted at submission", name)
 		}
@@ -84,7 +85,7 @@ func TestValuesTheCatalogRefusesAreRefusedHere(t *testing.T) {
 // run, and the refusal is all the caller and the log get.
 func TestARefusalNamesTheTaskAndIsInvalid(t *testing.T) {
 	definition := boundTask()
-	requested := taskRequest{Name: "hil-run", Args: []string{"ra8p1"}, Values: map[string]string{"target": "ra8d2"}}
+	requested := runapi.Task{Name: "hil-run", Args: []string{"ra8p1"}, Values: map[string]string{"target": "ra8d2"}}
 	err := checkSubmittedArgumentsAreBound(definition, requested)
 	if err == nil {
 		t.Fatal("a disagreeing submission was admitted")
@@ -101,7 +102,7 @@ func TestARefusalNamesTheTaskAndIsInvalid(t *testing.T) {
 // directions, so extra trailing elements cannot ride along.
 func TestAnArgvLongerThanTheBindingIsRefused(t *testing.T) {
 	definition := boundTask()
-	requested := taskRequest{
+	requested := runapi.Task{
 		Name:   "hil-run",
 		Args:   []string{"ra8p1", "--profile=release"},
 		Values: map[string]string{"target": "ra8p1"},
@@ -116,7 +117,7 @@ func TestAnArgvLongerThanTheBindingIsRefused(t *testing.T) {
 func TestWhatThePlanePersistsIsWhatWasAdmitted(t *testing.T) {
 	definition := boundTask()
 	values := map[string]string{"target": "ra8p1", "profile": "release"}
-	requested := taskRequest{Name: "hil-run", Args: []string{"ra8p1", "--profile=release"}, Values: values}
+	requested := runapi.Task{Name: "hil-run", Args: []string{"ra8p1", "--profile=release"}, Values: values}
 	if err := checkSubmittedArgumentsAreBound(definition, requested); err != nil {
 		t.Fatal(err)
 	}

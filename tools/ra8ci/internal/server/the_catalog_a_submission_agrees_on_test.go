@@ -56,7 +56,7 @@ func creating(t *testing.T, body string) (int, string, int) {
 
 // aSubmission writes a run request whose catalog digest and task list are the
 // parts under test. The repository spelling is "repo", which is what
-// createRequest declares.
+// runapi.SubmitRequest declares.
 func aSubmission(digest, tasks string) string {
 	return `{"trigger":"manual","catalog_digest":"` + digest +
 		`","source":{"repo":"bsikar/ra8-firmware","branch":"main","commit":"` +

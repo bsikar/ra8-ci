@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/correlate"
+	"github.com/bsikar/ra8ci/internal/runapi"
 	"github.com/bsikar/ra8ci/internal/store"
 
 	"github.com/bsikar/ra8ci/internal/mtls"
@@ -59,40 +60,14 @@ type Config struct {
 	KeyFile   string
 }
 
-// Source identifies the exact repository revision and clean snapshot to execute.
-type Source struct {
-	Repository     string `json:"repo"`
-	Branch         string `json:"branch"`
-	CommitSHA      string `json:"commit"`
-	SnapshotSHA256 string `json:"snapshot_sha256"`
-}
-
-// Task requests one catalog task and its dependencies within a run.
-//
-// Values carries the task's arguments BY NAME. Args stays on the wire for the
-// older shape and must be empty: the plane binds argv itself from Values and
-// its own reviewed schema, so a submitter never states argv.
-type Task struct {
-	Key           string            `json:"key"`
-	Name          string            `json:"name"`
-	Args          []string          `json:"args"`
-	Values        map[string]string `json:"values,omitempty"`
-	DependsOnKeys []string          `json:"depends_on_keys"`
-}
-
-// SubmitRequest is the immutable, idempotent run admission payload.
-type SubmitRequest struct {
-	Trigger       string `json:"trigger"`
-	Source        Source `json:"source"`
-	CatalogDigest string `json:"catalog_digest"`
-	Tasks         []Task `json:"tasks"`
-}
-
-// Receipt identifies a newly admitted or idempotently replayed run.
-type Receipt struct {
-	ID    string `json:"id"`
-	State string `json:"state"`
-}
+// The run API's wire messages are defined once, in runapi, and shared with
+// the plane; these names keep the client's API unchanged.
+type (
+	Source        = runapi.Source
+	Task          = runapi.Task
+	SubmitRequest = runapi.SubmitRequest
+	Receipt       = runapi.Receipt
+)
 
 // Client holds an HTTPS-origin-only transport with redirects disabled.
 type Client struct {
