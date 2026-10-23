@@ -43,6 +43,8 @@ just check
 
 Runs gofmt, `go vet` (linux, windows, darwin) and `go test` for `tools/ra8ci`, then the file-size, line-citation, shebang and ruff checks, each with its selftest first. It is the merge gate: a change goes in only when `just check` passes on the Linux dev box. Set `RA8CI_FIRMWARE_ROOT` to an `ra8-firmware` checkout to also run the live-tree Go tests. It first runs `just setup-python`, which needs `uv` on PATH and creates `.venv` from `uv.lock`.
 
+`just check-integration` runs the store integration tests (`go test -tags integration`) against a throwaway `postgres:17-alpine` started with podman on 127.0.0.1. It needs podman and removes the container when it finishes.
+
 ## License
 
 MIT
