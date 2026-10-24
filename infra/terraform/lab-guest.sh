@@ -163,6 +163,33 @@ check_pinned_tofu() {
   export PATH
 }
 
+# The lifecycle needs the OpenBao wrapper's credential source: the Keychain on
+# macOS or the owner-only credentials file on Linux.
+controller_os_supported() {
+  case "$(uname -s)" in
+    Darwin | Linux) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Permission bits and owner uid of a path, from BSD stat on macOS and GNU stat
+# elsewhere. GNU `stat -f` reports the filesystem instead, so never chain them.
+path_mode() {
+  if [[ "$(uname -s)" == Darwin ]]; then
+    stat -f '%Lp' "$1"
+  else
+    stat -c '%a' "$1"
+  fi
+}
+
+path_owner() {
+  if [[ "$(uname -s)" == Darwin ]]; then
+    stat -f '%u' "$1"
+  else
+    stat -c '%u' "$1"
+  fi
+}
+
 say_error() {
   printf 'error: %s\n' "$*" >&2
   exit 1
@@ -212,7 +239,7 @@ refresh_state_dir() {
 }
 
 check_operator_boundary() {
-  [[ "$(uname -s)" == "Darwin" ]] || say_error "run this OpenTofu lifecycle only from the controller Mac"
+  controller_os_supported || say_error "run this OpenTofu lifecycle only from the controller Mac or a Linux controller"
   [[ "${RA8_LAB_NETWORK_APPROVED:-}" == "1" ]] || say_error "set RA8_LAB_NETWORK_APPROVED=1 for the reviewed temporary lab network"
   [[ "${RA8_LAB_EGRESS_APPROVED:-}" == "1" ]] || say_error "set RA8_LAB_EGRESS_APPROVED=1 for the recipe's per-run egress policy"
   [[ -x "$TF_WRAPPER" && -r "$POLICY" ]] || say_error "OpenTofu wrapper or lifecycle policy helper is unavailable"
@@ -302,10 +329,10 @@ run_tofu() {
 }
 
 load_run_metadata() {
-  [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" && "$(stat -f '%Lp' "$STATE_DIR" 2>/dev/null || stat -c '%a' "$STATE_DIR")" == 700 && "$(stat -f '%u' "$STATE_DIR" 2>/dev/null || stat -c '%u' "$STATE_DIR")" == "$(id -u)" ]] ||
+  [[ -d "$STATE_DIR" && ! -L "$STATE_DIR" && "$(path_mode "$STATE_DIR")" == 700 && "$(path_owner "$STATE_DIR")" == "$(id -u)" ]] ||
     say_error "private lifecycle state directory is unavailable"
   [[ -f "$STATE_DIR/run.env" && ! -L "$STATE_DIR/run.env" ]] || say_error "lifecycle run metadata is unavailable"
-  [[ "$(stat -f '%Lp' "$STATE_DIR/run.env" 2>/dev/null || stat -c '%a' "$STATE_DIR/run.env")" == 600 ]] ||
+  [[ "$(path_mode "$STATE_DIR/run.env")" == 600 ]] ||
     say_error "lifecycle run metadata permissions are not private"
   run_id="$(awk -F= '$1 == "run_id" {print $2; exit}' "$STATE_DIR/run.env")"
   source_template_digest="$(awk -F= '$1 == "template_digest" {print $2; exit}' "$STATE_DIR/run.env")"
@@ -481,7 +508,7 @@ REMOTE
 }
 
 check_read_only() {
-  [[ "$(uname -s)" == "Darwin" ]] || say_error "run this OpenTofu lifecycle only from the controller Mac"
+  controller_os_supported || say_error "run this OpenTofu lifecycle only from the controller Mac or a Linux controller"
   [[ "${RA8_LAB_NODE:-pve1}" == "$NODE" ]] || say_error "this entrypoint is allowlisted only for pve1"
   policy check-template
   printf 'VMID %s is reserved; pool/datastore %s; target bridge %s is created only by the lab recipe.\n' "$VM_ID" "$POOL" "$BRIDGE"
