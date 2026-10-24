@@ -47,9 +47,8 @@ const (
 	// MaxHandoffSampleAge drops history too old to describe today's fixture.
 	MaxHandoffSampleAge = 30 * 24 * time.Hour
 
-	maxCohortFieldBytes  = 256
-	maxExclusionBytes    = 256
-	maxCohortFieldsCount = 6
+	maxCohortFieldBytes = 256
+	maxExclusionBytes   = 256
 )
 
 // YieldCohort identifies a genuinely comparable request-to-neutral history.
