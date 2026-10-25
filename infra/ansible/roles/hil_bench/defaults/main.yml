@@ -114,6 +114,15 @@ hil_bench_serial_group: dialout
 # directly from scripts/hil/lib/rig_contract.sh; this role owns no duplicate.
 hil_bench_jlink_speed: 1000
 
+# RA8FW-992: make a dedicated custodian account the only local account that
+# can open the RA8 J-Link and its VCOM. Off by default: enable it only in the
+# planned bench window, after the board agent runs as the custodian, and name
+# the probe by its USB serial attribute in host_vars.
+hil_bench_custodian_enabled: false
+hil_bench_custodian_user: ra8-custodian
+hil_bench_custodian_group: ra8-probe
+hil_bench_custodian_jlink_serial: ""
+
 # Whether to pull LFS content (book fixtures some HIL apps bake in).
 hil_bench_lfs_pull: true
 

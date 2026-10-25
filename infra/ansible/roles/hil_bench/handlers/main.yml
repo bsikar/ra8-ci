@@ -28,3 +28,16 @@
     enabled: true
     state: restarted
     daemon_reload: true
+
+- name: Reload udev for the RA8 probe
+  become: true
+  # In check mode the template diff is the evidence; the rule only exists
+  # after a real apply.
+  when: not ansible_check_mode
+  ansible.builtin.shell:
+    cmd: >-
+      udevadm control --reload &&
+      udevadm trigger --action=change --subsystem-match=usb --subsystem-match=tty
+      --attr-match=idVendor=1366 &&
+      udevadm settle --timeout=30
+  changed_when: true
