@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+# Installed on the Proxmox host as /etc/systemd/system/ra8ci-plane-firewall.service
+# (RA8FW-1063). Loads the one nftables table that guards the ra8ci plane bridge.
+[Unit]
+Description=ra8ci plane bridge firewall and API port-forward
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/ra8ci_plane_firewall.py apply
+ExecReload=/usr/bin/python3 -I /usr/local/sbin/ra8ci_plane_firewall.py apply
+ExecStop=/usr/bin/python3 -I /usr/local/sbin/ra8ci_plane_firewall.py remove
+
+[Install]
+WantedBy=multi-user.target
