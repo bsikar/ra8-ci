@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+"""Guard the ra8ci plane's private bridge on the Proxmox host (RA8FW-1063).
+
+The plane (ra8ci server + PostgreSQL) and its OpenTofu state store live on
+their own bridge. This tool owns exactly one nftables table and nothing else:
+
+* only the reviewed clients reach the plane's mTLS API, through one forwarded
+  port on the host's LAN address;
+* the controller may also reach the plane subnet for SSH bootstrap and the
+  state store, and nothing else may;
+* the plane subnet reaches the internet for DNS, HTTP and HTTPS only, never a
+  private range, the Proxmox API, host SSH or storage;
+* the host itself refuses everything arriving from the plane bridge.
+
+Site addresses are never in the repository. They come from a root-owned
+0600 environment file on the host (default /etc/ra8ci/plane-network.env).
+"""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+TABLE = "ra8ci_plane"
+DEFAULT_ENV = Path("/etc/ra8ci/plane-network.env")
+NFT = "/usr/sbin/nft"
+PRIVATE_RANGES = (
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "169.254.0.0/16",
+)
+REQUIRED = (
+    "PLANE_BRIDGE",
+    "PLANE_SUBNET",
+    "PLANE_IP",
+    "PLANE_PORT",
+    "LAN_IF",
+    "LAN_IP",
+    "PUBLIC_PORT",
+    "API_CLIENTS",
+    "CONTROLLER_IP",
+    "CONTROLLER_PORTS",
+)
+MIN_PORT = 1
+MAX_PORT = 65535
+
+
+class ConfigError(ValueError):
+    """The environment file does not describe a safe plane network."""
+
+
+def _port(name: str, value: str) -> int:
+    port = int(value)
+    if not MIN_PORT <= port <= MAX_PORT:
+        message = f"{name} is not a TCP port"
+        raise ConfigError(message)
+    return port
+
+
+def load(path: Path) -> dict[str, object]:
+    """Read and validate the private environment file."""
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        message = f"{path} must be a regular file owned by the caller with mode 0600"
+        raise ConfigError(message)
+    raw: dict[str, str] = {}
+    for raw_line in path.read_text().splitlines():
+        line = raw_line.strip()
+        if line and not line.startswith("#"):
+            key, _, value = line.partition("=")
+            raw[key.strip()] = value.strip().strip('"')
+    missing = [key for key in REQUIRED if not raw.get(key)]
+    if missing:
+        message = f"missing settings: {', '.join(missing)}"
+        raise ConfigError(message)
+    subnet = ipaddress.ip_network(raw["PLANE_SUBNET"])
+    plane_ip = ipaddress.ip_address(raw["PLANE_IP"])
+    if plane_ip not in subnet:
+        message = "PLANE_IP is outside PLANE_SUBNET"
+        raise ConfigError(message)
+    clients = [ipaddress.ip_address(item) for item in raw["API_CLIENTS"].split()]
+    return {
+        "bridge": raw["PLANE_BRIDGE"],
+        "subnet": subnet,
+        "plane_ip": plane_ip,
+        "plane_port": _port("PLANE_PORT", raw["PLANE_PORT"]),
+        "lan_if": raw["LAN_IF"],
+        "lan_ip": ipaddress.ip_address(raw["LAN_IP"]),
+        "public_port": _port("PUBLIC_PORT", raw["PUBLIC_PORT"]),
+        "clients": clients,
+        "controller": ipaddress.ip_address(raw["CONTROLLER_IP"]),
+        "controller_ports": [
+            _port("CONTROLLER_PORTS", item) for item in raw["CONTROLLER_PORTS"].split()
+        ],
+    }
+
+
+def render(cfg: dict[str, object]) -> str:
+    """Return the nftables script that atomically replaces the plane table."""
+    clients = ", ".join(str(item) for item in cfg["clients"])
+    controller_ports = ", ".join(str(item) for item in cfg["controller_ports"])
+    private = ", ".join(PRIVATE_RANGES)
+    bridge, lan_if = cfg["bridge"], cfg["lan_if"]
+    plane = f"{cfg['plane_ip']}:{cfg['plane_port']}"
+    to_api = f"ct status dnat ip daddr {cfg['plane_ip']} tcp dport {cfg['plane_port']}"
+    from_controller = (
+        f"ip saddr {cfg['controller']} ip daddr {cfg['subnet']} tcp dport {{ {controller_ports} }}"
+    )
+    forward_in = f"ip daddr {cfg['lan_ip']} ip saddr {{ {clients} }} tcp dport {cfg['public_port']}"
+    return f"""table inet {TABLE}
+delete table inet {TABLE}
+table inet {TABLE} {{
+    chain input {{
+        type filter hook input priority -10; policy accept;
+        iifname "{bridge}" ct state established,related accept
+        iifname "{bridge}" drop
+    }}
+    chain forward {{
+        type filter hook forward priority -10; policy accept;
+        ct state established,related accept
+        iifname "{bridge}" oifname "{bridge}" accept
+        iifname "{bridge}" ip daddr {{ {private} }} drop
+        iifname "{bridge}" oifname "{lan_if}" udp dport 53 accept
+        iifname "{bridge}" oifname "{lan_if}" tcp dport {{ 53, 80, 443 }} accept
+        iifname "{bridge}" drop
+        oifname "{bridge}" {to_api} accept
+        oifname "{bridge}" {from_controller} accept
+        oifname "{bridge}" drop
+    }}
+    chain prerouting {{
+        type nat hook prerouting priority dstnat; policy accept;
+        iifname "{lan_if}" {forward_in} dnat ip to {plane}
+    }}
+    chain postrouting {{
+        type nat hook postrouting priority srcnat; policy accept;
+        ip saddr {cfg["subnet"]} oifname "{lan_if}" masquerade
+    }}
+}}
+"""
+
+
+def nft(args: list[str], script: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Run nft with a fixed absolute path and no shell."""
+    return subprocess.run(  # noqa: S603 -- fixed absolute nft path, arguments built here
+        [NFT, *args], input=script, text=True, capture_output=True, check=False
+    )
+
+
+def selftest() -> int:
+    """Render from documentation-only addresses and check the rules' shape."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "plane-network.env"
+        path.write_text(
+            "PLANE_BRIDGE=vmbr20\nPLANE_SUBNET=10.250.20.0/24\n"
+            "PLANE_IP=10.250.20.10\nPLANE_PORT=8443\n"
+            "LAN_IF=vmbr1\nLAN_IP=192.0.2.5\nPUBLIC_PORT=8443\n"
+            "API_CLIENTS=192.0.2.20 192.0.2.30\n"
+            "CONTROLLER_IP=192.0.2.20\nCONTROLLER_PORTS=22 9000\n"
+        )
+        path.chmod(0o600)
+        rules = render(load(path))
+        path.chmod(0o644)
+        try:
+            load(path)
+            failures = ["a group-readable environment file was accepted"]
+        except ConfigError:
+            failures = []
+    expect = [
+        f"delete table inet {TABLE}",
+        'iifname "vmbr20" drop',
+        "dnat ip to 10.250.20.10:8443",
+        "ip saddr { 192.0.2.20, 192.0.2.30 } tcp dport 8443",
+        'oifname "vmbr20" drop',
+        "tcp dport { 22, 9000 } accept",
+        "masquerade",
+    ]
+    failures += [f"missing rule: {item}" for item in expect if item not in rules]
+    if Path(NFT).exists() and os.geteuid() == 0:
+        check = nft(["-c", "-f", "-"], rules)
+        if check.returncode != 0:
+            failures.append(f"nft -c refused the ruleset: {check.stderr.strip()}")
+    for failure in failures:
+        print(f"selftest: {failure}", file=sys.stderr)
+    if failures:
+        return 1
+    print("ra8ci_plane_firewall.py --selftest: PASS")
+    return 0
+
+
+def main() -> int:
+    """Render, apply, remove or report the plane table."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "command", nargs="?", choices=["render", "check", "apply", "remove", "status"]
+    )
+    parser.add_argument("--env", type=Path, default=DEFAULT_ENV)
+    parser.add_argument("--selftest", action="store_true")
+    args = parser.parse_args()
+    if args.selftest:
+        return selftest()
+    if args.command is None:
+        parser.error("a command is required")
+    if args.command == "remove":
+        result = nft(["delete", "table", "inet", TABLE])
+        return 0 if result.returncode == 0 or "No such file" in result.stderr else 1
+    if args.command == "status":
+        return nft(["list", "table", "inet", TABLE]).returncode
+    rules = render(load(args.env))
+    if args.command == "render":
+        print(rules, end="")
+        return 0
+    result = nft(["-c", "-f", "-"] if args.command == "check" else ["-f", "-"], rules)
+    if result.returncode != 0:
+        print(result.stderr.strip(), file=sys.stderr)
+    return result.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())
