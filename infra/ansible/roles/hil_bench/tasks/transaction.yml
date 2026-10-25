@@ -711,20 +711,41 @@
   notify: Restart the bench reaper timer
   tags: [bench_lock]
 
+- name: Make the custodian the only account that can open the RA8 probe
+  when: hil_bench_custodian_enabled | bool
+  ansible.builtin.include_tasks:
+    file: custodian.yml
+  tags: [custodian]
+
+- name: Read the EK-RA8D2's J-Link device name from the rig contract
+  # As the login user: the contract lives in its checkout, which the custodian
+  # account cannot read.
+  ansible.builtin.command:
+    argv:
+      - /bin/bash
+      - -p
+      - "{{ hil_bench_repo_dir }}/scripts/hil/lib/rig_contract.sh"
+      - --default
+      - JLINK_DEVICE
+  register: hil_bench_jlink_device
+  changed_when: false
+
 - name: Health check -- the EK-RA8D2 must be reachable over J-Link (EIL==HIL ground truth)
   # This RESETS AND HALTS the target. The fleet dispatcher already holds and
   # supervises the authoritative wrapped lock around the whole play, including
   # c6_toolchain and ad2_tools. Taking a second lock here would deadlock against
   # our own transaction; direct playbook applies were refused before task one.
+  # Once the custodian owns the probe only it can reach the board, so the check
+  # runs as the custodian then; otherwise as the login user.
+  become: "{{ hil_bench_custodian_enabled | bool }}"
+  become_user: "{{ hil_bench_custodian_user }}"
   ansible.builtin.shell:
     cmd: >-
-      device=$(/bin/bash -p
-      {{ (hil_bench_repo_dir ~ '/scripts/hil/lib/rig_contract.sh') | quote }}
-      --default JLINK_DEVICE) &&
-      printf 'si 1\nspeed {{ hil_bench_jlink_speed }}\nr\nh\nq\n' > /tmp/hil_bench_ping.jlink &&
-      JLinkExe -device "$device" -if SWD
+      script=$(mktemp) &&
+      printf 'si 1\nspeed {{ hil_bench_jlink_speed }}\nr\nh\nq\n' > "$script" &&
+      { JLinkExe -device {{ hil_bench_jlink_device.stdout | trim | quote }} -if SWD
       -speed {{ hil_bench_jlink_speed }} -autoconnect 1
-      -CommandFile /tmp/hil_bench_ping.jlink
+      -CommandFile "$script"; rc=$?; rm -f "$script"; exit "$rc"; }
   register: hil_bench_jlink_probe
   changed_when: false
   failed_when: "'Cortex-M85' not in hil_bench_jlink_probe.stdout"
