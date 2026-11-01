@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=SeaweedFS S3 state store
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=seaweed
+Group=seaweed
+ExecStart=/usr/local/bin/weed -logdir=/var/lib/seaweedfs/logs  server -dir=/var/lib/seaweedfs  -ip=127.0.0.1 -ip.bind=127.0.0.1 -master.port=9333  -volume.port=8080 -volume.max=4 -filer -filer.port=8888  -s3 -s3.port=3900 -s3.config=/etc/seaweedfs/s3.json
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/seaweedfs /var/lib/seaweedfs/logs
+MemoryMax=768M
+
+[Install]
+WantedBy=multi-user.target
