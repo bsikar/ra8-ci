@@ -52,6 +52,8 @@ check-scripts:
         python3 "scripts/checks/${check}.py"
     done
     .venv/bin/python3 -B -I infra/network/fg_bringup.py --selftest
+    python3 -B infra/proxmox/plane/ra8ci_plane_state_selftest.py
+    python3 -B infra/proxmox/plane/ra8ci_plane_locking_selftest.py
 
 # Store integration tests against a throwaway loopback Postgres in podman (Linux)
 check-integration:
