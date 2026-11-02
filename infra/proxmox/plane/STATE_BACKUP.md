@@ -68,6 +68,13 @@ prefix can include adjacent lock names in listings; the exporter filters exact
 keys and never retrieves a neighbour or a lock. Do not grant the backup identity
 secret-manager export access.
 
+On the pinned SeaweedFS 4.50 deployment, exact legacy Read strings alone are
+insufficient. Follow the exact-principal/exact-object bucket-policy procedure
+in [STATE_STORE.md](STATE_STORE.md). A successful version listing is not proof
+of permission to fetch any selected version. Validate the complete live export
+using the dedicated identity, and independently verify denied writes, deletes
+and neighbouring-object reads.
+
 No downloads occur. Install age from independently verified distribution
 artifacts and record the executable digest in protected configuration. The job
 has only its public recipient. Recovery identities and production OpenTofu keys
