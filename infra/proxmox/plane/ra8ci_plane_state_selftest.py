@@ -55,6 +55,55 @@ def sample() -> state.Credentials:
     )
 
 
+def backup_reader() -> dict:
+    """A distinct reader with metadata listing and one exact state object grant."""
+    return {
+        "name": "backup-plane",
+        "credentials": [{"accessKey": "BACKUP", "secretKey": "BACKUP_SECRET"}],
+        "actions": ["List:test-bucket", "Read:test-bucket/plane/terraform.tfstate"],
+    }
+
+
+def test_preserve_backup_reader() -> None:
+    """Convergence may preserve a reviewed reader but must never broaden or remove it."""
+    with tempfile.TemporaryDirectory() as temporary:
+        path = Path(temporary) / "config"
+        policy = json.loads(state.render_s3_json(sample()))
+        policy["identities"].append(backup_reader())
+        path.write_text(json.dumps(policy, indent=2) + "\n")
+        before = path.read_bytes()
+        require(state.preserve_credentials(path, sample()) == sample())
+        require(path.read_bytes() == before)
+
+
+def test_backup_reader_scope_rejected() -> None:
+    """Deny wildcard, write, foreign, lock/probe and reused-reader credentials."""
+    with tempfile.TemporaryDirectory() as temporary:
+        path = Path(temporary) / "config"
+        for actions in (
+            ["Admin"],
+            ["Write:test-bucket"],
+            ["Read:test-bucket", "List:test-bucket"],
+            ["List:foreign", "Read:test-bucket/plane/terraform.tfstate"],
+            ["List:test-bucket", "Read:test-bucket/*"],
+            ["List:test-bucket", "Read:test-bucket/../terraform.tfstate"],
+            ["List:test-bucket", "Read:test-bucket/selftest/main.tfstate"],
+        ):
+            policy = json.loads(state.render_s3_json(sample()))
+            reader = backup_reader()
+            reader["actions"] = actions
+            policy["identities"].append(reader)
+            path.write_text(json.dumps(policy))
+            rejects(lambda: state.preserve_credentials(path, sample()))
+        for access, secret in (("ADMIN", "BACKUP_SECRET"), ("BACKUP", "CLIENT_SECRET")):
+            policy = json.loads(state.render_s3_json(sample()))
+            reader = backup_reader()
+            reader["credentials"] = [{"accessKey": access, "secretKey": secret}]
+            policy["identities"].append(reader)
+            path.write_text(json.dumps(policy))
+            rejects(lambda: state.preserve_credentials(path, sample()))
+
+
 def test_credentials_validation() -> None:
     """Reject malformed types, missing endpoints and render injection without leaks."""
     creds = sample()
@@ -224,6 +273,9 @@ def test_converge_idempotency() -> None:
                 sample(), paths=paths, systemctl=control, http_getter=lambda _: 200
             )
             require(first["restarted"])
+            paths.config.write_bytes(
+                state.render_s3_json(sample(), backup_identity=backup_reader()).encode()
+            )
             config_bytes = paths.config.read_bytes()
             inode = paths.config.stat().st_ino
             paths.config.chmod(0o666)

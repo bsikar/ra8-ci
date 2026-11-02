@@ -41,6 +41,7 @@ DEFAULT_BUCKET = "ra8ci-plane-tfstate"
 DEFAULT_REGION = "us-east-1"
 DEFAULT_LOOPBACK_ENDPOINT = "http://127.0.0.1:3900"
 READY_CODES = (200, 403)
+MAX_BACKUP_KEYS = 64
 
 
 class StateStoreError(Exception):
@@ -303,7 +304,59 @@ def load_credentials_from_openbao(
         raise SecretStoreReadError(msg) from None
 
 
-def render_s3_json(creds: Credentials) -> str:
+def reader_check(condition: bool) -> None:
+    """Reject reader policy errors without echoing credentials or policy contents."""
+    if not condition:
+        msg = "backup reader requires distinct credentials and exact read-only state grants"
+        raise ConfigError(msg)
+
+
+def validate_backup_reader(reader: object, creds: Credentials) -> dict:
+    """Accept one distinct reader with bucket listing and exact non-probe state reads."""
+    reader_check(isinstance(reader, dict) and set(reader) == {"name", "credentials", "actions"})
+    pairs, actions = reader["credentials"], reader["actions"]
+    reader_check(isinstance(pairs, list) and len(pairs) == 1 and isinstance(actions, list))
+    pair = pairs[0]
+    reader_check(isinstance(pair, dict) and set(pair) == {"accessKey", "secretKey"})
+    dataclasses.replace(creds, access_key=pair["accessKey"], secret_key=pair["secretKey"])
+    reader_check(pair["accessKey"] not in (creds.admin_access_key, creds.access_key))
+    reader_check(pair["secretKey"] not in (creds.admin_secret_key, creds.secret_key))
+    prefix = f"Read:{creds.bucket}/"
+    reader_check(all(isinstance(action, str) for action in actions))
+    keys = sorted(action[len(prefix) :] for action in actions if action.startswith(prefix))
+    reader_check(0 < len(keys) <= MAX_BACKUP_KEYS and len(set(keys)) == len(keys))
+    for key in keys:
+        reader_check(
+            bool(re.fullmatch(r"[A-Za-z0-9_./-]{1,512}\.tfstate", key))
+            and all(part not in ("", ".", "..") for part in key.split("/"))
+            and not re.search(r"probe|selftest|tflock", key, re.IGNORECASE)
+        )
+    expected = {
+        "name": "backup-plane",
+        "credentials": pairs,
+        "actions": [f"List:{creds.bucket}", *[prefix + key for key in keys]],
+    }
+    reader_check(reader == expected)
+    return reader
+
+
+def retained_backup_reader(path: Path, creds: Credentials) -> dict | None:
+    """Read only an already-provisioned policy; do not create or rotate reader access."""
+    safe_path(path)
+    try:
+        reader_check(stat.S_ISREG(path.lstat().st_mode))
+        policy = json.loads(path.read_text(encoding="utf-8"))
+        readers = [row for row in policy["identities"] if row["name"] == "backup-plane"]
+        reader_check(len(readers) <= 1)
+        return validate_backup_reader(readers[0], creds) if readers else None
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError, KeyError):
+        msg = "cannot read a valid existing backup reader policy"
+        raise ConfigError(msg) from None
+
+
+def render_s3_json(creds: Credentials, *, backup_identity: dict | None = None) -> str:
     """Render bucket-scoped client policy and a separate administrative identity."""
     identities = []
     for name, access, secret, actions in (
@@ -327,6 +380,8 @@ def render_s3_json(creds: Credentials) -> str:
                 "actions": actions,
             }
         )
+    if backup_identity is not None:
+        identities.append(validate_backup_reader(backup_identity, creds))
     return json.dumps({"identities": identities}, indent=2) + "\n"
 
 
@@ -357,7 +412,8 @@ def preserve_credentials(
             access_key=client["accessKey"],
             secret_key=client["secretKey"],
         )
-        if json.loads(render_s3_json(preserved)) != current:
+        expected = render_s3_json(preserved, backup_identity=identities.get("backup-plane"))
+        if json.loads(expected) != current:
             msg = "existing S3 identity policy requires explicit migration"
             raise ConfigError(msg)
     except (ValueError, KeyError, TypeError, IndexError):
@@ -530,9 +586,10 @@ def converge(
     ensure_directory(paths.data, owner=(uid, gid))
     ensure_directory(paths.logs, owner=(uid, gid))
     ensure_directory(paths.config.parent, mode=0o750, owner=(0, gid))
-    config_changed = atomic_write_file(
-        paths.config, render_s3_json(effective).encode(), 0o640, owner=(0, gid)
+    content = render_s3_json(
+        effective, backup_identity=retained_backup_reader(paths.config, effective)
     )
+    config_changed = atomic_write_file(paths.config, content.encode(), 0o640, owner=(0, gid))
     unit_changed = atomic_write_file(
         paths.service, render_service_unit(paths).encode(), 0o644, owner=(0, 0)
     )

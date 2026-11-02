@@ -20,6 +20,15 @@ configuration and failed secret-store reads are errors, not permission to create
 new keys. Credential rotation, provider migration and old-data removal require
 separate reviewed procedures. Never remove an old store during convergence.
 
+An operator may separately provision one `backup-plane` identity. Convergence
+preserves it only when its credentials are distinct from both existing roles
+and its policy contains bucket-scoped `List` plus a sorted, unique selection of
+exact `.tfstate` object `Read` grants. Wildcards, writes, administration, foreign
+buckets, traversal and probe/lock keys are rejected. Bucket listing can expose
+neighbouring key metadata; object reads remain restricted to the selected keys.
+Ordinary convergence neither creates this role nor rotates its keys. Any other
+additional identity still requires explicit policy migration.
+
 The candidate pins SeaweedFS 4.50 for Linux amd64. The release archive digest is
 `8fc88061421a74d1cd486d1cd9dc5874d6495f9ed17fed8fa677bb16bd195b07`,
 from the official release API's `linux_amd64.tar.gz` asset metadata at
