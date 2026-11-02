@@ -39,15 +39,23 @@ pool, datastores, private bridge, IP/gateway/DNS, admin SSH keys and explicit
 network/off-VM-backup approvals. Default disk sizes are 32/250 GiB, CPU 4 and
 memory 16384 MiB unless explicitly supplied. Raw live geometry must match.
 OpenBao and encryption variables and `start_after_review` are reserved. The
-runtime always injects start_after_review=false and fixed AppRole path
-`auth/approle/login`, KV mount `kv` and secret path
-`infra/ra8ci-service/development/proxmox`. It never reads lab/runner credentials.
+runtime always injects start_after_review=false. Trusted Python performs one
+AppRole login at `auth/approle/login` and reads exactly
+`kv/data/infra/ra8ci-service/development/proxmox` through verified HTTPS. It never
+reads lab/runner credentials or calls token lookup/renew/revoke endpoints.
 
-The AppRole reads only that KV data secret and must permit the two bounded
-logins used by reconciliation and provider evaluation. The independently
-provisioned login tokens must be short-lived. The runtime does not add token
-revoke/write permissions. It retains no login token on disk. Proxmox token
-identity must match the protected witness. The backing user and privsep token
+The AppRole policy remains exact-KV-read only, without the default policy.
+The returned Proxmox identity must be `ra8ci-service@pve!development` and match
+the protected import witness. Python reuses that same token for physical audit
+and the CLI import; one login is consumed. The plan runtime also resolves once,
+after initialization and validation. OpenTofu receives only the sensitive,
+`ephemeral=true` `proxmox_api_token` variable, immediately before plan/import.
+Role ID, SecretID and Bao login token never enter the child environment or generated
+Terraform files. The existing protected runtime config retains AppRole inputs.
+The service root no longer uses the Vault provider, which requires self-token
+introspection unavailable to this role. Existing lab/runner roots are unchanged.
+The independently provisioned login tokens must be short-lived. No credential
+provisioning or policy expansion occurs. The backing user and privsep token
 both have only VM.Audit on /vms/9100. The audit token cannot independently prove
 pool membership, global collisions or its absence of inherited grants, so these
 are mandatory independent coordinator evidence, not assertions from that token.
