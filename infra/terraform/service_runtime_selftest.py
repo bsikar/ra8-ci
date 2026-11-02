@@ -18,7 +18,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import service_runtime as runtime
@@ -50,7 +51,8 @@ class RuntimeTests(unittest.TestCase):
         self.root.mkdir(parents=True)
         original = SOURCE / "infra/terraform/environments/ra8ci-service"
         for name in ("main.tf", "provider.tf", "variables.tf", "outputs.tf", ".terraform.lock.hcl"):
-            shutil.copyfile(original / name, self.root / name)
+            candidate = Path(__file__).parent / "environments/ra8ci-service" / name
+            shutil.copyfile(candidate if candidate.exists() else original / name, self.root / name)
         candidate = Path(__file__).parent / "environments/ra8ci-service/versions.tf"
         shutil.copyfile(candidate, self.root / "versions.tf")
         self.work = self.base / "runtime"
@@ -73,7 +75,9 @@ class RuntimeTests(unittest.TestCase):
         calls = []
 
         def child(_binary: Path, args: list, root: Path, env: dict) -> None:
-            calls.append((args, env, json.loads((root / "backend.tfbackend.json").read_text())))
+            calls.append(
+                (args, dict(env), json.loads((root / "backend.tfbackend.json").read_text()))
+            )
             runtime.require(
                 self.config["state_passphrase"] not in " ".join(args), "fixture assertion failed"
             )
@@ -90,6 +94,9 @@ class RuntimeTests(unittest.TestCase):
             patch.object(runtime, "protected_path", side_effect=lambda value, **_kw: Path(value)),
             patch.object(runtime, "verify_version"),
             patch.object(runtime, "run_child", child),
+            patch.object(
+                runtime, "proxmox_token", return_value="ra8ci-service@pve!development=inert"
+            ),
             patch.dict(os.environ, {"TF_LOG": "TRACE", "TF_CLI_ARGS": "-backend=false"}),
         ):
             runtime.execute(self.config, self.root, operation)
@@ -104,18 +111,19 @@ class RuntimeTests(unittest.TestCase):
             [call[0][0] for call in calls] == ["init", "validate", "plan"],
             "fixture assertion failed",
         )
-        for _, env, backend in calls:
+        for args, env, backend in calls:
             runtime.require(
                 backend["key"] == "ra8ci-service/development.tfstate", "fixture assertion failed"
             )
             runtime.require(backend["use_lockfile"], "fixture assertion failed")
             runtime.require(
-                env["TF_VAR_openbao_secret_path"] == runtime.PROXMOX_KV_PATH,
-                "fixture assertion failed",
+                not any(k.startswith("TF_VAR_openbao_") for k in env), "Bao inputs leaked"
             )
             runtime.require(env["TF_VAR_start_after_review"] == "false", "fixture assertion failed")
             runtime.require(
-                env["TF_VAR_openbao_role_id"] == self.config["role_id"], "fixture assertion failed"
+                env["TF_VAR_proxmox_api_token"]
+                == ("ra8ci-service@pve!development=inert" if args[0] == "plan" else ""),
+                "token supplied outside plan",
             )
         runtime.require(
             [path.name for path in self.work.iterdir()] == ["review.tfplan"],
@@ -123,6 +131,101 @@ class RuntimeTests(unittest.TestCase):
         )
         with rejected(ValueError):
             self.execute("plan")
+
+    def test_exact_kv_login_without_token_introspection(self) -> None:
+        """A policy denying lookup-self still resolves through two permitted paths."""
+        calls = []
+
+        def request(_config: dict, path: str, body: dict | None = None, token: str = "") -> dict:
+            calls.append((path, body, token))
+            if path == "auth/approle/login":
+                return {"auth": {"client_token": "inert-batch-token"}}
+            runtime.require(path == "kv/data/" + runtime.PROXMOX_KV_PATH, "lookup-self denied")
+            runtime.require(token == calls[0][2] or token.endswith("batch-token"), "wrong reader")
+            return {"data": {"data": {"api_token": runtime.PROXMOX_IDENTITY + "=inert"}}}
+
+        with patch.object(runtime, "credential_json", side_effect=request):
+            value = runtime.proxmox_token(self.config)
+        runtime.require(value == runtime.PROXMOX_IDENTITY + "=inert", "wrong token")
+        runtime.require(
+            len(calls) == len(["login", "exact-read"])
+            and calls[0][1]
+            == {"role_id": self.config["role_id"], "secret_id": self.config["secret_id"]},
+            "login contract changed",
+        )
+
+    def test_credential_identity_and_response_refusals(self) -> None:
+        """Foreign, missing and malformed token data never reaches a child."""
+        for value in (
+            "foreign@pve!token=inert",
+            runtime.PROXMOX_IDENTITY + "=",
+            "bad token",
+            None,
+        ):
+            responses = [
+                {"auth": {"client_token": "batch"}},
+                {"data": {"data": {"api_token": value}}},
+            ]
+            with (
+                patch.object(runtime, "credential_json", side_effect=responses),
+                rejected(ValueError),
+            ):
+                runtime.proxmox_token(self.config)
+        for response in ({}, {"auth": {}}, {"auth": {"client_token": "bad token"}}):
+            with (
+                patch.object(runtime, "credential_json", return_value=response),
+                rejected((KeyError, ValueError)),
+            ):
+                runtime.proxmox_token(self.config)
+
+    def test_credential_https_bounds_and_denial(self) -> None:
+        """Verified TLS, disabled proxies, no redirects and bounded JSON are enforced."""
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.read.return_value = b'{"auth":{"client_token":"fixture"}}'
+        opener = MagicMock()
+        opener.open.return_value = response
+        with (
+            patch.object(
+                runtime.ssl, "create_default_context", return_value="verified-context"
+            ) as tls,
+            patch.object(runtime, "build_opener", return_value=opener) as build,
+        ):
+            result = runtime.credential_json(self.config, "auth/approle/login", {"inert": "input"})
+            tls.assert_called_once_with(cafile=self.config["ca_file"])
+            runtime.require(build.call_args.args[0].proxies == {}, "proxy enabled")
+            runtime.require(result == json.loads(response.read.return_value), "response changed")
+            request = opener.open.call_args.args[0]
+            runtime.require(request.full_url.endswith("/v1/auth/approle/login"), "wrong endpoint")
+            runtime.require(request.method == "POST", "wrong login method")
+            response.read.assert_called_once_with(runtime.MAX_CONFIG_BYTES + 1)
+            response.read.return_value = b"x" * (runtime.MAX_CONFIG_BYTES + 1)
+            with rejected(ValueError):
+                runtime.credential_json(self.config, "auth/approle/login", {})
+            opener.open.side_effect = HTTPError("inert", 403, "denied", {}, None)
+            with rejected(ValueError):
+                runtime.credential_json(self.config, "kv/data/" + runtime.PROXMOX_KV_PATH)
+        with patch.object(runtime, "build_opener") as build, rejected(ValueError):
+            runtime.credential_json(self.config, "auth/token/lookup-self")
+        build.assert_not_called()
+        runtime.require(runtime.NoRedirect().redirect_request() is None, "redirect accepted")
+
+    def test_credentials_absent_from_init_and_files(self) -> None:
+        """Resolver failure prevents plan, and cleanup discards its private staging."""
+        calls = []
+        with (
+            patch.object(runtime, "protected_path", side_effect=lambda p, **_k: Path(p)),
+            patch.object(runtime, "verify_version"),
+            patch.object(
+                runtime, "run_child", side_effect=lambda _b, args, _p, _e: calls.append(args[0])
+            ),
+            patch.object(runtime, "proxmox_token", side_effect=ValueError("refused")),
+            rejected(ValueError),
+        ):
+            runtime.execute(self.config, self.root, "plan")
+        runtime.require(calls == ["init", "validate"], "failure reached planning")
+        runtime.require(not list(self.work.iterdir()), "private staging retained")
 
     def test_cleanup_each_failure(self) -> None:
         """Failed init, validation and planning leave no private staging files."""
