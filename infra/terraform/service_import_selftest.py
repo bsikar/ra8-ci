@@ -236,6 +236,19 @@ class ImportTests(unittest.TestCase):
             with rejected():
                 self.check(now=now)
 
+    def test_memory_readback_schema(self) -> None:
+        """Accept PVE integer strings without changing the recorded raw witness."""
+        for value in (16384, "16384"):
+            w = copy.deepcopy(self.witness)
+            w["raw_config"]["memory"] = value
+            self.check(w)
+            target.require(w["raw_config"]["memory"] == value, "raw witness changed")
+        for value in (True, 16384.0, "016384", "+16384", "16384.0", " 16384", "16385", None):
+            w = copy.deepcopy(self.witness)
+            w["raw_config"]["memory"] = value
+            with self.subTest(value=value), rejected():
+                self.check(w)
+
     def test_identity_and_topology_rejections(self) -> None:
         """Reject moved, collided or physically mismatched service identities."""
         for field, value in (
