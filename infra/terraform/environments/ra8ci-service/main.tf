@@ -84,10 +84,9 @@ resource "proxmox_virtual_environment_vm" "control" {
       condition = (
         var.vm_id == 9100 && var.template_vm_id == 9101 &&
         var.network_approved && var.off_vm_backup_approved &&
-        trimspace(var.off_vm_backup_target) != "" &&
-        trimspace(var.openbao_kv_mount) != "" && trimspace(var.openbao_secret_path) != ""
+        trimspace(var.off_vm_backup_target) != ""
       )
-      error_message = "A persistent service VM requires explicit network/backup approval and dedicated runtime OpenBao credentials."
+      error_message = "A persistent service VM requires explicit network and off-VM backup approval."
     }
 
     precondition {

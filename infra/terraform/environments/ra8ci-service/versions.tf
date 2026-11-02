@@ -31,9 +31,5 @@ terraform {
       source  = "bpg/proxmox"
       version = "~> 0.83.1"
     }
-    vault = {
-      source  = "hashicorp/vault"
-      version = "~> 5.11.0"
-    }
   }
 }
