@@ -55,3 +55,14 @@ teardown. Disaster recovery is a manual, identity-checked procedure: reconcile
 VM ID, name, pool, node, disks, state, and database/board generations before
 any change. A missing OpenTofu state is not authorization to create a second
 control VM or delete an apparently orphaned one.
+
+## Dedicated development runtime
+
+The bounded Linux runtime is documented in [RUNTIME.md](RUNTIME.md). Select it
+with `RA8_TOFU_ENV=ra8ci-service`. It accepts only `validate` or `plan`, requires
+its own protected JSON input, and never reads shared lab/runner credentials.
+It pins OpenTofu 1.13.0, the default workspace, a dedicated development state
+object and a dedicated KV v2 secret path. It cannot apply or enable startup.
+The manual lifecycle above remains an operator gate, not authorization to bypass
+this runtime or initialize a different backend. Production escrow, saved-plan
+review/apply tooling and production backup selection remain separate work.

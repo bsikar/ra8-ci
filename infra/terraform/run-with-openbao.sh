@@ -12,6 +12,7 @@
 # in-process repair. Raw exported-function rows are removed before any later
 # ordinary Bash descendant can import them.
 if [[ "$-" == *p* ]]; then
+  [[ "${RA8_TOFU_ENV:-lab}" != ra8ci-service || "$-" != *[xv]* ]] || exit 1
   unset -v BASH_ENV ENV
   declare -a ra8_startup_env_unset=()
   _ra8_startup_refuse() {
@@ -67,6 +68,11 @@ umask 077
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
+# Service inputs never enter the shared lab/runner credential path.
+if [[ "${RA8_TOFU_ENV:-lab}" == ra8ci-service ]]; then
+  set +x +v
+  exec /usr/bin/python3 -B -I "$script_dir/service_runtime.py" "$@"
+fi
 operator_home="${HOME:?HOME is required}"
 host_os="$(/usr/bin/uname -s)"
 linux_credentials="${RA8_TERRAFORM_CREDENTIALS:-$operator_home/.config/ra8ci/openbao-terraform.env}"
