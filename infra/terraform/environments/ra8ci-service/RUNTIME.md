@@ -1,150 +1,189 @@
-# Development service runtime contract
+# Service import and drift-audit runtime
 
-This Linux-only, plan-only wrapper is a bounded preparation step. It does not
-provision credentials, apply a plan, migrate state, start a VM or enable a backup
-timer. The existing lab and runner wrapper branches keep their previous behavior.
-Service inputs never fall back to those branches, their Keychain entries, shared
-credential files, ambient Vault tokens or ambient AWS credentials.
+The existing shell wrapper remains validate/plan only. The additional Linux
+coordinator entrypoint is `infra/terraform/service_import.py`, with exactly one
+argument, `import`. It writes state through OpenTofu CLI Import+Read. There is
+no apply entrypoint, saved-plan executor, automatic retry, overwrite, state
+migration, resource creation or VM startup path. Plans are drift-audit artifacts
+and cannot authorize configuration changes.
 
-## Operator provisioning, separate from execution
+## Protected configuration and identities
 
-Provision and independently review these identities through protected channels:
+`RA8_SERVICE_RUNTIME_CONFIG` selects an absolute caller-owned mode-0600 JSON
+file outside the checkout. Every ancestor must be root/caller-owned with no
+group/other write access. No symlink component, duplicate field, nonfinite JSON,
+empty required string or undeclared variable is accepted. The config has exactly
+these fields, shared with the existing service runtime:
 
-1. A dedicated development OpenBao AppRole for this service. Login is
-   `auth/approle/login`; the only KV v2 data read is
-   `kv/data/infra/ra8ci-service/development/proxmox`. The secret must already
-   contain a nonempty `api_token` for a distinct privilege-separated Proxmox
-   service token. No list, write, delete, credential-management or child-token
-   permissions are needed by this wrapper. The Vault provider uses
-   `skip_child_token=true`. Confirm effective policy and token lifetime permit
-   the reviewed plan; do not broaden policy in response to an opaque failure.
-2. A dedicated state-access identity, separate from the state administrator,
-   backup reader and lab/runner writers. Review the exact bucket and
-   `ra8ci-service/development.tfstate` object in the default workspace. S3 lock
-   acquisition/release needs separate access to that object's `.tflock` key,
-   including lock deletion. That is not authorization to delete the state or
-   other keys. Independently establish the effective minimum permissions for
-   OpenTofu 1.13.0 and the pinned server; this is not an executable ACL recipe.
-   Preserve existing store identities and policies. Denied adjacent-object and
-   administrative operations must be demonstrated before use.
-3. Dedicated state/plan encryption material, at least 32 characters and generated
-   with at least 256 bits of entropy. Length validation cannot prove entropy or
-   uniqueness. Never reuse fixture, lab, runner, database-state or backup keys.
-   Preserve the PBKDF2 metadata address `key_provider.pbkdf2.state` and the
-   AES-GCM method `method.aes_gcm.state`. Independently escrow the key and prove
-   recovery before any state-producing apply. Missing material must be restored
-   from approved escrow, never silently regenerated.
-
-The Proxmox token and its backing user both require independently reviewed
-effective permissions limited to the service pool, approved source template,
-target storage and necessary node audit/configuration. There is no grant at `/`,
-VM deletion, storage administration, host networking or firewall administration.
-Resolve provider privilege requirements before use; an inability to plan with
-this boundary is a blocker, not permission to add broad roles. This document
-does not claim an ACL has been tested on the target cluster.
-
-Verify the endpoint is the development OpenBao instance and the AppRole, state
-access and encryption material are distinct identities. The wrapper cannot
-prove that an operator has not copied another identity into its input file.
-
-## Protected input schema
-
-Set `RA8_SERVICE_RUNTIME_CONFIG` to an absolute, caller-owned mode-0600 JSON
-file outside the checkout. All ancestors must be root/caller-owned without group/other writes; no
-symlink component is accepted. No default credential location is used. The
-object must contain exactly these fields, with no duplicates or empty strings:
-
-| Field | Required value |
+| Field | Meaning |
 | --- | --- |
-| `openbao_address` | Reviewed development HTTPS origin, without userinfo/path/query |
-| `role_id`, `secret_id` | Dedicated service AppRole login material |
-| `state_passphrase` | Dedicated state/plan encryption material |
-| `s3_endpoint` | Reviewed HTTPS state-store origin |
-| `s3_bucket`, `s3_region` | Exact approved existing bucket and signing region |
-| `s3_access_key`, `s3_secret_key` | Dedicated state-access credential pair |
-| `ca_file` | Absolute caller-owned mode-0600 PEM CA bundle for S3, OpenBao and provider TLS |
-| `tofu_binary` | Absolute trusted OpenTofu 1.13.0 executable, root/caller-owned and not group/other writable |
-| `runtime_directory` | Existing caller-owned mode-0700 directory on private local storage outside the checkout |
-| `variables` | Object of reviewed service-root variables; `{}` keeps the resource disabled |
+| openbao_address | Development HTTPS origin, no userinfo/path/query |
+| role_id, secret_id | Dedicated service AppRole login material |
+| state_passphrase | Dedicated encryption key, at least 32 characters |
+| s3_endpoint | Reviewed HTTPS state-store origin |
+| s3_bucket, s3_region | Dedicated existing bucket and signing region |
+| s3_access_key, s3_secret_key | Dedicated backend credential pair |
+| ca_file | Absolute caller-owned mode-0600 CA bundle for all TLS |
+| tofu_binary | Trusted protected OpenTofu 1.13.0 binary |
+| runtime_directory | Existing caller-owned mode-0700 private local directory outside checkout |
+| variables | Reviewed root inputs and full service topology |
 
-No site values or credential examples belong in source. Provision the binary
-from independently verified release artifacts; the runtime checks its reported
-version, not release provenance. Install Python 3.11 or newer at
-`/usr/bin/python3`. Use a trusted checkout and trusted operator account; same-UID
-or root compromise is outside this filesystem boundary. Keep swap, core dumps,
-process inspection and host backups within the controller's secret-handling
-policy. The runtime does not export secrets to shell arguments.
+Generate encryption material with at least 256 bits of entropy. Length cannot
+prove entropy. Escrow it independently and prove actual recovery before this
+state-producing operation. Missing keys are restored from escrow, never
+regenerated. PBKDF2 address `key_provider.pbkdf2.state` and AES-GCM method
+`method.aes_gcm.state` remain unchanged, with state/plan encryption enforced.
 
-Use a clean operator environment. Ambient `TF_*`, `TOFU_*`, `AWS_*`, `VAULT_*`,
-`BAO_*`, `PROXMOX_*`, loader overrides, proxy/CA overrides and the shared
-`RA8_TERRAFORM_CREDENTIALS`/`RA8_OPENBAO_ENV` selectors are refused, including
-empty exports. Remove competing inputs rather than expecting precedence or
-fallback. Bash tracing/verbose mode is refused for the service branch before
-environment enumeration. Invoke the executable directly through its protected
-shebang, never with ordinary `bash`, shell tracing or a sourced invocation.
+Supply `service_enabled=true`, vm_id 9100, template_vm_id 9101, exact node/name,
+pool, datastores, private bridge, IP/gateway/DNS, admin SSH keys and explicit
+network/off-VM-backup approvals. Default disk sizes are 32/250 GiB, CPU 4 and
+memory 16384 MiB unless explicitly supplied. Raw live geometry must match.
+OpenBao and encryption variables and `start_after_review` are reserved. The
+runtime always injects start_after_review=false and fixed AppRole path
+`auth/approle/login`, KV mount `kv` and secret path
+`infra/ra8ci-service/development/proxmox`. It never reads lab/runner credentials.
 
-The `variables` object may contain only declared inputs other than the reserved
-OpenBao/encryption fields and `start_after_review`. The latter is always false.
-Credential mount/path, auth path, workspace and backend key cannot be overridden.
-Other variable types and resource invariants are enforced by OpenTofu. To plan
-an enabled resource, supply its full reviewed topology and approvals as described
-in README.md. Those inputs remain protected data, not checked-in examples.
+The AppRole reads only that KV data secret and must permit the two bounded
+logins used by reconciliation and provider evaluation. The independently
+provisioned login tokens must be short-lived. The runtime does not add token
+revoke/write permissions. It retains no login token on disk. Proxmox token
+identity must match the protected witness. The backing user and privsep token
+both have only VM.Audit on /vms/9100. The audit token cannot independently prove
+pool membership, global collisions or its absence of inherited grants, so these
+are mandatory independent coordinator evidence, not assertions from that token.
 
-## Invocation and saved-plan gate
+Backend selection is fixed to default workspace and
+`ra8ci-service/development.tfstate`, with path-style S3, CA verification and
+native `.tflock` locking. The dedicated backend identity needs effective exact
+object HEAD/GET/PUT and exact lock acquisition/release permissions, never state
+deletion or adjacent-object/administrative authority. The controller must have
+already demonstrated denied neighboring writes/reads and effective policy.
+Pinned S3 initialization also lists workspace prefix `env:/` on the selected
+bucket. Review that existing backend policy compatibility independently; the
+runtime never broadens policy to fix a denial. No ACL, token, KV or backend
+provisioning is performed by this runtime.
 
-With the protected file path already exported, invoke the existing entrypoint:
+## Independent protected attestation
+
+`RA8_SERVICE_IMPORT_ATTESTATION` selects an absolute root-owned mode-0600 JSON
+outside checkout, with the same protected ancestor/symlink checks. This is a
+root coordinator execution boundary: an unprivileged caller cannot read this
+file and must not relax its mode. Caller-owned matching JSON is insufficient.
+Run through the trusted coordinator account with access to the protected file;
+do not make the program setuid or introduce a general privileged service.
+Root/same-UID compromise is outside this boundary.
+
+The coordinator must independently inspect the complete fresh config/status,
+pool membership and cluster/volume/state inventory using its own read authority.
+Verify only one matching VM, exact node/name/ID/pool, both exact owned volume
+IDs, cloud-init identity, no disk shared/reused by another guest and no other
+state/workspace/address already tracking this physical identity. Check versioned
+backend history and delete markers too; apparent current absence cannot authorize
+starting a second lineage over undisclosed history. Check backing
+user/token effective privilege separation and all inherited authority. Preserve
+the inventory and successful escrow recovery evidence privately. The runtime
+reads no broad inventory with the plane token and cannot manufacture this proof.
+
+Freeze VM/topology changes and exclude all other backend writers for the whole
+bounded operation. This external exclusive window is required: S3 HEAD and CLI
+import are separate operations, and HEAD alone cannot prevent a remote writer
+race. Same-controller invocations additionally serialize on a stable private
+`state-import.lock` inode. OpenTofu uses its native backend lock with zero wait.
+Do not unlink this guard while any invocation is running. The runtime never
+disables locking or force-unlocks a backend. An issuer unable to establish the
+exclusive window must not issue an attestation.
+
+The witness contains exactly these top-level fields (see the selftest for an
+entirely inert complete object):
+
+| Field | Required content |
+| --- | --- |
+| contract, operation | `ra8ci-state-import-v1`, `import` |
+| address, workspace, state_key | Exact control[0] resource, `default`, dedicated key above |
+| issued_at, expires_at | Integer Unix seconds; current time between them, interval <=300 seconds |
+| config_sha256 | Canonical SHA256 of the entire protected runtime config |
+| root_sha256 | Canonical SHA256 of map: six root filenames to their byte SHA256 |
+| binary_sha256 | Independently verified pinned CLI byte SHA256 |
+| key_sha256 | SHA256 of the exact escrow-verified passphrase UTF-8 bytes |
+| escrow_recovery_sha256, inventory_sha256 | SHA256 identifiers of protected recovery and independent inventory evidence |
+| escrow_verified, state_absent, collision_free | Literal true, following actual independent checks |
+| exclusive_window | Exactly until, state_key, no_other_writers, vm_frozen; latter two true; until >= expires_at+300 |
+| identity | Exactly node, vmid, name, pool, scsi0, scsi1, ide2; exact physical owned volume IDs |
+| raw_config | Complete unmodified independently observed Proxmox config object including digest |
+| token_identity | Exact nonsecret `USER@REALM!TOKEN` identity, without secret suffix |
+| authority | Exactly user/token objects with path `/vms/9100`, privileges `["VM.Audit"]`, inherited false, plus privsep true |
+
+Canonical JSON uses sorted keys, compact separators `,`/`:`, JSON default ASCII
+escaping, finite values only, then UTF-8 SHA256, as `service_import.digest`.
+Root filenames are main.tf, provider.tf, variables.tf, versions.tf, outputs.tf
+and .terraform.lock.hcl. Review/approve those exact bytes before witness issue.
+Do not include credential values in evidence reports or console output. The
+witness is protected topology and contains key/config fingerprints, not secrets.
+Root ownership authenticates the coordinator issuer. The program cannot prove
+the issuer performed the claimed external inventory, escrow or exclusive window.
+
+## Exact operation and failure semantics
+
+From a trusted installed checkout, with both protected paths already exported:
 
 ```sh
-RA8_TOFU_ENV=ra8ci-service infra/terraform/run-with-openbao.sh validate
-RA8_TOFU_ENV=ra8ci-service infra/terraform/run-with-openbao.sh plan
+/usr/bin/python3 -B -E -s infra/terraform/service_import.py import
 ```
 
-These are the complete accepted command grammars. Extra arguments, `apply`,
-`destroy`, `show`, workspace commands, backend overrides and variable flags are
-refused. Both operations initialize a fresh private copy of the six named files (five `.tf` files and `.terraform.lock.hcl`), with the
-reviewed provider lock file read-only. Ambient CLI configuration, log switches,
-proxy settings, tfvars, override files and backend caches are excluded. No
-credential chain or metadata-service fallback is used. Each operation can
-contact the configured backend and provider registries; planning an enabled
-resource can authenticate to OpenBao and read Proxmox. Planning acquires/releases
-the exact backend lock. This is not an offline execution command.
+The `-E -s` startup flags ignore Python environment/user-site injection. Use a
+trusted system Python 3.11+ and trusted source/binaries. Do not shell-trace this
+invocation. Ambient TF_/TOFU_/AWS_/VAULT_/BAO_/PROXMOX_, loader, proxy, CA and
+shared credential selectors are refused, even empty. No extra CLI arguments,
+alternate resource ID/address, backend override, workspace or state path are
+accepted. The import ID is topology, not a credential, but output is discarded.
+Secrets reach fixed child processes via environment, never argv or diagnostics.
+Keep process inspection, core dumps, swap and backups within controller policy.
 
-A successful plan is published as `review.tfplan` in the runtime directory,
-without replacing any prior file. It is encrypted by the root's enforced state
-and plan encryption configuration. All temporary working files and backend cache
-are removed on success, ordinary failure or handled interruption. Children have
-a five-minute timeout per invocation; child output is discarded because provider
-diagnostics may contain credentials. Errors are deliberately generic. Do not
-enable tracing to diagnose them; independently review inputs and permissions.
-SIGKILL, power loss or filesystem errors can leave private staging directories;
-inspect and remove only the abandoned owned directory after confirming no live
-process uses it. No automatic stale-directory cleanup is provided.
+The runtime checks source/binary/CA/input paths and witness bindings, then copies
+only the six reviewed root files into a private stage. It verifies CLI version,
+initializes the fixed encrypted backend with readonly provider lock, validates,
+checks authenticated exact-key S3 HEAD absence, reads exact NODE/9100 config and
+status with the witnessed audit identity, compares the complete config and
+physical invariants, rechecks witness freshness and HEAD absence, then invokes:
 
-The plan remains protected operational data even when encrypted. Keep the exact
-input/root revision, provider lock and encryption material through review. An
-existing `review.tfplan` blocks the next invocation until the operator archives
-or removes it through the approved process. Saved-plan decryption/review and
-application tooling are deliberately outside this bounded slice. Never replace
-review of the exact saved plan with a new automatic plan/apply. Do not use the
-generic wrapper or direct CLI as an undocumented bypass.
+```text
+tofu import -input=false -no-color -lock-timeout=0s proxmox_virtual_environment_vm.control[0] NODE/9100
+```
 
-This development object must be explicitly reconciled with any pre-existing
-state before first use. An empty object is not proof no VM exists. A different
-key/workspace or production deployment requires a separately reviewed migration
-and runtime contract. Production selection, escrow, backup-reader policy,
-off-host recovery, monitoring and timer enablement remain gates in
-`STATE_STORE.md`, `STATE_BACKUP.md` and `BACKUP_DESIGN.md` under `infra/proxmox/plane`.
-Successful fixture backup/recovery does not satisfy them.
+HEAD 200 (even empty state), 403, redirect, timeout and every unknown result
+refuse before import. Only authenticated 404 under the independently verified
+backend policy establishes absence. The native import additionally rejects an
+already-managed address. No state push/rm/mv or editing is available. The pinned
+provider Import handler sets node/id, then Read performs cluster discovery and
+exact VM config/status GETs. Raw attachments prevent storage-content reads.
+Production TLS is verified; redirects in preflight never forward credentials.
 
-## Offline checks
+Every CLI child has the existing five-minute timeout, suppressed diagnostics
+and full process-group cleanup. Private staging/backend caches are removed on
+success, failure or handled interruption. Existing proven cleanup code is
+reused. SIGKILL/power loss/filesystem errors still require an operator to inspect
+abandoned owned private directories. No automatic stale cleanup is attempted.
 
-Run the standard-library selftest with `python3 -B
-infra/terraform/service_runtime_selftest.py --source REPO --scratch SCRATCH`.
-Both arguments are existing directories. Tests use only inert fixtures under
-SCRATCH; POSIX metadata and OpenTofu calls are mocked, with one real local Python
-child for output suppression. Windows success is not Linux process-group,
-permission, provider, encrypted-plan or live-policy acceptance. Run the full
-Linux repository checks and actual pinned-tool validation in the coordinator's
-isolated checkout before provisioning. No test runs an infrastructure apply.
-The suite also verifies that the shell checker accepts the exact service guard,
-rejects its removal, and that the shared lab/runner body remains unchanged.
+Import mutates state. A child error can leave encrypted partial state, even
+when no provider update was attempted. Never retry automatically: read/reconcile
+through the approved recovery process. A second invocation refuses any state
+object. Preserve history; no automatic overwrite/adoption or repair is implied.
+
+After success, use the unchanged validate/plan wrapper for protected encrypted
+drift audit. Known boot_order/on_boot and operation-default omissions report
+`update`, never zero-change acceptance. Do not execute that plan. Startup,
+network connection, configuration management, production recovery and backup
+enablement remain independently unauthorized by this state-tracking contract.
+
+## Review checks
+
+Run `python3 -B infra/terraform/service_import_selftest.py --source REPO --scratch
+PRIVATE_SCRATCH` normally and with `-O`. Source is the review checkout. These are
+standard-library inert tests with POSIX metadata/process and network boundaries
+mocked, suitable on Windows. The candidate's separate prove_import.py uses the
+actual fixed CLI/provider against loopback TLS and local inert encrypted state,
+capturing every request, key refusals and honest plan drift. It changes only its
+fixture backend/provider credential wiring. No production backend or live VM is
+used. Full Linux checks and deployment-specific effective policy/read acceptance
+remain coordinator gates. Reuse established OS cleanup evidence for the
+unchanged service_runtime.run_child and TemporaryDirectory implementation.
