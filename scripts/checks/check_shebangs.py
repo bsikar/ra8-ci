@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
-"""Enforce the exhaustive typed first-party shell entry-point authority.
-
-NUL cleanup rejects forged input; paths/symlinks fail; same-UID writes are out of scope.
-"""
+"""Enforce the exhaustive typed first-party shell entry-point authority."""
 
 from __future__ import annotations
 
@@ -132,6 +129,7 @@ PRIVILEGED_RIG_BODY_PREFIX = tuple(
     for line in PRIVILEGED_DUAL_BODY_PREFIX
 )
 PRIVILEGED_BODY_CLOSE = ("else", '[[ "$-" == *p* ]]', "fi")
+SERVICE_TRACE_GUARD = '[[ "${RA8_TOFU_ENV:-lab}" != ra8ci-service || "$-" != *[xv]* ]] || exit 1'
 PRIVILEGED_RUNTIME_VARIANTS = tuple(
     WrapperVariant(name, prefix, PRIVILEGED_BODY_CLOSE)
     for name, prefix in (
@@ -276,7 +274,9 @@ def privileged_body_findings(
     """Require the complete real body to live in the privileged branch."""
     active = _active_lines(text)
     findings: list[str] = []
-    if rel == "scripts/hil/lib/rig_contract.sh":
+    if rel == "infra/terraform/run-with-openbao.sh":
+        prefix = (PRIVILEGED_BODY_OPEN, SERVICE_TRACE_GUARD, *PRIVILEGED_BODY_PREFIX[1:])
+    elif rel == "scripts/hil/lib/rig_contract.sh":
         prefix = PRIVILEGED_RIG_BODY_PREFIX
     elif policy is not None and policy.usage is ShellUsage.DUAL_USE:
         prefix = PRIVILEGED_DUAL_BODY_PREFIX

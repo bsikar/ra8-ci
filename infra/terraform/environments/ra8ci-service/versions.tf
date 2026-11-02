@@ -1,6 +1,6 @@
 terraform {
-  # Existing ephemeral provider resources require OpenTofu 1.11 or newer.
-  required_version = ">= 1.11.0, < 2.0.0"
+  # Service state and saved plans use the reviewed OpenTofu version.
+  required_version = "= 1.13.0"
 
   encryption {
     key_provider "pbkdf2" "state" {
