@@ -82,7 +82,7 @@ variable "openbao_secret_path" {
 }
 
 variable "vm_id" {
-  description = "Unused persistent VM ID; 9000-9099 remain reserved for disposable lab guests."
+  description = "Existing bootstrapped persistent VM ID, identity-checked before import."
   type        = number
   default     = null
   validation {
@@ -92,7 +92,7 @@ variable "vm_id" {
 }
 
 variable "template_vm_id" {
-  description = "Reviewed, credential-free Debian/Ubuntu cloud-init template ID."
+  description = "Bootstrap provenance only: reviewed credential-free Debian 12 template 9101."
   type        = number
   default     = null
   validation {
@@ -196,7 +196,17 @@ variable "admin_user" {
 }
 
 variable "start_after_review" {
-  description = "Keep the first plan stopped; only start after network, backups, and playbook review."
+  description = "Historical future input; state-only runtime forces false and grants no startup authorization."
   type        = bool
   default     = false
+}
+
+variable "boot_disk_gb" {
+  description = "Reviewed existing raw scsi0 boot disk size. Must match bootstrap exactly."
+  type        = number
+  default     = 32
+  validation {
+    condition     = var.boot_disk_gb >= 8 && var.boot_disk_gb <= 128 && floor(var.boot_disk_gb) == var.boot_disk_gb
+    error_message = "Boot disk size must be an integer from 8 to 128 GiB."
+  }
 }
