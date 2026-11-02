@@ -39,45 +39,11 @@ variable "proxmox_endpoint" {
   }
 }
 
-variable "openbao_address" {
-  description = "Reviewed HTTPS OpenBao endpoint, supplied only at runtime."
-  type        = string
-  default     = ""
-  validation {
-    condition     = !var.service_enabled || can(regex("^https://[^[:space:]]+$", var.openbao_address))
-    error_message = "An enabled service requires an explicit HTTPS OpenBao address."
-  }
-}
-
-variable "openbao_auth_path" {
-  description = "Dedicated AppRole login path."
-  type        = string
-  default     = "auth/approle/login"
-}
-
-variable "openbao_role_id" {
-  description = "Dedicated AppRole role ID from protected runtime input."
+variable "proxmox_api_token" {
+  description = "Dedicated audit token resolved by the trusted runtime; never saved in state or plans."
   type        = string
   sensitive   = true
-  default     = ""
-}
-
-variable "openbao_secret_id" {
-  description = "Dedicated AppRole secret ID from protected runtime input."
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
-variable "openbao_kv_mount" {
-  description = "KV v2 mount containing only the dedicated service Proxmox API token."
-  type        = string
-  default     = ""
-}
-
-variable "openbao_secret_path" {
-  description = "KV v2 path containing only the dedicated service Proxmox API token."
-  type        = string
+  ephemeral   = true
   default     = ""
 }
 

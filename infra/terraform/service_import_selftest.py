@@ -310,38 +310,31 @@ class ImportTests(unittest.TestCase):
 
     def test_audit_read_exact_token_and_live_identity(self) -> None:
         """Reconcile two exact VM reads using only the attested token."""
+        token = target.runtime.PROXMOX_IDENTITY + "=inert"
+        self.witness["token_identity"] = target.runtime.PROXMOX_IDENTITY
         responses = [
-            {"auth": {"client_token": "inert-bao"}},
-            {"data": {"data": {"api_token": "fixture@pve!audit=inert"}}},
             {"data": self.witness["raw_config"]},
             {"data": {"status": "stopped", "vmid": 9100}},
         ]
-        with patch.object(target, "json_request", side_effect=responses) as request:
-            target.audit_read(self.config, self.witness)
-        calls = request.call_args_list
-        target.require(
-            ([c.args[2] for c in calls]) == (["POST", "GET", "GET", "GET"]),
-            "fixture assertion failed",
-        )
-        target.require(
-            (calls[2].args[1])
-            == ("https://pve.example.invalid:8006/api2/json/nodes/fixture/qemu/9100/config"),
-            "fixture assertion failed",
-        )
-        target.require(
-            (calls[3].args[1])
-            == (
-                "https://pve.example.invalid:8006/api2/json/nodes/fixture/qemu/9100/status/current"
-            ),
-            "fixture assertion failed",
-        )
-        responses[1] = {"data": {"data": {"api_token": "other@pve!audit=inert"}}}
         with (
+            patch.object(target.runtime, "proxmox_token", return_value=token) as resolve,
             patch.object(target, "json_request", side_effect=responses) as request,
+        ):
+            target.require(
+                target.audit_read(self.config, self.witness) == token, "token not reused"
+            )
+        resolve.assert_called_once_with(self.config)
+        calls = request.call_args_list
+        target.require([c.args[2] for c in calls] == ["GET", "GET"], "unexpected API write")
+        target.require(calls[0].args[1].endswith("/qemu/9100/config"), "wrong config path")
+        target.require(calls[1].args[1].endswith("/qemu/9100/status/current"), "wrong status path")
+        with (
+            patch.object(target.runtime, "proxmox_token", return_value="other@pve!audit=inert"),
+            patch.object(target, "json_request") as request,
             rejected(),
         ):
             target.audit_read(self.config, self.witness)
-        target.require((request.call_count) == len(responses[:2]), "fixture assertion failed")
+        request.assert_not_called()
 
     def execute(self, refusal: str = "") -> list:
         """Stage the actual root around a controlled child and metadata boundary."""
@@ -357,6 +350,14 @@ class ImportTests(unittest.TestCase):
                 "fixture assertion failed",
             )
             target.require(("TF_LOG") not in (env), "fixture assertion failed")
+            target.require(
+                not any(k.startswith("TF_VAR_openbao_") for k in env), "Bao input leaked"
+            )
+            target.require(
+                env["TF_VAR_proxmox_api_token"]
+                == ("ra8ci-service@pve!development=inert" if args[0] == "import" else ""),
+                "credential supplied before final guards",
+            )
             if args[0] == refusal:
                 target.require(condition=False, message="child refused")
 
@@ -389,6 +390,7 @@ class ImportTests(unittest.TestCase):
                 target,
                 "audit_read",
                 side_effect=ValueError("identity mismatch") if refusal == "identity" else None,
+                return_value="ra8ci-service@pve!development=inert",
             ),
         ):
             target.execute(self.config, self.root, self.witness)

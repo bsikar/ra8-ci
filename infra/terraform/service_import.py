@@ -385,34 +385,17 @@ def json_request(
     )
 
 
-def audit_read(config: dict, w: dict) -> None:
+def audit_read(config: dict, w: dict) -> str:
     """Read the dedicated KV token without printing or placing it in argv."""
-    base = config["openbao_address"].rstrip("/") + "/v1/"
-    login = json_request(
-        config,
-        base + "auth/approle/login",
-        "POST",
-        {"Content-Type": "application/json"},
-        {"role_id": config["role_id"], "secret_id": config["secret_id"]},
-    )
-    bao = login["auth"]["client_token"]
-    secret = json_request(
-        config, base + "kv/data/" + runtime.PROXMOX_KV_PATH, "GET", {"X-Vault-Token": bao}
-    )
-    token = secret["data"]["data"]["api_token"]
-    require(
-        isinstance(token, str)
-        and token.partition("=")[0] == w["token_identity"]
-        and bool(token.partition("=")[2])
-        and not any(c.isspace() for c in token),
-        "provider identity mismatch",
-    )
+    token = runtime.proxmox_token(config)
+    require(token.partition("=")[0] == w["token_identity"], "provider identity mismatch")
     endpoint = config["variables"]["proxmox_endpoint"].rstrip("/")
     path = "/api2/json/nodes/" + w["identity"]["node"] + "/qemu/9100/"
     headers = {"Authorization": "PVEAPIToken=" + token}
     raw = json_request(config, endpoint + path + "config", "GET", headers)["data"]
     status = json_request(config, endpoint + path + "status/current", "GET", headers)["data"]
     reconcile(raw, status, w, config)
+    return token
 
 
 def state_absent(config: dict) -> None:
@@ -505,10 +488,11 @@ def execute(config: dict, root: Path, w: dict) -> None:
             runtime.run_child(binary, ["validate", "-no-color"], scratch, env)
             check_witness(w, config, root, time.time())
             state_absent(config)
-            audit_read(config, w)
+            token = audit_read(config, w)
             check_witness(w, config, root, time.time())
             state_absent(config)
             check_witness(w, config, root, time.time())
+            env["TF_VAR_proxmox_api_token"] = token
             runtime.run_child(
                 binary,
                 [

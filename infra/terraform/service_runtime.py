@@ -8,15 +8,20 @@ import os
 import re
 import shutil
 import signal
+import ssl
 import stat
 import subprocess
 import sys
 import tempfile
 from contextlib import suppress
+from http import HTTPStatus
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
 STATE_KEY = "ra8ci-service/development.tfstate"
+PROXMOX_IDENTITY = "ra8ci-service@pve!development"
 PROXMOX_KV_PATH = "infra/ra8ci-service/development/proxmox"
 MAX_PORT = 65535
 MIN_KEY_LENGTH = 32
@@ -39,6 +44,7 @@ FIELDS = {
     "variables",
 }
 RESERVED = {
+    "proxmox_api_token",
     "openbao_address",
     "openbao_role_id",
     "openbao_secret_id",
@@ -185,16 +191,9 @@ def child_environment(config: dict, scratch: Path) -> dict[str, str]:
     """Drop ambient CLI args, workspaces, credentials, tracing and provider overrides."""
     variables = dict(config["variables"])
     variables.update(
-        {
-            "openbao_address": config["openbao_address"],
-            "openbao_role_id": config["role_id"],
-            "openbao_secret_id": config["secret_id"],
-            "state_encryption_passphrase": config["state_passphrase"],
-            "openbao_auth_path": "auth/approle/login",
-            "openbao_kv_mount": "kv",
-            "openbao_secret_path": PROXMOX_KV_PATH,
-            "start_after_review": False,
-        }
+        state_encryption_passphrase=config["state_passphrase"],
+        proxmox_api_token="",  # Filled only immediately before plan/import.
+        start_after_review=False,
     )
     env = {
         "PATH": "/usr/bin:/bin",
@@ -209,7 +208,6 @@ def child_environment(config: dict, scratch: Path) -> dict[str, str]:
         "AWS_SECRET_ACCESS_KEY": config["s3_secret_key"],
         "AWS_EC2_METADATA_DISABLED": "true",
         "AWS_CA_BUNDLE": config["ca_file"],
-        "VAULT_CACERT": config["ca_file"],
         "SSL_CERT_FILE": config["ca_file"],
     }
     env.update(
@@ -219,6 +217,66 @@ def child_environment(config: dict, scratch: Path) -> dict[str, str]:
         }
     )
     return env
+
+
+class NoRedirect(HTTPRedirectHandler):
+    """Never forward a credential to a redirect target."""
+
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+        """Refuse redirects rather than copying authentication headers."""
+        return
+
+
+def credential_json(config: dict, path: str, body: dict | None = None, token: str = "") -> dict:
+    """Perform only bounded HTTPS AppRole login or exact KV data reads."""
+    require(
+        path in {"auth/approle/login", "kv/data/" + PROXMOX_KV_PATH}, "credential path rejected"
+    )
+    https_origin(config["openbao_address"])
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["X-Vault-Token"] = token
+    opener = build_opener(
+        ProxyHandler({}),
+        HTTPSHandler(context=ssl.create_default_context(cafile=config["ca_file"])),
+        NoRedirect(),
+    )
+    request = Request(  # noqa: S310 -- strict HTTPS origin and fixed credential paths
+        config["openbao_address"].rstrip("/") + "/v1/" + path,
+        data=None if body is None else json.dumps(body).encode(),
+        headers=headers,
+        method="GET" if body is None else "POST",
+    )
+    try:
+        with opener.open(request, timeout=20) as response:
+            require(response.status == HTTPStatus.OK, "credential request rejected")
+            content = response.read(MAX_CONFIG_BYTES + 1)
+    except HTTPError:
+        message = "credential request rejected"
+        raise ValueError(message) from None
+    require(len(content) <= MAX_CONFIG_BYTES, "credential response exceeds limit")
+    return json.loads(content, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+
+
+def proxmox_token(config: dict) -> str:
+    """Read one dedicated token without provider token introspection or disk writes."""
+    login = credential_json(
+        config,
+        "auth/approle/login",
+        {"role_id": config["role_id"], "secret_id": config["secret_id"]},
+    )
+    bao = login["auth"]["client_token"]
+    require(isinstance(bao, str) and bao and not any(c.isspace() for c in bao), "login rejected")
+    secret = credential_json(config, "kv/data/" + PROXMOX_KV_PATH, token=bao)
+    value = secret["data"]["data"]["api_token"]
+    require(
+        isinstance(value, str)
+        and value.partition("=")[0] == PROXMOX_IDENTITY
+        and bool(value.partition("=")[2])
+        and not any(c.isspace() for c in value),
+        "provider identity mismatch",
+    )
+    return value
 
 
 def run_child(binary: Path, args: list[str], root: Path, env: dict) -> None:
@@ -310,6 +368,7 @@ def execute(config: dict, root: Path, operation: str) -> None:
         )
         run_child(binary, ["validate", "-no-color"], scratch, env)
         if operation == "plan":
+            env["TF_VAR_proxmox_api_token"] = proxmox_token(config)
             run_child(
                 binary,
                 ["plan", "-input=false", "-no-color", "-lock-timeout=0s", "-out=review.tfplan"],
@@ -351,6 +410,7 @@ def main() -> int:
         OSError,
         ValueError,
         TypeError,
+        KeyError,
         RecursionError,
         subprocess.SubprocessError,
         KeyboardInterrupt,
