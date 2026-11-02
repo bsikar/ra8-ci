@@ -4,7 +4,8 @@ resource "proxmox_virtual_environment_vm" "control" {
   name      = var.vm_name
   node_name = var.node_name
   vm_id     = var.vm_id
-  pool_id   = var.pool_id
+  # Pool is assigned/identity-checked by the bootstrap boundary.
+  # PVE 8.4 config read does not return pool membership during import.
 
   description = "Persistent ra8ci control VM; database and control-plane only; no CI jobs"
   tags        = ["terraform", "ra8ci-control", "persistent"]
@@ -12,15 +13,14 @@ resource "proxmox_virtual_environment_vm" "control" {
   started     = var.start_after_review
   on_boot     = var.start_after_review
 
-  clone {
-    vm_id        = var.template_vm_id
-    datastore_id = var.boot_datastore_id
-    full         = true
+  # VM 9100 is provisioned once through the reviewed SSH boundary and imported.
+  # Clone provenance is not returned by the API and would force replacement.
+  boot_order = ["scsi0"]
+  operating_system {
+    type = "l26"
   }
 
-  agent {
-    enabled = false
-  }
+  # Disabled agent defaults match bootstrap enabled=0,type=virtio.
 
   cpu {
     cores = var.cores
@@ -31,12 +31,21 @@ resource "proxmox_virtual_environment_vm" "control" {
     dedicated = var.memory_mb
   }
 
-  # The cloned template owns scsi0 and ide2. This is a distinct, protected
-  # PostgreSQL/state disk, not a transient CI workspace or host bind mount.
+  # Import reads every non-cloud-init disk. Keep scsi0 explicit to preserve it.
+  disk {
+    datastore_id = var.boot_datastore_id
+    interface    = "scsi0"
+    size         = var.boot_disk_gb
+    file_format  = "raw"
+    backup       = true
+  }
+
+  # Distinct persistent PostgreSQL/state disk. Never repurpose an existing disk.
   disk {
     datastore_id = var.data_datastore_id
     interface    = "scsi1"
     size         = var.data_disk_gb
+    file_format  = "raw"
     serial       = "RA8CIDATA"
     backup       = true
   }
@@ -73,6 +82,7 @@ resource "proxmox_virtual_environment_vm" "control" {
 
     precondition {
       condition = (
+        var.vm_id == 9100 && var.template_vm_id == 9101 &&
         var.network_approved && var.off_vm_backup_approved &&
         trimspace(var.off_vm_backup_target) != "" &&
         trimspace(var.openbao_kv_mount) != "" && trimspace(var.openbao_secret_path) != ""

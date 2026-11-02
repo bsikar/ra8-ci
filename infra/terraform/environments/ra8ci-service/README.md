@@ -1,68 +1,41 @@
-# Persistent ra8ci control VM
+# Persistent ra8ci state tracking
 
-This is a separate OpenTofu root for the protected ra8ci/PostgreSQL control
-VM. It does not call the disposable lab modules, register a GitHub runner, or
-run repository jobs. `service_enabled` defaults to `false`; the first enabled
-plan is stopped, protected, and disconnected. VM IDs 9000-9099 belong to the
-disposable lab and cannot be selected here.
+This root records the separately bootstrapped VM 9100 and audits drift. It has
+no authorization for ongoing configuration apply. Creation, template/image
+preparation, startup, guest bootstrap and backup enablement belong to separate
+coordinator procedures. The plane backing user and privilege-separated token
+remain VM.Audit only on exact `/vms/9100`, with no inherited extra privileges.
+Do not grant VM.Allocate, VM.Config.Disk or other mutation privileges.
 
-The root deliberately has no endpoint, network, storage, template, VM ID,
-backend, or backup destination in source. The operator must approve and supply
-each exact value. The `network_approved` and `off_vm_backup_approved` values
-are attestations, not proof that a bridge, switch, firewall, or destination is
-safe. Verify those boundaries outside OpenTofu. No Tailscale or personal
-network discovery is used.
+The management resource has no clone or pool assignment. Clone provenance is
+not returned by Read and would force replacement. Pool membership is verified
+through the independent coordinator witness. Both existing scsi0/scsi1 disks
+are explicit, distinct and raw, with backup enabled. scsi1 is at least 250 GiB
+and has serial RA8CIDATA. Bootstrap must retain `format=raw` on both live
+attachments so refresh needs no privileged storage-content query. Preserve the
+boot disk and ide2 cloud-init attachment. The VM remains stopped, onboot false,
+protected, firewalled and disconnected. Disabled agent defaults match bootstrap
+`enabled=0,type=virtio`, with keyboard `en-us`.
 
-## Required before a plan
+The separate [import runtime](RUNTIME.md) uses standalone CLI Import+Read to
+write encrypted state for exactly `proxmox_virtual_environment_vm.control[0]`.
+It requires explicit operation `import`, root-issued external identity/topology
+and collision evidence, escrow recovery attestation and verified empty backend.
+It never invokes provider update apply. A missing state is not permission to
+create a VM, adopt another identity, replace existing state or repair history.
+Any populated state object, including an empty-resource state, is a refusal.
 
-1. Review an unused VM ID >= 9100, dedicated persistent pool, approved
-   Debian/Ubuntu cloud-init template, node, boot and data datastores, and a
-   private management bridge/address. Verify the bridge has effective
-   default-deny firewall rules: only operator clients and enrolled agents may
-   reach the mTLS API; guests cannot reach the Proxmox API, database socket,
-   host SSH, storage segment, or personal LAN. OpenTofu `firewall = true`
-   does not establish those host/guest firewall rules by itself.
-2. Provision a dedicated privilege-separated Proxmox API token. Its backing
-   user and token must have only the reviewed service pool, source template,
-   target datastores, and node audit/configuration privileges. Neither gets
-   permissions at `/`, arbitrary storage administration, host networking,
-   firewall administration, or VM deletion. Store the token in a dedicated
-   OpenBao KV v2 path; the AppRole may read only that path.
-3. Approve an encrypted off-VM backup destination, retention, and a separate
-   restore VM. Provide a reviewed remote S3-compatible state backend through
-   runtime `-backend-config` values. Never initialize production with
-   `-backend=false`, local state, embedded credentials, or a backend path under
-   the guest being created. Protect saved plans because provider-derived data
-   and topology can still be sensitive.
-4. Compile the exact ra8ci commit for the guest architecture, record its
-   SHA-256, and supply reviewed server/client CA and certificate materials to
-   the separate Ansible playbook. The template must contain no credentials or
-   personal-network agent. A cloned boot disk must already be bootable; the
-   additional `scsi1` disk is blank and has serial `RA8CIDATA` for identity
-   verification by Ansible.
+Import success is state tracking acceptance only. OpenTofu 1.13.0 and pinned
+bpg/proxmox 0.83.2 omit boot/onboot and operation defaults on import. A subsequent
+plan honestly reports `update` for these known differences. Keep that plan
+non-executable. No zero-change, completed configuration adoption or readiness
+to apply is claimed. Unexpected drift needs investigation, never action
+rewriting, ignore_changes, state edits or a privilege increase.
 
-Use `tofu init` with a reviewed encrypted S3 backend configuration, then
-`tofu validate`, `tofu plan -out=<protected path>`, and inspect the
-saved plan. Apply only that exact reviewed plan. Never use `-auto-approve`.
-The S3 backend credentials and OpenBao AppRole inputs come from protected
-runtime injection, not checked-in tfvars or shell history. Set
-`service_enabled=true` only after all inputs are known. Keep
-`start_after_review=false` for the first plan; enable startup/network only
-after the separate firewall and guest-bootstrap review.
-
-`prevent_destroy` and Proxmox `protection` intentionally prevent routine
-teardown. Disaster recovery is a manual, identity-checked procedure: reconcile
-VM ID, name, pool, node, disks, state, and database/board generations before
-any change. A missing OpenTofu state is not authorization to create a second
-control VM or delete an apparently orphaned one.
-
-## Dedicated development runtime
-
-The bounded Linux runtime is documented in [RUNTIME.md](RUNTIME.md). Select it
-with `RA8_TOFU_ENV=ra8ci-service`. It accepts only `validate` or `plan`, requires
-its own protected JSON input, and never reads shared lab/runner credentials.
-It pins OpenTofu 1.13.0, the default workspace, a dedicated development state
-object and a dedicated KV v2 secret path. It cannot apply or enable startup.
-The manual lifecycle above remains an operator gate, not authorization to bypass
-this runtime or initialize a different backend. Production escrow, saved-plan
-review/apply tooling and production backup selection remain separate work.
+The existing `RA8_TOFU_ENV=ra8ci-service` wrapper still supports only validate
+and encrypted saved-plan audit. Its lab/runner behavior is unchanged. Do not
+use a direct CLI apply, generic wrapper, alternate workspace or alternate key
+as a bypass. Future configuration management would require a new explicit
+reviewed contract. Dedicated production state selection, recovery/escrow,
+backup-reader policy, monitoring and timer enablement remain separate gates in
+the state-store and backup documentation under `infra/proxmox/plane`.
