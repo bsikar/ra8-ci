@@ -29,6 +29,23 @@ neighbouring key metadata; object reads remain restricted to the selected keys.
 Ordinary convergence neither creates this role nor rotates its keys. Any other
 additional identity still requires explicit policy migration.
 
+The pinned 4.50 server's legacy `Identity.CanDo` matcher does not authorize
+literal object-path grants: its non-wildcard branch compares bucket grants
+only. A valid configuration therefore does not prove that an exact object can
+be read. This was reproduced with an authenticated version listing succeeding
+and the selected version GET returning `AccessDenied`. See the
+[pinned authorization implementation](https://github.com/seaweedfs/seaweedfs/blob/ec8f9793502c59ce3381cc4151bfc0806afd92e8/weed/s3api/auth_credentials.go).
+
+Provision a separately reviewed bucket-policy Allow for the reader's exact
+principal ARN, `s3:GetObject` and `s3:GetObjectVersion`, and each exact selected
+object ARN. Read and preserve any existing bucket policy before changing it;
+never replace an unrelated policy or add wildcard principals/resources. The
+legacy role remains restricted as above. Do not work around this server behavior
+by granting whole-bucket Read. Bucket-policy management is outside ordinary
+service convergence. Read back the effective policy and prove selected-version
+GET success together with neighbouring-object, PUT and DELETE denial before
+enabling backups. Repeat those checks after policy changes or server upgrades.
+
 The candidate pins SeaweedFS 4.50 for Linux amd64. The release archive digest is
 `8fc88061421a74d1cd486d1cd9dc5874d6495f9ed17fed8fa677bb16bd195b07`,
 from the official release API's `linux_amd64.tar.gz` asset metadata at
