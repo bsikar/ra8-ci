@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Install with a unique reviewed job basename matching its service.
+[Unit]
+Description=Nightly controller state export in UTC
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 UTC
+Persistent=yes
+Unit=@JOB_UNIT@.service
+
+[Install]
+WantedBy=timers.target
