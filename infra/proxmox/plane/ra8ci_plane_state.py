@@ -356,7 +356,53 @@ def retained_backup_reader(path: Path, creds: Credentials) -> dict | None:
         raise ConfigError(msg) from None
 
 
-def render_s3_json(creds: Credentials, *, backup_identity: dict | None = None) -> str:
+def validate_service_writer(writer: object, creds: Credentials, backup: dict | None) -> dict:
+    """Preserve one policy-only identity; grant no legacy bucket permissions."""
+
+    def check(condition: bool) -> None:
+        if not condition:
+            msg = "service writer requires distinct credentials and no legacy grants"
+            raise ConfigError(msg)
+
+    check(isinstance(writer, dict) and set(writer) == {"name", "credentials", "actions"})
+    check(writer["name"] == "service-development" and writer["actions"] == [])
+    pairs = writer["credentials"]
+    check(isinstance(pairs, list) and len(pairs) == 1 and isinstance(pairs[0], dict))
+    pair = pairs[0]
+    check(set(pair) == {"accessKey", "secretKey"})
+    dataclasses.replace(creds, access_key=pair["accessKey"], secret_key=pair["secretKey"])
+    existing = {creds.admin_access_key, creds.admin_secret_key, creds.access_key, creds.secret_key}
+    if backup is not None:
+        validate_backup_reader(backup, creds)
+        existing.update(backup["credentials"][0].values())
+    check(pair["accessKey"] != pair["secretKey"])
+    check(not existing.intersection(pair.values()))
+    return writer
+
+
+def retained_service_writer(path: Path, creds: Credentials, backup: dict | None) -> dict | None:
+    """Read a separately provisioned identity, never create or repair its policy."""
+    safe_path(path)
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            msg = "service identity configuration must be regular"
+            raise ConfigError(msg)
+        current = json.loads(path.read_text(encoding="utf-8"))
+        writers = [row for row in current["identities"] if row["name"] == "service-development"]
+        if len(writers) > 1:
+            msg = "duplicate service identity"
+            raise ConfigError(msg)
+        return validate_service_writer(writers[0], creds, backup) if writers else None
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError, KeyError, IndexError):
+        msg = "cannot read valid existing service identity"
+        raise ConfigError(msg) from None
+
+
+def render_s3_json(
+    creds: Credentials, *, backup_identity: dict | None = None, service_identity: dict | None = None
+) -> str:
     """Render bucket-scoped client policy and a separate administrative identity."""
     identities = []
     for name, access, secret, actions in (
@@ -382,6 +428,8 @@ def render_s3_json(creds: Credentials, *, backup_identity: dict | None = None) -
         )
     if backup_identity is not None:
         identities.append(validate_backup_reader(backup_identity, creds))
+    if service_identity is not None:
+        identities.append(validate_service_writer(service_identity, creds, backup_identity))
     return json.dumps({"identities": identities}, indent=2) + "\n"
 
 
@@ -412,7 +460,11 @@ def preserve_credentials(
             access_key=client["accessKey"],
             secret_key=client["secretKey"],
         )
-        expected = render_s3_json(preserved, backup_identity=identities.get("backup-plane"))
+        expected = render_s3_json(
+            preserved,
+            backup_identity=identities.get("backup-plane"),
+            service_identity=identities.get("service-development"),
+        )
         if json.loads(expected) != current:
             msg = "existing S3 identity policy requires explicit migration"
             raise ConfigError(msg)
@@ -586,8 +638,11 @@ def converge(
     ensure_directory(paths.data, owner=(uid, gid))
     ensure_directory(paths.logs, owner=(uid, gid))
     ensure_directory(paths.config.parent, mode=0o750, owner=(0, gid))
+    backup = retained_backup_reader(paths.config, effective)
     content = render_s3_json(
-        effective, backup_identity=retained_backup_reader(paths.config, effective)
+        effective,
+        backup_identity=backup,
+        service_identity=retained_service_writer(paths.config, effective, backup),
     )
     config_changed = atomic_write_file(paths.config, content.encode(), 0o640, owner=(0, gid))
     unit_changed = atomic_write_file(

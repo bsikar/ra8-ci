@@ -76,6 +76,43 @@ def test_preserve_backup_reader() -> None:
         require(path.read_bytes() == before)
 
 
+def service_writer() -> dict:
+    """Policy-only identity has no legacy permission grants."""
+    return {
+        "name": "service-development",
+        "credentials": [{"accessKey": "SERVICE", "secretKey": "SERVICE_SECRET"}],
+        "actions": [],
+    }
+
+
+def test_preserve_service_writer() -> None:
+    """Preserve an optional fourth identity without granting or rewriting access."""
+    with tempfile.TemporaryDirectory() as temporary:
+        path = Path(temporary) / "config"
+        for reader in (None, backup_reader()):
+            content = state.render_s3_json(
+                sample(), backup_identity=reader, service_identity=service_writer()
+            ).encode()
+            path.write_bytes(content)
+            require(state.preserve_credentials(path, sample()) == sample())
+            require(state.retained_service_writer(path, sample(), reader) == service_writer())
+            require(path.read_bytes() == content)
+    require("service-development" not in state.render_s3_json(sample()))
+
+
+def test_service_writer_scope_rejected() -> None:
+    """Reject legacy privileges and collisions with every existing credential value."""
+    for actions in (["Admin"], ["Write:test-bucket"], ["Read:test-bucket/key"], ["List"]):
+        writer = service_writer()
+        writer["actions"] = actions
+        rejects(lambda w=writer: state.validate_service_writer(w, sample(), backup_reader()))
+    for value in ("ADMIN", "ADMIN_SECRET", "CLIENT", "CLIENT_SECRET", "BACKUP", "BACKUP_SECRET"):
+        for field in ("accessKey", "secretKey"):
+            writer = service_writer()
+            writer["credentials"][0][field] = value
+            rejects(lambda w=writer: state.validate_service_writer(w, sample(), backup_reader()))
+
+
 def test_backup_reader_scope_rejected() -> None:
     """Deny wildcard, write, foreign, lock/probe and reused-reader credentials."""
     with tempfile.TemporaryDirectory() as temporary:
@@ -274,7 +311,9 @@ def test_converge_idempotency() -> None:
             )
             require(first["restarted"])
             paths.config.write_bytes(
-                state.render_s3_json(sample(), backup_identity=backup_reader()).encode()
+                state.render_s3_json(
+                    sample(), backup_identity=backup_reader(), service_identity=service_writer()
+                ).encode()
             )
             config_bytes = paths.config.read_bytes()
             inode = paths.config.stat().st_ino
