@@ -313,7 +313,6 @@ def reconcile(raw: dict, status: dict, w: dict, config: dict) -> None:
         "description": "Persistent ra8ci control VM; database and control-plane only; no CI jobs",
         "cores": v.get("cores", 4),
         "cpu": "host",
-        "memory": v.get("memory_mb", 16384),
         "sockets": 1,
         "ostype": "l26",
         "scsihw": "virtio-scsi-pci",
@@ -324,6 +323,12 @@ def reconcile(raw: dict, status: dict, w: dict, config: dict) -> None:
         "nameserver": " ".join(v["dns_servers"]),
     }.items():
         require(raw.get(field) == expected, "topology mismatch")
+    memory = raw.get("memory")
+    require(
+        (type(memory) is int or (isinstance(memory, str) and re.fullmatch(r"[1-9][0-9]*", memory)))
+        and int(memory) == v.get("memory_mb", 16384),
+        "memory topology mismatch",
+    )
     require(
         isinstance(raw.get("tags"), str)
         and sorted(raw["tags"].split(";")) == ["persistent", "ra8ci-control", "terraform"],
