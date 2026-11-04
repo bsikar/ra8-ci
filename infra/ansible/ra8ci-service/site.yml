@@ -57,6 +57,7 @@
           - ra8ci_deployment_approved | default(false) | bool
           - ra8ci_network_approved | default(false) | bool
           - ra8ci_off_vm_backup_approved | default(false) | bool
+          - ra8ci_failure_route_accepted | default(false) | bool
           - ra8ci_backup_approval_id | default('') is match('^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
           - >-
             not (ra8ci_restore_drill_approved | default(false) | bool) or
@@ -70,13 +71,16 @@
           - ra8ci_tls_cert_src | default('') is file
           - ra8ci_tls_key_src | default('') is file
           - ra8ci_client_ca_src | default('') is file
+          - ra8ci_backup_ca_src | default('') is file
           - ra8ci_board_agent_keys_src | default('') is file
           - (lookup('file', ra8ci_board_agent_keys_src | default('')) | from_json).schema_version | int == 1
           - (lookup('file', ra8ci_board_agent_keys_src | default('')) | from_json).agents | length > 0
           - ra8ci_listen_addr | default('') is match('^[0-9.]+:[0-9]{2,5}$')
           - ra8ci_backup_s3_endpoint | default('') is match('^[A-Za-z0-9.-]+$')
+          - ra8ci_backup_s3_port | default(0) | int == 9001
           - ra8ci_terraform_state_key_b64 | default('') is match('^[A-Za-z0-9+/]{43}=$')
-          - (ra8ci_terraform_state_key_b64 | default('') | b64decode | length) == 32
+          - (ra8ci_terraform_state_key_b64 | default('') | b64decode(encoding='latin-1') | length) == 32
+          - (ra8ci_terraform_state_key_b64 | b64decode(encoding='latin-1') | b64encode(encoding='latin-1')) == ra8ci_terraform_state_key_b64
           - ra8ci_backup_s3_endpoint | default('') not in ['localhost', '127.0.0.1']
           - ra8ci_backup_s3_bucket | default('') is match('^[a-z0-9][a-z0-9.-]{2,62}$')
           - ra8ci_backup_s3_region | default('') is match('^[A-Za-z0-9-]+$')
@@ -144,6 +148,30 @@
         that:
           - ra8ci_disk_children.stdout_lines == ['disk']
 
+    - name: Read the actual root mount source
+      ansible.builtin.command:
+        argv: [findmnt, -n, -o, SOURCE, /]
+      register: ra8ci_root_source
+      changed_when: false
+
+    - name: Inspect root device ancestry before disk initialization
+      ansible.builtin.command:
+        argv: [lsblk, -s, -n, -r, -o, PATH, "{{ ra8ci_root_source.stdout }}"]
+      register: ra8ci_root_chain
+      changed_when: false
+
+    - name: Verify the separate data disk capacity
+      ansible.builtin.command:
+        argv: [lsblk, -d, -n, -b, -o, SIZE, "{{ ra8ci_resolved_device.stdout }}"]
+      register: ra8ci_data_capacity
+      changed_when: false
+
+    - name: Reject the root disk and unexpected data capacity
+      ansible.builtin.assert:
+        that:
+          - ra8ci_resolved_device.stdout not in ra8ci_root_chain.stdout_lines
+          - ra8ci_data_capacity.stdout | trim == '268435456000'
+
     - name: Probe the data disk for existing signatures
       ansible.builtin.command:
         argv:
@@ -166,6 +194,73 @@
         fail_msg: >-
           An existing non-ext4 signature is never overwritten; a blank disk
           needs ra8ci_initialize_blank_disk=true.
+
+    - name: Read existing data filesystem UUID before any mutation
+      ansible.builtin.command:
+        argv: [blkid, -s, UUID, -o, value, "{{ ra8ci_resolved_device.stdout }}"]
+      register: ra8ci_existing_data_uuid
+      changed_when: false
+      failed_when: ra8ci_existing_data_uuid.rc not in [0, 2]
+
+    - name: Bind an existing filesystem to the parent-recorded UUID
+      ansible.builtin.assert:
+        that:
+          - >-
+            (ra8ci_disk_signatures.stdout_lines | length == 0 and ra8ci_existing_data_uuid.rc == 2) or
+            (ra8ci_disk_signatures.stdout_lines == ['ext4'] and
+            ra8ci_existing_data_uuid.rc == 0 and
+            not (ra8ci_initialize_blank_disk | default(false) | bool) and
+            ra8ci_expected_data_uuid | default('') is match('^[0-9a-fA-F-]{36}$') and
+            ra8ci_existing_data_uuid.stdout | lower == ra8ci_expected_data_uuid | lower)
+
+    - name: Read approved data device kernel identity
+      ansible.builtin.command:
+        argv: [lsblk, -d, -n, -r, -o, 'MAJ:MIN', "{{ ra8ci_resolved_device.stdout }}"]
+      register: ra8ci_data_kernel_id
+      changed_when: false
+
+    - name: Inspect an existing exact data mount point
+      ansible.builtin.command:
+        argv: [findmnt, -n, -o, 'MAJ:MIN', --mountpoint, "{{ ra8ci_data_mount }}"]
+      register: ra8ci_existing_mount_id
+      changed_when: false
+      failed_when: ra8ci_existing_mount_id.rc not in [0, 1]
+
+    - name: Inspect all existing data device mount points
+      ansible.builtin.command:
+        argv: [lsblk, --json, -d, -o, MOUNTPOINTS, "{{ ra8ci_resolved_device.stdout }}"]
+      register: ra8ci_existing_data_mounts
+      changed_when: false
+
+    - name: Refuse a foreign mount or a data disk mounted elsewhere
+      ansible.builtin.assert:
+        that:
+          - ra8ci_data_kernel_id.stdout is match('^[0-9]+:[0-9]+$')
+          - ra8ci_existing_mount_id.rc == 1 or ra8ci_existing_mount_id.stdout == ra8ci_data_kernel_id.stdout
+          - (ra8ci_existing_data_mounts.stdout | from_json).blockdevices | length == 1
+          - ((ra8ci_existing_data_mounts.stdout | from_json).blockdevices[0].mountpoints | default([], true) | difference([none, ra8ci_data_mount])) | length == 0
+
+    - name: Inspect the parent-provisioned and custody-accepted signing pair
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: ra8ci_signing_pair
+      loop:
+        - /etc/ra8ci/backup-signing.key
+        - /etc/ra8ci/backup-signing.pub
+      no_log: true
+
+    - name: Refuse missing or unsafe parent signing inputs
+      ansible.builtin.assert:
+        that:
+          - ra8ci_signing_pair.results | length == 2
+          - ra8ci_signing_pair.results[0].stat.isreg | default(false)
+          - not (ra8ci_signing_pair.results[0].stat.islnk | default(true))
+          - ra8ci_signing_pair.results[0].stat.pw_name == 'postgres'
+          - ra8ci_signing_pair.results[0].stat.mode == '0600'
+          - ra8ci_signing_pair.results[1].stat.isreg | default(false)
+          - not (ra8ci_signing_pair.results[1].stat.islnk | default(true))
+      no_log: true
+
 
   tasks:
     - name: Install block device and PostgreSQL cluster tools
@@ -362,6 +457,14 @@
         owner: root
         group: postgres
         mode: '0750'
+
+    - name: Install the reviewed independent DB repository CA
+      ansible.builtin.copy:
+        src: "{{ ra8ci_backup_ca_src }}"
+        dest: /etc/pgbackrest/repo-ca.crt
+        owner: root
+        group: postgres
+        mode: '0640'
 
     - name: Configure encrypted off-VM pgBackRest repository
       ansible.builtin.template:
@@ -666,9 +769,9 @@
       ansible.builtin.copy:
         src: "{{ ra8ci_tls_key_src }}"
         dest: /etc/ra8ci/server.key
-        owner: root
+        owner: ra8ci_service
         group: ra8ci_service
-        mode: '0640'
+        mode: '0600'
       no_log: true
       notify: Restart ra8ci server
 
@@ -691,21 +794,12 @@
       no_log: true
       notify: Restart ra8ci server
 
-    - name: Create backup signing key pair once without replacing existing keys
-      ansible.builtin.command: /usr/local/bin/ra8ci backup keygen
-      args:
-        creates: /etc/ra8ci/backup-signing.key
-      environment:
-        RA8CI_BACKUP_SIGNING_KEY: /etc/ra8ci/backup-signing.key
-        RA8CI_BACKUP_PUBLIC_KEY_FILE: /etc/ra8ci/backup-signing.pub
-      no_log: true
-
     - name: Restrict the backup signing private key to the monitor identity
       ansible.builtin.file:
         path: /etc/ra8ci/backup-signing.key
-        owner: root
+        owner: postgres
         group: postgres
-        mode: '0640'
+        mode: '0600'
       no_log: true
 
     - name: Publish the backup verification key to the API identity

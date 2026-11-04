@@ -1,5 +1,8 @@
 [global]
 repo1-type=s3
+repo1-storage-verify-tls=y
+repo1-storage-port={{ ra8ci_backup_s3_port }}
+repo1-storage-ca-file=/etc/pgbackrest/repo-ca.crt
 repo1-s3-endpoint={{ ra8ci_backup_s3_endpoint }}
 repo1-s3-bucket={{ ra8ci_backup_s3_bucket }}
 repo1-s3-region={{ ra8ci_backup_s3_region }}
