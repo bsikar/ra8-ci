@@ -86,9 +86,8 @@ the pgBackRest repository cipher key recoverable from separate protected
 secret-manager paths; do not include either plaintext key in the backup repository.
 
 Install the pinned collections from `requirements.yml`, then run
-`ansible-playbook --syntax-check` and a reviewed `--check --diff` against the
-exact inventory before apply. Review task output for secrets before sharing
-it. A check run is not a substitute for a real restore drill or a reviewed
+`ansible-playbook --syntax-check` and a private reviewed `--check` against the
+exact inventory before apply. Never enable or publish secret diffs, inventory dumps, or private task output. A check run is not a substitute for a real restore drill or a reviewed
 network/credential boundary.
 
 The API process also verifies a signed readiness attestation at startup and
@@ -100,11 +99,22 @@ key; the API identity receives only the public key and read-only attestation.
 The timer refreshes this evidence every 15 minutes from pgBackRest's JSON
 output. The server identity cannot create or alter readiness evidence.
 
-On first convergence, the playbook creates the key pair without replacing
-existing files. After the isolated restore drill, an operator must set
+Before first convergence, a separate reviewed staging action must prepare the
+service identities (including postgres), root-owned protected /etc/ra8ci directory,
+and custody-accepted signing pair. The signer is postgres:postgres 0600 and the
+public verifier is root:ra8ci_service 0640. Pre_tasks require this pair already
+present. Convergence neither generates nor replaces it. After the isolated restore drill, an operator must set
 `ra8ci_restore_drill_approved=true` and pass its actual UTC time as
 `ra8ci_restore_drill_at` (`YYYY-MM-DDTHH:MM:SSZ`), then rerun the playbook.
 The persisted receipt is not refreshed on later converges; a changed
 approval or timestamp is rejected. The monitor creates an attestation before
 the API is started. Revoking approval stops the API and its evidence timer.
 
+
+1063x package input validation is FIRST-only with restore approval false. Later
+convergence requires initialization false and the retained approved filesystem
+UUID as ra8ci_expected_data_uuid. A separate later-input schema and validator
+must be designed, tested and reviewed before that lane can execute. Notification
+delivery for DB backup/check/monitor failures must be accepted before first
+convergence. Approval flags alone do not install a route. Bind actual signed
+distribution snapshot versions before mutation.
