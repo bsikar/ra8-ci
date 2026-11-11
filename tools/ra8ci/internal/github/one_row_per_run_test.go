@@ -17,14 +17,6 @@ func publishedIDs(runs []PublishedCheckRun) []int64 {
 	return ids
 }
 
-func workflowIDs(runs []CommitWorkflowRun) []int64 {
-	ids := make([]int64, 0, len(runs))
-	for _, run := range runs {
-		ids = append(ids, run.ID)
-	}
-	return ids
-}
-
 func sameIDs(got, want []int64) bool {
 	if len(got) != len(want) {
 		return false
@@ -131,65 +123,5 @@ func TestOnePublishedCheckRunPerIDDoesNotAlterTheInput(t *testing.T) {
 	onePublishedCheckRunPerID(runs)
 	if runs[0].Status != "in_progress" || runs[1].Status != "completed" {
 		t.Fatalf("input was altered: %+v", runs)
-	}
-}
-
-func workflowRow(id int64, workflow, status, conclusion string) CommitWorkflowRun {
-	return CommitWorkflowRun{ID: id, Workflow: workflow, Attempt: 1, Event: "push", Status: status, Conclusion: conclusion}
-}
-
-func TestOneCommitWorkflowRunPerIDKeepsAListingWithoutRepeats(t *testing.T) {
-	runs := []CommitWorkflowRun{
-		workflowRow(1, "ci", "completed", "success"),
-		workflowRow(2, "docs", "completed", "success"),
-	}
-	kept := oneCommitWorkflowRunPerID(runs)
-	if !sameIDs(workflowIDs(kept), []int64{1, 2}) {
-		t.Fatalf("kept = %v, want 1 2", workflowIDs(kept))
-	}
-	for index := range kept {
-		if kept[index] != runs[index] {
-			t.Fatalf("row %d = %+v, want %+v", index, kept[index], runs[index])
-		}
-	}
-}
-
-func TestOneCommitWorkflowRunPerIDCollapsesARowServedTwice(t *testing.T) {
-	kept := oneCommitWorkflowRunPerID([]CommitWorkflowRun{
-		workflowRow(20, "ci", "in_progress", ""),
-		workflowRow(21, "docs", "completed", "success"),
-		workflowRow(20, "ci", "completed", "failure"),
-	})
-	if !sameIDs(workflowIDs(kept), []int64{20, 21}) {
-		t.Fatalf("kept = %v, want 20 21", workflowIDs(kept))
-	}
-	if kept[0].Conclusion != "failure" {
-		t.Fatalf("kept the earlier sighting: %+v", kept[0])
-	}
-}
-
-func TestOneCommitWorkflowRunPerIDKeepsTwoRunsOfOneWorkflow(t *testing.T) {
-	kept := oneCommitWorkflowRunPerID([]CommitWorkflowRun{
-		workflowRow(30, "ci", "completed", "failure"),
-		workflowRow(31, "ci", "completed", "success"),
-	})
-	if !sameIDs(workflowIDs(kept), []int64{30, 31}) {
-		t.Fatalf("kept = %v, want both runs", workflowIDs(kept))
-	}
-}
-
-func TestOneCommitWorkflowRunPerIDKeepsRowsThatNameNoRun(t *testing.T) {
-	kept := oneCommitWorkflowRunPerID([]CommitWorkflowRun{
-		workflowRow(0, "ci", "completed", "success"),
-		workflowRow(0, "docs", "completed", "success"),
-	})
-	if !sameIDs(workflowIDs(kept), []int64{0, 0}) {
-		t.Fatalf("kept = %v, want every row", workflowIDs(kept))
-	}
-}
-
-func TestOneCommitWorkflowRunPerIDOnNothing(t *testing.T) {
-	if kept := oneCommitWorkflowRunPerID(nil); len(kept) != 0 {
-		t.Fatalf("kept = %v, want none", workflowIDs(kept))
 	}
 }

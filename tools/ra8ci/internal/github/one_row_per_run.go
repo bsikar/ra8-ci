@@ -68,23 +68,3 @@ func onePublishedCheckRunPerID(runs []PublishedCheckRun) []PublishedCheckRun {
 	}
 	return kept
 }
-
-// oneCommitWorkflowRunPerID collapses workflow run rows the listing served on
-// more than one page.
-func oneCommitWorkflowRunPerID(runs []CommitWorkflowRun) []CommitWorkflowRun {
-	kept := make([]CommitWorkflowRun, 0, len(runs))
-	at := make(map[int64]int, len(runs))
-	for _, run := range runs {
-		if run.ID <= 0 {
-			kept = append(kept, run)
-			continue
-		}
-		if index, seen := at[run.ID]; seen {
-			kept[index] = run
-			continue
-		}
-		at[run.ID] = len(kept)
-		kept = append(kept, run)
-	}
-	return kept
-}
