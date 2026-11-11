@@ -66,11 +66,15 @@ if [[ "$-" == *p* ]]; then
 set -euo pipefail
 umask 077
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=scripts/dev/lib/lab_ci_network.sh
+source "$SCRIPT_DIR/lib/lab_ci_network.sh"
+
 runner_linux_guest_ip() {
   local vmid="$1"
   [[ "$vmid" =~ ^90[0-9]{2}$ ]] && ((vmid >= 9000 && vmid <= 9099)) &&
-    ((vmid != 9001 && vmid != 9010 && vmid != 9011)) || return 1
-  printf '10.250.9.%s\n' "$((vmid - 9000 + 10))"
+    ((vmid != 9000 && vmid != 9001 && vmid != 9010 && vmid != 9011 && vmid != 9021)) || return 1
+  printf '%s%s\n' "$RA8_LAB_CI_ADDRESS_PREFIX" "$((vmid - 9000 + 10))"
 }
 
 runner_run_dir() { printf '/var/lib/ra8-lab/%s/%s\n' "$1" "$2"; }
@@ -132,12 +136,12 @@ legacy_bridge_adoptable() {
   local tag network_option
   local -a tag_array=() network_array=() ipconfig_array=()
   [[ "$vmid" =~ ^90[0-9]{2}$ ]] && ((vmid >= 9000 && vmid <= 9099)) &&
-    ((vmid != 9001 && vmid != 9010 && vmid != 9011)) || return 1
+    ((vmid != 9000 && vmid != 9001 && vmid != 9010 && vmid != 9011 && vmid != 9021)) || return 1
   [[ "$run_id" =~ ^[0-9a-f]{16}$ && "$vm_status" == running &&
      "$vm_name" == "ra8-lab-linux-$run_id" &&
      "$description" == "Disposable RA8 lab VM; RA8_LAB_RUN=$run_id" &&
      "$pool" == ra8-tf-lab && ( -z "$template" || "$template" == 0 ) &&
-     "$bridge_address" == 10.250.9.1/24 && "$bridge_type" == bridge &&
+     "$bridge_address" == "$RA8_LAB_CI_GATEWAY/24" && "$bridge_type" == bridge &&
      "$nft_tables" == "ra8_lab_ci_$run_id" && "$bridge_ports" == "tap${vmid}i0" &&
      "$forward" == 1 ]] || return 1
 
@@ -151,14 +155,14 @@ legacy_bridge_adoptable() {
 
   IFS=',' read -r -a network_array <<<"$net0"
   for network_option in "${network_array[@]}"; do
-    [[ "$network_option" == bridge=vmbr9 ]] || continue
+    [[ "$network_option" == "bridge=$RA8_LAB_CI_BRIDGE" ]] || continue
     IFS=',' read -r -a ipconfig_array <<<"$ipconfig0"
-    local expected_guest_ip="10.250.9.$((vmid - 9000 + 10))" guest_address="" guest_gateway=""
+    local expected_guest_ip="${RA8_LAB_CI_ADDRESS_PREFIX}$((vmid - 9000 + 10))" guest_address="" guest_gateway=""
     for network_option in "${ipconfig_array[@]}"; do
       [[ "$network_option" == ip=* ]] && guest_address="${network_option#ip=}"
       [[ "$network_option" == gw=* ]] && guest_gateway="${network_option#gw=}"
     done
-    [[ "$guest_address" == "$expected_guest_ip/24" && "$guest_gateway" == 10.250.9.1 ]]
+    [[ "$guest_address" == "$expected_guest_ip/24" && "$guest_gateway" == "$RA8_LAB_CI_GATEWAY" ]]
     return $?
   done
   return 1
@@ -206,7 +210,7 @@ adopt_legacy_shared_linux_network() {
 
   install -d -m 700 "$state_dir"
   local temp_state
-  temp_state="$(mktemp "$state_dir/vmbr9.state.XXXXXX")"
+  temp_state="$(mktemp "$state_dir/${bridge}.state.XXXXXX")"
   printf '%s %s %s\n' "$current_forward" "$gateway" "$subnet" >"$temp_state"
   chmod 600 "$temp_state"
   mv -- "$temp_state" "$state"
@@ -214,10 +218,10 @@ adopt_legacy_shared_linux_network() {
 }
 
 runner_selftest() {
-  [[ "$(runner_linux_guest_ip 9000)" == 10.250.9.10 ]] || return 1
-  [[ "$(runner_linux_guest_ip 9002)" == 10.250.9.12 ]] || return 1
-  [[ "$(runner_linux_guest_ip 9099)" == 10.250.9.109 ]] || return 1
-  for vmid in 9001 9010 9011 9100; do
+  runner_linux_guest_ip 9000 >/dev/null 2>&1 && return 1
+  [[ "$(runner_linux_guest_ip 9002)" == 10.250.19.12 ]] || return 1
+  [[ "$(runner_linux_guest_ip 9099)" == 10.250.19.109 ]] || return 1
+  for vmid in 9000 9001 9010 9011 9021 9100; do
     runner_linux_guest_ip "$vmid" >/dev/null 2>&1 && return 1
   done
   [[ "$(runner_run_dir linux aaaaaaaaaaaaaaaa)" != "$(runner_run_dir linux bbbbbbbbbbbbbbbb)" ]] || return 1
@@ -227,77 +231,77 @@ runner_selftest() {
   [[ "$(runner_lock_file linux 9000)" != "$(runner_lock_file linux 9002)" ]] || return 1
   local marker_dir marker_file owner
   marker_dir="$(mktemp -d)" || return 1
-  marker_file="$marker_dir/vmbr9.state"
+  marker_file="$marker_dir/vmbr19.state"
   owner="$(id -u)"
   chmod 700 "$marker_dir"
-  printf '0 10.250.9.1 10.250.9.0/24\n' >"$marker_file"
+  printf '0 10.250.19.1 10.250.19.0/24\n' >"$marker_file"
   chmod 600 "$marker_file"
-  [[ "$(validate_shared_linux_marker "$marker_dir" "$marker_file" "$owner" 10.250.9.1 10.250.9.0/24)" == 0 ]] || {
+  [[ "$(validate_shared_linux_marker "$marker_dir" "$marker_file" "$owner" 10.250.19.1 10.250.19.0/24)" == 0 ]] || {
     rm -rf -- "$marker_dir"
     return 1
   }
   chmod 620 "$marker_file"
-  if validate_shared_linux_marker "$marker_dir" "$marker_file" "$owner" 10.250.9.1 10.250.9.0/24 >/dev/null 2>&1; then
+  if validate_shared_linux_marker "$marker_dir" "$marker_file" "$owner" 10.250.19.1 10.250.19.0/24 >/dev/null 2>&1; then
     rm -rf -- "$marker_dir"
     return 1
   fi
   chmod 600 "$marker_file"
   chmod 720 "$marker_dir"
-  if validate_shared_linux_marker "$marker_dir" "$marker_file" "$owner" 10.250.9.1 10.250.9.0/24 >/dev/null 2>&1; then
+  if validate_shared_linux_marker "$marker_dir" "$marker_file" "$owner" 10.250.19.1 10.250.19.0/24 >/dev/null 2>&1; then
     rm -rf -- "$marker_dir"
     return 1
   fi
   rm -rf -- "$marker_dir"
   marker_dir="$(mktemp -d)" || return 1
-  marker_file="$marker_dir/vmbr9.state"
-  [[ "$(shared_network_marker_action "$marker_dir/absent" "$marker_dir/absent/vmbr9.state")" == adopt ]] || {
+  marker_file="$marker_dir/vmbr19.state"
+  [[ "$(shared_network_marker_action "$marker_dir/absent" "$marker_dir/absent/vmbr19.state")" == adopt ]] || {
     rm -rf -- "$marker_dir"
     return 1
   }
   mkdir "$marker_dir/managed"
-  printf '1 10.250.9.1 10.250.9.0/24\n' >"$marker_dir/managed/vmbr9.state"
-  [[ "$(shared_network_marker_action "$marker_dir/managed" "$marker_dir/managed/vmbr9.state")" == validate ]] || {
+  printf '1 10.250.19.1 10.250.19.0/24\n' >"$marker_dir/managed/vmbr19.state"
+  [[ "$(shared_network_marker_action "$marker_dir/managed" "$marker_dir/managed/vmbr19.state")" == validate ]] || {
     rm -rf -- "$marker_dir"
     return 1
   }
-  rm "$marker_dir/managed/vmbr9.state"
-  if shared_network_marker_action "$marker_dir/managed" "$marker_dir/managed/vmbr9.state" >/dev/null 2>&1; then
+  rm "$marker_dir/managed/vmbr19.state"
+  if shared_network_marker_action "$marker_dir/managed" "$marker_dir/managed/vmbr19.state" >/dev/null 2>&1; then
     rm -rf -- "$marker_dir"
     return 1
   fi
   rm -rf -- "$marker_dir"
-  legacy_bridge_adoptable 9000 0d24d95baf22ff15 running \
+  legacy_bridge_adoptable 9002 0d24d95baf22ff15 running \
     ra8-lab-linux-0d24d95baf22ff15 \
     'Disposable RA8 lab VM; RA8_LAB_RUN=0d24d95baf22ff15' \
     'terraform;ra8-lab;run-0d24d95baf22ff15' ra8-tf-lab 0 \
-    'virtio=02:00:00:00:00:01,bridge=vmbr9,firewall=0' \
-    10.250.9.1/24 'ip=10.250.9.10/24,gw=10.250.9.1' bridge \
-    ra8_lab_ci_0d24d95baf22ff15 tap9000i0 1 || return 1
-  if legacy_bridge_adoptable 9000 0d24d95baf22ff15 running \
+    'virtio=02:00:00:00:00:01,bridge=vmbr19,firewall=0' \
+    10.250.19.1/24 'ip=10.250.19.12/24,gw=10.250.19.1' bridge \
+    ra8_lab_ci_0d24d95baf22ff15 tap9002i0 1 || return 1
+  if legacy_bridge_adoptable 9002 0d24d95baf22ff15 running \
     ra8-lab-linux-0d24d95baf22ff15 \
     'Disposable RA8 lab VM; RA8_LAB_RUN=0d24d95baf22ff15' \
     'terraform;ra8-lab;run-0d24d95baf22ff15' ra8-tf-lab 0 \
-    'virtio=02:00:00:00:00:01,bridge=vmbr9,firewall=0' \
-    10.250.9.1/24 'ip=10.250.9.10/24,gw=10.250.9.1' bridge \
-    ra8_lab_ci_0d24d95baf22ff15 'tap9000i0 tap9002i0' 1; then
+    'virtio=02:00:00:00:00:01,bridge=vmbr19,firewall=0' \
+    10.250.19.1/24 'ip=10.250.19.12/24,gw=10.250.19.1' bridge \
+    ra8_lab_ci_0d24d95baf22ff15 'tap9002i0 tap9003i0' 1; then
     return 1
   fi
-  if legacy_bridge_adoptable 9000 0d24d95baf22ff15 running \
+  if legacy_bridge_adoptable 9002 0d24d95baf22ff15 running \
     ra8-lab-linux-0d24d95baf22ff15 \
     'Disposable RA8 lab VM; RA8_LAB_RUN=0d24d95baf22ff15' \
     'terraform;ra8-lab;run-0d24d95baf22ff15' ra8-tf-lab 0 \
-    'virtio=02:00:00:00:00:01,bridge=vmbr9,firewall=0' \
-    10.250.9.1/24 'ip=10.250.9.11/24,gw=10.250.9.1' bridge \
-    ra8_lab_ci_0d24d95baf22ff15 tap9000i0 1; then
+    'virtio=02:00:00:00:00:01,bridge=vmbr19,firewall=0' \
+    10.250.19.1/24 'ip=10.250.19.11/24,gw=10.250.19.1' bridge \
+    ra8_lab_ci_0d24d95baf22ff15 tap9002i0 1; then
     return 1
   fi
-  if legacy_bridge_adoptable 9000 0d24d95baf22ff15 running \
+  if legacy_bridge_adoptable 9002 0d24d95baf22ff15 running \
     ra8-lab-linux-0d24d95baf22ff15 \
     'Disposable RA8 lab VM; RA8_LAB_RUN=0d24d95baf22ff15' \
     'terraform;ra8-lab;run-0d24d95baf22ff15' ra8-tf-lab 0 \
-    'virtio=02:00:00:00:00:01,bridge=vmbr9,firewall=0' \
-    10.250.9.2/24 'ip=10.250.9.10/24,gw=10.250.9.1' bridge \
-    ra8_lab_ci_0d24d95baf22ff15 tap9000i0 1; then
+    'virtio=02:00:00:00:00:01,bridge=vmbr19,firewall=0' \
+    10.250.19.2/24 'ip=10.250.19.12/24,gw=10.250.19.1' bridge \
+    ra8_lab_ci_0d24d95baf22ff15 tap9002i0 1; then
     return 1
   fi
   printf '%s\n' 'proxmox_lab_server_runner.sh --selftest: PASS'
@@ -358,17 +362,17 @@ windows_credential_present() {
 echo "$(ts) Initializing background execution for profile '$PROFILE' (PID: $$)..."
 
 if [[ "$PROFILE" == "linux" ]]; then
-  REQUESTED_VM_ID="${REQUESTED_VM_ID:-9000}"
+  REQUESTED_VM_ID="${REQUESTED_VM_ID:-$RA8_LAB_CI_DEFAULT_LINUX_VMID}"
   if [[ ! "$REQUESTED_VM_ID" =~ ^90[0-9]{2}$ ]] ||
-     ((REQUESTED_VM_ID < 9000 || REQUESTED_VM_ID > 9099 || REQUESTED_VM_ID == 9001 || REQUESTED_VM_ID == 9010 || REQUESTED_VM_ID == 9011)); then
+     ((REQUESTED_VM_ID < 9000 || REQUESTED_VM_ID > 9099 || REQUESTED_VM_ID == 9000 || REQUESTED_VM_ID == 9001 || REQUESTED_VM_ID == 9010 || REQUESTED_VM_ID == 9011 || REQUESTED_VM_ID == 9021)); then
     echo "$(ts) error: Linux VMID is outside the disposable guest allowlist."
     exit 2
   fi
   VM_ID="$REQUESTED_VM_ID"
   TEMPLATE_ID=9001
-  BRIDGE="vmbr9"
-  SUBNET="10.250.9.0/24"
-  GATEWAY="10.250.9.1"
+  BRIDGE="$RA8_LAB_CI_BRIDGE"
+  SUBNET="$RA8_LAB_CI_SUBNET"
+  GATEWAY="$RA8_LAB_CI_GATEWAY"
   GUEST_IP="$(runner_linux_guest_ip "$VM_ID")" || {
     echo "$(ts) error: Linux VMID is outside the disposable guest allowlist."
     exit 2
@@ -425,9 +429,9 @@ derive_uplink_from_route() {
 NETWORK_READY=0
 VM_CREATED=0
 setup_shared_linux_network() {
-  exec 8>/run/lock/ra8-lab-ci-vmbr9.lock
+  exec 8>"/run/lock/ra8-lab-ci-${BRIDGE}.lock"
   flock -x 8
-  local state_dir=/run/ra8-lab-ci state=/run/ra8-lab-ci/vmbr9.state
+  local state_dir=/run/ra8-lab-ci state="/run/ra8-lab-ci/${BRIDGE}.state"
   local old_forward="" route uplink temp_state bridge_created=0
   route="$(ip -o route get 1.1.1.1)"
   uplink="$(derive_uplink_from_route "$route")" || { echo "$(ts) error: unsafe uplink route: $route"; return 1; }
@@ -439,36 +443,36 @@ setup_shared_linux_network() {
     case "$(shared_network_marker_action "$state_dir" "$state")" in
       validate)
         old_forward="$(validate_shared_linux_marker "$state_dir" "$state" 0 "$GATEWAY" "$SUBNET")" || {
-          echo "$(ts) error: vmbr9 lifecycle marker is mismatched or unsafe"; return 1;
+          echo "$(ts) error: ${BRIDGE} lifecycle marker is mismatched or unsafe"; return 1;
         }
         ;;
       adopt)
         old_forward="$(adopt_legacy_shared_linux_network "$state_dir" "$state" "$BRIDGE" "$GATEWAY" "$SUBNET")" || {
-          echo "$(ts) error: refusing to adopt vmbr9 without the exact legacy lab guest topology"; return 1;
+          echo "$(ts) error: refusing to adopt ${BRIDGE} without the exact legacy lab guest topology"; return 1;
         }
-        echo "$(ts) Adopted the validated legacy vmbr9 run; preserving ip_forward=$old_forward as its restore baseline."
+        echo "$(ts) Adopted the validated legacy ${BRIDGE} run; preserving ip_forward=$old_forward as its restore baseline."
         ;;
       *)
-        echo "$(ts) error: vmbr9 lifecycle state is incomplete or unsafe"; return 1;
+        echo "$(ts) error: ${BRIDGE} lifecycle state is incomplete or unsafe"; return 1;
         ;;
     esac
     [[ "$(ip -o -4 addr show dev "$BRIDGE" | awk 'NR == 1 {print $4}')" == "$GATEWAY/24" &&
        "$(sysctl -n net.ipv4.ip_forward)" == 1 ]] || {
-      echo "$(ts) error: vmbr9 does not match the managed lab network"; return 1;
+      echo "$(ts) error: ${BRIDGE} does not match the managed lab network"; return 1;
     }
   else
-    [[ ! -e "$state" && ! -L "$state" ]] || { echo "$(ts) error: stale vmbr9 lifecycle marker"; return 1; }
+    [[ ! -e "$state" && ! -L "$state" ]] || { echo "$(ts) error: stale ${BRIDGE} lifecycle marker"; return 1; }
     if [[ -e "$state_dir" || -L "$state_dir" ]]; then
       [[ -d "$state_dir" && ! -L "$state_dir" && "$(stat -c %u "$state_dir")" == 0 && "$(stat -c %a "$state_dir")" == 700 &&
          -z "$(find "$state_dir" -mindepth 1 -maxdepth 1 -print -quit)" ]] || {
-        echo "$(ts) error: vmbr9 lifecycle directory is unsafe or nonempty"; return 1;
+        echo "$(ts) error: ${BRIDGE} lifecycle directory is unsafe or nonempty"; return 1;
       }
     else
       install -d -m 700 "$state_dir"
     fi
     old_forward="$(sysctl -n net.ipv4.ip_forward)"
     [[ "$old_forward" == 0 || "$old_forward" == 1 ]] || { echo "$(ts) error: unexpected ip_forward value"; return 1; }
-    temp_state="$(mktemp "$state_dir/vmbr9.state.XXXXXX")"
+    temp_state="$(mktemp "$state_dir/${BRIDGE}.state.XXXXXX")"
     printf '%s %s %s\n' "$old_forward" "$GATEWAY" "$SUBNET" >"$temp_state"
     chmod 600 "$temp_state"
     mv -- "$temp_state" "$state"
@@ -523,12 +527,12 @@ EOF
 
 cleanup_shared_linux_network() {
   ((NETWORK_READY)) || return 0
-  exec 8>/run/lock/ra8-lab-ci-vmbr9.lock
+  exec 8>"/run/lock/ra8-lab-ci-${BRIDGE}.lock"
   flock -x 8
-  local state_dir=/run/ra8-lab-ci state=/run/ra8-lab-ci/vmbr9.state
+  local state_dir=/run/ra8-lab-ci state="/run/ra8-lab-ci/${BRIDGE}.state"
   local old_forward remaining_tables children
   old_forward="$(validate_shared_linux_marker "$state_dir" "$state" 0 "$GATEWAY" "$SUBNET")" || {
-    echo "$(ts) error: refusing vmbr9 cleanup without its trusted marker"; return 1;
+    echo "$(ts) error: refusing ${BRIDGE} cleanup without its trusted marker"; return 1;
   }
   nft delete table ip "$NFT_TABLE" >/dev/null 2>&1 || true
   remaining_tables="$(nft list tables | awk -v current="$NFT_TABLE" '$1 == "table" && $2 == "ip" && $3 ~ /^ra8_lab_ci_[0-9a-f]{16}$/ && $3 != current {print $3}')"
@@ -771,7 +775,7 @@ if [[ "$PROFILE" == "linux" ]]; then
   echo "$(ts) Preparing Linux guest CI substrate and dependencies..."
   ssh "${SSH_OPTS[@]}" "$GUEST_USER@$GUEST_IP" bash -s -- "$GATEWAY" <<'GUEST_SETUP'
 set -euo pipefail
-gateway="${1:-10.250.9.1}"
+gateway="${1:-10.250.19.1}"
 
 # Auto-detect local lab apt cache proxy on host gateway
 if curl -s --connect-timeout 1 "http://$gateway:3142" >/dev/null 2>&1; then

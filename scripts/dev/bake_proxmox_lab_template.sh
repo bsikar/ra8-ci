@@ -68,15 +68,18 @@ umask 077
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
+# shellcheck source=scripts/dev/lib/lab_ci_network.sh
+source "$REPO_ROOT/scripts/dev/lib/lab_ci_network.sh"
+
 SSH_ALIAS="${SSH_ALIAS:-pve}"
 ORIGINAL_TEMPLATE_ID=9001
 BAKER_VM_ID=9005
 STORAGE_ID="ra8-tf-lab"
 POOL_ID="ra8-tf-lab"
-BRIDGE="vmbr9"
-SUBNET="10.250.9.0/24"
-GATEWAY="10.250.9.1"
-GUEST_IP="10.250.9.10"
+BRIDGE="$RA8_LAB_CI_BRIDGE"
+SUBNET="$RA8_LAB_CI_SUBNET"
+GATEWAY="$RA8_LAB_CI_GATEWAY"
+GUEST_IP="${RA8_LAB_CI_ADDRESS_PREFIX}10"
 GUEST_USER="terraform-lab"
 
 info() { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
@@ -173,7 +176,7 @@ rm -f "$temp_tar"
 info "Building ra8-ci:latest inside baker VM (using local apt and artifact caches)..."
 ssh "${SSH_OPTS[@]}" "$GUEST_USER@$GUEST_IP" bash -s -- "$GATEWAY" <<'GUEST_BAKE'
 set -euo pipefail
-gateway="${1:-10.250.9.1}"
+gateway="${1:-10.250.19.1}"
 
 # Use local apt-cacher-ng proxy
 if curl -s --connect-timeout 2 "http://$gateway:3142" >/dev/null 2>&1; then

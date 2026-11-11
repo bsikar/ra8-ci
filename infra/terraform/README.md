@@ -37,7 +37,7 @@ Set `RA8_TOFU_GUEST_PROFILE` and
 occupied VMID is refused before planning. Each profile/VMID has its own
 default state directory, overridden by `RA8_TOFU_GUEST_STATE_DIR`.
 The entrypoint sources the CI driver's
-network functions, so `vmbr9`, its run-specific firewall table, and forwarding
+network functions, so `vmbr19`, its run-specific firewall table, and forwarding
 state are created and removed by the same guarded recipe. OpenTofu manages
 only the VM. The lifecycle checks the reviewed template, bridge, pool,
 datastore, run marker, resource ceilings, and post-copy config digest before
@@ -62,7 +62,7 @@ the temporary bridge and firewall active until destroy.
 - OpenTofu defaults their network interface to disconnected/disabled. The
   lifecycle driver can set `started` and `network_enabled` only after its two
   explicit operator gates are present; it never creates DHCP/NAT or edits
-  `vmbr9`.
+  `vmbr19`.
 - Guest protection is enabled in Proxmox and OpenTofu `prevent_destroy` is
   enabled.
 - Enabled guests must use `ra8-lab-*` names, reserved guest/template IDs in
@@ -75,9 +75,10 @@ the temporary bridge and firewall active until destroy.
   operator notes, not in this repository.
 - The VM is capped at 4 vCPUs/8192 MB and the optional container at 2
   vCPUs/4096 MB; both have a 10 MB/s interface limit.
-- Enabled guests must use the exact `vmbr9` lab bridge. The disposable CI
+- Enabled guests must use the exact `vmbr19` lab bridge. The disposable CI
   recipe creates it for the duration of a run with no physical bridge port,
   adds a per-run firewall table, and removes both after the last guest exits.
+  vmbr9 and VM 9000 are reserved for the persistent dev VM; CI runs never touch them.
   The name check is an additional guard, not proof that the host network is
   safe.
 - The regular VM configuration never creates or edits a bridge, VLAN,

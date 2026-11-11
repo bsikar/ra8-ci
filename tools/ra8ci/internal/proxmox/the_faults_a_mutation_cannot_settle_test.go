@@ -43,7 +43,7 @@ func clientPollingEvery(t *testing.T, answer http.HandlerFunc, poll time.Duratio
 	}
 	client, err := New(Config{Endpoint: server.URL, CAFile: ca, TokenFile: token,
 		Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab",
-		AllowedVMIDs: []int{9000}, TemplateVMIDs: []int{9001}, Bridges: []string{"vmbr8", "vmbr9"},
+		AllowedVMIDs: []int{9000}, TemplateVMIDs: []int{9001}, Bridges: []string{"vmbr8", "vmbr19"},
 		RequestTimeout: 2 * time.Second, OperationTimeout: 30 * time.Second, TaskPollInterval: poll})
 	if err != nil {
 		t.Fatal(err)

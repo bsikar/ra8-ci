@@ -39,6 +39,12 @@ func validLifecycleVMID(vmid int) bool {
 	return proxmox.LifecycleVMIDAllowed(vmid)
 }
 
+const (
+	labCIBridge        = "vmbr19"
+	labCIGateway       = "10.250.19.1"
+	labCIAddressPrefix = "10.250.19."
+)
+
 // reviewedRunnerBridges is the closed set of guest bridges a Terraform runner
 // profile may name. It stays a literal here, and it is deliberately NOT read
 // from operator configuration the way proxmox.Config.Bridges is.
@@ -54,14 +60,14 @@ func validLifecycleVMID(vmid int) bool {
 // Both ends still refuse vmbr0 by name, and this set is a subset of any
 // allowlist the client would accept. Widening it is a review decision, not a
 // deployment one.
-var reviewedRunnerBridges = []string{"vmbr9"}
+var reviewedRunnerBridges = []string{labCIBridge}
 
 func reviewedRunnerBridge(name string) bool {
 	return slices.Contains(reviewedRunnerBridges, name)
 }
 
 // runnerBridgeSegment is the third octet of the lab network a reviewed bridge
-// carries: vmbr9 carries 10.250.9.0/24, the
+// carries: vmbr19 carries 10.250.19.0/24, the
 // pairing every lab script already assumes (scripts/dev/proxmox_lab_ci.sh,
 // proxmox_lab_server_runner.sh, prepare_proxmox_lab_windows_template.sh).
 //
@@ -87,7 +93,7 @@ func runnerBridgeSegment(bridge string) (byte, bool) {
 // validRunnerIPv4 answers a different question. It asks whether an address is
 // a lab address at all, and it accepts either segment because it never sees
 // which bridge the profile names. That leaves a reviewed profile able to pass
-// admission with bridge vmbr9 and an address out of another /24: a guest on
+// admission with bridge vmbr19 and an address out of another /24: a guest on
 // one segment addressed for the other, which does not fail at the provisioning
 // boundary but in the lab, as a runner that never answers.
 func runnerAddressOnBridge(bridge, address, gateway string) bool {
@@ -221,13 +227,13 @@ func NewTerraformRunnerProvisioner(runtime interface {
 			profile = base
 		}
 		if !exists {
-			profile.IPv4Address = fmt.Sprintf("10.250.9.%d/24", vmid-8970)
+			profile.IPv4Address = fmt.Sprintf("%s%d/24", labCIAddressPrefix, vmid-8970)
 		}
 		profiles[vmid] = profile
 	}
-	if configuredProfileCount == 1 && baseVMID > 9020 && base.IPv4Address == "10.250.9.20/24" {
+	if configuredProfileCount == 1 && baseVMID > 9020 && base.IPv4Address == labCIAddressPrefix+"20/24" {
 		profile := profiles[baseVMID]
-		profile.IPv4Address = fmt.Sprintf("10.250.9.%d/24", baseVMID-8970)
+		profile.IPv4Address = fmt.Sprintf("%s%d/24", labCIAddressPrefix, baseVMID-8970)
 		profiles[baseVMID] = profile
 	}
 	config.Profiles = profiles
@@ -236,7 +242,7 @@ func NewTerraformRunnerProvisioner(runtime interface {
 		if !validLifecycleVMID(vmid) || profile.TemplateVMID != 9001 || profile.TemplateName != "ra8-lab-debian-template" || vmid == profile.TemplateVMID ||
 			profile.Node != "pve1" || !terraformRunnerNodePattern.MatchString(profile.Node) || profile.Pool != "ra8-tf-lab" ||
 			profile.DatastoreID != "ra8-tf-lab" ||
-			profile.Bridge != "vmbr9" ||
+			profile.Bridge != labCIBridge ||
 			profile.Cores != 4 || profile.MemoryMB != 8192 ||
 			profile.UserName != "ra8ci" ||
 			!runnerAddressOnBridge(profile.Bridge, profile.IPv4Address, profile.IPv4Gateway) {
@@ -281,7 +287,7 @@ func validRunnerIPv4(address, gateway string) bool {
 		return false
 	}
 	host := prefix.Addr().As4()
-	if host[0] != 10 || host[1] != 250 || (host[2] != 8 && host[2] != 9) ||
+	if host[0] != 10 || host[1] != 250 || (host[2] != 8 && host[2] != 19) ||
 		host[3] < 2 || host[3] > 254 || gatewayAddress.As4()[3] != 1 {
 		return false
 	}

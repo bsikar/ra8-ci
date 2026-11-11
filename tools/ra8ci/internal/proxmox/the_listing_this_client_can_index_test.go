@@ -49,7 +49,7 @@ func clientAllowing(t *testing.T, allowed []int, answer http.HandlerFunc) *Clien
 	}
 	client, err := New(Config{Endpoint: server.URL, CAFile: ca, TokenFile: token,
 		Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab",
-		AllowedVMIDs: allowed, TemplateVMIDs: []int{9001}, Bridges: []string{"vmbr8", "vmbr9"},
+		AllowedVMIDs: allowed, TemplateVMIDs: []int{9001}, Bridges: []string{"vmbr8", "vmbr19"},
 		RequestTimeout: time.Second, OperationTimeout: time.Second, TaskPollInterval: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)

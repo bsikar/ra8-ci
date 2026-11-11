@@ -70,7 +70,7 @@ def validate_topology(v: dict) -> None:
     require(
         isinstance(v["management_bridge"], str)
         and bool(v["management_bridge"].strip())
-        and v["management_bridge"].strip().lower() not in {"vmbr0", "vmbr1", "vmbr8", "vmbr9"},
+        and v["management_bridge"].strip().lower() not in {"vmbr0", "vmbr1", "vmbr8", "vmbr19"},
         "unapproved bridge rejected",
     )
     ipaddress.IPv4Interface(v["ipv4_address"])

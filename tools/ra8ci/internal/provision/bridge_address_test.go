@@ -37,20 +37,20 @@ func TestRunnerAddressMustSitOnItsOwnBridgeSegment(t *testing.T) {
 		gateway string
 		want    bool
 	}{
-		{name: "vmbr9 on its own segment", bridge: "vmbr9", address: "10.250.9.18/24", gateway: "10.250.9.1", want: true},
+		{name: "vmbr19 on its own segment", bridge: "vmbr19", address: "10.250.19.18/24", gateway: "10.250.19.1", want: true},
 		{name: "vmbr8 (unreviewed)", bridge: "vmbr8", address: "10.250.8.42/24", gateway: "10.250.8.1"},
-		{name: "vmbr8 addressed for vmbr9", bridge: "vmbr8", address: "10.250.9.42/24", gateway: "10.250.9.1"},
-		{name: "vmbr9 addressed for vmbr8", bridge: "vmbr9", address: "10.250.8.18/24", gateway: "10.250.8.1"},
-		{name: "gateway on the other segment", bridge: "vmbr9", address: "10.250.9.42/24", gateway: "10.250.8.1"},
-		{name: "management bridge", bridge: "vmbr0", address: "10.250.9.42/24", gateway: "10.250.9.1"},
-		{name: "unreviewed bridge", bridge: "vmbr1", address: "10.250.9.42/24", gateway: "10.250.9.1"},
-		{name: "bridge with a reviewed prefix", bridge: "vmbr90", address: "10.250.9.42/24", gateway: "10.250.9.1"},
-		{name: "tagged bridge", bridge: "vmbr9.100", address: "10.250.9.42/24", gateway: "10.250.9.1"},
-		{name: "empty bridge", bridge: "", address: "10.250.9.42/24", gateway: "10.250.9.1"},
-		{name: "network address", bridge: "vmbr9", address: "10.250.9.0/24", gateway: "10.250.9.1"},
-		{name: "broadcast address", bridge: "vmbr9", address: "10.250.9.255/24", gateway: "10.250.9.1"},
-		{name: "outside the lab range", bridge: "vmbr9", address: "10.250.7.42/24", gateway: "10.250.7.1"},
-		{name: "not an address at all", bridge: "vmbr9", address: "10.250.9.42", gateway: "10.250.9.1"},
+		{name: "vmbr8 addressed for vmbr19", bridge: "vmbr8", address: "10.250.19.42/24", gateway: "10.250.19.1"},
+		{name: "vmbr19 addressed for vmbr8", bridge: "vmbr19", address: "10.250.8.18/24", gateway: "10.250.8.1"},
+		{name: "gateway on the other segment", bridge: "vmbr19", address: "10.250.19.42/24", gateway: "10.250.8.1"},
+		{name: "management bridge", bridge: "vmbr0", address: "10.250.19.42/24", gateway: "10.250.19.1"},
+		{name: "unreviewed bridge", bridge: "vmbr1", address: "10.250.19.42/24", gateway: "10.250.19.1"},
+		{name: "bridge with a reviewed prefix", bridge: "vmbr190", address: "10.250.19.42/24", gateway: "10.250.19.1"},
+		{name: "tagged bridge", bridge: "vmbr19.100", address: "10.250.19.42/24", gateway: "10.250.19.1"},
+		{name: "empty bridge", bridge: "", address: "10.250.19.42/24", gateway: "10.250.19.1"},
+		{name: "network address", bridge: "vmbr19", address: "10.250.19.0/24", gateway: "10.250.19.1"},
+		{name: "broadcast address", bridge: "vmbr19", address: "10.250.19.255/24", gateway: "10.250.19.1"},
+		{name: "outside the lab range", bridge: "vmbr19", address: "10.250.7.42/24", gateway: "10.250.7.1"},
+		{name: "not an address at all", bridge: "vmbr19", address: "10.250.19.42", gateway: "10.250.19.1"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
