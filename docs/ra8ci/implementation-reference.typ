@@ -340,6 +340,8 @@ Remote script dispatch remains closed unless `RA8CI_AGENT_TRUSTED_COMMIT` is an 
 
 Certificate fingerprints map to `api_principals`; repository-scoped roles live in `api_grants`. The runtime database role may insert audit/event rows but cannot update or delete append-only history, alter identity/grants/fixture profiles/migrations, or execute DDL. Migration and operator credentials never enter the server environment used for normal requests.
 
+Client roles (`observer`, `submitter`, `operator`, `board_human`, `terraform_state`) and machine roles (`agent_executor`, `board_agent`) are exclusive per principal, enforced by migration 0026 triggers on `api_grants` and `agents`. A principal holding grants in one class is refused grants in the other, and an `agents` row implies machine roles only, refusing any client-role grant for that principal.
+
 #v(0.08in)
 == PostgreSQL schema and state machines
 
