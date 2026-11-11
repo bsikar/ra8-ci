@@ -63,8 +63,8 @@ resource "proxmox_virtual_environment_container" "this" {
     prevent_destroy = true
 
     precondition {
-      condition     = lower(trimspace(var.bridge)) == "vmbr9"
-      error_message = "The lab container must attach only to the exact pre-created vmbr9 lab bridge."
+      condition     = lower(trimspace(var.bridge)) == "vmbr19"
+      error_message = "The lab container must attach only to the exact pre-created vmbr19 lab bridge."
     }
 
     precondition {

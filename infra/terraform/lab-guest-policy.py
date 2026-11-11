@@ -45,7 +45,12 @@ PROFILES = {
         "disk_limit_mib": 64 * 1024,
     },
 }
-BRIDGE = "vmbr9"
+LAB_CI_BRIDGE = "vmbr19"
+LAB_CI_SUBNET = "10.250.19.0/24"
+LAB_CI_GATEWAY = "10.250.19.1"
+LAB_CI_ADDRESS_PREFIX = "10.250.19."
+LAB_CI_RESERVED_VMIDS = (9000, 9001, 9011, 9021)
+BRIDGE = LAB_CI_BRIDGE
 POOL = "ra8-tf-lab"
 DATASTORE = "ra8-tf-lab"
 RUN_RE = re.compile(r"^[0-9a-f]{16}$")
@@ -166,7 +171,7 @@ def check_static(
     """Verify static profile, VMID, run marker, and placement boundaries."""
     profile_facts(profile, vmid)
     _require(RUN_RE.fullmatch(run_id) is not None, "run marker is not canonical")
-    _require(placement.bridge == BRIDGE, "guest bridge is not the recipe's vmbr9")
+    _require(placement.bridge == BRIDGE, f"guest bridge is not the recipe's {BRIDGE}")
     _require(placement.pool == POOL, "guest pool is not allowlisted")
     _require(placement.datastore == DATASTORE, "guest datastore is not allowlisted")
 
@@ -334,11 +339,14 @@ def clear_guest_protection(run_id: str, expected_digest: str, profile: str, vmid
 def check_network_facts(facts: dict[str, Any], run_id: str) -> None:
     """Verify that the active bridge and nftables table belong to this run."""
     _require(RUN_RE.fullmatch(run_id) is not None, "run marker is not canonical")
-    _require(facts.get("bridge") == BRIDGE, "active recipe bridge is not vmbr9")
+    _require(facts.get("bridge") == BRIDGE, f"active recipe bridge is not {BRIDGE}")
     _require(facts.get("bridge_type") == "bridge", "active recipe interface is not a Linux bridge")
-    _require(facts.get("address") == "10.250.9.1/24", "active recipe bridge address mismatch")
-    _require(facts.get("saved_gateway") == "10.250.9.1", "saved recipe gateway mismatch")
-    _require(facts.get("saved_subnet") == "10.250.9.0/24", "saved recipe subnet mismatch")
+    _require(
+        facts.get("address") == f"{LAB_CI_GATEWAY}/24",
+        "active recipe bridge address mismatch",
+    )
+    _require(facts.get("saved_gateway") == LAB_CI_GATEWAY, "saved recipe gateway mismatch")
+    _require(facts.get("saved_subnet") == LAB_CI_SUBNET, "saved recipe subnet mismatch")
     _require(facts.get("run_id") == run_id, "active firewall belongs to another run")
     _require(
         facts.get("firewall_table") == f"ra8_lab_ci_{run_id}", "active firewall table mismatch"
@@ -462,18 +470,18 @@ def _network_ok(run_id: str) -> None:
         'bridge="$1"\n'
         'run_id="$2"\n'
         'address="$(ip -o -4 addr show dev "$bridge" | awk \'NR == 1 {print $4}\')"\n'
-        '[[ "$address" == "10.250.9.1/24" ]]\n'
+        f'[[ "$address" == "{LAB_CI_GATEWAY}/24" ]]\n'
         "ip -d link show dev \"$bridge\" | grep -q 'bridge'\n"
         "[[ -d /run/ra8-lab-ci && ! -L /run/ra8-lab-ci"
         ' && "$(stat -c %u /run/ra8-lab-ci)" == 0'
         ' && "$(stat -c %a /run/ra8-lab-ci)" == 700 ]]\n'
-        "[[ -f /run/ra8-lab-ci/vmbr9.state && ! -L /run/ra8-lab-ci/vmbr9.state"
-        ' && "$(stat -c %u /run/ra8-lab-ci/vmbr9.state)" == 0'
-        ' && "$(stat -c %a /run/ra8-lab-ci/vmbr9.state)" == 600 ]]\n'
-        "read -r old_forward saved_gateway saved_subnet </run/ra8-lab-ci/vmbr9.state\n"
+        f"[[ -f /run/ra8-lab-ci/{BRIDGE}.state && ! -L /run/ra8-lab-ci/{BRIDGE}.state"
+        f' && "$(stat -c %u /run/ra8-lab-ci/{BRIDGE}.state)" == 0'
+        f' && "$(stat -c %a /run/ra8-lab-ci/{BRIDGE}.state)" == 600 ]]\n'
+        f"read -r old_forward saved_gateway saved_subnet </run/ra8-lab-ci/{BRIDGE}.state\n"
         '[[ ( "$old_forward" == 0 || "$old_forward" == 1 )'
-        ' && "$saved_gateway" == "10.250.9.1"'
-        ' && "$saved_subnet" == "10.250.9.0/24" ]]\n'
+        f' && "$saved_gateway" == "{LAB_CI_GATEWAY}"'
+        f' && "$saved_subnet" == "{LAB_CI_SUBNET}" ]]\n'
         'table="ra8_lab_ci_${run_id}"\n'
         'nft list table ip "$table" >/dev/null\n'
         'printf \'{"bridge":"%s","bridge_type":"bridge","address":"%s",'
@@ -506,7 +514,7 @@ def _network_ok(run_id: str) -> None:
         )
         facts = json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError) as exc:
-        msg = "vmbr9 is not the active bridge owned by this recipe run"
+        msg = f"{BRIDGE} is not the active bridge owned by this recipe run"
         raise BoundaryError(msg) from exc
     except json.JSONDecodeError as exc:
         msg = "the lab recipe returned invalid bridge evidence"
@@ -569,9 +577,9 @@ def _selftest_network(run_id: str) -> None:
     network = {
         "bridge": BRIDGE,
         "bridge_type": "bridge",
-        "address": "10.250.9.1/24",
-        "saved_gateway": "10.250.9.1",
-        "saved_subnet": "10.250.9.0/24",
+        "address": f"{LAB_CI_GATEWAY}/24",
+        "saved_gateway": LAB_CI_GATEWAY,
+        "saved_subnet": LAB_CI_SUBNET,
         "run_id": run_id,
         "firewall_table": f"ra8_lab_ci_{run_id}",
     }
@@ -648,7 +656,7 @@ def selftest() -> None:
         guest_config = {
             disk_interface: f"ra8-tf-lab:vm-{vmid}-disk-0,size={disk_gib}G",
             "ide2": "ra8-tf-lab:vm-guest-cloudinit,media=cdrom",
-            "net0": "virtio=02:00:00:00:00:01,bridge=vmbr9,firewall=1",
+            "net0": f"virtio=02:00:00:00:00:01,bridge={BRIDGE},firewall=1",
         }
         guest = {
             "vmid": vmid,
@@ -830,7 +838,7 @@ def _run_action(args: argparse.Namespace) -> None:
         print(check_template(_facts(selected["template_id"]), args.profile))
     elif args.action == "check-network":
         _network_ok(args.run_id or "")
-        print("recipe bridge boundary: PASS (vmbr9 and this run's firewall table verified)")
+        print(f"recipe bridge boundary: PASS ({BRIDGE} and this run's firewall table verified)")
     elif args.action == "check-guest":
         vmid = _guest_vmid(args.profile, args.vm_id)
         digest = check_guest(

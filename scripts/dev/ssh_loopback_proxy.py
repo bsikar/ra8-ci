@@ -23,16 +23,16 @@ SSH_ALIAS = "pve"
 LOOPBACK = "127.0.0.1"
 FIXED_TARGETS = {
     "api": (LOOPBACK, "8006"),
-    "guest_windows": ("10.250.9.31", "22"),
-    "guest_windows_winrm": ("10.250.9.31", "5985"),
+    "guest_windows": ("10.250.19.31", "22"),
+    "guest_windows_winrm": ("10.250.19.31", "5985"),
 }
 
 # Linux guests take their address from their VMID inside the lab subnet.
-GUEST_SUBNET_PREFIX = "10.250.9."
+GUEST_SUBNET_PREFIX = "10.250.19."
 GUEST_VMID_FIRST = 9000
 GUEST_VMID_LAST = 9099
 GUEST_HOST_OFFSET = 10
-RESERVED_VMIDS = (9001, 9011, 9021)
+RESERVED_VMIDS = (9000, 9001, 9011, 9021)
 GUEST_SSH_PORT = "22"
 
 UNPRIVILEGED_PORT_FIRST = 1024
@@ -154,15 +154,14 @@ class ProxyServer(socketserver.ThreadingTCPServer):
 def selftest(parser: argparse.ArgumentParser) -> None:
     """Check the VMID address mapping and the fixed allowlist, then report PASS."""
     expected = {
-        9000: ("10.250.9.10", "22"),
-        9002: ("10.250.9.12", "22"),
-        9010: ("10.250.9.20", "22"),
-        9020: ("10.250.9.30", "22"),
-        9099: ("10.250.9.109", "22"),
+        9002: ("10.250.19.12", "22"),
+        9010: ("10.250.19.20", "22"),
+        9020: ("10.250.19.30", "22"),
+        9099: ("10.250.19.109", "22"),
     }
     if any(resolve_target("guest", vmid) != address for vmid, address in expected.items()):
         parser.error("selftest failed VMID address mapping")
-    for vmid in (None, 9001, 9011, 9021, 9100):
+    for vmid in (None, 9000, 9001, 9011, 9021, 9100):
         try:
             resolve_target("guest", vmid)
         except ValueError:
@@ -172,7 +171,7 @@ def selftest(parser: argparse.ArgumentParser) -> None:
         parser.error("selftest changed API allowlist")
     windows_ssh = resolve_target("guest_windows", None)
     windows_winrm = resolve_target("guest_windows_winrm", None)
-    if windows_ssh != ("10.250.9.31", "22") or windows_winrm != ("10.250.9.31", "5985"):
+    if windows_ssh != ("10.250.19.31", "22") or windows_winrm != ("10.250.19.31", "5985"):
         parser.error("selftest changed the Windows guest address")
     print("ssh_loopback_proxy.py --selftest: PASS")
 

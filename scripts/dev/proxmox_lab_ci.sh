@@ -85,19 +85,23 @@ PLAYBOOK="$REPO_ROOT/infra/ansible/playbooks/proxmox-lab-linux.yml"
 PLAYBOOK_WINDOWS="$REPO_ROOT/infra/ansible/playbooks/proxmox-lab-windows.yml"
 LOOPBACK_PROXY="$REPO_ROOT/scripts/dev/ssh_loopback_proxy.py"
 SSH_ALIAS="pve"
-LINUX_BRIDGE="vmbr9"
-LINUX_SUBNET="10.250.9.0/24"
-LINUX_GATEWAY="10.250.9.1"
-LINUX_VM_ID="${RA8_LAB_LINUX_VM_ID:-9000}"
+
+# shellcheck source=scripts/dev/lib/lab_ci_network.sh
+source "$SCRIPT_DIR/lib/lab_ci_network.sh"
+
+LINUX_BRIDGE="$RA8_LAB_CI_BRIDGE"
+LINUX_SUBNET="$RA8_LAB_CI_SUBNET"
+LINUX_GATEWAY="$RA8_LAB_CI_GATEWAY"
+LINUX_VM_ID="${RA8_LAB_LINUX_VM_ID:-$RA8_LAB_CI_DEFAULT_LINUX_VMID}"
 LINUX_TEMPLATE_ID=9001
 LINUX_HOST=""
 
-WINDOWS_BRIDGE="vmbr9"
-WINDOWS_SUBNET="10.250.9.0/24"
-WINDOWS_GATEWAY="10.250.9.1"
+WINDOWS_BRIDGE="$RA8_LAB_CI_BRIDGE"
+WINDOWS_SUBNET="$RA8_LAB_CI_SUBNET"
+WINDOWS_GATEWAY="$RA8_LAB_CI_GATEWAY"
 WINDOWS_VM_ID=9021
 WINDOWS_TEMPLATE_ID=9011
-WINDOWS_HOST="10.250.9.31"
+WINDOWS_HOST="$RA8_LAB_CI_WINDOWS_HOST"
 
 LAB_BRIDGE=""
 LAB_SUBNET=""
@@ -136,7 +140,7 @@ The CI profile requires:
 Proxmox is addressed only as the SSH alias `pve`; the Terraform API endpoint
 and guest SSH endpoint are created locally as 127.0.0.1 tunnels. Linux guest
 addresses are derived from their reserved VMID within the temporary
-10.250.9.0/24 lab network; no guest address is accepted as input.
+10.250.19.0/24 lab network; no guest address is accepted as input.
 EOF
 }
 
@@ -164,8 +168,8 @@ validate_node() {
 linux_guest_ip() {
   local vmid="$1"
   [[ "$vmid" =~ ^90[0-9]{2}$ ]] && ((vmid >= 9000 && vmid <= 9099)) &&
-    ((vmid != LINUX_TEMPLATE_ID && vmid != WINDOWS_TEMPLATE_ID && vmid != WINDOWS_VM_ID)) || return 1
-  printf '10.250.9.%s\n' "$((vmid - 9000 + 10))"
+    ((vmid != 9000 && vmid != LINUX_TEMPLATE_ID && vmid != WINDOWS_TEMPLATE_ID && vmid != WINDOWS_VM_ID)) || return 1
+  printf '%s%s\n' "$RA8_LAB_CI_ADDRESS_PREFIX" "$((vmid - 9000 + 10))"
 }
 
 shared_network_cleanup_action() {
@@ -454,9 +458,9 @@ build_linux_tfvar() {
       node_name: $node,
       cores: 4,
       memory_mb: 8192,
-      bridge: "vmbr9",
+      bridge: "$RA8_LAB_CI_BRIDGE",
       ipv4_address: "${LAB_HOST}/24",
-      ipv4_gateway: "10.250.9.1",
+      ipv4_gateway: "$RA8_LAB_CI_GATEWAY",
       ssh_public_keys: [$public_key],
       user_name: $user,
       started: true,
@@ -723,21 +727,23 @@ selftest() {
   if (validate_hex_id bad) >/dev/null 2>&1; then
     die "selftest accepted a malformed run ID"
   fi
-  [[ "$(linux_guest_ip 9000)" == "10.250.9.10" ]] || die "selftest failed VMID 9000 address mapping"
-  [[ "$(linux_guest_ip 9002)" == "10.250.9.12" ]] || die "selftest failed VMID 9002 address mapping"
-  [[ "$(linux_guest_ip 9099)" == "10.250.9.109" ]] || die "selftest failed VMID 9099 address mapping"
+  if linux_guest_ip 9000 >/dev/null 2>&1; then
+    die "selftest accepted reserved VMID 9000"
+  fi
+  [[ "$(linux_guest_ip 9002)" == "10.250.19.12" ]] || die "selftest failed VMID 9002 address mapping"
+  [[ "$(linux_guest_ip 9099)" == "10.250.19.109" ]] || die "selftest failed VMID 9099 address mapping"
   if linux_guest_ip 9001 >/dev/null 2>&1 || linux_guest_ip 9011 >/dev/null 2>&1 || linux_guest_ip 9021 >/dev/null 2>&1 || linux_guest_ip 9100 >/dev/null 2>&1; then
     die "selftest accepted a protected or out-of-range VMID"
   fi
   [[ "$(shared_network_cleanup_action ra8_lab_ci_0123456789abcdef '')" == preserve ]] ||
-    die "selftest failed to preserve vmbr9 while another run table remains"
+    die "selftest failed to preserve vmbr19 while another run table remains"
   [[ "$(shared_network_cleanup_action '' fwpr9002p0)" == preserve ]] ||
-    die "selftest failed to preserve vmbr9 while a guest port remains"
+    die "selftest failed to preserve vmbr19 while a guest port remains"
   [[ "$(shared_network_cleanup_action '' '')" == remove ]] ||
-    die "selftest failed to remove vmbr9 after the last run and guest"
-  [[ "$LINUX_GATEWAY" == "10.250.9.1" ]] || die "selftest changed the pinned lab gateway"
+    die "selftest failed to remove vmbr19 after the last run and guest"
+  [[ "$LINUX_GATEWAY" == "$RA8_LAB_CI_GATEWAY" ]] || die "selftest changed the pinned lab gateway"
   [[ "$WINDOWS_VM_ID" == 9021 && "$WINDOWS_TEMPLATE_ID" == 9011 &&
-     "$WINDOWS_BRIDGE" == vmbr9 && "$WINDOWS_HOST" == 10.250.9.31 ]] ||
+     "$WINDOWS_BRIDGE" == "$RA8_LAB_CI_BRIDGE" && "$WINDOWS_HOST" == "$RA8_LAB_CI_WINDOWS_HOST" ]] ||
     die "selftest changed the Windows disposable guest identity or network"
   [[ "$(derive_uplink_from_route '1.1.1.1 via 192.0.2.1 dev vmbr1 src 192.0.2.2')" == "vmbr1" ]] ||
     die "selftest failed to derive a route uplink"

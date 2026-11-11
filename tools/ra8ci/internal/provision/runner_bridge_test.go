@@ -39,7 +39,7 @@ func TestReviewedRunnerBridgeRefusesAnythingOutsideTheSet(t *testing.T) {
 			t.Fatalf("reviewed bridge %q refused", name)
 		}
 	}
-	for _, name := range []string{"", "vmbr0", "vmbr1", "vmbr8", "vmbr80", "VMBR8", "vmbr8 ", " vmbr8", "vmbr8.100", "br8", "vmbr8,vmbr9"} {
+	for _, name := range []string{"", "vmbr0", "vmbr1", "vmbr8", "vmbr80", "VMBR8", "vmbr8 ", " vmbr8", "vmbr8.100", "br8", "vmbr8,vmbr19"} {
 		if reviewedRunnerBridge(name) {
 			t.Fatalf("unreviewed bridge %q accepted", name)
 		}

@@ -104,7 +104,7 @@ resource "proxmox_virtual_environment_vm" "control" {
     precondition {
       condition = (
         trimspace(var.management_bridge) != "" &&
-        !contains(["vmbr0", "vmbr1", "vmbr8", "vmbr9"], lower(trimspace(var.management_bridge))) &&
+        !contains(["vmbr0", "vmbr1", "vmbr8", "vmbr19"], lower(trimspace(var.management_bridge))) &&
         can(cidrhost(var.ipv4_address, 0)) &&
         can(cidrhost("${var.ipv4_gateway}/32", 0)) &&
         length(var.dns_servers) > 0 &&

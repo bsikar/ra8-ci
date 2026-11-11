@@ -159,7 +159,7 @@ for target in "terraform-lab@pve" "terraform-lab@pve!lab"; do
   pveum acl modify "/pool/$pool_id" -"$([[ $target == *!* ]] && echo token || echo user)" "$target" -role RA8TerraformLab >/dev/null 2>&1 || true
   pveum acl modify "/storage/$storage_id" -"$([[ $target == *!* ]] && echo token || echo user)" "$target" -role RA8TerraformLab >/dev/null 2>&1 || true
   pveum acl modify "/sdn/zones/localnetwork/vmbr8" -"$([[ $target == *!* ]] && echo token || echo user)" "$target" -role RA8TerraformLab >/dev/null 2>&1 || true
-  pveum acl modify "/sdn/zones/localnetwork/vmbr9" -"$([[ $target == *!* ]] && echo token || echo user)" "$target" -role RA8TerraformLab >/dev/null 2>&1 || true
+  pveum acl modify "/sdn/zones/localnetwork/vmbr19" -"$([[ $target == *!* ]] && echo token || echo user)" "$target" -role RA8TerraformLab >/dev/null 2>&1 || true
 done
 REMOTE
   success "Proxmox host prerequisites, pool '$POOL_ID', and RBAC permissions configured."

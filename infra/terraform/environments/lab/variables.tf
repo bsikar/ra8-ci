@@ -129,17 +129,17 @@ variable "lab_linux_vm" {
       lower(trimspace(var.lab_linux_vm.pool_id)) == "ra8-tf-lab" &&
       lower(trimspace(var.lab_linux_vm.datastore_id)) == "ra8-tf-lab" &&
       trimspace(var.lab_linux_vm.node_name) != "" &&
-      lower(trimspace(var.lab_linux_vm.bridge)) == "vmbr9" &&
+      lower(trimspace(var.lab_linux_vm.bridge)) == "vmbr19" &&
       var.lab_linux_vm.cores >= 1 &&
       var.lab_linux_vm.cores <= 4 &&
       var.lab_linux_vm.memory_mb >= 512 &&
       var.lab_linux_vm.memory_mb <= 8192 &&
       ((!var.lab_linux_vm.network_enabled && lower(trimspace(var.lab_linux_vm.ipv4_address)) == "dhcp" && var.lab_linux_vm.ipv4_gateway == null) ||
-      (var.lab_linux_vm.network_enabled && can(regex("^10\\.250\\.9\\.[0-9]{1,3}/24$", trimspace(var.lab_linux_vm.ipv4_address))) && var.lab_linux_vm.ipv4_gateway == "10.250.9.1")) &&
+      (var.lab_linux_vm.network_enabled && can(regex("^10\\.250\\.19\\.[0-9]{1,3}/24$", trimspace(var.lab_linux_vm.ipv4_address))) && var.lab_linux_vm.ipv4_gateway == "10.250.19.1")) &&
       length(var.lab_linux_vm.ssh_public_keys) > 0 &&
       (!var.lab_linux_vm.network_enabled || var.lab_linux_vm.started)
     )
-    error_message = "An enabled Linux lab VM requires ra8-lab-* naming, a 16-hex run ID, VM/template IDs in 9000-9099, the exact ra8-tf-lab pool and datastore, the approved lab bridge (vmbr9), 1-4 cores, 512-8192 MB, either disconnected DHCP or the exact lab network, at least one SSH public key, and network_enabled requires started."
+    error_message = "An enabled Linux lab VM requires ra8-lab-* naming, a 16-hex run ID, VM/template IDs in 9000-9099, the exact ra8-tf-lab pool and datastore, the approved lab bridge (vmbr19), 1-4 cores, 512-8192 MB, either disconnected DHCP or the exact lab network, at least one SSH public key, and network_enabled requires started."
   }
 }
 
@@ -223,16 +223,16 @@ variable "lab_windows_vm" {
       lower(trimspace(var.lab_windows_vm.pool_id)) == "ra8-tf-lab" &&
       lower(trimspace(var.lab_windows_vm.datastore_id)) == "ra8-tf-lab" &&
       trimspace(var.lab_windows_vm.node_name) != "" &&
-      lower(trimspace(var.lab_windows_vm.bridge)) == "vmbr9" &&
+      lower(trimspace(var.lab_windows_vm.bridge)) == "vmbr19" &&
       var.lab_windows_vm.cores >= 2 &&
       var.lab_windows_vm.cores <= 4 &&
       var.lab_windows_vm.memory_mb >= 4096 &&
       var.lab_windows_vm.memory_mb <= 8192 &&
       ((!var.lab_windows_vm.network_enabled && lower(trimspace(var.lab_windows_vm.ipv4_address)) == "dhcp" && var.lab_windows_vm.ipv4_gateway == null) ||
-      (var.lab_windows_vm.network_enabled && can(regex("^10\\.250\\.9\\.[0-9]{1,3}/24$", trimspace(var.lab_windows_vm.ipv4_address))) && var.lab_windows_vm.ipv4_gateway == "10.250.9.1")) &&
+      (var.lab_windows_vm.network_enabled && can(regex("^10\\.250\\.19\\.[0-9]{1,3}/24$", trimspace(var.lab_windows_vm.ipv4_address))) && var.lab_windows_vm.ipv4_gateway == "10.250.19.1")) &&
       (!var.lab_windows_vm.network_enabled || var.lab_windows_vm.started)
     )
-    error_message = "An enabled Windows lab VM requires an ra8-lab-win-* name, a 16-hex run ID, VM/template IDs in 9000-9099, the exact ra8-tf-lab pool and datastore, the approved lab bridge (vmbr9), 2-4 cores, 4096-8192 MB of memory, either disconnected DHCP or the exact lab network, network_enabled requires started, and a prebuilt Cloudbase-Init template."
+    error_message = "An enabled Windows lab VM requires an ra8-lab-win-* name, a 16-hex run ID, VM/template IDs in 9000-9099, the exact ra8-tf-lab pool and datastore, the approved lab bridge (vmbr19), 2-4 cores, 4096-8192 MB of memory, either disconnected DHCP or the exact lab network, network_enabled requires started, and a prebuilt Cloudbase-Init template."
   }
 }
 
@@ -288,7 +288,7 @@ variable "lab_container" {
       lower(trimspace(var.lab_container.pool_id)) == "ra8-tf-lab" &&
       lower(trimspace(var.lab_container.datastore_id)) == "ra8-tf-lab" &&
       trimspace(var.lab_container.node_name) != "" &&
-      lower(trimspace(var.lab_container.bridge)) == "vmbr9" &&
+      lower(trimspace(var.lab_container.bridge)) == "vmbr19" &&
       var.lab_container.cores >= 1 &&
       var.lab_container.cores <= 2 &&
       var.lab_container.memory_mb >= 256 &&
@@ -297,6 +297,6 @@ variable "lab_container" {
       var.lab_container.ipv4_gateway == null &&
       length(var.lab_container.ssh_public_keys) > 0
     )
-    error_message = "An enabled lab container requires ra8-lab-* naming, container/template IDs in 9000-9099, the exact ra8-tf-lab pool and datastore, the exact vmbr9 bridge, 1-2 cores, 256-4096 MB, DHCP without a gateway, and at least one SSH public key."
+    error_message = "An enabled lab container requires ra8-lab-* naming, container/template IDs in 9000-9099, the exact ra8-tf-lab pool and datastore, the exact vmbr19 bridge, 1-2 cores, 256-4096 MB, DHCP without a gateway, and at least one SSH public key."
   }
 }

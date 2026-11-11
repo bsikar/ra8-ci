@@ -20,32 +20,32 @@ bridge="$1"
 gateway="$2"
 subnet="$3"
 state_dir="/run/ra8-lab-ci"
-state="$state_dir/vmbr9.state"
-exec 9>/run/lock/ra8-lab-ci-vmbr9.lock
+state="$state_dir/${bridge}.state"
+exec 9>"/run/lock/ra8-lab-ci-${bridge}.lock"
 flock -x 9
 if ! ip link show "$bridge" >/dev/null 2>&1; then
-  [[ ! -e "$state" && ! -L "$state" ]] || { printf '%s\n' 'stale managed vmbr9 state exists without its bridge'; exit 1; }
+  [[ ! -e "$state" && ! -L "$state" ]] || { printf 'stale managed %s state exists without its bridge\n' "$bridge"; exit 1; }
   exit 0
 fi
 [[ -d "$state_dir" && ! -L "$state_dir" && "$(stat -c %u "$state_dir")" == 0 && "$(stat -c %a "$state_dir")" == 700 ]] || {
-  printf '%s\n' 'vmbr9 lifecycle directory is not root-owned mode 0700'; exit 1;
+  printf '%s lifecycle directory is not root-owned mode 0700\n' "$bridge"; exit 1;
 }
 [[ -f "$state" && ! -L "$state" && "$(stat -c %u "$state")" == 0 && "$(stat -c %a "$state")" == 600 ]] || {
-  printf '%s\n' 'vmbr9 exists without a valid root-owned lab lifecycle marker'; exit 1;
+  printf '%s exists without a valid root-owned lab lifecycle marker\n' "$bridge"; exit 1;
 }
 read -r old_forward saved_gateway saved_subnet <"$state"
 [[ "$old_forward" == 0 || "$old_forward" == 1 ]] || { printf '%s\n' 'invalid saved ip_forward state'; exit 1; }
 [[ "$saved_gateway" == "$gateway" && "$saved_subnet" == "$subnet" ]] || {
-  printf '%s\n' 'managed vmbr9 marker does not match the requested lab network'; exit 1;
+  printf 'managed %s marker does not match the requested lab network\n' "$bridge"; exit 1;
 }
 [[ "$(ip -o -4 addr show dev "$bridge" | awk 'NR == 1 {print $4}')" == "$gateway/24" ]] || {
-  printf '%s\n' 'managed vmbr9 has an unexpected address'; exit 1;
+  printf 'managed %s has an unexpected address\n' "$bridge"; exit 1;
 }
 ip -d link show dev "$bridge" | grep -q 'bridge' || {
-  printf '%s\n' 'managed vmbr9 is not a bridge'; exit 1;
+  printf 'managed %s is not a bridge\n' "$bridge"; exit 1;
 }
 nft list tables | awk '$1 == "table" && $2 == "ip" && $3 ~ /^ra8_lab_ci_[0-9a-f]{16}$/ {found=1} END {exit !found}' || {
-  printf '%s\n' 'managed vmbr9 has no active per-run lab firewall table'; exit 1;
+  printf 'managed %s has no active per-run lab firewall table\n' "$bridge"; exit 1;
 }
 REMOTE
     return
@@ -54,7 +54,7 @@ REMOTE
 set -euo pipefail
 bridge="$1"
 if ip link show "$bridge" >/dev/null 2>&1; then
-  if qm list 2>/dev/null | awk '$3 == "running" && ($1 == "9000" || $1 == "9021") {found=1} END {exit !found}'; then
+  if qm list 2>/dev/null | awk '$3 == "running" && $1 == "9021" {found=1} END {exit !found}'; then
     printf 'note: an active CI run is currently using the %s lab bridge. (Run `just infra::lab::list` to view running lab guests).\n' "$bridge" >&2
     exit 1
   else
@@ -75,9 +75,9 @@ gateway="$2"
 subnet="$3"
 bridge="$4"
 vmid="$5"
-state="/run/ra8-lab-ci/vmbr9.state"
 state_dir="/run/ra8-lab-ci"
-lock="/run/lock/ra8-lab-ci-vmbr9.lock"
+state="$state_dir/${bridge}.state"
+lock="/run/lock/ra8-lab-ci-${bridge}.lock"
 exec 9>"$lock"
 flock -x 9
 
@@ -128,40 +128,40 @@ trap rollback_shared_network ERR
 
 if ip link show "$bridge" >/dev/null 2>&1; then
   [[ -d "$state_dir" && ! -L "$state_dir" && "$(stat -c %u "$state_dir")" == 0 && "$(stat -c %a "$state_dir")" == 700 ]] || {
-    printf '%s\n' 'vmbr9 lifecycle directory is not root-owned mode 0700' >&2; exit 1;
+    printf '%s lifecycle directory is not root-owned mode 0700\n' "$bridge" >&2; exit 1;
   }
   [[ -f "$state" && ! -L "$state" && "$(stat -c %u "$state")" == 0 && "$(stat -c %a "$state")" == 600 ]] || {
-    printf '%s\n' 'vmbr9 exists without a valid root-owned lab lifecycle marker' >&2; exit 1;
+    printf '%s exists without a valid root-owned lab lifecycle marker\n' "$bridge" >&2; exit 1;
   }
   read -r old_forward saved_gateway saved_subnet <"$state"
   [[ "$old_forward" == 0 || "$old_forward" == 1 ]] || { printf '%s\n' 'invalid saved ip_forward state' >&2; exit 1; }
   [[ "$saved_gateway" == "$gateway" && "$saved_subnet" == "$subnet" ]] || {
-    printf '%s\n' 'managed vmbr9 marker does not match the requested lab network' >&2; exit 1;
+    printf 'managed %s marker does not match the requested lab network\n' "$bridge" >&2; exit 1;
   }
   [[ "$(ip -o -4 addr show dev "$bridge" | awk 'NR == 1 {print $4}')" == "$gateway/24" ]] || {
-    printf '%s\n' 'managed vmbr9 has an unexpected address' >&2; exit 1;
+    printf 'managed %s has an unexpected address\n' "$bridge" >&2; exit 1;
   }
   [[ "$(ip -d link show dev "$bridge" | grep -c bridge)" -gt 0 ]] || {
-    printf '%s\n' 'managed vmbr9 is not a bridge' >&2; exit 1;
+    printf 'managed %s is not a bridge\n' "$bridge" >&2; exit 1;
   }
   [[ "$(sysctl -n net.ipv4.ip_forward)" == 1 ]] || {
-    printf '%s\n' 'managed vmbr9 exists while IPv4 forwarding is disabled' >&2; exit 1;
+    printf 'managed %s exists while IPv4 forwarding is disabled\n' "$bridge" >&2; exit 1;
   }
 else
-  [[ ! -e "$state" && ! -L "$state" ]] || { printf '%s\n' 'stale managed vmbr9 state exists without its bridge' >&2; exit 1; }
+  [[ ! -e "$state" && ! -L "$state" ]] || { printf 'stale managed %s state exists without its bridge\n' "$bridge" >&2; exit 1; }
   if [[ -e "$state_dir" || -L "$state_dir" ]]; then
     [[ -d "$state_dir" && ! -L "$state_dir" && "$(stat -c %u "$state_dir")" == 0 && "$(stat -c %a "$state_dir")" == 700 ]] || {
-      printf '%s\n' 'existing vmbr9 lifecycle directory is unsafe' >&2; exit 1;
+      printf 'existing %s lifecycle directory is unsafe\n' "$bridge" >&2; exit 1;
     }
     [[ -z "$(find "$state_dir" -mindepth 1 -maxdepth 1 -print -quit)" ]] || {
-      printf '%s\n' 'unexpected contents exist in the vmbr9 lifecycle directory' >&2; exit 1;
+      printf 'unexpected contents exist in the %s lifecycle directory\n' "$bridge" >&2; exit 1;
     }
   else
     install -d -m 700 "$state_dir"
   fi
   old_forward="$(sysctl -n net.ipv4.ip_forward)"
   [[ "$old_forward" == 0 || "$old_forward" == 1 ]] || { printf '%s\n' 'unexpected ip_forward value' >&2; exit 1; }
-  temp_state="$(mktemp "$state_dir/vmbr9.state.XXXXXX")"
+  temp_state="$(mktemp "$state_dir/${bridge}.state.XXXXXX")"
   printf '%s %s %s\n' "$old_forward" "$gateway" "$subnet" >"$temp_state"
   chmod 600 "$temp_state"
   mv -- "$temp_state" "$state"
@@ -307,9 +307,9 @@ table="$1"
 bridge="$2"
 gateway="$3"
 subnet="$4"
-state="/run/ra8-lab-ci/vmbr9.state"
 state_dir="/run/ra8-lab-ci"
-lock="/run/lock/ra8-lab-ci-vmbr9.lock"
+state="$state_dir/${bridge}.state"
+lock="/run/lock/ra8-lab-ci-${bridge}.lock"
 exec 9>"$lock"
 flock -x 9
 
