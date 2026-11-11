@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/boardapi"
 	"github.com/bsikar/ra8ci/internal/store"
 	"github.com/google/uuid"
 )
@@ -13,16 +14,6 @@ import (
 type durableBoardSegments interface {
 	BeginBoardSegment(ctx context.Context, actor store.BoardActor, expectedVersion uint64, token board.Token, attemptID, key string, bound, recoveryMargin time.Duration) (store.BoardSegment, error)
 	FinishBoardSegment(ctx context.Context, actor store.BoardActor, segmentID string, token board.Token, attemptID, outcome string) error
-}
-
-type segmentBeginRequest struct {
-	ExpectedVersion   uint64 `json:"expected_version"`
-	LeaseID           string `json:"lease_id"`
-	Generation        uint64 `json:"generation"`
-	AttemptID         string `json:"attempt_id"`
-	Key               string `json:"key"`
-	BoundMilliseconds int64  `json:"bound_milliseconds"`
-	RecoveryMarginMS  int64  `json:"recovery_margin_ms"`
 }
 
 func (h *boardHTTP) segmentBegin(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +26,7 @@ func (h *boardHTTP) segmentBegin(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusServiceUnavailable, "unavailable", "durable board segments are not configured", true)
 		return
 	}
-	var req segmentBeginRequest
+	var req boardapi.SegmentBeginRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
@@ -56,13 +47,6 @@ func (h *boardHTTP) segmentBegin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, segment)
 }
 
-type segmentFinishRequest struct {
-	LeaseID    string `json:"lease_id"`
-	Generation uint64 `json:"generation"`
-	AttemptID  string `json:"attempt_id"`
-	Outcome    string `json:"outcome"`
-}
-
 func (h *boardHTTP) segmentFinish(w http.ResponseWriter, r *http.Request) {
 	actor, ok := h.authorize(w, r, "board.segment.finish")
 	if !ok {
@@ -78,7 +62,7 @@ func (h *boardHTTP) segmentFinish(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "invalid_argument", "invalid segment ID", false)
 		return
 	}
-	var req segmentFinishRequest
+	var req boardapi.SegmentFinishRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
