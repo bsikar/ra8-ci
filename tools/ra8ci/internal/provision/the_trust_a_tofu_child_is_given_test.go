@@ -58,11 +58,16 @@ func TestOnlyLinuxIsGivenTheTrust(t *testing.T) {
 	}
 }
 
-func TestTheMacOSWrapperPathIsLeftAlone(t *testing.T) {
+func TestWrappedLinuxCommandGetsProxmoxCAWithoutOverridingOpenBao(t *testing.T) {
 	cfg := linuxTrustConfig()
 	cfg.CommandWrapper = filepath.Join(string(filepath.Separator), "wrapper")
-	if got := providerTrustEnvironment(cfg, "linux", []string{"plan"}); got != nil {
-		t.Fatalf("wrapped command was given %v; want the wrapper path left alone", got)
+	got := providerTrustEnvironment(cfg, "linux", []string{"plan"})
+	want := []string{"SSL_CERT_FILE=" + cfg.ProxmoxCAFile}
+	if !slices.Equal(got, want) {
+		t.Fatalf("wrapped linux plan got %v; want %v", got, want)
+	}
+	if got := providerTrustEnvironment(cfg, "darwin", []string{"plan"}); got != nil {
+		t.Fatalf("wrapped darwin plan got %v; want nil", got)
 	}
 }
 
