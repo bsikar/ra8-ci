@@ -160,11 +160,14 @@ func topLevelCommands() []topLevelCommand {
 			}
 			return committerms.Run(ctx, args, os.Stdin, os.Stdout, os.Stderr)
 		}},
-		{Name: "db", Usage: "db migrate", Run: func(ctx context.Context, args []string) int {
-			if len(args) != 1 || args[0] != "migrate" {
-				return usageError("usage: ra8ci db migrate")
+		{Name: "db", Usage: "db migrate | db prune [--dry-run]", Run: func(ctx context.Context, args []string) int {
+			if len(args) == 1 && args[0] == "migrate" {
+				return reportError(migrate(ctx))
 			}
-			return reportError(migrate(ctx))
+			if len(args) >= 1 && args[0] == "prune" {
+				return reportError(runDBPrune(ctx, args[1:], os.Stdout))
+			}
+			return usageError("usage: ra8ci db migrate | ra8ci db prune [--dry-run]")
 		}},
 		{Name: "report", Usage: "report slow", Run: func(ctx context.Context, args []string) int {
 			return reportError(report(ctx, args))
