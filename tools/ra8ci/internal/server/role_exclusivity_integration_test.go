@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/catalog"
+	"github.com/bsikar/ra8ci/internal/protocol"
 	"github.com/bsikar/ra8ci/internal/store"
 	"github.com/bsikar/ra8ci/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -88,8 +89,8 @@ func verifyAuditDenial(t *testing.T, pool *pgxpool.Pool, fingerprint, action, ta
 	t.Helper()
 	actor := "certificate-sha256:" + fingerprint
 	var dbActor, dbAction, dbTarget, dbOutcome, dbReason string
-	err := pool.QueryRow(context.Background(), `SELECT actor, action, target, outcome, reason::text
-		FROM audit WHERE actor = $1 AND action = $2
+	err := pool.QueryRow(context.Background(), `SELECT actor_id, action, target_id, outcome, reason::text
+		FROM audit WHERE actor_id = $1 AND action = $2
 		ORDER BY happened_at DESC LIMIT 1`, actor, action).Scan(
 		&dbActor, &dbAction, &dbTarget, &dbOutcome, &dbReason)
 	if err != nil {
@@ -221,7 +222,20 @@ func TestRoleExclusivityClientCertificateRefusedOnAgentClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	claimPayload := []byte(`{"host_facts":{"os":"linux","cores":4,"ram_bytes":8589934592}}`)
+	claimPayload, _ := json.Marshal(protocol.ClaimRequest{
+		SchemaVersion: protocol.Version,
+		HostFacts: protocol.HostFacts{
+			Cores:        4,
+			RAMBytes:     8 << 30,
+			RAMFreeBytes: 4 << 30,
+			Load1:        0.5,
+			LoadKind:     "linux_load1",
+			OS:           "linux",
+			Arch:         "amd64",
+			CapturedAt:   time.Now().UTC(),
+		},
+		PollWaitMS: 0,
+	})
 	claimRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(claimRec, tlsRequest(http.MethodPost, "/v1/agents/me/claim", claimPayload, clientCert, ""))
 	if claimRec.Code != http.StatusNotFound {
