@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/boardapi"
 	"github.com/bsikar/ra8ci/internal/store"
 )
 
@@ -41,11 +42,6 @@ type BoardYieldBudget interface {
 	HandoffBudget(context.Context, board.Snapshot) (HandoffBudget, error)
 }
 
-type yieldRequest struct {
-	ExpectedVersion uint64 `json:"expected_version"`
-	WaiterID        string `json:"waiter_id"`
-}
-
 // yieldDispatch decides which standard this request is held to, from the
 // class the board itself records for the named waiter.
 //
@@ -71,7 +67,7 @@ func (h *boardHTTP) yield(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req yieldRequest
+	var req boardapi.YieldRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/boardapi"
 	"github.com/bsikar/ra8ci/internal/store"
 )
 
@@ -31,18 +32,13 @@ import (
 // enough that a slow request is not one.
 const defaultHolderHeartbeatInterval = time.Minute
 
-type heartbeatRequest struct {
-	ExpectedVersion uint64 `json:"expected_version"`
-	Generation      uint64 `json:"generation"`
-}
-
 func (h *boardHTTP) heartbeat(w http.ResponseWriter, r *http.Request) {
 	actor, ok := h.authorize(w, r, "board.heartbeat")
 	if !ok {
 		return
 	}
 	leaseID := r.PathValue("lease_id")
-	var req heartbeatRequest
+	var req boardapi.HeartbeatRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}

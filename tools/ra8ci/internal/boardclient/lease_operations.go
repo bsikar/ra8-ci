@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/boardapi"
 	"github.com/bsikar/ra8ci/internal/catalog"
 	"github.com/bsikar/ra8ci/internal/hilspec"
 	"github.com/bsikar/ra8ci/internal/protocol"
@@ -59,9 +60,7 @@ func (c *Client) Cancel(ctx context.Context, ticket Ticket) error {
 			return nil
 		}
 		_, err = c.command(ctx, ticket.BoardID, "/waiters/"+url.PathEscape(ticket.RequestID)+"/cancel",
-			struct {
-				ExpectedVersion uint64 `json:"expected_version"`
-			}{snapshot.Version})
+			boardapi.VersionRequest{ExpectedVersion: snapshot.Version})
 		if err == nil {
 			return nil
 		}
@@ -145,14 +144,14 @@ func (c *Client) ClaimNextHILAttempt(ctx context.Context, boardID, leaseID, host
 	var response struct {
 		Assignment *store.BoardHILAssignment `json:"assignment"`
 	}
-	err := c.request(ctx, http.MethodPost, boardPath(boardID, "/hil-attempts/claim"), struct {
-		LeaseID      string          `json:"lease_id"`
-		Host         string          `json:"host"`
-		HostCores    int             `json:"host_cores"`
-		HostRAMBytes int64           `json:"host_ram_bytes"`
-		HostLoad     float64         `json:"host_load"`
-		HostFacts    json.RawMessage `json:"host_facts"`
-	}{leaseID, host, cores, ramBytes, load, hostFacts}, &response)
+	err := c.request(ctx, http.MethodPost, boardPath(boardID, "/hil-attempts/claim"), boardapi.ClaimHILAttemptRequest{
+		LeaseID:      leaseID,
+		Host:         host,
+		HostCores:    cores,
+		HostRAMBytes: ramBytes,
+		HostLoad:     load,
+		HostFacts:    hostFacts,
+	}, &response)
 	if err != nil {
 		return nil, err
 	}
@@ -189,17 +188,16 @@ func (c *Client) CompleteHILAttempt(ctx context.Context, token LeaseToken, assig
 	}
 	return c.request(ctx, http.MethodPost,
 		boardPath(token.BoardID, "/hil-attempts/"+completion.AttemptID+"/complete"),
-		struct {
-			LeaseID          string          `json:"lease_id"`
-			Generation       uint64          `json:"generation"`
-			Result           string          `json:"result"`
-			ChildExitCode    *int            `json:"child_exit_code,omitempty"`
-			HitDeadline      bool            `json:"hit_deadline"`
-			EvidenceComplete bool            `json:"evidence_complete"`
-			Reason           string          `json:"reason,omitempty"`
-			Steps            []store.HILStep `json:"steps"`
-		}{completion.LeaseID, completion.Generation, completion.Result, completion.ChildExitCode,
-			completion.HitDeadline, completion.EvidenceComplete, completion.Reason, completion.Steps}, nil)
+		boardapi.CompleteHILAttemptRequest{
+			LeaseID:          completion.LeaseID,
+			Generation:       completion.Generation,
+			Result:           completion.Result,
+			ChildExitCode:    completion.ChildExitCode,
+			HitDeadline:      completion.HitDeadline,
+			EvidenceComplete: completion.EvidenceComplete,
+			Reason:           completion.Reason,
+			Steps:            completion.Steps,
+		}, nil)
 }
 
 // BeginSegment atomically orders a bounded hardware operation against board
@@ -213,15 +211,15 @@ func (c *Client) BeginSegment(ctx context.Context, token LeaseToken, attemptID, 
 		return store.BoardSegment{}, err
 	}
 	var result store.BoardSegment
-	err = c.request(ctx, http.MethodPost, boardPath(token.BoardID, "/segments/begin"), struct {
-		ExpectedVersion   uint64 `json:"expected_version"`
-		LeaseID           string `json:"lease_id"`
-		Generation        uint64 `json:"generation"`
-		AttemptID         string `json:"attempt_id"`
-		Key               string `json:"key"`
-		BoundMilliseconds int64  `json:"bound_milliseconds"`
-		RecoveryMarginMS  int64  `json:"recovery_margin_ms"`
-	}{snapshot.Version, token.LeaseID, token.Generation, attemptID, key, bound.Milliseconds(), recoveryMargin.Milliseconds()}, &result)
+	err = c.request(ctx, http.MethodPost, boardPath(token.BoardID, "/segments/begin"), boardapi.SegmentBeginRequest{
+		ExpectedVersion:   snapshot.Version,
+		LeaseID:           token.LeaseID,
+		Generation:        token.Generation,
+		AttemptID:         attemptID,
+		Key:               key,
+		BoundMilliseconds: bound.Milliseconds(),
+		RecoveryMarginMS:  recoveryMargin.Milliseconds(),
+	}, &result)
 	if err != nil {
 		return store.BoardSegment{}, err
 	}
@@ -242,12 +240,12 @@ func (c *Client) FinishSegment(ctx context.Context, token LeaseToken, attemptID,
 		(outcome != "completed" && outcome != "failed" && outcome != "yielded") {
 		return ErrInvalidRequest
 	}
-	return c.request(ctx, http.MethodPost, boardPath(token.BoardID, "/segments/"+url.PathEscape(segmentID)+"/finish"), struct {
-		LeaseID    string `json:"lease_id"`
-		Generation uint64 `json:"generation"`
-		AttemptID  string `json:"attempt_id"`
-		Outcome    string `json:"outcome"`
-	}{token.LeaseID, token.Generation, attemptID, outcome}, nil)
+	return c.request(ctx, http.MethodPost, boardPath(token.BoardID, "/segments/"+url.PathEscape(segmentID)+"/finish"), boardapi.SegmentFinishRequest{
+		LeaseID:    token.LeaseID,
+		Generation: token.Generation,
+		AttemptID:  attemptID,
+		Outcome:    outcome,
+	}, nil)
 }
 
 // Checkpoint cooperatively begins draining only after a yield request. It
@@ -264,11 +262,11 @@ func (c *Client) Checkpoint(ctx context.Context, token LeaseToken) (board.Snapsh
 		if snapshot.Phase != board.YieldRequested {
 			return board.Snapshot{}, ErrNoYieldRequest
 		}
-		result, err := c.command(ctx, token.BoardID, "/checkpoint", struct {
-			ExpectedVersion uint64 `json:"expected_version"`
-			LeaseID         string `json:"lease_id"`
-			Generation      uint64 `json:"generation"`
-		}{snapshot.Version, token.LeaseID, token.Generation})
+		result, err := c.command(ctx, token.BoardID, "/checkpoint", boardapi.LeaseCommandRequest{
+			ExpectedVersion: snapshot.Version,
+			LeaseID:         token.LeaseID,
+			Generation:      token.Generation,
+		})
 		if err == nil || !isConflict(err) {
 			return result, err
 		}
@@ -397,10 +395,10 @@ func (c *Client) Heartbeat(ctx context.Context, token LeaseToken) (board.Snapsho
 		var response heartbeatResponse
 		err = c.request(ctx, http.MethodPost,
 			boardPath(token.BoardID, "/leases/"+url.PathEscape(token.LeaseID)+"/heartbeat"),
-			struct {
-				ExpectedVersion uint64 `json:"expected_version"`
-				Generation      uint64 `json:"generation"`
-			}{snapshot.Version, token.Generation}, &response)
+			boardapi.HeartbeatRequest{
+				ExpectedVersion: snapshot.Version,
+				Generation:      token.Generation,
+			}, &response)
 		if err == nil {
 			if response.Snapshot.BoardID != token.BoardID || board.Validate(response.Snapshot) != nil {
 				return board.Snapshot{}, HolderLiveness{}, fmt.Errorf("%w: invalid command result", ErrInvalidRequest)
@@ -443,11 +441,11 @@ func (c *Client) StartRecovery(ctx context.Context, boardID, planID, why string)
 		if snapshot.Phase != board.RecoveryRequired && snapshot.Phase != board.Quarantined {
 			return board.Snapshot{}, ErrNoRecoveryPending
 		}
-		result, err := c.command(ctx, boardID, "/recovery/start", struct {
-			ExpectedVersion uint64 `json:"expected_version"`
-			PlanID          string `json:"plan_id"`
-			Why             string `json:"why"`
-		}{snapshot.Version, planID, why})
+		result, err := c.command(ctx, boardID, "/recovery/start", boardapi.RecoveryStartRequest{
+			ExpectedVersion: snapshot.Version,
+			PlanID:          planID,
+			Why:             why,
+		})
 		if err == nil || !isConflict(err) {
 			return result, err
 		}
@@ -481,12 +479,12 @@ func (c *Client) Extend(ctx context.Context, token LeaseToken, expiry time.Time,
 			return board.Snapshot{}, fmt.Errorf("%w: extension to %s is not later than the lease's expiry %s",
 				ErrInvalidRequest, expiry.UTC().Format(time.RFC3339Nano), snapshot.Lease.ExpiresAt.UTC().Format(time.RFC3339Nano))
 		}
-		result, err := c.command(ctx, token.BoardID, "/leases/"+url.PathEscape(token.LeaseID)+"/extend", struct {
-			ExpectedVersion uint64    `json:"expected_version"`
-			Generation      uint64    `json:"generation"`
-			NewExpiry       time.Time `json:"new_expiry"`
-			Why             string    `json:"why"`
-		}{snapshot.Version, token.Generation, expiry.UTC(), why})
+		result, err := c.command(ctx, token.BoardID, "/leases/"+url.PathEscape(token.LeaseID)+"/extend", boardapi.ExtendRequest{
+			ExpectedVersion: snapshot.Version,
+			Generation:      token.Generation,
+			NewExpiry:       expiry.UTC(),
+			Why:             why,
+		})
 		if err == nil || !isConflict(err) {
 			return result, err
 		}
@@ -513,10 +511,10 @@ func (c *Client) Free(ctx context.Context, token LeaseToken, producer NeutralRec
 			return board.Snapshot{}, ErrStaleLease
 		}
 		var challenge store.NeutralChallenge
-		err = c.request(ctx, http.MethodPost, boardPath(token.BoardID, "/neutral-challenge"), struct {
-			ExpectedVersion uint64 `json:"expected_version"`
-			Purpose         string `json:"purpose"`
-		}{snapshot.Version, "release"}, &challenge)
+		err = c.request(ctx, http.MethodPost, boardPath(token.BoardID, "/neutral-challenge"), boardapi.ChallengeRequest{
+			ExpectedVersion: snapshot.Version,
+			Purpose:         "release",
+		}, &challenge)
 		if isConflict(err) {
 			if err := waitConflict(ctx); err != nil {
 				return board.Snapshot{}, err
@@ -540,12 +538,12 @@ func (c *Client) Free(ctx context.Context, token LeaseToken, producer NeutralRec
 		if len(receipt) == 0 || len(receipt) > 65536 {
 			return board.Snapshot{}, ErrInvalidNeutralProof
 		}
-		result, err := c.command(ctx, token.BoardID, "/leases/"+url.PathEscape(token.LeaseID)+"/free", struct {
-			ExpectedVersion uint64 `json:"expected_version"`
-			Generation      uint64 `json:"generation"`
-			ChallengeID     string `json:"challenge_id"`
-			Receipt         []byte `json:"receipt"`
-		}{snapshot.Version, token.Generation, challenge.ID, receipt})
+		result, err := c.command(ctx, token.BoardID, "/leases/"+url.PathEscape(token.LeaseID)+"/free", boardapi.FreeRequest{
+			ExpectedVersion: snapshot.Version,
+			Generation:      token.Generation,
+			ChallengeID:     challenge.ID,
+			Receipt:         receipt,
+		})
 		if err == nil || !isConflict(err) {
 			return result, err
 		}
@@ -576,10 +574,10 @@ func (c *Client) FinishRecovery(ctx context.Context, boardID string, producer Ne
 			return board.Snapshot{}, ErrNoRecoveryPending
 		}
 		var challenge store.NeutralChallenge
-		err = c.request(ctx, http.MethodPost, boardPath(boardID, "/neutral-challenge"), struct {
-			ExpectedVersion uint64 `json:"expected_version"`
-			Purpose         string `json:"purpose"`
-		}{snapshot.Version, "recovery"}, &challenge)
+		err = c.request(ctx, http.MethodPost, boardPath(boardID, "/neutral-challenge"), boardapi.ChallengeRequest{
+			ExpectedVersion: snapshot.Version,
+			Purpose:         "recovery",
+		}, &challenge)
 		if isConflict(err) {
 			if err := waitConflict(ctx); err != nil {
 				return board.Snapshot{}, err
@@ -602,11 +600,11 @@ func (c *Client) FinishRecovery(ctx context.Context, boardID string, producer Ne
 		if len(receipt) == 0 || len(receipt) > 65536 {
 			return board.Snapshot{}, ErrInvalidNeutralProof
 		}
-		result, err := c.command(ctx, boardID, "/recovery/complete", struct {
-			ExpectedVersion uint64 `json:"expected_version"`
-			ChallengeID     string `json:"challenge_id"`
-			Receipt         []byte `json:"receipt"`
-		}{snapshot.Version, challenge.ID, receipt})
+		result, err := c.command(ctx, boardID, "/recovery/complete", boardapi.RecoveryCompleteRequest{
+			ExpectedVersion: snapshot.Version,
+			ChallengeID:     challenge.ID,
+			Receipt:         receipt,
+		})
 		if err == nil || !isConflict(err) {
 			return result, err
 		}
@@ -630,9 +628,9 @@ func (c *Client) HILObservations(ctx context.Context, boardID string,
 		Rows     []hilspec.HistoricalObservation `json:"observations"`
 	}
 	err := c.request(ctx, http.MethodPost, boardPath(boardID, "/hil-observations"),
-		struct {
-			TaskName string `json:"task_name"`
-		}{task.Name}, &response)
+		boardapi.HILHistoryRequest{
+			TaskName: task.Name,
+		}, &response)
 	if err != nil {
 		return hilspec.Workload{}, nil, err
 	}

@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"github.com/bsikar/ra8ci/internal/catalog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +10,8 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/boardapi"
+	"github.com/bsikar/ra8ci/internal/catalog"
 	"github.com/bsikar/ra8ci/internal/store"
 )
 
@@ -96,7 +97,7 @@ func TestBoardHILClaimRouteUsesLeaseAndHostFacts(t *testing.T) {
 	if err := RegisterBoardRoutes(mux, f, nil, "bsikar/ra8-firmware", policy); err != nil {
 		t.Fatal(err)
 	}
-	body, err := json.Marshal(claimHILAttemptRequest{LeaseID: boardTestLeaseID, Host: "ra8-board",
+	body, err := json.Marshal(boardapi.ClaimHILAttemptRequest{LeaseID: boardTestLeaseID, Host: "ra8-board",
 		HostCores: 8, HostRAMBytes: 8589934592, HostLoad: 0.25,
 		HostFacts: json.RawMessage("{\"os\":\"linux\",\"arch\":\"amd64\"}")})
 	if err != nil {
