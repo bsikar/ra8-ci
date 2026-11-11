@@ -173,7 +173,7 @@ class ImportTests(unittest.TestCase):
             ("boot_datastore_id", "ra8-tf-lab"),
             ("data_datastore_id", "ra8-tf-lab"),
             ("management_bridge", "vmbr0"),
-            ("management_bridge", "vmbr9"),
+            ("management_bridge", "vmbr19"),
             ("ipv4_address", "not-an-address"),
             ("ipv4_gateway", "not-an-address"),
             ("admin_user", "bad user"),

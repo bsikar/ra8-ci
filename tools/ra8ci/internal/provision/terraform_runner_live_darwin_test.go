@@ -257,7 +257,7 @@ func TestLiveTerraformRunnerLifecycle(t *testing.T) {
 	client, err := proxmox.New(proxmox.Config{Endpoint: config.Proxmox.Endpoint,
 		CAFile: config.Proxmox.CAFile, TokenFile: config.Proxmox.TokenFile,
 		Node: "pve1", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab",
-		AllowedVMIDs: allowedIDs, TemplateVMIDs: []int{9001}, Bridges: []string{"vmbr9"},
+		AllowedVMIDs: allowedIDs, TemplateVMIDs: []int{9001}, Bridges: []string{labCIBridge},
 		OperationTimeout: 10 * time.Minute})
 	if err != nil {
 		t.Fatal("open constrained Proxmox client")
@@ -271,9 +271,9 @@ func TestLiveTerraformRunnerLifecycle(t *testing.T) {
 		}
 		profiles[vmid] = TerraformRunnerProfile{
 			TemplateVMID: 9001, TemplateName: "ra8-lab-debian-template",
-			Node: "pve1", Pool: "ra8-tf-lab", DatastoreID: "ra8-tf-lab", Bridge: "vmbr9",
-			Cores: 4, MemoryMB: 8192, IPv4Address: fmt.Sprintf("10.250.9.%d/24", vmid-8970),
-			IPv4Gateway: "10.250.9.1", UserName: "ra8ci",
+			Node: "pve1", Pool: "ra8-tf-lab", DatastoreID: "ra8-tf-lab", Bridge: labCIBridge,
+			Cores: 4, MemoryMB: 8192, IPv4Address: fmt.Sprintf("%s%d/24", labCIAddressPrefix, vmid-8970),
+			IPv4Gateway: labCIGateway, UserName: "ra8ci",
 		}
 	}
 	keys, err := NewSSHAccessStore(filepath.Join(config.Terraform.StateDirectory, "live-ssh-keys"))

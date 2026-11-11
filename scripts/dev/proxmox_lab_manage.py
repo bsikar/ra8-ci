@@ -40,9 +40,15 @@ QM_LIST_MIN_FIELDS = 3
 SSH_TARGET_ARG_INDEX = 2
 SSH_COMMAND_ARG_INDEX = 3
 
+LAB_CI_BRIDGE = "vmbr19"
+LAB_CI_SUBNET = "10.250.19.0/24"
+LAB_CI_GATEWAY = "10.250.19.1"
+LAB_CI_ADDRESS_PREFIX = "10.250.19."
+LAB_DEFAULT_LINUX_VM_ID = 9002
+DEV_VM_ID = 9000
 WINDOWS_VM_ID = 9021
 PROTECTED_TEMPLATE_IDS = {9001, 9011}
-LINUX_RESERVED_IDS = {9001, 9011, WINDOWS_VM_ID}
+LINUX_RESERVED_IDS = {DEV_VM_ID, 9001, 9011, WINDOWS_VM_ID}
 
 
 def _require(cond: bool, message: str) -> None:
@@ -61,7 +67,7 @@ def linux_vm_identity(value: str | int) -> tuple[int, str]:
     if vmid in LINUX_RESERVED_IDS:
         msg = f"VMID {vmid} is reserved for a template or Windows guest"
         raise ValueError(msg)
-    return vmid, f"10.250.9.{vmid - 9000 + 10}"
+    return vmid, f"{LAB_CI_ADDRESS_PREFIX}{vmid - 9000 + 10}"
 
 
 def run_paths(profile: str, run_id: str, vmid: int) -> dict[str, str]:
@@ -87,8 +93,10 @@ def run_paths(profile: str, run_id: str, vmid: int) -> dict[str, str]:
 
 def vm_ip(vmid: int) -> str:
     """Resolve an approved lab VMID to its guest address."""
-    if LAB_VM_ID_MIN <= vmid <= LAB_VM_ID_MAX and vmid not in PROTECTED_TEMPLATE_IDS:
-        return f"10.250.9.{vmid - 9000 + 10}"
+    in_range = LAB_VM_ID_MIN <= vmid <= LAB_VM_ID_MAX
+    if in_range and vmid not in PROTECTED_TEMPLATE_IDS and vmid != DEV_VM_ID:
+        offset = 31 if vmid == WINDOWS_VM_ID else (vmid - 9000 + 10)
+        return f"{LAB_CI_ADDRESS_PREFIX}{offset}"
     msg = f"VMID {vmid} is outside the guest address allowlist"
     raise ValueError(msg)
 
@@ -150,9 +158,9 @@ def linux_run_cleanup_script(vmid: int, run_id: str) -> str:
         msg = "invalid lab run ID"
         raise ValueError(msg)
     script = (
-        "set -euo pipefail\nexec 9>/run/lock/ra8-lab-ci-vmbr9.lock\nflock -x 9\nvmid=@VMID@\n"
-        "table=@TABLE@\nstate_dir=/run/ra8-lab-ci\nstate=$state_dir/vmbr9.state\nbridge=vmbr9\nif "
-        'qm config "$vmid" >/dev/null 2>&1; then\n    echo \'refusing to remove a run firewall '
+        "set -euo pipefail\nexec 9>/run/lock/ra8-lab-ci-vmbr19.lock\nflock -x 9\nvmid=@VMID@\n"
+        "table=@TABLE@\nstate_dir=/run/ra8-lab-ci\nstate=$state_dir/vmbr19.state\nbridge=vmbr19\n"
+        'if qm config "$vmid" >/dev/null 2>&1; then\n    echo \'refusing to remove a run firewall '
         'table while its VM still exists\' >&2\n    exit 1\nfi\n[[ "$table" =~ '
         "^ra8_lab_ci_[0-9a-f]{16}$ ]] || { echo 'invalid run firewall table' >&2; exit 1; }\n[[ -d "
         '"$state_dir" && ! -L "$state_dir" && "$(stat -c %u "$state_dir")" == 0 && "$(stat -c %a '
@@ -161,18 +169,19 @@ def linux_run_cleanup_script(vmid: int, run_id: str) -> str:
         ' 0 && "$(stat -c %a "$state")" == 600 ]] || { echo \'refusing Linux lab cleanup without '
         "its trusted state marker' >&2; exit 1; }\nread -r old_forward saved_gateway saved_subnet "
         '<"$state"\n[[ ("$old_forward" == 0 || "$old_forward" == 1) && "$saved_gateway" == '
-        '10.250.9.1 && "$saved_subnet" == 10.250.9.0/24 ]] || { echo \'refusing Linux lab cleanup '
-        'with a mismatched state marker\' >&2; exit 1; }\nif nft list table ip "$table" >/dev/null '
-        '2>&1; then\n    nft delete table ip "$table"\nfi\nother_tables=$(nft list tables | awk '
-        '\'$1 == "table" && $2 == "ip" && $3 ~ /^ra8_lab_ci_[0-9a-f]{16}$/ {print $3}\')\n'
+        '10.250.19.1 && "$saved_subnet" == 10.250.19.0/24 ]] || {\n    echo \'refusing Linux lab '
+        'cleanup with a mismatched state marker\' >&2; exit 1; }\nif nft list table ip "$table" '
+        '>/dev/null 2>&1; then\n    nft delete table ip "$table"\nfi\nother_tables=$(nft list '
+        'tables | awk \'$1 == "table" && $2 == "ip" && '
+        '\'$3 ~ /^ra8_lab_ci_[0-9a-f]{16}$/ {print $3}\')\n'
         "children=$(ip -o link show master \"$bridge\" 2>/dev/null | awk -F': ' '{print $2}')\nif"
-        ' [[ -n "$other_tables" || -n "$children" ]]; then\n    echo \'Preserving shared vmbr9; '
+        ' [[ -n "$other_tables" || -n "$children" ]]; then\n    echo \'Preserving shared vmbr19; '
         "other run tables or guest ports remain.'\n    exit 0\nfi\n[[ \"$(ip -o -4 addr show dev "
-        '"$bridge" | awk \'NR == 1 {print $4}\')" == 10.250.9.1/24 &&\n   "$(ip -d link show dev '
-        '"$bridge" | grep -c bridge)" -gt 0 ]] || { echo \'refusing to remove an unexpected vmbr9\''
-        ' >&2; exit 1; }\nip addr flush dev "$bridge" scope global\nip link set "$bridge" down\nip '
-        'link delete "$bridge" type bridge\nsysctl -w "net.ipv4.ip_forward=$old_forward" >/dev/null'
-        '\nrm -f -- "$state"\n'
+        '"$bridge" | awk \'NR == 1 {print $4}\')" == 10.250.19.1/24 &&\n   "$(ip -d link show dev '
+        '"$bridge" | grep -c bridge)" -gt 0 ]] || {\n    echo \'refusing to remove an unexpected '
+        'vmbr19\' >&2; exit 1; }\nip addr flush dev "$bridge" scope global\nip link set "$bridge" '
+        'down\nip link delete "$bridge" type bridge\nsysctl -w "net.ipv4.ip_forward=$old_forward" '
+        '>/dev/null\nrm -f -- "$state"\n'
     )
     return script.replace("@VMID@", str(vmid)).replace("@TABLE@", f"ra8_lab_ci_{run_id}")
 
@@ -332,7 +341,7 @@ def cmd_start(args: argparse.Namespace) -> int:
 
     try:
         vmid, guest_ip = (
-            linux_vm_identity(os.environ.get("RA8_LAB_LINUX_VM_ID", "9000"))
+            linux_vm_identity(os.environ.get("RA8_LAB_LINUX_VM_ID", str(LAB_DEFAULT_LINUX_VM_ID)))
             if profile == "linux"
             else (WINDOWS_VM_ID, vm_ip(WINDOWS_VM_ID))
         )
@@ -428,7 +437,7 @@ def cmd_logs(args: argparse.Namespace) -> int:
     if not re.fullmatch(r"[0-9a-f]{16}", run_id or ""):
         sys.stderr.write("error: no matching run log found, or run ID is invalid\n")
         return 1
-    log_file = run_paths(profile, run_id, 9000)["log"]
+    log_file = run_paths(profile, run_id, LAB_DEFAULT_LINUX_VM_ID)["log"]
     print(f"==> Attaching to {profile} CI log stream on {SSH_ALIAS}...")
     print("    (Press Ctrl+C at any time to detach without stopping the CI run)\n")
 
@@ -756,26 +765,29 @@ def _destroy_single_vm(vm: dict[str, Any]) -> int:
 
 def _cleanup_lab_network() -> int:
     """Remove shared lab bridges and nftables tables when no lab VMs remain."""
-    print("Cleaning up lab bridges (vmbr8, vmbr9), nftables, and host routes...")
+    print("Cleaning up lab bridges (vmbr8, vmbr19), nftables, and host routes...")
     net_cleanup = (
         "\n        set -euo pipefail\n        state_dir=/run/ra8-lab-ci\n        "
-        'state=$state_dir/vmbr9.state\n        restore_forward=""\n        if ip link show vmbr9 '
+        'state=$state_dir/vmbr19.state\n        restore_forward=""\n        if ip link show vmbr19 '
         '>/dev/null 2>&1; then\n            [[ -d "$state_dir" && ! -L "$state_dir" && "$(stat -c '
         '%u "$state_dir")" == 0 && "$(stat -c %a "$state_dir")" == 700 ]] || {\n                '
-        "echo 'refusing vmbr9 cleanup without its trusted lifecycle directory' >&2; exit 1;"
+        "echo 'refusing vmbr19 cleanup without its trusted lifecycle directory' >&2; exit 1;"
         '\n            }\n            [[ -f "$state" && ! -L "$state" && "$(stat -c %u "$state")" '
-        '== 0 && "$(stat -c %a "$state")" == 600 ]] || {\n                echo \'refusing vmbr9 '
+        '== 0 && "$(stat -c %a "$state")" == 600 ]] || {\n                echo \'refusing vmbr19 '
         "cleanup without its trusted lifecycle marker' >&2; exit 1;\n            }\n            "
-        'read -r restore_forward saved_gateway saved_subnet <"$state"\n            [[ '
-        '("$restore_forward" == 0 || "$restore_forward" == 1) && "$saved_gateway" == 10.250.9.1 && '
-        '"$saved_subnet" == 10.250.9.0/24 ]] || {\n                echo \'refusing vmbr9 cleanup '
-        "with a mismatched lifecycle marker' >&2; exit 1;\n            }\n            [[ \"$(ip -o "
-        "-4 addr show dev vmbr9 | awk '{print $4}')\" == 10.250.9.1/24 &&\n               \"$(ip -d"
-        " link show dev vmbr9 | grep -c bridge)\" -gt 0 ]] || {\n                echo 'refusing "
-        "vmbr9 cleanup because its address or link type changed' >&2; exit 1;\n            }"
+        'read -r restore_forward saved_gateway saved_subnet <"$state"\n            '
+        '[[ ("$restore_forward" == 0 || "$restore_forward" == 1) && '
+        '"$saved_gateway" == 10.250.19.1 && "$saved_subnet" == 10.250.19.0/24 ]] || {\n'
+        "                echo 'refusing vmbr19 cleanup with a mismatched lifecycle marker' >&2; "
+        "exit 1;\n            }\n"
+        '            [[ "$(ip -o -4 addr show dev vmbr19 | awk \'{print $4}\')" == '
+        '"10.250.19.1/24" &&\n'
+        '               "$(ip -d link show dev vmbr19 | grep -c bridge)" -gt 0 ]] || {\n'
+        "                echo 'refusing vmbr19 cleanup because its address or link type changed' "
+        ">&2; exit 1;\n            }"
         '\n        elif [[ -e "$state" || -L "$state" ]]; then\n            echo \'refusing cleanup'
-        " with a stale vmbr9 lifecycle marker' >&2; exit 1;\n        fi\n        for br in vmbr8 "
-        'vmbr9; do\n            if ip link show "$br" >/dev/null 2>&1; then\n                '
+        " with a stale vmbr19 lifecycle marker' >&2; exit 1;\n        fi\n        for br in vmbr8 "
+        'vmbr19; do\n            if ip link show "$br" >/dev/null 2>&1; then\n                '
         "children=\"$(ip -o link show master \"$br\" 2>/dev/null | awk -F': ' '{print $2}')\""
         '\n                [[ -z "$children" ]] || { echo "refusing to remove $br with attached '
         'ports: $children" >&2; exit 1; }\n                ip addr flush dev "$br" scope global '
@@ -844,43 +856,36 @@ def cmd_destroy(args: argparse.Namespace) -> int:
 
 def _run_selftest() -> None:
     """Run internal unit checks for VM identity, path layout, and cleanup guards."""
-    for vmid, expected in (
-        (9000, "10.250.9.10"),
-        (9002, "10.250.9.12"),
-        (9099, "10.250.9.109"),
-        (9021, "10.250.9.31"),
-        (9010, "10.250.9.20"),
-    ):
-        _require(vm_ip(vmid) == expected, "vm_ip")
-    _require(linux_vm_identity("9002") == (9002, "10.250.9.12"), "linux_vm_identity")
+    for vmid, exp in ((9002, "12"), (9099, "109"), (9021, "31"), (9010, "20")):
+        _require(vm_ip(vmid) == f"{LAB_CI_ADDRESS_PREFIX}{exp}", "vm_ip")
+    _require(linux_vm_identity("9002") == (9002, f"{LAB_CI_ADDRESS_PREFIX}12"), "linux_vm_identity")
     rid = "aaaaaaaaaaaaaaaa"
-    paths_a = run_paths("linux", rid, 9000)
-    paths_b = run_paths("linux", "bbbbbbbbbbbbbbbb", 9002)
+    pa = run_paths("linux", rid, LAB_DEFAULT_LINUX_VM_ID)
+    pb = run_paths("linux", "bbbbbbbbbbbbbbbb", 9003)
     keys = ("run_dir", "archive", "runner", "log", "status", "pid")
-    _require(all(paths_a[key] != paths_b[key] for key in keys), "distinct run paths")
-    _require(paths_a["lock"] != paths_b["lock"], "distinct lock paths")
-    _require(run_paths("linux", rid, 9000)["lock"] == paths_a["lock"], "same lock")
-    _require(not set(paths_a.values()) & set(paths_b.values()), "disjoint path sets")
+    _require(all(pa[k] != pb[k] for k in keys) and pa["lock"] != pb["lock"], "distinct run paths")
+    _require(run_paths("linux", rid, LAB_DEFAULT_LINUX_VM_ID)["lock"] == pa["lock"], "same lock")
+    _require(not set(pa.values()) & set(pb.values()), "disjoint path sets")
     parser = argparse.ArgumentParser()
-    subparsers = parser.add_subparsers(dest="subcommand", required=True)
-    logs_parser = subparsers.add_parser("logs")
-    logs_parser.add_argument("profile", nargs="?", default="linux", choices=["linux", "windows"])
-    logs_parser.add_argument("run_id", nargs="?")
+    sub = parser.add_subparsers(dest="subcommand", required=True)
+    lp = sub.add_parser("logs")
+    lp.add_argument("profile", nargs="?", default="linux", choices=["linux", "windows"])
+    lp.add_argument("run_id", nargs="?")
     _require(parser.parse_args(["logs"]).run_id is None, "default logs run_id")
     _require(parser.parse_args(["logs", "linux", ""]).run_id == "", "empty logs run_id")
     _require(parser.parse_args(["logs", "linux", rid]).run_id == rid, "explicit logs run_id")
-    stop_parser = subparsers.add_parser("stop")
-    stop_parser.add_argument("profile", nargs="?", default="all")
-    stop_parser.add_argument("run_id", nargs="?")
+    sp = sub.add_parser("stop")
+    sp.add_argument("profile", nargs="?", default="all")
+    sp.add_argument("run_id", nargs="?")
     _require(parser.parse_args(["stop", "linux", rid]).run_id == rid, "explicit stop run_id")
-    for protected in ("9001", "9011", "9021", "9100", "09002"):
+    for protected in ("9000", "9001", "9011", "9021", "9100", "09002"):
         try:
             linux_vm_identity(protected)
         except ValueError:
             continue
         msg = f"accepted protected/out-of-range Linux VMID {protected}"
         raise AssertionError(msg)
-    for protected_or_invalid in (9001, 9011, 9100):
+    for protected_or_invalid in (9000, 9001, 9011, 9100):
         try:
             vm_ip(protected_or_invalid)
         except ValueError:
@@ -892,14 +897,11 @@ def _run_selftest() -> None:
     _require(act(other_run_tables=False, bridge_ports=True) == "preserve", "preserve ports")
     _require(act(other_run_tables=True, bridge_ports=False) == "preserve", "preserve tables")
     _require(act(other_run_tables=False, bridge_ports=False) == "remove", "remove when idle")
-    cleanup_script = linux_run_cleanup_script(9002, "0123456789abcdef")
-    for snippet in (
-        'nft delete table ip "$table"',
-        "other_tables=$(nft list tables",
-        'ip link delete "$bridge" type bridge',
-    ):
-        _require(snippet in cleanup_script, "cleanup_script")
-    for invalid_vmid in (9001, 9011, 9021, 9100):
+    cs = linux_run_cleanup_script(9002, "0123456789abcdef")
+    _require('nft delete table ip "$table"' in cs, "cleanup table")
+    _require("other_tables=$(nft list tables" in cs, "cleanup other tables")
+    _require('ip link delete "$bridge" type bridge' in cs, "cleanup bridge")
+    for invalid_vmid in (9000, 9001, 9011, 9021, 9100):
         try:
             linux_run_cleanup_script(invalid_vmid, "0123456789abcdef")
         except ValueError:

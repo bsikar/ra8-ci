@@ -3,7 +3,7 @@
 ---
 # Disposable Windows CI guest playbook. Deliberately separate from persistent
 # fleet playbooks: no inventory host group overlap, no production runner
-# registration, and strictly constrained to disposable lab guests on vmbr9.
+# registration, and strictly constrained to disposable lab guests on vmbr19.
 - name: Prepare and run CI on the disposable Proxmox Windows guest
   hosts: lab_windows
   gather_facts: false

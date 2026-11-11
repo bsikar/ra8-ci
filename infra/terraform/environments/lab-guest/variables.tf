@@ -117,11 +117,11 @@ variable "template_name" {
 
 variable "bridge" {
   type    = string
-  default = "vmbr9"
+  default = "vmbr19"
 
   validation {
-    condition     = var.bridge == "vmbr9"
-    error_message = "The guest must use vmbr9 created by the per-run lab recipe."
+    condition     = var.bridge == "vmbr19"
+    error_message = "The guest must use vmbr19 created by the per-run lab recipe."
   }
 }
 
@@ -148,10 +148,10 @@ variable "datastore_id" {
 variable "ipv4_address" {
   description = "Static address derived from the selected VMID on the recipe-created lab bridge."
   type        = string
-  default     = "10.250.9.30/24"
+  default     = "10.250.19.30/24"
 
   validation {
-    condition     = var.ipv4_address == format("10.250.9.%d/24", var.vm_id - 8990)
+    condition     = var.ipv4_address == format("10.250.19.%d/24", var.vm_id - 8990)
     error_message = "The guest address must be derived from its reserved VMID on the temporary lab subnet."
   }
 }

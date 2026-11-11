@@ -228,7 +228,7 @@ func testClient(t *testing.T, f *fakePVE) (*Client, *httptest.Server) {
 		Endpoint: server.URL, CAFile: ca, TokenFile: token,
 		Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab",
 		AllowedVMIDs: []int{9000, 9020}, TemplateVMIDs: []int{9001},
-		Bridges: []string{"vmbr8", "vmbr9"}, RequestTimeout: time.Second,
+		Bridges: []string{"vmbr8", "vmbr19"}, RequestTimeout: time.Second,
 		OperationTimeout: time.Second, TaskPollInterval: time.Millisecond,
 	})
 	if err != nil {
@@ -373,7 +373,7 @@ func TestUnknownOutcomeAndReconciliation(t *testing.T) {
 func TestConstructorAndTransportFailClosed(t *testing.T) {
 	f := newFake()
 	client, server := testClient(t, f)
-	config := Config{Endpoint: server.URL, CAFile: filepath.Join(t.TempDir(), "ca"), TokenEnv: "RA8CI_PROXMOX_API_TOKEN", Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab", AllowedVMIDs: []int{9000}, TemplateVMIDs: []int{9001}, Bridges: []string{"vmbr8", "vmbr9"}}
+	config := Config{Endpoint: server.URL, CAFile: filepath.Join(t.TempDir(), "ca"), TokenEnv: "RA8CI_PROXMOX_API_TOKEN", Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab", AllowedVMIDs: []int{9000}, TemplateVMIDs: []int{9001}, Bridges: []string{"vmbr8", "vmbr19"}}
 	certBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
 	if err := os.WriteFile(config.CAFile, certBytes, 0600); err != nil {
 		t.Fatal(err)

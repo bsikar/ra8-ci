@@ -450,7 +450,7 @@ Production guest mutation is `Terraform -> Ansible -> official runner/agent`, be
   [Destroy protection], [Existing lab VM modules use `protection=true` and `lifecycle.prevent_destroy=true`; the old script bypasses Terraform with direct `qm destroy` and `terraform state rm`. Do not reproduce that bypass. Design a reviewed disposable-resource module and tested cleanup/import contract.],
   [Identity marker], [Existing description uses `RA8_LAB_RUN=<16hex>` while the new lifecycle expects reservation and operation UUIDs. Define one immutable marker schema emitted by Terraform and verified everywhere.],
   [Names], [Existing Windows names require `ra8-lab-win-*`; the prototype scaler assumed `ra8-lab-ci-<vmid>`. Define OS-specific naming in one provider-owned function.],
-  [VMID and bridges], [Current disposable lab reserves 9000-9099 and exact `vmbr8`/`vmbr9` paths. Persistent control VM is 9100 or greater and must use an independently approved management bridge.],
+  [VMID and bridges], [Current disposable lab reserves 9000-9099 and exact `vmbr8`/`vmbr19` paths. Persistent control VM is 9100 or greater and must use an independently approved management bridge. vmbr9 and VM 9000 are reserved for the persistent dev VM; CI runs never touch them.],
   [Operation ledger], [Runner VM operations currently name Proxmox UPID evidence. Generalize through a new forward migration to provider kind, operation identity, plan digest, state identity, and reconciliation proof before Terraform is the production backend.],
 )
 

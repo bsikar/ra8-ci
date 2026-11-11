@@ -4,7 +4,7 @@
 # SHEBANG-SECURITY: -p blocks BASH_ENV and exported-function startup injection.
 #
 # Disposable Linux and Windows guest lifecycle. The existing CI recipe owns
-# vmbr9 and its per-run firewall; OpenTofu owns only the guest.
+# vmbr19 and its per-run firewall; OpenTofu owns only the guest.
 
 # The real body is reachable only after the protected shebang has taken
 # effect. An explicit ordinary-Bash caller may already have run arbitrary
@@ -68,6 +68,8 @@ umask 077
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd -P)"
 source "$REPO_ROOT/scripts/dev/proxmox_lab_ci.sh"
+# shellcheck source=scripts/dev/lib/lab_ci_network.sh
+source "$REPO_ROOT/scripts/dev/lib/lab_ci_network.sh"
 
 TF_WRAPPER="$REPO_ROOT/infra/terraform/run-with-openbao.sh"
 POLICY="$REPO_ROOT/infra/terraform/lab-guest-policy.py"
@@ -81,10 +83,10 @@ TEMPLATE_NAME="ra8-lab-debian-template"
 TEMPLATE_MARKER="RA8_LAB_TEMPLATE=linux-ci-v1"
 DISK_SIZE_GB=32
 GUEST_USERNAME=terraform-lab
-GUEST_ADDRESS="10.250.9.30"
-BRIDGE="vmbr9"
-SUBNET="10.250.9.0/24"
-GATEWAY="10.250.9.1"
+GUEST_ADDRESS="${RA8_LAB_CI_ADDRESS_PREFIX}30"
+BRIDGE="$RA8_LAB_CI_BRIDGE"
+SUBNET="$RA8_LAB_CI_SUBNET"
+GATEWAY="$RA8_LAB_CI_GATEWAY"
 POOL="ra8-tf-lab"
 DATASTORE="ra8-tf-lab"
 NODE="pve1"
@@ -215,7 +217,7 @@ select_profile() {
       if [[ -n "$VM_ID" ]]; then
         [[ "$VM_ID" =~ ^90(2[0-9]|3[0-9])$ && "$VM_ID" != 9021 ]] ||
           say_error "Linux VMID must be a reservation from 9020-9039, excluding Windows VMID 9021"
-        GUEST_ADDRESS="10.250.9.$((VM_ID - 8990))"
+        GUEST_ADDRESS="${RA8_LAB_CI_ADDRESS_PREFIX}$((VM_ID - 8990))"
       fi
       ;;
     windows)
@@ -223,7 +225,7 @@ select_profile() {
       [[ -z "$VM_ID" || "$VM_ID" == 9021 ]] || say_error "Windows profile is assigned VMID 9021"
       VM_ID=9021 TEMPLATE_ID=9011
       TEMPLATE_NAME=ra8-lab-windows-template TEMPLATE_MARKER=RA8_LAB_TEMPLATE=windows-ci-v1
-      DISK_SIZE_GB=64 GUEST_USERNAME=Administrator GUEST_ADDRESS=10.250.9.31
+      DISK_SIZE_GB=64 GUEST_USERNAME=Administrator GUEST_ADDRESS="$RA8_LAB_CI_WINDOWS_HOST"
       ;;
     *) say_error "guest profile must be linux or windows" ;;
   esac
@@ -469,11 +471,12 @@ destroy_guest() {
 
 stop_guest_before_destroy() {
   local expected_name="ra8-lab-${PROFILE}-${run_id}"
-  remote_root "$VM_ID" "$run_id" "$expected_name" <<'REMOTE'
+  remote_root "$VM_ID" "$run_id" "$expected_name" "$BRIDGE" <<'REMOTE'
 set -euo pipefail
 vmid="$1"
 run_id="$2"
 expected_name="$3"
+bridge="$4"
 config="$(qm config "$vmid")"
 name="$(awk -F': ' '$1 == "name" {print $2; exit}' <<<"$config")"
 description="$(awk -F': ' '$1 == "description" {print substr($0, index($0, ": ") + 2); exit}' <<<"$config")"
@@ -483,7 +486,7 @@ pool="$(pvesh get /cluster/resources --type vm --output-format json | jq -r --ar
 [[ "$name" == "$expected_name" && "$description" == *"RA8_LAB_RUN=$run_id"* && ( -z "$template" || "$template" == 0 ) ]] || {
   printf '%s\n' 'refusing stop: VM name, run marker, or template identity differs' >&2; exit 1;
 }
-[[ "$net0" == *"bridge=vmbr9"* && "$pool" == "ra8-tf-lab" ]] || {
+[[ "$net0" == *"bridge=${bridge}"* && "$pool" == "ra8-tf-lab" ]] || {
   printf '%s\n' 'refusing stop: VM bridge or pool is outside the lab boundary' >&2; exit 1;
 }
 while IFS= read -r line; do
@@ -551,11 +554,11 @@ EOF
     linux)
       [[ "$VM_ID" =~ ^90(2[0-9]|3[0-9])$ && "$VM_ID" != 9021 && "$TEMPLATE_ID" == 9001 && "$DISK_SIZE_GB" == 32 ]] ||
         say_error "Linux profile selftest failed its VMID, template, or disk selection"
-      [[ "$GUEST_ADDRESS" == "10.250.9.$((VM_ID - 8990))" ]] ||
+      [[ "$GUEST_ADDRESS" == "${RA8_LAB_CI_ADDRESS_PREFIX}$((VM_ID - 8990))" ]] ||
         say_error "Linux profile selftest failed its VMID address mapping"
       ;;
     windows)
-      [[ "$VM_ID" == 9021 && "$TEMPLATE_ID" == 9011 && "$DISK_SIZE_GB" == 64 && "$GUEST_ADDRESS" == 10.250.9.31 ]] ||
+      [[ "$VM_ID" == 9021 && "$TEMPLATE_ID" == 9011 && "$DISK_SIZE_GB" == 64 && "$GUEST_ADDRESS" == "$RA8_LAB_CI_WINDOWS_HOST" ]] ||
         say_error "Windows profile selftest failed its VMID, template, address, or disk selection"
       ;;
     *) say_error "guest profile selftest failed its allowlist" ;;

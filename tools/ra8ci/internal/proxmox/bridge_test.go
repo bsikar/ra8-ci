@@ -54,7 +54,7 @@ func TestInspectionRejectsGuestWithNoInterface(t *testing.T) {
 // Every reviewed bridge is accepted, not just the first one configured.
 func TestInspectionAcceptsEveryReviewedBridge(t *testing.T) {
 	for _, value := range []string{
-		"virtio=AA:BB:CC:DD:EE:01,bridge=vmbr9,firewall=1",
+		"virtio=AA:BB:CC:DD:EE:01,bridge=vmbr19,firewall=1",
 		"bridge=vmbr8",
 		"virtio=AA:BB:CC:DD:EE:01,bridge=vmbr8,tag=42,firewall=1",
 	} {
@@ -109,7 +109,7 @@ func TestBridgeOfReadsTheSetting(t *testing.T) {
 		ok    bool
 	}{
 		{value: "virtio=AA:BB:CC:DD:EE:01,bridge=vmbr8,firewall=1", want: "vmbr8", ok: true},
-		{value: "bridge=vmbr9", want: "vmbr9", ok: true},
+		{value: "bridge=vmbr19", want: "vmbr19", ok: true},
 		{value: "virtio=AA:BB:CC:DD:EE:01,firewall=1", want: "", ok: false},
 		{value: "virtio=AA:BB:CC:DD:EE:01,bridge=", want: "", ok: false},
 		{value: "", want: "", ok: false},

@@ -40,19 +40,19 @@ variable "template_ct_id" {
 variable "bridge" {
   description = "Bridge to attach cache network interface to."
   type        = string
-  default     = "vmbr9"
+  default     = "vmbr19"
 }
 
 variable "ipv4_address" {
   description = "Static IPv4 address and CIDR prefix for cache container."
   type        = string
-  default     = "10.250.9.2/24"
+  default     = "10.250.19.2/24"
 }
 
 variable "ipv4_gateway" {
   description = "IPv4 default gateway."
   type        = string
-  default     = "10.250.9.1"
+  default     = "10.250.19.1"
 }
 
 variable "cores" {

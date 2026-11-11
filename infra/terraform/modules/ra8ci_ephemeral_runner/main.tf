@@ -93,8 +93,8 @@ resource "proxmox_virtual_environment_vm" "runner" {
     }
 
     precondition {
-      condition     = var.node_name == "pve1" && var.pool_id == "ra8-tf-lab" && var.datastore_id == "ra8-tf-lab" && var.bridge == "vmbr9"
-      error_message = "Runner guests must use pve1, the ra8-tf-lab pool and datastore, and vmbr9."
+      condition     = var.node_name == "pve1" && var.pool_id == "ra8-tf-lab" && var.datastore_id == "ra8-tf-lab" && var.bridge == "vmbr19"
+      error_message = "Runner guests must use pve1, the ra8-tf-lab pool and datastore, and vmbr19."
     }
 
     precondition {

@@ -53,7 +53,7 @@ func slowPVE(t *testing.T, f *fakePVE, delay time.Duration) *Client {
 	client, err := New(Config{
 		Endpoint: server.URL, CAFile: ca, TokenFile: token,
 		Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab",
-		AllowedVMIDs: []int{9000}, TemplateVMIDs: []int{9001}, Bridges: []string{"vmbr8", "vmbr9"},
+		AllowedVMIDs: []int{9000}, TemplateVMIDs: []int{9001}, Bridges: []string{"vmbr8", "vmbr19"},
 		RequestTimeout: 5 * time.Second, OperationTimeout: 20 * time.Second, TaskPollInterval: time.Millisecond,
 	})
 	if err != nil {

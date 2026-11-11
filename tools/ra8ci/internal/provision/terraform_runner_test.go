@@ -83,8 +83,8 @@ func TestRunnerIPv4RequiresCanonicalHostGatewayPair(t *testing.T) {
 		valid   bool
 	}{
 		{address: "10.250.8.42/24", gateway: "10.250.8.1", valid: true},
-		{address: "10.250.9.18/24", gateway: "10.250.9.1", valid: true},
-		{address: "10.250.8.42/24", gateway: "10.250.9.1"},
+		{address: "10.250.19.18/24", gateway: "10.250.19.1", valid: true},
+		{address: "10.250.8.42/24", gateway: "10.250.19.1"},
 		{address: "10.250.8.1/24", gateway: "10.250.8.1"},
 		{address: "10.250.8.255/24", gateway: "10.250.8.1"},
 		{address: "10.250.8.999/24", gateway: "10.250.8.1"},

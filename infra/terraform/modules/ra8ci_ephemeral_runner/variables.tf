@@ -95,8 +95,8 @@ variable "bridge" {
   type        = string
 
   validation {
-    condition     = lower(trimspace(var.bridge)) == "vmbr9"
-    error_message = "Runner VMs may use only vmbr9."
+    condition     = lower(trimspace(var.bridge)) == "vmbr19"
+    error_message = "Runner VMs may use only vmbr19."
   }
 }
 
@@ -127,8 +127,8 @@ variable "ipv4_address" {
   type        = string
 
   validation {
-    condition     = can(regex("^10\\.250\\.9\\.[0-9]{1,3}/24$", trimspace(var.ipv4_address)))
-    error_message = "Runner VMs must use an address in 10.250.9.0/24."
+    condition     = can(regex("^10\\.250\\.19\\.[0-9]{1,3}/24$", trimspace(var.ipv4_address)))
+    error_message = "Runner VMs must use an address in 10.250.19.0/24."
   }
 }
 
@@ -137,8 +137,8 @@ variable "ipv4_gateway" {
   type        = string
 
   validation {
-    condition     = var.ipv4_gateway == "10.250.9.1"
-    error_message = "Runner VMs must use the vmbr9 gateway."
+    condition     = var.ipv4_gateway == "10.250.19.1"
+    error_message = "Runner VMs must use the vmbr19 gateway."
   }
 }
 

@@ -74,7 +74,7 @@ resource "proxmox_virtual_environment_vm" "guest" {
     }
 
     precondition {
-      condition     = var.bridge == "vmbr9" && var.pool_id == "ra8-tf-lab" && var.datastore_id == "ra8-tf-lab"
+      condition     = var.bridge == "vmbr19" && var.pool_id == "ra8-tf-lab" && var.datastore_id == "ra8-tf-lab"
       error_message = "The guest network, pool, and datastore must match the disposable lab allowlist."
     }
 

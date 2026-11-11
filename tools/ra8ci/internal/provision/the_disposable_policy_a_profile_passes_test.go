@@ -75,7 +75,7 @@ func (policyObserver) GetTemplate(context.Context, int) (proxmox.Template, error
 func (policyObserver) OccupiedVMIDs(context.Context) ([]int, error) { return nil, nil }
 
 // reviewedProfile is the healthy shape every refusal below is one edit away
-// from: VMID 9020 cloned from template 9001, on vmbr9 and addressed inside the
+// from: VMID 9020 cloned from template 9001, on vmbr19 and addressed inside the
 // /24 that bridge carries.
 func reviewedProfile() TerraformRunnerProfile {
 	return TerraformRunnerProfile{
@@ -84,11 +84,11 @@ func reviewedProfile() TerraformRunnerProfile {
 		Node:         "pve1",
 		Pool:         "ra8-tf-lab",
 		DatastoreID:  "ra8-tf-lab",
-		Bridge:       "vmbr9",
+		Bridge:       labCIBridge,
 		Cores:        4,
 		MemoryMB:     8192,
-		IPv4Address:  "10.250.9.20/24",
-		IPv4Gateway:  "10.250.9.1",
+		IPv4Address:  "10.250.19.20/24",
+		IPv4Gateway:  labCIGateway,
 		UserName:     "ra8ci",
 	}
 }
@@ -166,7 +166,7 @@ func TestTheAdmittedPolicyIsACopy(t *testing.T) {
 	if _, exists := provisioner.config.Profiles[9021]; exists {
 		t.Fatal("Linux runner profile must not claim the fixed Windows VMID 9021")
 	}
-	if provisioner.config.Profiles[9020].Bridge != "vmbr9" {
+	if provisioner.config.Profiles[9020].Bridge != labCIBridge {
 		t.Fatalf("admitted profile now names bridge %q", provisioner.config.Profiles[9020].Bridge)
 	}
 }
@@ -219,7 +219,7 @@ func TestOneFieldOutsideThePolicyRefusesTheProvisioner(t *testing.T) {
 func TestTheProfileUsesTheApprovedResourceCeiling(t *testing.T) {
 	profile := reviewedProfile()
 	if profile.TemplateVMID != 9001 || profile.TemplateName != "ra8-lab-debian-template" ||
-		profile.Bridge != "vmbr9" || profile.Cores != 4 || profile.MemoryMB != 8192 ||
+		profile.Bridge != labCIBridge || profile.Cores != 4 || profile.MemoryMB != 8192 ||
 		profile.Pool != "ra8-tf-lab" || profile.DatastoreID != "ra8-tf-lab" {
 		t.Fatalf("reviewed profile does not encode the lifecycle boundary: %+v", profile)
 	}
@@ -254,7 +254,7 @@ func TestARunnerVMIDIsNeverAlsoATemplate(t *testing.T) {
 	first.TemplateVMID = 9001
 	second := reviewedProfile()
 	second.TemplateVMID = 9050
-	second.IPv4Address = "10.250.9.43/24"
+	second.IPv4Address = "10.250.19.43/24"
 	config.Profiles = map[int]TerraformRunnerProfile{9020: first, 9001: second}
 	if _, err := openProvisioner(t, config); err == nil {
 		t.Fatal("a runner VMID configured as another profile's template was admitted")
@@ -278,24 +278,24 @@ func TestTwoProfilesMayNotShareAStaticAddress(t *testing.T) {
 
 // The bridge and the address are checked against each other, not only
 // separately. Both halves here are individually valid lab settings; the pair
-// is a guest on vmbr8 addressed for vmbr9, which fails in the lab as a runner
+// is a guest on vmbr8 addressed for vmbr19, which fails in the lab as a runner
 // that never answers rather than at this boundary.
 func TestAProfileIsAddressedForTheBridgeItNames(t *testing.T) {
 	crossed := withProfile(t, func(p *TerraformRunnerProfile) {
-		p.Bridge = "vmbr9"
+		p.Bridge = labCIBridge
 		p.IPv4Address = "10.250.8.42/24"
 		p.IPv4Gateway = "10.250.8.1"
 	})
-	if !validRunnerIPv4("10.250.9.42/24", "10.250.9.1") {
+	if !validRunnerIPv4("10.250.19.42/24", "10.250.19.1") {
 		t.Fatal("the crossed address is not a lab address at all, so the test proves nothing")
 	}
 	if _, err := openProvisioner(t, crossed); err == nil {
 		t.Fatal("a profile addressed for another bridge's segment was admitted")
 	}
 	matched := withProfile(t, func(p *TerraformRunnerProfile) {
-		p.Bridge = "vmbr9"
-		p.IPv4Address = "10.250.9.42/24"
-		p.IPv4Gateway = "10.250.9.1"
+		p.Bridge = labCIBridge
+		p.IPv4Address = "10.250.19.42/24"
+		p.IPv4Gateway = labCIGateway
 	})
 	if _, err := openProvisioner(t, matched); err != nil {
 		t.Fatalf("a profile on its own bridge's segment was refused: %v", err)
@@ -306,8 +306,8 @@ func TestAProfileIsAddressedForTheBridgeItNames(t *testing.T) {
 // does. This is what keeps the pairing out of a second table that could
 // disagree with the reviewed set.
 func TestABridgeCarriesTheSegmentItsNameStates(t *testing.T) {
-	if segment, reviewed := runnerBridgeSegment("vmbr9"); !reviewed || segment != 9 {
-		t.Fatalf("vmbr9 carries segment %d (reviewed=%t)", segment, reviewed)
+	if segment, reviewed := runnerBridgeSegment(labCIBridge); !reviewed || segment != 19 {
+		t.Fatalf("%s carries segment %d (reviewed=%t)", labCIBridge, segment, reviewed)
 	}
 	for _, name := range []string{"", "vmbr0", "vmbr7", "vmbr8", "vmbr10", "VMBR8", "br8"} {
 		if segment, reviewed := runnerBridgeSegment(name); reviewed || segment != 0 {

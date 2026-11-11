@@ -88,7 +88,7 @@ func configFixture(t *testing.T) Config {
 	return Config{
 		Endpoint: server.URL, CAFile: ca, TokenFile: token,
 		Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab",
-		Bridges: []string{"vmbr8", "vmbr9"}, RequestTimeout: time.Second,
+		Bridges: []string{"vmbr8", "vmbr19"}, RequestTimeout: time.Second,
 		OperationTimeout: time.Second, TaskPollInterval: time.Millisecond,
 	}
 }

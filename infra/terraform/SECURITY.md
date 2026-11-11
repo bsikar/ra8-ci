@@ -20,9 +20,9 @@ bridge, switch VLAN, firewall, template, or API ACL is safe.
   `proxmox_insecure=true` is permitted only for the controller-local API
   tunnel after the wrapper verifies the Proxmox certificate fingerprint over
   SSH; never use it for a direct endpoint.
-- `vmbr9` is a temporary bridge created by an approved lab recipe run. It has
+- `vmbr19` is a temporary bridge created by an approved lab recipe run. It has
   no physical port; the recipe removes its run-specific firewall and bridge
-  after the last guest exits. Do not add a persistent bridge through OpenTofu.
+  after the last guest exits. vmbr9 and VM 9000 are reserved for the persistent dev VM; CI runs never touch them. Do not add a persistent bridge through OpenTofu.
 - `ra8-tf-lab` is a dedicated datastore with capacity appropriate for the full
   test matrix and a separate storage boundary from production. Keep exact
   disk names, capacities, hostnames, and credential identifiers in local
@@ -67,7 +67,7 @@ operator error. They are not substitutes for network isolation or Proxmox ACLs.
 
 Before enabling a guest NIC, verify all of the following outside OpenTofu:
 
-- `vmbr9` is a dedicated bridge or VLAN and is not `vmbr0`, `vmbr1`, or
+- `vmbr19` is a dedicated bridge or VLAN and is not `vmbr0`, `vmbr1`, or
   any other production bridge.
 - `ra8-tf-lab` is a dedicated datastore with an explicit capacity and physical
   disk boundary; do not use the production datastore as a fallback.
