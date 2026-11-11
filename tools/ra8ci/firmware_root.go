@@ -20,7 +20,7 @@ const firmwareRootEnv = "RA8CI_FIRMWARE_ROOT"
 func findFirmwareRoot() (string, error) {
 	value := os.Getenv(firmwareRootEnv)
 	if strings.TrimSpace(value) == "" {
-		return "", errors.New("ra8ci hil requires RA8CI_FIRMWARE_ROOT naming an ra8-firmware checkout")
+		return "", errors.New("ra8ci requires RA8CI_FIRMWARE_ROOT naming an ra8-firmware checkout")
 	}
 	if strings.TrimSpace(value) != value {
 		return "", errors.New("RA8CI_FIRMWARE_ROOT must not carry surrounding whitespace")

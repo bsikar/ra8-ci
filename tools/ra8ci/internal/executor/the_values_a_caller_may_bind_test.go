@@ -15,16 +15,16 @@ import (
 	"github.com/bsikar/ra8ci/internal/catalog"
 )
 
-// verifiedCheckout answers this repository's own root, which is the only
-// checkout a reviewed task will run out of: VerifyCheckout demands a .git and
-// a catalog whose digest matches the one embedded in this binary, so a
-// fixture tree cannot stand in for it without restating the manifest.
+// verifiedCheckout plants a minimal git working tree that passes checkoutRoot.
 func verifiedCheckout(t *testing.T) string {
 	t.Helper()
-	root := filepath.Join("..", "..", "..", "..")
-	verified, err := catalog.VerifyCheckout(root)
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	verified, err := checkoutRoot(root)
 	if err != nil {
-		t.Skipf("this build is not running out of a verified checkout: %v", err)
+		t.Fatal(err)
 	}
 	return verified
 }
@@ -55,6 +55,8 @@ func aReviewedSafeLocalTask(t *testing.T) catalog.Task {
 func TestRunWithArgumentsRefusesAnUnverifiedCheckout(t *testing.T) {
 	for name, root := range map[string]string{
 		"empty":       "",
+		"relative":    "ra8-firmware",
+		"absent":      filepath.Join(t.TempDir(), "absent"),
 		"no checkout": t.TempDir(),
 	} {
 		result, err := RunWithArguments(context.Background(), root, aReviewedSafeLocalTask(t),

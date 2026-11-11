@@ -89,7 +89,7 @@ func Run(ctx context.Context, root string, task catalog.Task, stdout, stderr io.
 // in the catalog is refused as unreviewed rather than on its arguments.
 func runReviewed(ctx context.Context, root string, task catalog.Task, values map[string]string,
 	stdout, stderr io.Writer, stepWriters ...func(string) (io.Writer, io.Writer)) (Result, error) {
-	verifiedRoot, err := catalog.VerifyCheckout(root)
+	verifiedRoot, err := checkoutRoot(root)
 	if err != nil {
 		return Result{}, err
 	}
@@ -119,6 +119,26 @@ func runReviewed(ctx context.Context, root string, task catalog.Task, values map
 		writers = stepWriters[0]
 	}
 	return runBoundTask(ctx, verifiedRoot, task, bound, writers, stopGrace)
+}
+
+// checkoutRoot resolves the source checkout a task runs in. The catalog is
+// embedded in the binary, so the checkout only has to be a real git
+// working tree, not one that carries ra8ci itself.
+func checkoutRoot(root string) (string, error) {
+	if root == "" {
+		return "", fmt.Errorf("%w: repository root is empty", catalog.ErrInvalidCheckout)
+	}
+	if !filepath.IsAbs(root) {
+		return "", fmt.Errorf("%w: repository root must be an absolute path", catalog.ErrInvalidCheckout)
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", catalog.ErrInvalidCheckout, err)
+	}
+	if _, err := os.Stat(filepath.Join(resolved, ".git")); err != nil {
+		return "", fmt.Errorf("%w: missing .git: %v", catalog.ErrInvalidCheckout, err)
+	}
+	return resolved, nil
 }
 
 func runTask(ctx context.Context, root string, task catalog.Task, stdout, stderr io.Writer, grace time.Duration) (result Result, runErr error) {

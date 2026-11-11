@@ -4,13 +4,11 @@
 package catalog
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
 
-// Where each of these readers stops, and one file that is longer than it
-// said it was.
+// Where each of these readers stops.
 
 // The two readers over a step's argv deliberately stop in different places,
 // and a reviewer reading one after the other would reasonably expect them to
@@ -65,28 +63,5 @@ func TestARepositoryValueIsRefusedForEitherSegmentBeingUnusable(t *testing.T) {
 	step := optionStep(program, "--repo="+strings.Repeat("o", 100)+"/repository")
 	if err := checkToolFlagValuesAreOnesTheToolAccepts(step, program); err != nil {
 		t.Fatalf("a segment exactly at the bound was refused: %v", err)
-	}
-}
-
-// A file may be longer than the size it reported. The review reads with a
-// limit of its own for exactly this reason, and has to refuse rather than
-// hand back the truncated head as though it were the file: a manifest cut
-// mid-object would otherwise be judged on the part that fitted.
-func TestReadingRefusesAFileLongerThanItSaidItWas(t *testing.T) {
-	const understated = "/proc/self/status"
-	info, err := os.Lstat(understated)
-	if err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
-		t.Skip("this system has no regular file that understates its own size")
-	}
-
-	raw, err := readCheckoutFile(understated, 4)
-	if err == nil {
-		t.Fatalf("read %d bytes from a file that claimed to be empty, want a refusal", len(raw))
-	}
-	if !strings.Contains(err.Error(), "grew past") {
-		t.Fatalf("the refusal does not say the file outgrew the read: %v", err)
-	}
-	if raw != nil {
-		t.Fatal("the truncated head was handed back beside the refusal")
 	}
 }

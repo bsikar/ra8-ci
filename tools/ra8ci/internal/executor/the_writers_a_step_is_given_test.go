@@ -13,29 +13,17 @@ import (
 	"strings"
 	"testing"
 
-	embedded "github.com/bsikar/ra8ci/catalog"
 	"github.com/bsikar/ra8ci/internal/catalog"
 )
 
-// plantedCheckout builds the smallest tree VerifyCheckout will accept: a .git
-// marker, the embedded manifest and its digest where the checkout carries
-// them, and a stand-in for the script the reviewed task dispatches. The task
-// definition itself still comes from the catalog, so nothing here can admit a
-// task the executor would not.
+// plantedCheckout builds the smallest tree checkoutRoot will accept: a .git
+// marker and a stand-in for the file or script the reviewed task reads. The
+// task definition itself comes from the embedded catalog, so nothing here can
+// admit a task the executor would not.
 func plantedCheckout(t *testing.T, script string) string {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	manifestDir := filepath.Join(root, "tools", "ra8ci", "catalog")
-	if err := os.MkdirAll(manifestDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(manifestDir, "tasks.json"), embedded.Manifest(), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(manifestDir, "sha256.txt"), embedded.Digest(), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS == "windows" {

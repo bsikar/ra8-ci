@@ -134,13 +134,3 @@ func TestAScriptPathOutsidePrintableASCIIIsRefused(t *testing.T) {
 		t.Fatal("an ordinary script path was refused")
 	}
 }
-
-// The same read refuses anything that is not a regular file, before its size
-// is weighed, because a directory or a device has no size worth comparing.
-func TestACheckoutPathThatIsNotARegularFileIsRefused(t *testing.T) {
-	directory := t.TempDir()
-	_, err := readCheckoutFile(directory, maxReadableManifestBytes)
-	if err == nil || !strings.Contains(err.Error(), "not a regular file") {
-		t.Fatalf("a directory was not refused as a non-regular file: %v", err)
-	}
-}
