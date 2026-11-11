@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,14 +80,31 @@ func TestAGateWithArgumentsIsHandedTheCheckoutToRead(t *testing.T) {
 }
 
 func TestAGateWithArgumentsRefusesWithoutACheckout(t *testing.T) {
-	// A directory with no .git anywhere above it: findCheckout walks to the
-	// filesystem root and gives up, and the gate is never reached.
+	// Without RA8CI_FIRMWARE_ROOT, findFirmwareRoot refuses and the gate is
+	// never reached.
+	t.Setenv(firmwareRootEnv, "")
 	t.Chdir(t.TempDir())
 	privateOutbox(t)
 
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	savedErr := os.Stderr
+	os.Stderr = writer
 	status := runCheckoutGate(context.Background(), "ascii", []string{"--selftest"}, asciigate.Run)
+	os.Stderr = savedErr
+	_ = writer.Close()
+	stderrBytes, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = reader.Close()
 	if status != 1 {
-		t.Fatalf("exit=%d; want the missing checkout refused", status)
+		t.Fatalf("exit=%d; want the missing firmware root refused", status)
+	}
+	if !strings.Contains(string(stderrBytes), "ra8ci requires RA8CI_FIRMWARE_ROOT naming an ra8-firmware checkout") {
+		t.Fatalf("stderr=%q; want the absent firmware root refusal", string(stderrBytes))
 	}
 }
 

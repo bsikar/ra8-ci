@@ -24,7 +24,6 @@ import (
 	"testing"
 	"time"
 
-	embedded "github.com/bsikar/ra8ci/catalog"
 	"github.com/bsikar/ra8ci/internal/catalog"
 	"github.com/bsikar/ra8ci/internal/executor"
 	"github.com/bsikar/ra8ci/internal/protocol"
@@ -406,10 +405,8 @@ func fixtureCheckout(t *testing.T, script string) (string, source.Result) {
 	t.Helper()
 	root := t.TempDir()
 	files := map[string][]byte{
-		"tools/ra8ci/catalog/tasks.json": embedded.Manifest(),
-		"tools/ra8ci/catalog/sha256.txt": embedded.Digest(),
-		"scripts/checks/format_tree.sh":  []byte(script),
-		"tests/agent_fixture.c":          []byte("TEST_ASSERT_EQ(actual, expected);\n"),
+		"scripts/checks/format_tree.sh": []byte(script),
+		"tests/agent_fixture.c":         []byte("TEST_ASSERT_EQ(actual, expected);\n"),
 	}
 	for relative, data := range files {
 		path := filepath.Join(root, relative)

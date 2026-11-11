@@ -46,7 +46,7 @@ func TestAnUnsetFirmwareRootIsRefusedByName(t *testing.T) {
 			if err == nil {
 				t.Fatal("an unset or whitespace firmware root was accepted")
 			}
-			if err.Error() != "ra8ci hil requires RA8CI_FIRMWARE_ROOT naming an ra8-firmware checkout" {
+			if err.Error() != "ra8ci requires RA8CI_FIRMWARE_ROOT naming an ra8-firmware checkout" {
 				t.Fatalf("refusal = %q, want requires RA8CI_FIRMWARE_ROOT error", err)
 			}
 		})

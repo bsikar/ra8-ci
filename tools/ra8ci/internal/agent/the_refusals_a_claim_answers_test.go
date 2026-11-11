@@ -127,9 +127,9 @@ func TestAnInvalidGrantIsRefusedButStillClaimed(t *testing.T) {
 	}
 }
 
-// The checkout is verified before the attempt is acknowledged, so an agent
-// pointed at a tree that is not the reviewed catalog never tells the plane
-// it is about to run one.
+// The source checkout is verified before the attempt is acknowledged, so an
+// agent pointed at a tree that is not the pinned firmware source never tells
+// the plane it is about to run one.
 func TestAnUnverifiableCheckoutIsRefusedBeforeTheAck(t *testing.T) {
 	definitions, err := catalog.Load()
 	if err != nil {
@@ -147,13 +147,13 @@ func TestAnUnverifiableCheckoutIsRefusedBeforeTheAck(t *testing.T) {
 		}
 	})
 	defer server.Close()
-	// testAgent's root is an empty directory: no catalog, no git.
+	// testAgent's root is an empty directory: not a git checkout.
 
 	assigned, err := agent.RunOnce(context.Background())
 	if !assigned {
 		t.Fatal("the attempt was claimed, so it must be reported as claimed")
 	}
-	if !errors.Is(err, ErrUnsafeAssignment) || !strings.Contains(err.Error(), "catalog checkout") {
+	if !errors.Is(err, ErrUnsafeAssignment) || !strings.Contains(err.Error(), "source snapshot:") {
 		t.Fatalf("refusal = %v", err)
 	}
 }

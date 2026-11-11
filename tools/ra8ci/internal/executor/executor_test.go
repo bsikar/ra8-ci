@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	embedded "github.com/bsikar/ra8ci/catalog"
 	"github.com/bsikar/ra8ci/internal/catalog"
 )
 
@@ -270,27 +269,23 @@ func TestRunTaskPinsLocalGoToolchain(t *testing.T) {
 	}
 }
 
-func TestRunRejectsUnreviewedTask(t *testing.T) {
+func TestRunRejectsInvalidCheckoutRoots(t *testing.T) {
 	task := fixtureTask("log")
-	_, err := Run(context.Background(), t.TempDir(), task, io.Discard, io.Discard)
-	if !errors.Is(err, catalog.ErrInvalidCheckout) {
-		t.Fatalf("invalid checkout error = %v", err)
+	for name, root := range map[string]string{
+		"empty":        "",
+		"relative":     "ra8-firmware",
+		"absent":       filepath.Join(t.TempDir(), "absent"),
+		"missing .git": t.TempDir(),
+	} {
+		if _, err := Run(context.Background(), root, task, io.Discard, io.Discard); !errors.Is(err, catalog.ErrInvalidCheckout) {
+			t.Fatalf("%s: invalid checkout error = %v, want ErrInvalidCheckout", name, err)
+		}
 	}
 }
 
 func TestRunExecutesOnlyReviewedTaskFromVerifiedCheckout(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	manifestDir := filepath.Join(root, "tools", "ra8ci", "catalog")
-	if err := os.MkdirAll(manifestDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(manifestDir, "tasks.json"), embedded.Manifest(), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(manifestDir, "sha256.txt"), embedded.Digest(), 0600); err != nil {
 		t.Fatal(err)
 	}
 	c, err := catalog.Load()

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/bsikar/ra8ci/internal/testprivatefile"
@@ -114,16 +115,19 @@ func TestALocalTaskTakesAStateDirectoryOnceItIsPrivate(t *testing.T) {
 	}
 }
 
-// findCheckout runs ahead of every state decision, so a caller standing outside
-// a repository is told that and not something about their outbox.
+// findFirmwareRoot runs ahead of every state decision, so a caller who has not
+// named a firmware checkout is told that and not something about their outbox.
 func TestALocalTaskRefusesToRunOutsideACheckout(t *testing.T) {
 	outbox := privateOutbox(t)
-	t.Chdir(t.TempDir())
+	status, said := localRunStderr(t, []string{"assert-casts"})
 
-	if status := refusedLocalRun(t); status != 1 {
-		t.Fatalf("exit=%d; want 1 outside a repository checkout", status)
+	if status != 1 {
+		t.Fatalf("exit=%d; want 1 without a firmware checkout", status)
+	}
+	if !strings.Contains(said, "ra8ci requires RA8CI_FIRMWARE_ROOT naming an ra8-firmware checkout") {
+		t.Fatalf("stderr=%q; want the absent firmware root refusal", said)
 	}
 	if held := spooled(t, outbox); held != 0 {
-		t.Fatalf("outbox holds %d results; want nothing spooled outside a checkout", held)
+		t.Fatalf("outbox holds %d results; want nothing spooled without a firmware checkout", held)
 	}
 }

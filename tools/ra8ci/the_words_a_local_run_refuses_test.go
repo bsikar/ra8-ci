@@ -25,14 +25,13 @@ import (
 // never declared, and that is the gap these cover.
 
 // localRunStderr runs runLocalTask with both standard streams captured and
-// hands back its status and whatever it said. The working directory is a
-// temporary one, so a refusal that slipped past these checks would fail at
-// the checkout lookup rather than running a task over a real tree.
+// hands back its status and whatever it said. RA8CI_FIRMWARE_ROOT is cleared
+// so a refusal that slipped past these checks would fail at the firmware root
+// lookup rather than running a task over a real tree.
 func localRunStderr(t *testing.T, args []string) (int, string) {
 	t.Helper()
-	directory := t.TempDir()
-	noCheckoutAbove(t, directory)
-	t.Chdir(directory)
+	t.Setenv(firmwareRootEnv, "")
+	t.Chdir(t.TempDir())
 
 	reader, writer, err := os.Pipe()
 	if err != nil {

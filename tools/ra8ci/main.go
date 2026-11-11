@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -194,7 +193,7 @@ func runCheckoutGate(ctx context.Context, name string, args []string, gate func(
 	if len(args) == 0 {
 		return runLocalTask(ctx, []string{name})
 	}
-	root, err := findCheckout()
+	root, err := findFirmwareRoot()
 	if err != nil {
 		return reportError(err)
 	}
@@ -243,7 +242,7 @@ func runLocalTask(ctx context.Context, args []string) int {
 	if !task.IsSafeLocal() {
 		return usageError("task requires server dispatch")
 	}
-	root, err := findCheckout()
+	root, err := findFirmwareRoot()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ra8ci:", err)
 		return 1
@@ -318,23 +317,6 @@ func localSourceIdentity(ctx context.Context, root string) (spool.SourceIdentity
 		identity.Verification = "verified"
 	}
 	return identity, nil
-}
-
-func findCheckout() (string, error) {
-	directory, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(directory, ".git")); err == nil {
-			return catalog.VerifyCheckout(directory)
-		}
-		parent := filepath.Dir(directory)
-		if parent == directory {
-			return "", errors.New("no repository checkout found")
-		}
-		directory = parent
-	}
 }
 
 func migrate(ctx context.Context) error {

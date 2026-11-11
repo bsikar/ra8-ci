@@ -7,8 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -185,65 +183,6 @@ func TestParseRejectsUnsupportedTaskBehavior(t *testing.T) {
 				t.Fatalf("mutation %d: error = %v", index, err)
 			}
 		})
-	}
-}
-
-func TestVerifyCheckout(t *testing.T) {
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	base := filepath.Join(root, "tools", "ra8ci", "catalog")
-	if err := os.MkdirAll(base, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(base, "tasks.json"), embedded.Manifest(), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(base, "sha256.txt"), embedded.Digest(), 0600); err != nil {
-		t.Fatal(err)
-	}
-	verified, err := VerifyCheckout(root)
-	if err != nil || verified != root {
-		t.Fatalf("VerifyCheckout = %q, %v", verified, err)
-	}
-	if err := os.WriteFile(filepath.Join(base, "tasks.json"), []byte(`{"schema_version":1,"tasks":[]}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := VerifyCheckout(root); err == nil {
-		t.Fatal("tampered checkout was accepted")
-	}
-	if _, err := VerifyCheckout(""); !errors.Is(err, ErrInvalidCheckout) {
-		t.Fatalf("empty checkout error = %v", err)
-	}
-}
-
-func TestVerifyCheckoutRejectsMissingFilesAndDigest(t *testing.T) {
-	root := t.TempDir()
-	if _, err := VerifyCheckout(root); !errors.Is(err, ErrInvalidCheckout) {
-		t.Fatalf("missing .git error = %v", err)
-	}
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	base := filepath.Join(root, "tools", "ra8ci", "catalog")
-	if err := os.MkdirAll(base, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := VerifyCheckout(root); !errors.Is(err, ErrInvalidCheckout) {
-		t.Fatalf("missing manifest error = %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(base, "tasks.json"), embedded.Manifest(), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := VerifyCheckout(root); !errors.Is(err, ErrInvalidCheckout) {
-		t.Fatalf("missing digest error = %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(base, "sha256.txt"), []byte(strings.Repeat("0", 64)), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := VerifyCheckout(root); !errors.Is(err, ErrDigestMismatch) {
-		t.Fatalf("wrong digest error = %v", err)
 	}
 }
 
