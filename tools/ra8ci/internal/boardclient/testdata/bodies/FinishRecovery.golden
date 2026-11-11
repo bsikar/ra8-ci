@@ -1,0 +1,2 @@
+POST /v1/boards/ek-ra8d2/recovery/complete
+{"expected_version":0,"challenge_id":"01996f90-3415-7cfe-8ff1-600058131b02","receipt":"AQIDBA=="}

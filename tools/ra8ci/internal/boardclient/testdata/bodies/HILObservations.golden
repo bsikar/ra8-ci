@@ -1,0 +1,2 @@
+POST /v1/boards/ek-ra8d2/hil-observations
+{"task_name":"hil-demo"}

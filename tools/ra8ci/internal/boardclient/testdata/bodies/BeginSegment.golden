@@ -1,0 +1,2 @@
+POST /v1/boards/ek-ra8d2/segments/begin
+{"expected_version":2,"lease_id":"01996f90-3415-7cfe-8ff1-600058131afe","generation":1,"attempt_id":"01996f90-3415-7cfe-8ff1-600058131aff","key":"flash","bound_milliseconds":5000,"recovery_margin_ms":2000}
