@@ -12,9 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -201,45 +199,6 @@ func CanonicalJSON(raw []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidCatalog, err)
 	}
 	return canonical, nil
-}
-
-// VerifyCheckout requires the current checkout to carry the embedded catalog.
-func VerifyCheckout(root string) (string, error) {
-	if root == "" {
-		return "", fmt.Errorf("%w: repository root is empty", ErrInvalidCheckout)
-	}
-	absolute, err := filepath.Abs(root)
-	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrInvalidCheckout, err)
-	}
-	resolved, err := filepath.EvalSymlinks(absolute)
-	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrInvalidCheckout, err)
-	}
-	if _, err := os.Stat(filepath.Join(resolved, ".git")); err != nil {
-		return "", fmt.Errorf("%w: missing .git: %v", ErrInvalidCheckout, err)
-	}
-	base := filepath.Join(resolved, "tools", "ra8ci", "catalog")
-	raw, err := readCheckoutFile(filepath.Join(base, "tasks.json"), maxReadableManifestBytes)
-	if err != nil {
-		return "", fmt.Errorf("%w: manifest: %v", ErrInvalidCheckout, err)
-	}
-	storedDigest, err := readCheckoutFile(filepath.Join(base, "sha256.txt"), maxReadableDigestBytes)
-	if err != nil {
-		return "", fmt.Errorf("%w: digest: %v", ErrInvalidCheckout, err)
-	}
-	checkoutCatalog, err := Parse(raw, string(storedDigest))
-	if err != nil {
-		return "", err
-	}
-	embeddedCatalog, err := Load()
-	if err != nil {
-		return "", err
-	}
-	if checkoutCatalog.Digest() != embeddedCatalog.Digest() {
-		return "", ErrDigestMismatch
-	}
-	return resolved, nil
 }
 
 // Digest returns the canonical JSON digest used to identify this catalog.

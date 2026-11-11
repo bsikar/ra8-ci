@@ -25,10 +25,10 @@ import (
 // are already pinned; what is pinned here is the submission itself, driven over
 // a real client against a stand-in plane, with a real checkout underneath.
 
-// submittableCheckout plants a git repository holding the catalog files this
-// binary was built from, commits it clean, and makes it the working directory.
-// The catalog is copied rather than minted: VerifyCheckout compares the
-// checkout's digest against the embedded one, so only the real files pass.
+// submittableCheckout plants a firmware-style git repository, commits it
+// clean, and points RA8CI_FIRMWARE_ROOT at it while standing in an unrelated
+// working directory so callers prove they read the firmware root rather than
+// walking up from cwd.
 func submittableCheckout(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
@@ -39,31 +39,31 @@ func submittableCheckout(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := filepath.Join(resolved, "tools", "ra8ci", "catalog")
-	if err := os.MkdirAll(base, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"tasks.json", "sha256.txt"} {
-		body, err := os.ReadFile(filepath.Join("catalog", name))
-		if err != nil {
+	for relative, body := range map[string]string{
+		"examples/README.md": "firmware examples\n",
+		"tests/fixture.c":    "TEST_ASSERT_EQ(actual, expected);\n",
+	} {
+		target := filepath.Join(resolved, filepath.FromSlash(relative))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(base, name), body, 0o644); err != nil {
+		if err := os.WriteFile(target, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, args := range [][]string{
 		{"init", "-q", "-b", "ra8ci/dev"},
 		{"add", "-A"},
-		{"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-			"commit", "-q", "-m", "catalog"},
+		{"-c", "user.name=t", "-c", "user.email=t@example.invalid",
+			"commit", "-q", "-m", "fixture"},
 	} {
 		command := exec.Command("git", append([]string{"-C", resolved}, args...)...)
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("git %s: %v (%s)", strings.Join(args, " "), err, output)
 		}
 	}
-	t.Chdir(resolved)
+	t.Setenv(firmwareRootEnv, resolved)
+	t.Chdir(t.TempDir())
 	return resolved
 }
 

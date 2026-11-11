@@ -6,18 +6,15 @@ package catalog
 import (
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	embedded "github.com/bsikar/ra8ci/catalog"
 )
 
-// Two disagreements a manifest can carry that every check ahead of them is
-// happy with, because both are internally consistent: a manifest that names
-// one task twice, and a checkout whose catalog is valid, correctly digested,
-// and simply not the catalog this binary was built with.
+// A disagreement a manifest can carry that every check ahead of it is happy
+// with, because it is internally consistent: a manifest that names one task
+// twice.
 
 // rewrittenManifest hands back the embedded manifest with its task list
 // replaced, digested to match, so the only thing under test is the list.
@@ -58,39 +55,5 @@ func TestParseRefusesAManifestThatNamesOneTaskTwice(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "duplicate task") {
 		t.Fatalf("the refusal does not say what is wrong: %v", err)
-	}
-}
-
-// A checkout whose catalog is internally sound but is not the catalog this
-// binary carries is refused as a digest mismatch. This is the disagreement
-// that matters in practice: a working tree a step behind the running control
-// plane reads perfectly well on its own terms, and running it would dispatch
-// definitions the server never agreed to.
-func TestVerifyCheckoutRefusesACatalogThatIsNotTheEmbeddedOne(t *testing.T) {
-	shortened := rewrittenManifest(t, func(tasks []json.RawMessage) []json.RawMessage {
-		return tasks[:len(tasks)-1]
-	})
-	root := t.TempDir()
-	base := filepath.Join(root, "tools", "ra8ci", "catalog")
-	if err := os.MkdirAll(base, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(base, "tasks.json"), shortened, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(base, "sha256.txt"), []byte(digestOf(t, shortened)+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// The checkout's own manifest and digest agree with each other, so the
-	// refusal is about the two catalogs disagreeing and nothing else.
-	if _, err := Parse(shortened, digestOf(t, shortened)); err != nil {
-		t.Fatalf("the planted catalog is not readable on its own terms: %v", err)
-	}
-	if _, err := VerifyCheckout(root); !errors.Is(err, ErrDigestMismatch) {
-		t.Fatalf("a checkout carrying another catalog answered %v, want a digest mismatch", err)
 	}
 }

@@ -76,15 +76,3 @@ func TestACancelledLocalTaskAnswersOneHundredAndThirty(t *testing.T) {
 		t.Fatalf("stderr=%q; want the cancelled run spooled anyway", complained)
 	}
 }
-
-func TestAWorkingDirectoryOutsideAnyCheckoutIsRefusedByName(t *testing.T) {
-	// findCheckout walks up from the working directory looking for .git and
-	// gives up at the filesystem root. The refusal has to say what was not
-	// found, since the usual cause is running ra8ci from somewhere unexpected.
-	t.Chdir(t.TempDir())
-	if _, err := findCheckout(); err == nil {
-		t.Fatal("a directory outside any checkout was accepted")
-	} else if !strings.Contains(err.Error(), "no repository checkout found") {
-		t.Fatalf("refusal=%v; want it to name what was missing", err)
-	}
-}

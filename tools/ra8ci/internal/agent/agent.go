@@ -56,6 +56,8 @@ var (
 
 // Config requires an HTTPS server and a dedicated client certificate. The
 // agent identity is authenticated by that certificate, never a body field.
+// Root names the firmware checkout the agent tests; task definitions come from
+// the catalog embedded in the binary.
 type Config struct {
 	ServerURL string
 	CAFile    string
@@ -67,7 +69,8 @@ type Config struct {
 
 // Agent has no listener, incoming shell endpoint, or board device access.
 type Agent struct {
-	base     string
+	base string
+	// root is the firmware checkout the agent tests.
 	root     string
 	pollWait time.Duration
 	beat     time.Duration
@@ -224,9 +227,6 @@ func (agent *Agent) execute(parent context.Context, assignment protocol.Assignme
 	}
 	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
-	if _, err := catalog.VerifyCheckout(agent.root); err != nil {
-		return fmt.Errorf("%w: catalog checkout: %v", ErrUnsafeAssignment, err)
-	}
 	if _, err := source.Verify(ctx, agent.root, assignment.Source.Commit, assignment.Source.SnapshotSHA256); err != nil {
 		return fmt.Errorf("%w: source snapshot: %v", ErrUnsafeAssignment, err)
 	}
