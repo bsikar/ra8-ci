@@ -35,10 +35,10 @@ type githubSubcommand struct {
 // the dispatch and every usage line are the same names.
 //
 // The order is the order the commands were built in, which is roughly the
-// order an operator meets them: what reads a session, then what compares one
-// commit, then what accumulates many, then what writes to GitHub, then the
-// surveys and their pages. It is deliberately not alphabetical, which would
-// put actions-run first and check in the middle.
+// order an operator meets them: what reads a session, what reports the
+// check-run configuration, what writes to GitHub, and then the merge gate and
+// reconcile survey. It is deliberately not alphabetical, which would put gate
+// ahead of check.
 //
 // Every entry takes the same three arguments even where it uses fewer. A
 // signature per subcommand is what forced the switch, and the switch is what
@@ -51,34 +51,14 @@ func githubSubcommands() []githubSubcommand {
 		{"shadow", func(_ context.Context, _ io.Reader, out io.Writer) error {
 			return githubShadowConfig(out)
 		}},
-		{"shadow-compare", func(_ context.Context, in io.Reader, out io.Writer) error {
-			return githubShadowCompare(in, out)
-		}},
-		{"shadow-evidence", func(_ context.Context, in io.Reader, out io.Writer) error {
-			return githubShadowEvidence(in, out)
-		}},
-		{"evidence-page", func(_ context.Context, in io.Reader, out io.Writer) error {
-			return githubEvidencePage(in, out)
-		}},
 		{"publish-check-run", githubPublishCheckRuns},
 		{"required-checks", func(_ context.Context, in io.Reader, out io.Writer) error {
 			return githubRequiredChecks(in, out)
 		}},
-		{"evidence-gate", func(_ context.Context, in io.Reader, out io.Writer) error {
-			return githubEvidenceGate(in, out)
-		}},
 		{"gate", githubGate},
-		{"actions-run", githubActionsRun},
 		{"reconcile", githubReconcileCheckRuns},
 		{"reconcile-page", func(_ context.Context, in io.Reader, out io.Writer) error {
 			return githubReconcilePage(in, out)
-		}},
-		{"pull-request", githubPullRequestRuns},
-		{"evidence-run", githubEvidenceRun},
-		{"pull-request-evidence", githubPullRequestEvidence},
-		{"pull-request-survey", githubPullRequestSurvey},
-		{"pull-request-survey-page", func(_ context.Context, in io.Reader, out io.Writer) error {
-			return githubPullRequestSurveyPage(in, out)
 		}},
 	}
 }
@@ -94,8 +74,8 @@ func githubUsage() string {
 }
 
 // githubCommand dispatches the GitHub subcommands. check, shadow,
-// shadow-compare, the two pages and required-checks change nothing on GitHub,
-// and gate only reads it; publish-check-run is the one that writes, and it
+// reconcile-page and required-checks change nothing on GitHub, and gate and
+// reconcile only read it; publish-check-run is the one that writes, and it
 // says so in its own documentation.
 func githubCommand(ctx context.Context, args []string) error {
 	if len(args) != 1 {
