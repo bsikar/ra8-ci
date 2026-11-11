@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/boardapi"
 	"github.com/bsikar/ra8ci/internal/privatefile"
 	"github.com/bsikar/ra8ci/internal/store"
 
@@ -346,14 +347,14 @@ func (c *Client) RequestTake(ctx context.Context, boardID string, class board.Cl
 		if visibleTicket(snapshot, ticket) {
 			return ticket, nil
 		}
-		result, err := c.command(ctx, boardID, "/take", struct {
-			ExpectedVersion uint64 `json:"expected_version"`
-			RequestID       string `json:"request_id"`
-			LeaseID         string `json:"lease_id"`
-			Class           string `json:"class"`
-			Why             string `json:"why"`
-			DurationSeconds int64  `json:"duration_seconds"`
-		}{snapshot.Version, ticket.RequestID, ticket.LeaseID, takeClassName(class), why, int64(duration / time.Second)})
+		result, err := c.command(ctx, boardID, "/take", boardapi.TakeRequest{
+			ExpectedVersion: snapshot.Version,
+			RequestID:       ticket.RequestID,
+			LeaseID:         ticket.LeaseID,
+			Class:           takeClassName(class),
+			Why:             why,
+			DurationSeconds: int64(duration / time.Second),
+		})
 		if err == nil && !visibleTicket(result, ticket) {
 			return ticket, fmt.Errorf("%w: accepted take is absent from board snapshot", ErrInvalidRequest)
 		}
@@ -430,9 +431,11 @@ func (c *Client) AcknowledgeGrant(ctx context.Context, token LeaseToken) (board.
 			}
 			return board.Snapshot{}, ErrStaleLease
 		}
-		result, err := c.command(ctx, token.BoardID, "/agent/ack", map[string]any{
-			"expected_version": snapshot.Version, "lease_id": token.LeaseID,
-			"generation": token.Generation, "installed_generation": token.Generation,
+		result, err := c.command(ctx, token.BoardID, "/agent/ack", boardapi.AckRequest{
+			ExpectedVersion:     snapshot.Version,
+			LeaseID:             token.LeaseID,
+			Generation:          token.Generation,
+			InstalledGeneration: token.Generation,
 		})
 		if err == nil || !isConflict(err) {
 			return result, err
@@ -455,8 +458,9 @@ func (c *Client) ObserveAgentGeneration(ctx context.Context, boardID string, hig
 		if err != nil {
 			return board.Snapshot{}, err
 		}
-		result, err := c.command(ctx, boardID, "/agent/observe", map[string]any{
-			"expected_version": snapshot.Version, "high_water": highWater,
+		result, err := c.command(ctx, boardID, "/agent/observe", boardapi.ObserveRequest{
+			ExpectedVersion: snapshot.Version,
+			HighWater:       highWater,
 		})
 		if err == nil || !isConflict(err) {
 			return result, err

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/board"
+	"github.com/bsikar/ra8ci/internal/boardapi"
 	"github.com/bsikar/ra8ci/internal/catalog"
 	"github.com/bsikar/ra8ci/internal/store"
 )
@@ -204,15 +205,6 @@ func (h *boardHTTP) status(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, snapshot)
 }
 
-type takeRequest struct {
-	ExpectedVersion uint64 `json:"expected_version"`
-	RequestID       string `json:"request_id"`
-	LeaseID         string `json:"lease_id"`
-	Class           string `json:"class"`
-	Why             string `json:"why"`
-	DurationSeconds int64  `json:"duration_seconds"`
-}
-
 func takeClass(name string) board.Class {
 	switch name {
 	case "human":
@@ -231,7 +223,7 @@ func (h *boardHTTP) take(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req takeRequest
+	var req boardapi.TakeRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
@@ -247,10 +239,6 @@ func (h *boardHTTP) take(w http.ResponseWriter, r *http.Request) {
 	}}, req.ExpectedVersion, nil)
 }
 
-type versionRequest struct {
-	ExpectedVersion uint64 `json:"expected_version"`
-}
-
 func (h *boardHTTP) cancel(w http.ResponseWriter, r *http.Request) {
 	actor, ok := h.authorize(w, r, "board.cancel")
 	if !ok {
@@ -260,16 +248,10 @@ func (h *boardHTTP) cancel(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "invalid_argument", "invalid waiter ID", false)
 		return
 	}
-	var req versionRequest
+	var req boardapi.VersionRequest
 	if decodeBoardJSON(w, r, &req) {
 		h.apply(w, r, actor, board.CancelWaiter{WaiterID: r.PathValue("waiter_id")}, req.ExpectedVersion, nil)
 	}
-}
-
-type leaseCommandRequest struct {
-	ExpectedVersion uint64 `json:"expected_version"`
-	LeaseID         string `json:"lease_id"`
-	Generation      uint64 `json:"generation"`
 }
 
 func (h *boardHTTP) checkpoint(w http.ResponseWriter, r *http.Request) {
@@ -277,7 +259,7 @@ func (h *boardHTTP) checkpoint(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req leaseCommandRequest
+	var req boardapi.LeaseCommandRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
@@ -286,13 +268,6 @@ func (h *boardHTTP) checkpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.apply(w, r, actor, board.BeginDrain{LeaseID: req.LeaseID, Generation: req.Generation}, req.ExpectedVersion, nil)
-}
-
-type freeRequest struct {
-	ExpectedVersion uint64 `json:"expected_version"`
-	Generation      uint64 `json:"generation"`
-	ChallengeID     string `json:"challenge_id"`
-	Receipt         []byte `json:"receipt"`
 }
 
 func (h *boardHTTP) free(w http.ResponseWriter, r *http.Request) {
@@ -305,7 +280,7 @@ func (h *boardHTTP) free(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	leaseID := r.PathValue("lease_id")
-	var req freeRequest
+	var req boardapi.FreeRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
@@ -317,20 +292,13 @@ func (h *boardHTTP) free(w http.ResponseWriter, r *http.Request) {
 		&store.NeutralSubmission{ChallengeID: req.ChallengeID, Receipt: req.Receipt})
 }
 
-type extendRequest struct {
-	ExpectedVersion uint64    `json:"expected_version"`
-	Generation      uint64    `json:"generation"`
-	NewExpiry       time.Time `json:"new_expiry"`
-	Why             string    `json:"why"`
-}
-
 func (h *boardHTTP) extend(w http.ResponseWriter, r *http.Request) {
 	actor, ok := h.authorize(w, r, "board.extend")
 	if !ok {
 		return
 	}
 	leaseID := r.PathValue("lease_id")
-	var req extendRequest
+	var req boardapi.ExtendRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
@@ -342,11 +310,6 @@ func (h *boardHTTP) extend(w http.ResponseWriter, r *http.Request) {
 		NewExpiry: req.NewExpiry, Reason: req.Why}, req.ExpectedVersion, nil)
 }
 
-type challengeRequest struct {
-	ExpectedVersion uint64 `json:"expected_version"`
-	Purpose         string `json:"purpose"`
-}
-
 func (h *boardHTTP) challenge(w http.ResponseWriter, r *http.Request) {
 	actor, ok := h.authorize(w, r, "board.neutral_challenge")
 	if !ok {
@@ -356,7 +319,7 @@ func (h *boardHTTP) challenge(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusServiceUnavailable, "unavailable", "neutral receipt verifier is not configured", true)
 		return
 	}
-	var req challengeRequest
+	var req boardapi.ChallengeRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
@@ -372,19 +335,12 @@ func (h *boardHTTP) challenge(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, challenge)
 }
 
-type ackRequest struct {
-	ExpectedVersion     uint64 `json:"expected_version"`
-	LeaseID             string `json:"lease_id"`
-	Generation          uint64 `json:"generation"`
-	InstalledGeneration uint64 `json:"installed_generation"`
-}
-
 func (h *boardHTTP) agentAck(w http.ResponseWriter, r *http.Request) {
 	actor, ok := h.authorize(w, r, "board.agent.ack")
 	if !ok {
 		return
 	}
-	var req ackRequest
+	var req boardapi.AckRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
@@ -396,17 +352,12 @@ func (h *boardHTTP) agentAck(w http.ResponseWriter, r *http.Request) {
 		Generation: req.Generation, InstalledGeneration: req.InstalledGeneration}, req.ExpectedVersion, nil)
 }
 
-type observeRequest struct {
-	ExpectedVersion uint64 `json:"expected_version"`
-	HighWater       uint64 `json:"high_water"`
-}
-
 func (h *boardHTTP) agentObserve(w http.ResponseWriter, r *http.Request) {
 	actor, ok := h.authorize(w, r, "board.agent.observe")
 	if !ok {
 		return
 	}
-	var req observeRequest
+	var req boardapi.ObserveRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
@@ -419,11 +370,6 @@ func (h *boardHTTP) agentObserve(w http.ResponseWriter, r *http.Request) {
 	h.apply(w, r, actor, board.ObserveAgentGeneration{HighWater: req.HighWater}, req.ExpectedVersion, nil)
 }
 
-type reasonRequest struct {
-	ExpectedVersion uint64 `json:"expected_version"`
-	Why             string `json:"why"`
-}
-
 func validReason(reason string) bool {
 	return reason != "" && len(reason) <= 500 && strings.TrimSpace(reason) == reason
 }
@@ -433,7 +379,7 @@ func (h *boardHTTP) agentUnavailable(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req reasonRequest
+	var req boardapi.ReasonRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
@@ -444,18 +390,12 @@ func (h *boardHTTP) agentUnavailable(w http.ResponseWriter, r *http.Request) {
 	h.apply(w, r, actor, board.AgentUnavailable{Reason: req.Why}, req.ExpectedVersion, nil)
 }
 
-type recoveryStartRequest struct {
-	ExpectedVersion uint64 `json:"expected_version"`
-	PlanID          string `json:"plan_id"`
-	Why             string `json:"why"`
-}
-
 func (h *boardHTTP) recoveryStart(w http.ResponseWriter, r *http.Request) {
 	actor, ok := h.authorize(w, r, "board.recovery.start")
 	if !ok {
 		return
 	}
-	var req recoveryStartRequest
+	var req boardapi.RecoveryStartRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
@@ -464,12 +404,6 @@ func (h *boardHTTP) recoveryStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.apply(w, r, actor, board.BeginRecovery{PlanID: req.PlanID, Reason: req.Why}, req.ExpectedVersion, nil)
-}
-
-type recoveryCompleteRequest struct {
-	ExpectedVersion uint64 `json:"expected_version"`
-	ChallengeID     string `json:"challenge_id"`
-	Receipt         []byte `json:"receipt"`
 }
 
 // recoveryComplete ends a recovery the same way a release ends a lease: on a
@@ -485,7 +419,7 @@ func (h *boardHTTP) recoveryComplete(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusServiceUnavailable, "unavailable", "neutral receipt verifier is not configured", true)
 		return
 	}
-	var req recoveryCompleteRequest
+	var req boardapi.RecoveryCompleteRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
@@ -502,7 +436,7 @@ func (h *boardHTTP) quarantine(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req reasonRequest
+	var req boardapi.ReasonRequest
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}

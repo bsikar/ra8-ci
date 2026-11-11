@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/bsikar/ra8ci/internal/boardapi"
 	"github.com/bsikar/ra8ci/internal/catalog"
 	"github.com/bsikar/ra8ci/internal/hilspec"
 	"github.com/bsikar/ra8ci/internal/store"
@@ -11,10 +12,6 @@ import (
 
 type durableBoardHILHistory interface {
 	BoardHILObservations(context.Context, store.BoardActor, catalog.HILTask) (hilspec.Workload, []hilspec.HistoricalObservation, error)
-}
-
-type hilHistoryRequest struct {
-	TaskName string `json:"task_name"`
 }
 
 func (h *boardHTTP) hilObservationHistory(w http.ResponseWriter, r *http.Request) {
@@ -26,7 +23,7 @@ func (h *boardHTTP) hilObservationHistory(w http.ResponseWriter, r *http.Request
 		problem(w, http.StatusServiceUnavailable, "unavailable", "HIL catalog is not configured", true)
 		return
 	}
-	var request hilHistoryRequest
+	var request boardapi.HILHistoryRequest
 	if !decodeBoardJSON(w, r, &request) {
 		return
 	}
