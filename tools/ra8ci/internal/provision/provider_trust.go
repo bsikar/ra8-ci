@@ -30,13 +30,16 @@ func checkProxmoxCAFile(file string, now time.Time) error {
 }
 
 // providerTrustEnvironment pins the Proxmox CA via SSL_CERT_FILE on Linux
-// because the Proxmox provider has no CA option. Since SSL_CERT_FILE replaces
-// the system roots, it also sets VAULT_CACERT for the Vault provider, while
-// leaving init alone so provider registry downloads keep the system roots.
+// because the Proxmox provider has no CA option. In direct AppRole mode it
+// also sets VAULT_CACERT because SSL_CERT_FILE replaces the system roots; in
+// wrapper mode the wrapper configures OpenBao trust itself. Init is left alone
+// so provider registry downloads keep the system roots.
 func providerTrustEnvironment(config TerraformConfig, goos string, args []string) []string {
-	if goos != "linux" || config.CommandWrapper != "" || config.ProxmoxCAFile == "" ||
-		len(args) == 0 || args[0] == "init" {
+	if goos != "linux" || config.ProxmoxCAFile == "" || len(args) == 0 || args[0] == "init" {
 		return nil
+	}
+	if config.CommandWrapper != "" {
+		return []string{"SSL_CERT_FILE=" + config.ProxmoxCAFile}
 	}
 	return []string{
 		"SSL_CERT_FILE=" + config.ProxmoxCAFile,

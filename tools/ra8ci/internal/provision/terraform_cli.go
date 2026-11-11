@@ -96,7 +96,10 @@ func OpenTerraformRuntime(ctx context.Context, config TerraformConfig) (*Terrafo
 	}
 	if config.CommandWrapper != "" {
 		wrapperInfo, wrapperErr := os.Stat(config.CommandWrapper)
-		if goruntime.GOOS != "darwin" || filepath.Base(config.BinaryPath) != "tofu" ||
+		// The wrapper reads its credentials from the Keychain on macOS and
+		// from an owner-only file on Linux; no other controller OS has a source.
+		if (goruntime.GOOS != "darwin" && goruntime.GOOS != "linux") ||
+			filepath.Base(config.BinaryPath) != "tofu" ||
 			wrapperErr != nil || !filepath.IsAbs(config.CommandWrapper) || !wrapperInfo.Mode().IsRegular() ||
 			wrapperInfo.Mode().Perm()&0o111 == 0 || !filepath.IsAbs(config.WrapperHome) ||
 			filepath.Base(config.EnvironmentDirectory) != "ra8ci-runner" {
