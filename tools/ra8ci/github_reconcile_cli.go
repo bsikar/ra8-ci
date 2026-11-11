@@ -608,8 +608,7 @@ func readReconcileSurvey(in io.Reader) (reconcileReport, error) {
 
 // githubReconcilePage writes a survey as the page it is read from.
 //
-// It is the reading half of github reconcile, wired the way github
-// evidence-page is wired beside github shadow-evidence: the surveying command
+// It is the reading half of github reconcile: the surveying command
 // keeps writing the document it has always written, and this one takes that
 // document back in and states it. Nothing here reads GitHub, holds a token or
 // decides anything; a survey goes in and the page comes out.
