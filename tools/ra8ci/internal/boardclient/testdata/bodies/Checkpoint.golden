@@ -1,0 +1,2 @@
+POST /v1/boards/ek-ra8d2/checkpoint
+{"expected_version":3,"lease_id":"01996f90-3415-7cfe-8ff1-600058131afe","generation":1}

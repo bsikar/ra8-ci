@@ -1,0 +1,2 @@
+POST /v1/boards/ek-ra8d2/hil-attempts/01996f90-3415-7cfe-8ff1-600058131aff/complete
+{"lease_id":"01996f90-3415-7cfe-8ff1-600058131afe","generation":1,"result":"failed","hit_deadline":false,"evidence_complete":true,"reason":"hardware timeout","steps":[{"key":"observe","started_at":"0001-01-01T00:00:00Z","ended_at":"0001-01-01T00:00:00Z","duration_ns":0,"state":"failed"}]}
