@@ -25,6 +25,7 @@ type Task struct {
 	Args          []string          `json:"args"`
 	Values        map[string]string `json:"values,omitempty"`
 	DependsOnKeys []string          `json:"depends_on_keys"`
+	ReservationID string            `json:"reservation_id,omitempty"`
 }
 
 // SubmitRequest is the immutable, idempotent run admission payload

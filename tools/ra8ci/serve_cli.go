@@ -14,7 +14,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/agent"
 	"github.com/bsikar/ra8ci/internal/boardsweep"
 	"github.com/bsikar/ra8ci/internal/catalog"
 	"github.com/bsikar/ra8ci/internal/mtls"
@@ -199,34 +198,4 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	return nil
-}
-
-func runAgent(ctx context.Context) error {
-	endpoint, err := resolveClientEndpoint("ra8ci agent", roleRunnerAgent, os.Getenv, envAgentRoot)
-	if err != nil {
-		return err
-	}
-	config := agent.Config{
-		ServerURL: endpoint.ServerURL,
-		CAFile:    endpoint.CAFile,
-		CertFile:  endpoint.CertFile,
-		KeyFile:   endpoint.KeyFile,
-		Root:      os.Getenv(envAgentRoot),
-	}
-	if text := os.Getenv("RA8CI_AGENT_POLL_WAIT"); text != "" {
-		wait, err := time.ParseDuration(text)
-		if err != nil || wait < 0 || wait > 25*time.Second {
-			return errors.New("RA8CI_AGENT_POLL_WAIT must be a duration between zero and 25 seconds")
-		}
-		config.PollWait = wait
-	}
-	client, err := agent.New(config)
-	if err != nil {
-		return err
-	}
-	err = client.Run(ctx)
-	if errors.Is(err, context.Canceled) {
-		return nil
-	}
-	return err
 }

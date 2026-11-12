@@ -41,6 +41,7 @@ type TaskInput struct {
 	Scope           string          `json:"scope"`
 	HostClass       string          `json:"host_class"`
 	DeadlineSeconds int             `json:"deadline_seconds"`
+	ReservationID   string          `json:"reservation_id,omitempty"`
 }
 
 type Run struct {
@@ -75,6 +76,7 @@ type Task struct {
 	Tier            string          `json:"tier"`
 	Scope           string          `json:"scope"`
 	HostClass       string          `json:"host_class"`
+	ReservationID   string          `json:"reservation_id,omitempty"`
 	State           string          `json:"state"`
 	SkipReason      string          `json:"skip_reason,omitempty"`
 	DeadlineSeconds int             `json:"deadline_seconds"`

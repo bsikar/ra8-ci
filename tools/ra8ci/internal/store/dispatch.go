@@ -18,12 +18,13 @@ import (
 )
 
 type agentIdentity struct {
-	ID        string
-	Principal string
-	HostClass string
-	OS        string
-	State     string
-	Capacity  int
+	ID                      string
+	Principal               string
+	HostClass               string
+	OS                      string
+	State                   string
+	Capacity                int
+	EnrollmentReservationID string
 }
 
 // agentForCertificate authenticates a live, enrolled mTLS identity inside the
@@ -36,12 +37,14 @@ func agentForCertificate(ctx context.Context, tx pgx.Tx, certDER []byte) (agentI
 	sum := sha256.Sum256(certDER)
 	var agent agentIdentity
 	err := tx.QueryRow(ctx, `SELECT a.id::text, a.principal_id, a.host_class,
-		COALESCE(a.capabilities->>'os',''), a.state, a.capacity FROM api_principals p
+		COALESCE(a.capabilities->>'os',''), a.state, a.capacity,
+		COALESCE(a.enrollment_reservation_id::text,'') FROM api_principals p
 		JOIN agents a ON a.principal_id=p.principal_id
 		WHERE p.cert_sha256=$1 AND p.kind='agent' AND p.revoked_at IS NULL
 		AND p.expires_at>clock_timestamp() AND a.revoked_at IS NULL
 		AND a.state IN ('enrolled','healthy','draining')`, hex.EncodeToString(sum[:])).Scan(
-		&agent.ID, &agent.Principal, &agent.HostClass, &agent.OS, &agent.State, &agent.Capacity)
+		&agent.ID, &agent.Principal, &agent.HostClass, &agent.OS, &agent.State,
+		&agent.Capacity, &agent.EnrollmentReservationID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return agentIdentity{}, ErrDenied
 	}
@@ -85,6 +88,7 @@ const claimableRunQuery = `SELECT r.id::text, r.state, r.repository, r.commit_sh
 	AND EXISTS (SELECT 1 FROM api_grants g WHERE g.principal_id=$2
 		AND g.repository=r.repository AND g.role='agent_executor')
 	AND EXISTS (SELECT 1 FROM tasks t WHERE t.run_id=r.id AND t.state='scheduled'
+		AND t.reservation_id IS NULL
 		AND t.scope='safe-local-read-only' AND t.name=ANY($3)
 		AND NOT EXISTS (SELECT 1 FROM task_edges e JOIN tasks d
 			ON d.id=e.depends_on_task_id WHERE e.task_id=t.id AND d.state<>'succeeded'))
@@ -114,7 +118,7 @@ func (s *Store) ClaimAgentTask(ctx context.Context, certDER []byte, facts protoc
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,2))`, agent.ID); err != nil {
 		return nil, fmt.Errorf("%w: lock agent claim: %v", ErrUnavailable, err)
 	}
-	if agent.OS != facts.OS {
+	if agent.OS != facts.OS || agent.EnrollmentReservationID != "" {
 		return nil, ErrDenied
 	}
 	if agent.State != "healthy" || agent.Capacity < 1 {
@@ -124,11 +128,12 @@ func (s *Store) ClaimAgentTask(ctx context.Context, certDER []byte, facts protoc
 		return nil, nil
 	}
 	var prior protocol.Assignment
-	var priorState string
+	var priorState, priorReservationID string
 	var priorArguments []byte
 	err = tx.QueryRow(ctx, `SELECT a.id::text, a.assignment_id::text,
 		a.assignment_version, a.fencing_token, a.state, t.name,
-		r.catalog_sha256, r.commit_sha, r.snapshot_sha256, a.deadline_at, t.arguments
+		r.catalog_sha256, r.commit_sha, r.snapshot_sha256, a.deadline_at, t.arguments,
+		COALESCE(t.reservation_id::text,'')
 		FROM task_attempts a JOIN tasks t ON t.id=a.task_id
 		JOIN runs r ON r.id=t.run_id
 		WHERE a.agent_id=$1 AND a.state IN ('issued','acknowledged','running')
@@ -136,8 +141,11 @@ func (s *Store) ClaimAgentTask(ctx context.Context, certDER []byte, facts protoc
 		&prior.AttemptID, &prior.AssignmentID, &prior.AssignmentVersion,
 		&prior.FencingToken, &priorState, &prior.Task.Name,
 		&prior.CatalogSHA256, &prior.Source.Commit,
-		&prior.Source.SnapshotSHA256, &prior.DeadlineAt, &priorArguments)
+		&prior.Source.SnapshotSHA256, &prior.DeadlineAt, &priorArguments, &priorReservationID)
 	if err == nil {
+		if priorReservationID != "" {
+			return nil, ErrConflict
+		}
 		var priorRepository string
 		lookupErr := tx.QueryRow(ctx, `SELECT r.repository FROM task_attempts a
 			JOIN tasks t ON t.id=a.task_id JOIN runs r ON r.id=t.run_id
@@ -211,6 +219,7 @@ func (s *Store) ClaimAgentTask(ctx context.Context, certDER []byte, facts protoc
 	var taskArguments []byte
 	err = tx.QueryRow(ctx, `SELECT t.id::text, t.name, t.state, t.version, t.deadline_seconds, t.arguments
 		FROM tasks t WHERE t.run_id=$1 AND t.state='scheduled'
+		AND t.reservation_id IS NULL
 		AND t.scope='safe-local-read-only' AND t.name=ANY($2)
 		AND NOT EXISTS (SELECT 1 FROM task_edges e JOIN tasks d
 			ON d.id=e.depends_on_task_id WHERE e.task_id=t.id AND d.state<>'succeeded')
@@ -314,6 +323,7 @@ type agentAttempt struct {
 	TaskID          string
 	RunID           string
 	Repository      string
+	ReservationID   string
 	State           string
 	CatalogSHA      string
 	SnapshotSHA     string
@@ -343,14 +353,14 @@ func lockAgentAttempt(ctx context.Context, tx pgx.Tx, agent agentIdentity, assig
 	}
 	var attempt agentAttempt
 	err = tx.QueryRow(ctx, `SELECT a.agent_id::text, a.task_id::text, t.run_id::text,
-		r.repository, a.state, r.catalog_sha256, r.snapshot_sha256,
+		r.repository, COALESCE(t.reservation_id::text,''), a.state, r.catalog_sha256, r.snapshot_sha256,
 		a.deadline_at, a.issued_at, t.deadline_seconds,
 		a.assignment_version, a.fencing_token
 		FROM task_attempts a JOIN tasks t ON t.id=a.task_id
 		JOIN runs r ON r.id=t.run_id
 		WHERE a.id=$1 AND a.assignment_id=$2 FOR UPDATE OF a`,
 		attemptID, assignmentID).Scan(&attempt.AgentID, &attempt.TaskID, &attempt.RunID,
-		&attempt.Repository, &attempt.State, &attempt.CatalogSHA, &attempt.SnapshotSHA,
+		&attempt.Repository, &attempt.ReservationID, &attempt.State, &attempt.CatalogSHA, &attempt.SnapshotSHA,
 		&attempt.DeadlineAt, &attempt.IssuedAt, &attempt.DeadlineSeconds,
 		&attempt.Version, &attempt.Fence)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -358,6 +368,9 @@ func lockAgentAttempt(ctx context.Context, tx pgx.Tx, agent agentIdentity, assig
 	}
 	if err != nil {
 		return agentAttempt{}, fmt.Errorf("%w: find agent attempt: %v", ErrUnavailable, err)
+	}
+	if agent.EnrollmentReservationID != "" && attempt.ReservationID != agent.EnrollmentReservationID {
+		return agentAttempt{}, ErrDenied
 	}
 	if attempt.AgentID != agent.ID || attempt.Version != version || attempt.Fence != fence {
 		return agentAttempt{}, ErrConflict
