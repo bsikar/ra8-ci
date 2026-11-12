@@ -211,39 +211,51 @@ func (agent *Agent) RunOnce(ctx context.Context) (bool, error) {
 	if err := assignment.Validate(); err != nil {
 		return true, fmt.Errorf("%w: invalid grant: %v", ErrUnsafeAssignment, err)
 	}
+	if assignment.ReservationID != "" {
+		return true, fmt.Errorf("%w: unbound claim received reservation grant %q", ErrUnsafeAssignment, assignment.ReservationID)
+	}
 	return true, agent.execute(ctx, assignment)
 }
 
 func (agent *Agent) execute(parent context.Context, assignment protocol.Assignment) error {
+	_, _, err := agent.executeAttempt(parent, assignment)
+	return err
+}
+
+func (agent *Agent) executeAttempt(parent context.Context, assignment protocol.Assignment) (protocol.TerminalReceipt, bool, error) {
 	task, found := agent.catalog.Task(assignment.Task.Name)
 	if !found || task.Version != assignment.Task.Version ||
 		assignment.CatalogSHA256 != agent.catalog.Digest() || task.Scope != "safe-local-read-only" ||
 		task.BoardPolicy != "none" || !task.SupportsOS(runtime.GOOS) {
-		return fmt.Errorf("%w: task is not an embedded read-only non-board definition", ErrUnsafeAssignment)
+		return protocol.TerminalReceipt{}, false, fmt.Errorf("%w: task is not an embedded read-only non-board definition", ErrUnsafeAssignment)
 	}
 	budget, err := assignmentBudget(assignment, task.DeadlineSeconds)
 	if err != nil {
-		return err
+		return protocol.TerminalReceipt{}, false, err
 	}
 	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
 	if _, err := source.Verify(ctx, agent.root, assignment.Source.Commit, assignment.Source.SnapshotSHA256); err != nil {
-		return fmt.Errorf("%w: source snapshot: %v", ErrUnsafeAssignment, err)
+		return protocol.TerminalReceipt{}, false, fmt.Errorf("%w: source snapshot: %v", ErrUnsafeAssignment, err)
 	}
 	startFacts, err := HostFacts()
 	if err != nil {
-		return err
+		return protocol.TerminalReceipt{}, false, err
 	}
 	ack := protocol.Ack{SchemaVersion: protocol.Version, AssignmentID: assignment.AssignmentID,
 		AttemptID: assignment.AttemptID, AssignmentVersion: assignment.AssignmentVersion,
 		FencingToken: assignment.FencingToken, CatalogSHA256: assignment.CatalogSHA256,
 		SourceSnapshotSHA256: assignment.Source.SnapshotSHA256, HostFacts: startFacts}
 	if err := ack.Validate(); err != nil {
-		return err
+		return protocol.TerminalReceipt{}, false, err
 	}
 	if err := agent.accept(ctx, assignment, "/v1/assignments/"+assignment.AssignmentID+"/ack", ack); err != nil {
-		return err
+		return protocol.TerminalReceipt{}, false, err
 	}
+	return agent.runAndReportAttempt(parent, ctx, cancel, assignment, task, startFacts)
+}
+
+func (agent *Agent) runAndReportAttempt(parent, ctx context.Context, cancel context.CancelFunc, assignment protocol.Assignment, task catalog.Task, startFacts protocol.HostFacts) (protocol.TerminalReceipt, bool, error) {
 	uploader := &logUploader{agent: agent, ctx: ctx, assignment: assignment}
 	hbCtx, hbCancel := context.WithCancel(ctx)
 	hbDone := make(chan error, 1)
@@ -281,7 +293,7 @@ func (agent *Agent) execute(parent context.Context, assignment protocol.Assignme
 		receipt = withoutEndReading(receipt)
 	}
 	if err := receipt.Validate(); err != nil {
-		return err
+		return protocol.TerminalReceipt{}, false, err
 	}
 	// Taken after the flush has returned, so the receipt starts on a full
 	// window however long the flush spent. This grace permits reporting a
@@ -289,7 +301,7 @@ func (agent *Agent) execute(parent context.Context, assignment protocol.Assignme
 	evidenceCtx, evidenceCancel := context.WithTimeout(parent, requestLimit)
 	defer evidenceCancel()
 	if err := agent.accept(evidenceCtx, assignment, "/v1/attempts/"+assignment.AttemptID+"/result", receipt); err != nil {
-		return err
+		return protocol.TerminalReceipt{}, false, err
 	}
 	reported := errors.Join(runErr, logErr, artifactErr, endErr)
 	// A log upload that failed because this attempt's own budget ran out is
@@ -299,9 +311,9 @@ func (agent *Agent) execute(parent context.Context, assignment protocol.Assignme
 	// that still had a chunk in flight, for a failure that is the expected
 	// consequence of the timeout being enforced.
 	if result.TimedOut && spentWithTheBudget(ctx, reported) {
-		return nil
+		return receipt, true, nil
 	}
-	return reported
+	return receipt, true, reported
 }
 
 // spentWithTheBudget reports whether the run context's own expiry explains

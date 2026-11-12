@@ -88,9 +88,16 @@ func (s *Server) agentClaim(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "invalid_argument", "invalid agent claim", false)
 		return
 	}
-	assignment, err := s.store.ClaimAgentTask(r.Context(), cert, request.HostFacts, s.catalog, s.trustedAgentCommit)
+	var assignment *protocol.Assignment
+	target := "agent"
+	if request.ReservationID != "" {
+		target = request.ReservationID
+		assignment, err = s.store.ClaimAgentReservationTask(r.Context(), cert, request.ReservationID, request.HostFacts, s.catalog, s.trustedAgentCommit)
+	} else {
+		assignment, err = s.store.ClaimAgentTask(r.Context(), cert, request.HostFacts, s.catalog, s.trustedAgentCommit)
+	}
 	if err != nil {
-		s.agentFailure(w, r, "agent.claim", "agent", err)
+		s.agentFailure(w, r, "agent.claim", target, err)
 		return
 	}
 	if assignment == nil {

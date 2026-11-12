@@ -102,11 +102,8 @@ func topLevelCommands() []topLevelCommand {
 			}
 			return reportError(serve(ctx))
 		}},
-		{Name: "agent", Usage: "agent", Run: func(ctx context.Context, args []string) int {
-			if len(args) != 0 {
-				return usageError("agent takes no arguments")
-			}
-			return reportError(runAgent(ctx))
+		{Name: "agent", Usage: "agent [--reservation <id>]", Run: func(ctx context.Context, args []string) int {
+			return agentCommand(ctx, args)
 		}},
 		{Name: "board-agent", Usage: "board-agent", Run: func(ctx context.Context, args []string) int {
 			if len(args) != 0 {
