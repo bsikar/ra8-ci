@@ -34,6 +34,9 @@ func TestEveryReviewedTaskDispatchesThroughTheSeam(t *testing.T) {
 				tools++
 				continue
 			}
+			if step.Program == DispatchZig {
+				continue
+			}
 			shells++
 			if step.Program != DispatchShell {
 				t.Fatalf("task %q step %q names %q", name, step.Name, step.Program)

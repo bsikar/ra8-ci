@@ -26,7 +26,7 @@ import "fmt"
 // under an older rule keeps running, which is the same line ValidateTask draws
 // against the dispatch seam.
 func checkArgumentsReachOneStep(task Task) error {
-	declared := len(task.ArgsSchema.Positional) + len(task.ArgsSchema.Flags)
+	declared := len(task.ArgsSchema.Positional) + len(task.ArgsSchema.Flags) + len(task.ArgsSchema.Defines)
 	if declared == 0 || len(task.Steps) == 1 {
 		return nil
 	}

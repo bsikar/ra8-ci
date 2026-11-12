@@ -288,32 +288,36 @@ func (writer *digestWriter) digest() (string, int64) {
 	return hex.EncodeToString(writer.hash.Sum(nil)), writer.bytes
 }
 
+var allowedEnvironmentKeys = map[string]bool{
+	"PATH": true, "HOME": true, "USER": true, "LOGNAME": true,
+	"LANG": true, "LC_ALL": true, "LC_CTYPE": true,
+	"TMPDIR": true, "TMP": true, "TEMP": true,
+	"XDG_CACHE_HOME": true, "XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true,
+	"GOCACHE": true, "GOMODCACHE": true, "GOPATH": true, "GOCOVERDIR": true,
+	"GOROOT":               true,
+	"ZIG_GLOBAL_CACHE_DIR": true, "ZIG_LOCAL_CACHE_DIR": true,
+	"CGO_ENABLED": true, "CLANG_FORMAT": true,
+	"RA8_TOOL_BIN": true, "RA8_TOOL_VENV": true,
+	"USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true,
+	"SYSTEMROOT": true, "COMSPEC": true,
+}
+
+var pathEnvironmentKeys = map[string]bool{
+	"HOME": true, "TMPDIR": true, "TMP": true, "TEMP": true,
+	"XDG_CACHE_HOME": true, "XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true,
+	"GOCACHE": true, "GOMODCACHE": true, "GOPATH": true, "GOROOT": true, "GOCOVERDIR": true,
+	"ZIG_GLOBAL_CACHE_DIR": true, "ZIG_LOCAL_CACHE_DIR": true,
+	"USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true,
+	"RA8_TOOL_BIN": true, "RA8_TOOL_VENV": true,
+}
+
 func cleanEnvironment(root string) ([]string, error) {
-	allowed := map[string]bool{
-		"PATH": true, "HOME": true, "USER": true, "LOGNAME": true,
-		"LANG": true, "LC_ALL": true, "LC_CTYPE": true,
-		"TMPDIR": true, "TMP": true, "TEMP": true,
-		"XDG_CACHE_HOME": true, "XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true,
-		"GOCACHE": true, "GOMODCACHE": true, "GOPATH": true, "GOCOVERDIR": true,
-		"GOROOT":      true,
-		"CGO_ENABLED": true, "CLANG_FORMAT": true,
-		"RA8_TOOL_BIN": true, "RA8_TOOL_VENV": true,
-		"USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true,
-		"SYSTEMROOT": true, "COMSPEC": true,
-	}
-	pathValues := map[string]bool{
-		"HOME": true, "TMPDIR": true, "TMP": true, "TEMP": true,
-		"XDG_CACHE_HOME": true, "XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true,
-		"GOCACHE": true, "GOMODCACHE": true, "GOPATH": true, "GOROOT": true, "GOCOVERDIR": true,
-		"USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true,
-		"RA8_TOOL_BIN": true, "RA8_TOOL_VENV": true,
-	}
-	env := make([]string, 0, len(allowed))
-	seen := make(map[string]bool, len(allowed))
+	env := make([]string, 0, len(allowedEnvironmentKeys))
+	seen := make(map[string]bool, len(allowedEnvironmentKeys))
 	for _, item := range os.Environ() {
 		key, value, ok := strings.Cut(item, "=")
 		key = normalizeEnvironmentKey(key, runtime.GOOS)
-		if !ok || !allowed[key] {
+		if !ok || !allowedEnvironmentKeys[key] {
 			continue
 		}
 		// Defence in depth that cannot fire from here: Go clears duplicate
@@ -328,54 +332,68 @@ func cleanEnvironment(root string) ([]string, error) {
 		}
 		seen[key] = true
 		if key == "PATH" {
-			paths := strings.Split(value, string(os.PathListSeparator))
-			safePaths := make([]string, 0, len(paths))
-			for _, path := range paths {
-				// An empty PATH component searches the current directory. Drop it
-				// rather than handing that implicit lookup to a task.
-				if path == "" {
-					continue
-				}
-				if !filepath.IsAbs(path) {
-					return nil, fmt.Errorf("%w: PATH has non-absolute entry", ErrUnsafeEnvironment)
-				}
-				within, err := isWithin(root, path)
-				if err != nil {
-					return nil, err
-				}
-				if within {
-					return nil, fmt.Errorf("%w: PATH includes checkout", ErrUnsafeEnvironment)
-				}
-				safePaths = append(safePaths, path)
+			sanitized, err := sanitizePathList(root, value)
+			if err != nil {
+				return nil, err
 			}
-			if len(safePaths) != len(paths) {
-				value = strings.Join(safePaths, string(os.PathListSeparator))
-				item = key + "=" + value
-			}
+			item = key + "=" + sanitized
 		}
-		if pathValues[key] && value != "" {
-			if !filepath.IsAbs(value) {
-				return nil, fmt.Errorf("%w: %s is not absolute", ErrUnsafeEnvironment, key)
-			}
-			if key != "USERPROFILE" && key != "APPDATA" && key != "LOCALAPPDATA" {
-				within, err := isWithin(root, value)
-				if err != nil {
-					return nil, err
-				}
-				if within {
-					return nil, fmt.Errorf("%w: %s points inside checkout", ErrUnsafeEnvironment, key)
-				}
+		if pathEnvironmentKeys[key] && value != "" {
+			if err := checkEnvironmentPathValue(root, key, value); err != nil {
+				return nil, err
 			}
 		}
 		env = append(env, item)
 	}
-	if runtime.GOOS == "windows" {
-		if os.Getenv("SYSTEMROOT") == "" {
-			return nil, fmt.Errorf("%w: SYSTEMROOT is missing", ErrUnsafeEnvironment)
-		}
+	if runtime.GOOS == "windows" && os.Getenv("SYSTEMROOT") == "" {
+		return nil, fmt.Errorf("%w: SYSTEMROOT is missing", ErrUnsafeEnvironment)
 	}
 	env = append(env, "GOTOOLCHAIN=local")
 	return env, nil
+}
+
+func sanitizePathList(root, value string) (string, error) {
+	paths := strings.Split(value, string(os.PathListSeparator))
+	safePaths := make([]string, 0, len(paths))
+	for _, path := range paths {
+		// An empty PATH component searches the current directory. Drop it
+		// rather than handing that implicit lookup to a task.
+		if path == "" {
+			continue
+		}
+		if !filepath.IsAbs(path) {
+			return "", fmt.Errorf("%w: PATH has non-absolute entry", ErrUnsafeEnvironment)
+		}
+		within, err := isWithin(root, path)
+		if err != nil {
+			return "", err
+		}
+		if within {
+			return "", fmt.Errorf("%w: PATH includes checkout", ErrUnsafeEnvironment)
+		}
+		safePaths = append(safePaths, path)
+	}
+	if len(safePaths) != len(paths) {
+		return strings.Join(safePaths, string(os.PathListSeparator)), nil
+	}
+	return value, nil
+}
+
+func checkEnvironmentPathValue(root, key, value string) error {
+	if !filepath.IsAbs(value) {
+		return fmt.Errorf("%w: %s is not absolute", ErrUnsafeEnvironment, key)
+	}
+	if key == "USERPROFILE" || key == "APPDATA" || key == "LOCALAPPDATA" {
+		return nil
+	}
+	within, err := isWithin(root, value)
+	if err != nil {
+		return err
+	}
+	if within {
+		return fmt.Errorf("%w: %s points inside checkout", ErrUnsafeEnvironment, key)
+	}
+	return nil
 }
 
 func normalizeEnvironmentKey(key, goos string) string {
