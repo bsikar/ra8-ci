@@ -38,15 +38,18 @@ func (s *Store) StartAttempt(ctx context.Context, in StartAttemptInput) (Attempt
 	if err := withRunLock(ctx, tx, runID); err != nil {
 		return Attempt{}, fmt.Errorf("%w: lock run: %v", ErrUnavailable, err)
 	}
-	var state, scope string
+	var state, scope, reservationID string
 	var taskArguments []byte
 	var deadline int
 	var version int64
-	err = tx.QueryRow(ctx, `SELECT state,deadline_seconds,version,scope,arguments
+	err = tx.QueryRow(ctx, `SELECT state,deadline_seconds,version,scope,arguments,COALESCE(reservation_id::text,'')
 		FROM tasks WHERE id=$1 FOR UPDATE`, in.TaskID).
-		Scan(&state, &deadline, &version, &scope, &taskArguments)
+		Scan(&state, &deadline, &version, &scope, &taskArguments, &reservationID)
 	if err != nil {
 		return Attempt{}, fmt.Errorf("%w: lock task: %v", ErrUnavailable, err)
+	}
+	if reservationID != "" {
+		return Attempt{}, fmt.Errorf("%w: reservation-bound task requires fenced reservation claim", ErrConflict)
 	}
 	// The claim is a task transition: scheduled -> running is the only edge
 	// into running, so the machine states the guard this site used to spell

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // CreateRun validates the complete task DAG, then inserts the run, tasks,
@@ -72,12 +73,21 @@ func (s *Store) CreateRun(ctx context.Context, in CreateRunInput) (Run, error) {
 		if idErr != nil {
 			return Run{}, fmt.Errorf("%w: %v", errEntropy, idErr)
 		}
+		if task.ReservationID != "" {
+			if err := verifyTaskReservation(ctx, tx, task.ReservationID, in.Repository, in.CommitSHA); err != nil {
+				return Run{}, err
+			}
+		}
 		ids[task.Key] = id
 		args, _ := validObject(task.Arguments)
 		_, err = tx.Exec(ctx, `INSERT INTO tasks
-			(id, run_id, task_key, name, arguments, tier, scope, host_class, state, deadline_seconds)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'scheduled',$9)`, id, runID, task.Key, task.Name, args, task.Tier, task.Scope, task.HostClass, task.DeadlineSeconds)
+			(id, run_id, task_key, name, arguments, tier, scope, host_class, reservation_id, state, deadline_seconds)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'scheduled',$10)`, id, runID, task.Key, task.Name, args, task.Tier, task.Scope, task.HostClass, nullable(task.ReservationID), task.DeadlineSeconds)
 		if err != nil {
+			var pgErr *pgconn.PgError
+			if task.ReservationID != "" && errors.As(err, &pgErr) && pgErr.Code == "23505" {
+				return Run{}, fmt.Errorf("%w: reservation %s already bound", ErrConflict, task.ReservationID)
+			}
 			return Run{}, fmt.Errorf("%w: insert task %q: %v", ErrUnavailable, task.Key, err)
 		}
 		if err := appendAudit(ctx, tx, in.ActorID, "task.scheduled", "task", id, "ok", "", "scheduled", runID, map[string]any{"key": task.Key}); err != nil {
@@ -124,12 +134,19 @@ func validateRun(in CreateRunInput) error {
 		return fmt.Errorf("%w: task count must be 1..100", ErrInvalid)
 	}
 	tasks := make(map[string]TaskInput, len(in.Tasks))
+	reservations := make(map[string]bool, len(in.Tasks))
 	for _, task := range in.Tasks {
-		if len(task.Key) < 1 || len(task.Key) > 128 || len(task.Name) < 1 || len(task.Name) > 128 || strings.TrimSpace(task.Key) != task.Key || strings.TrimSpace(task.Name) != task.Name || (task.Tier != "required" && task.Tier != "optional" && task.Tier != "nightly") || !validScope(task.Scope) || task.DeadlineSeconds < 1 || task.DeadlineSeconds > 86400 || len(task.HostClass) > 128 || len(task.DependsOnKeys) > 100 {
+		if len(task.Key) < 1 || len(task.Key) > 128 || len(task.Name) < 1 || len(task.Name) > 128 || strings.TrimSpace(task.Key) != task.Key || strings.TrimSpace(task.Name) != task.Name || (task.Tier != "required" && task.Tier != "optional" && task.Tier != "nightly") || !validScope(task.Scope) || task.DeadlineSeconds < 1 || task.DeadlineSeconds > 86400 || len(task.HostClass) > 128 || len(task.DependsOnKeys) > 100 || (task.ReservationID != "" && !ValidID(task.ReservationID)) {
 			return fmt.Errorf("%w: invalid task %q", ErrInvalid, task.Key)
 		}
 		if _, exists := tasks[task.Key]; exists {
 			return fmt.Errorf("%w: duplicate task key %q", ErrInvalid, task.Key)
+		}
+		if task.ReservationID != "" {
+			if reservations[task.ReservationID] {
+				return fmt.Errorf("%w: duplicate task reservation %q", ErrInvalid, task.ReservationID)
+			}
+			reservations[task.ReservationID] = true
 		}
 		if _, ok := validObject(task.Arguments); !ok {
 			return fmt.Errorf("%w: task %q arguments must be an object", ErrInvalid, task.Key)
@@ -168,12 +185,30 @@ func validateRun(in CreateRunInput) error {
 }
 
 func validScope(scope string) bool {
-	switch scope {
-	case "safe-local-read-only", "safe-local-write-working-tree", "runner", "linux-vm", "windows-vm", "hil":
+	switch {
+	case scope == "safe-local-read-only", scope == "safe-local-write-working-tree",
+		scope == "runner", scope == "linux-vm", scope == "windows-vm", scope == "hil":
 		return true
 	default:
 		return false
 	}
+}
+
+func verifyTaskReservation(ctx context.Context, tx pgx.Tx, reservationID, repository, commitSHA string) error {
+	var vmRepo, vmCommit, vmState string
+	var cleanupRequested bool
+	err := tx.QueryRow(ctx, `SELECT repository, commit_sha, state, cleanup_requested
+		FROM runner_vms WHERE id=$1 FOR SHARE`, reservationID).Scan(&vmRepo, &vmCommit, &vmState, &cleanupRequested)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: reservation %s", ErrNotFound, reservationID)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: reservation %s lookup: %v", ErrUnavailable, reservationID, err)
+	}
+	if vmState == "released" || cleanupRequested || vmRepo != repository || vmCommit != commitSHA {
+		return fmt.Errorf("%w: reservation %s cannot bind task", ErrConflict, reservationID)
+	}
+	return nil
 }
 
 // GetRun returns durable status, never an inferred or optimistic result.
@@ -206,7 +241,7 @@ func (s *Store) GetRun(ctx context.Context, id string) (Run, error) {
 	run.CancelRequestedBy = cancelActor.String
 	run.ExecutionResult = result.String
 	rows, err := tx.Query(ctx, `SELECT id::text, run_id::text, task_key, name, arguments, tier, scope,
-		host_class, state, skip_reason, deadline_seconds, enqueued_at, started_at, ended_at, version
+		host_class, reservation_id::text, state, skip_reason, deadline_seconds, enqueued_at, started_at, ended_at, version
 		FROM tasks WHERE run_id=$1 ORDER BY enqueued_at, task_key`, id)
 	if err != nil {
 		return Run{}, fmt.Errorf("%w: read tasks: %v", ErrUnavailable, err)
@@ -215,12 +250,13 @@ func (s *Store) GetRun(ctx context.Context, id string) (Run, error) {
 	run.Tasks = make([]Task, 0)
 	for rows.Next() {
 		var task Task
-		var skip sql.NullString
+		var reservation, skip sql.NullString
 		if err := rows.Scan(&task.ID, &task.RunID, &task.Key, &task.Name, &task.Arguments, &task.Tier, &task.Scope,
-			&task.HostClass, &task.State, &skip, &task.DeadlineSeconds, &task.EnqueuedAt,
+			&task.HostClass, &reservation, &task.State, &skip, &task.DeadlineSeconds, &task.EnqueuedAt,
 			&task.StartedAt, &task.EndedAt, &task.Version); err != nil {
 			return Run{}, fmt.Errorf("%w: scan task: %v", ErrUnavailable, err)
 		}
+		task.ReservationID = reservation.String
 		task.SkipReason = skip.String
 		task.AttemptIDs = []string{}
 		run.Tasks = append(run.Tasks, task)

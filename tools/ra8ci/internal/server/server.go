@@ -300,6 +300,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 			DependsOnKeys: requested.DependsOnKeys, Tier: definition.Tier,
 			Scope: definition.Scope, HostClass: definition.Scope,
 			DeadlineSeconds: definition.DeadlineSeconds,
+			ReservationID:   requested.ReservationID,
 		})
 	}
 	run, err := s.store.CreateRun(r.Context(), input)

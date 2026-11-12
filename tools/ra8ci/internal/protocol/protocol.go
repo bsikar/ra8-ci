@@ -62,6 +62,7 @@ type Assignment struct {
 	AttemptID         string    `json:"attempt_id"`
 	AssignmentVersion int64     `json:"assignment_version"`
 	FencingToken      int64     `json:"fencing_token"`
+	ReservationID     string    `json:"reservation_id,omitempty"`
 	Task              TaskRef   `json:"task"`
 	CatalogSHA256     string    `json:"catalog_sha256"`
 	Source            SourceRef `json:"source"`
@@ -74,6 +75,7 @@ type ClaimRequest struct {
 	SchemaVersion int       `json:"schema_version"`
 	HostFacts     HostFacts `json:"host_facts"`
 	PollWaitMS    int64     `json:"poll_wait_ms"`
+	ReservationID string    `json:"reservation_id,omitempty"`
 }
 
 // Ack confirms exact grant identity and verified local source before execution.
@@ -194,6 +196,7 @@ func DecodeStrict(reader io.Reader, target any) error {
 func (assignment Assignment) Validate() error {
 	if assignment.SchemaVersion != Version || !ValidID(assignment.AssignmentID) || !ValidID(assignment.AttemptID) ||
 		assignment.AssignmentVersion < 1 || assignment.FencingToken < 1 ||
+		(assignment.ReservationID != "" && !ValidID(assignment.ReservationID)) ||
 		!taskNameNamesAReviewedTask(assignment.Task.Name) || assignment.Task.Version < 1 ||
 		!ValidSHA256(assignment.CatalogSHA256) ||
 		assignment.Source.Algorithm != source.Algorithm || !ValidCommit(assignment.Source.Commit) ||
@@ -206,7 +209,8 @@ func (assignment Assignment) Validate() error {
 
 // Validate bounds long polling before the server allocates an assignment.
 func (claim ClaimRequest) Validate() error {
-	if claim.SchemaVersion != Version || claim.PollWaitMS < 0 || claim.PollWaitMS > 25000 {
+	if claim.SchemaVersion != Version || claim.PollWaitMS < 0 || claim.PollWaitMS > 25000 ||
+		(claim.ReservationID != "" && !ValidID(claim.ReservationID)) {
 		return ErrInvalid
 	}
 	return claim.HostFacts.Validate()

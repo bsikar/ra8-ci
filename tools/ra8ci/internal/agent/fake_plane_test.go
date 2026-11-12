@@ -25,17 +25,19 @@ import (
 // log sequences advance by one and replay a repeat idempotently, and the
 // terminal receipt arrives once and ends the attempt.
 type fakePlane struct {
-	mu         sync.Mutex
-	assignment protocol.Assignment
-	handedOut  bool
-	acked      bool
-	heartbeats int
-	logs       []protocol.LogChunk
-	chunks     []protocol.ArtifactChunk
-	manifests  []protocol.ArtifactManifest
-	receipt    *protocol.TerminalReceipt
-	cancel     bool
-	violations []string
+	mu                sync.Mutex
+	assignment        protocol.Assignment
+	claims            []protocol.ClaimRequest
+	ignoreReservation bool
+	handedOut         bool
+	acked             bool
+	heartbeats        int
+	logs              []protocol.LogChunk
+	chunks            []protocol.ArtifactChunk
+	manifests         []protocol.ArtifactManifest
+	receipt           *protocol.TerminalReceipt
+	cancel            bool
+	violations        []string
 	// atReceipt is asked, at the moment the terminal receipt arrives,
 	// whether the world outside the protocol is already in the state the
 	// receipt claims. It answers "" when it is, and a violation otherwise.
@@ -115,6 +117,11 @@ func (plane *fakePlane) claim(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	plane.claims = append(plane.claims, claim)
+	if !plane.ignoreReservation && claim.ReservationID != plane.assignment.ReservationID {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if plane.handedOut {
 		// One grant per attempt: a second claim gets no work, never the
 		// same attempt again.
@@ -122,6 +129,7 @@ func (plane *fakePlane) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plane.handedOut = true
+	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(plane.assignment)
 }
 
