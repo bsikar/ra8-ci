@@ -83,10 +83,15 @@ func ValidArgumentValue(value string) bool {
 // to cmd.exe. None of them can reach an argv element this package builds.
 const shellMetacharacters = "|&;<>()$`\\\"'\t\n\r*?[]{}!~^%"
 
+// Empty reports whether this schema declares no arguments of any kind.
+func (schema ArgsSchema) Empty() bool {
+	return len(schema.Positional) == 0 && len(schema.Flags) == 0 && len(schema.Defines) == 0
+}
+
 // ValidateArgsSchema checks the shape of a declared schema: every name is
-// usable, no name is declared twice, and one name is never both a positional
-// and a flag. The last rule matters because binding would otherwise have to
-// choose which of the two a supplied value meant.
+// usable, no name is declared twice, and one name never appears in more than
+// one group. The last rule matters because binding would otherwise have to
+// choose which group a supplied value meant.
 func ValidateArgsSchema(schema ArgsSchema) error {
 	if len(schema.Positional) > MaxPositionalArguments {
 		return fmt.Errorf("%w: at most %d positional arguments", ErrInvalidCatalog, MaxPositionalArguments)
@@ -94,7 +99,7 @@ func ValidateArgsSchema(schema ArgsSchema) error {
 	if len(schema.Flags) > MaxFlagArguments {
 		return fmt.Errorf("%w: at most %d flag arguments", ErrInvalidCatalog, MaxFlagArguments)
 	}
-	declared := make(map[string]bool, len(schema.Positional)+len(schema.Flags))
+	declared := make(map[string]bool, len(schema.Positional)+len(schema.Flags)+len(schema.Defines))
 	for _, group := range [][]string{schema.Positional, schema.Flags} {
 		for _, name := range group {
 			if !ValidArgumentName(name) {
@@ -106,16 +111,20 @@ func ValidateArgsSchema(schema ArgsSchema) error {
 			declared[name] = true
 		}
 	}
-	return nil
+	return validateDeclaredDefines(schema.Defines, declared)
 }
 
 // ArgumentNames lists every name a schema declares, positionals first in
-// declared order and then flags, so an error message or a CLI usage line can
-// name what a task actually accepts.
+// declared order, then flags, and then -D defines, so an error message or a
+// CLI usage line can name what a task actually accepts.
 func (schema ArgsSchema) ArgumentNames() []string {
-	names := make([]string, 0, len(schema.Positional)+len(schema.Flags))
+	names := make([]string, 0, len(schema.Positional)+len(schema.Flags)+len(schema.Defines))
 	names = append(names, schema.Positional...)
-	return append(names, schema.Flags...)
+	names = append(names, schema.Flags...)
+	for _, option := range schema.Defines {
+		names = append(names, option.Name)
+	}
+	return names
 }
 
 // BindArguments turns named values into argv for a task with this schema.
@@ -123,7 +132,8 @@ func (schema ArgsSchema) ArgumentNames() []string {
 // Positionals come first, in the order the catalog declared them, as bare
 // values; every one is required, because a positional that may be absent
 // would silently shift the ones after it. Flags follow as --name=value in
-// declared order, and a flag a caller did not supply is simply absent. One
+// declared order, then typed Zig -D options as -Dname=value in declared order;
+// an optional flag or -D option a caller did not supply is simply absent. One
 // element per argument, always: the = form means a value can never be read as
 // the next flag even if the value rules are one day relaxed.
 //
@@ -134,8 +144,9 @@ func BindArguments(schema ArgsSchema, values map[string]string) ([]string, error
 	if err := ValidateArgsSchema(schema); err != nil {
 		return nil, err
 	}
-	declared := make(map[string]bool, len(schema.Positional)+len(schema.Flags))
-	for _, name := range schema.ArgumentNames() {
+	allNames := schema.ArgumentNames()
+	declared := make(map[string]bool, len(allNames))
+	for _, name := range allNames {
 		declared[name] = true
 	}
 	unknown := make([]string, 0, len(values))
@@ -148,7 +159,7 @@ func BindArguments(schema ArgsSchema, values map[string]string) ([]string, error
 		sort.Strings(unknown)
 		return nil, fmt.Errorf("%w: undeclared argument(s) %s", ErrInvalidCatalog, strings.Join(unknown, ", "))
 	}
-	argv := make([]string, 0, len(schema.Positional)+len(schema.Flags))
+	argv := make([]string, 0, len(allNames))
 	for _, name := range schema.Positional {
 		value, supplied := values[name]
 		if !supplied {
@@ -169,13 +180,17 @@ func BindArguments(schema ArgsSchema, values map[string]string) ([]string, error
 		}
 		argv = append(argv, "--"+name+"="+value)
 	}
-	return argv, nil
+	definesArgv, err := bindDefines(schema.Defines, values)
+	if err != nil {
+		return nil, err
+	}
+	return append(argv, definesArgv...), nil
 }
 
 // BindArguments binds a caller's named values against this task's reviewed
 // schema. A task declaring no arguments accepts none.
 func (t Task) BindArguments(values map[string]string) ([]string, error) {
-	if len(t.ArgsSchema.Positional) == 0 && len(t.ArgsSchema.Flags) == 0 {
+	if t.ArgsSchema.Empty() {
 		if len(values) != 0 {
 			return nil, fmt.Errorf("%w: task %q accepts no arguments", ErrInvalidCatalog, t.Name)
 		}
@@ -269,7 +284,7 @@ func (t Task) ValidatePersistedArguments(values map[string]string, argv []string
 // A task declaring no arguments accepts none, which is the whole v1 catalog and
 // exactly the rule this function has always applied there.
 func (t Task) ValidateArguments(argv []string) error {
-	if len(t.ArgsSchema.Positional) == 0 && len(t.ArgsSchema.Flags) == 0 {
+	if t.ArgsSchema.Empty() {
 		if len(argv) != 0 {
 			return fmt.Errorf("%w: task %q accepts no arguments", ErrInvalidCatalog, t.Name)
 		}
@@ -289,31 +304,5 @@ func (t Task) ValidateArguments(argv []string) error {
 				ErrInvalidCatalog, t.Name, name)
 		}
 	}
-	// next is the first flag still bindable. Advancing it past each match is
-	// what refuses both a repeated flag and a flag order no binding produces.
-	next := 0
-	for _, element := range argv[len(positional):] {
-		name, value, split := strings.Cut(strings.TrimPrefix(element, "--"), "=")
-		if !strings.HasPrefix(element, "--") || !split {
-			return fmt.Errorf("%w: task %q holds %q, which no binding of its schema produces",
-				ErrInvalidCatalog, t.Name, element)
-		}
-		index := -1
-		for i := next; i < len(t.ArgsSchema.Flags); i++ {
-			if t.ArgsSchema.Flags[i] == name {
-				index = i
-				break
-			}
-		}
-		if index < 0 {
-			return fmt.Errorf("%w: task %q binds no flag %q after the flags already read",
-				ErrInvalidCatalog, t.Name, name)
-		}
-		if !ValidArgumentValue(value) {
-			return fmt.Errorf("%w: task %q holds an invalid value for flag %q",
-				ErrInvalidCatalog, t.Name, name)
-		}
-		next = index + 1
-	}
-	return nil
+	return validateBoundOptions(t.Name, t.ArgsSchema, argv[len(positional):])
 }

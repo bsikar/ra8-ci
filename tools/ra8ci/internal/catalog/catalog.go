@@ -30,8 +30,9 @@ var (
 
 // ArgsSchema declares the reviewed named arguments a task accepts.
 type ArgsSchema struct {
-	Positional []string `json:"positional"`
-	Flags      []string `json:"flags"`
+	Positional []string       `json:"positional"`
+	Flags      []string       `json:"flags"`
+	Defines    []DefineOption `json:"defines,omitempty"`
 }
 
 // Step is an argv command, never a string passed to a shell for evaluation.
@@ -476,6 +477,16 @@ func cloneTask(task Task) Task {
 	task.Capabilities = append([]string(nil), task.Capabilities...)
 	task.ArgsSchema.Positional = append([]string(nil), task.ArgsSchema.Positional...)
 	task.ArgsSchema.Flags = append([]string(nil), task.ArgsSchema.Flags...)
+	if len(task.ArgsSchema.Defines) > 0 {
+		defines := make([]DefineOption, len(task.ArgsSchema.Defines))
+		for i, option := range task.ArgsSchema.Defines {
+			option.Values = append([]string(nil), option.Values...)
+			defines[i] = option
+		}
+		task.ArgsSchema.Defines = defines
+	} else {
+		task.ArgsSchema.Defines = nil
+	}
 	task.Outputs = append([]string(nil), task.Outputs...)
 	task.Steps = append([]Step(nil), task.Steps...)
 	for i := range task.Steps {
@@ -595,17 +606,8 @@ func requireManifestFields(raw []byte) error {
 				return err
 			}
 		}
-		var args map[string]json.RawMessage
-		if err := json.Unmarshal(task["args_schema"], &args); err != nil {
-			return fmt.Errorf("%w: args_schema: %v", ErrInvalidCatalog, err)
-		}
-		if err := requireFields(args, "positional", "flags"); err != nil {
+		if err := requireArgsSchemaFields(task["args_schema"]); err != nil {
 			return err
-		}
-		for _, key := range []string{"positional", "flags"} {
-			if err := requireKind(args[key], '['); err != nil {
-				return err
-			}
 		}
 		var retry map[string]json.RawMessage
 		if err := json.Unmarshal(task["retry"], &retry); err != nil {
@@ -623,6 +625,43 @@ func requireManifestFields(raw []byte) error {
 				return err
 			}
 			if err := requireKind(step["args"], '['); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func requireArgsSchemaFields(raw json.RawMessage) error {
+	var args map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return fmt.Errorf("%w: args_schema: %v", ErrInvalidCatalog, err)
+	}
+	if err := requireFields(args, "positional", "flags"); err != nil {
+		return err
+	}
+	for _, key := range []string{"positional", "flags"} {
+		if err := requireKind(args[key], '['); err != nil {
+			return err
+		}
+	}
+	definesRaw, hasDefines := args["defines"]
+	if !hasDefines {
+		return nil
+	}
+	if err := requireKind(definesRaw, '['); err != nil {
+		return err
+	}
+	var defines []map[string]json.RawMessage
+	if err := json.Unmarshal(definesRaw, &defines); err != nil {
+		return fmt.Errorf("%w: defines: %v", ErrInvalidCatalog, err)
+	}
+	for _, option := range defines {
+		if err := requireFields(option, "name", "type"); err != nil {
+			return err
+		}
+		if valuesRaw, hasValues := option["values"]; hasValues {
+			if err := requireKind(valuesRaw, '['); err != nil {
 				return err
 			}
 		}
