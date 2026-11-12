@@ -10,20 +10,19 @@ import (
 )
 
 // The Zig half of the task contract, stated where every other dispatch rule is
-// stated. `zig build` is a front door: it reads build.zig out of the checkout
-// and decides from there what to compile and with what flags, so a step naming
-// it would pin the word and nothing about the work a reviewed digest is
-// supposed to hold. The compiler is reached inside a reviewed script instead,
-// the same way every C gate reaches its own compiler.
-func TestZigIsRefusedAsADispatchedProgram(t *testing.T) {
-	if !IsFrontDoorProgram("zig") {
-		t.Fatal("zig is not held as a front door, so a reviewed step could dispatch it directly")
-	}
-
+// stated. Bare `zig`, compiler subcommands (`zig cc`, `zig run`, `zig test`),
+// bare `zig build`, and unreviewed `zig build <step>` targets remain refused as
+// front doors with ErrFrontDoorProgram; only the reviewed build steps of
+// ra8-firmware/build.zig are admitted directly.
+func TestUnreviewedZigIsRefusedAsAFrontDoor(t *testing.T) {
 	for _, args := range [][]string{
+		nil,
+		{"version"},
+		{"run", "src/main.zig"},
+		{"cc", "src/main.c"},
 		{"build"},
 		{"build", "-Doptimize=ReleaseSafe"},
-		{"build", "test"},
+		{"build", "unknown-step"},
 		{"fmt", "--check", "."},
 		{"test", "src/main.zig"},
 	} {
@@ -41,16 +40,15 @@ func TestZigIsRefusedAsADispatchedProgram(t *testing.T) {
 	}
 }
 
-// The refusal names the front door rather than only saying the program was not
-// bash, which is the whole reason the list exists: a reviewer reading it should
-// learn where the compiler belongs.
-func TestTheZigRefusalSaysWhereTheCompilerBelongs(t *testing.T) {
+// The refusal names the front door and points at the reviewed build steps
+// rather than falling through to the generic program arm.
+func TestTheZigRefusalNamesTheReviewedBuildSteps(t *testing.T) {
 	err := ValidateStepDispatch(Step{Name: "zig-build", Program: "zig", Args: []string{"build"}})
 	if err == nil {
-		t.Fatal("a step dispatching zig was admitted")
+		t.Fatal("a step dispatching bare zig build was admitted")
 	}
-	if !strings.Contains(err.Error(), "dispatch its reviewed script instead") {
-		t.Fatalf("refusal does not point at the reviewed script: %v", err)
+	if !strings.Contains(err.Error(), "reviewed build steps") {
+		t.Fatalf("refusal does not name the reviewed build steps: %v", err)
 	}
 	if strings.Contains(err.Error(), "not \"bash\"") {
 		t.Fatalf("refusal fell through to the generic program arm: %v", err)

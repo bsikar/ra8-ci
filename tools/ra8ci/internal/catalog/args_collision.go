@@ -49,12 +49,16 @@ const endOfOptions = "--"
 // the v1 catalog: one task declares a schema (ascii-rewrite, one positional,
 // no flags) and no reviewed step anywhere passes "--".
 func checkBoundArgumentsKeepTheirMeaning(task Task) error {
-	if len(task.ArgsSchema.Positional) == 0 && len(task.ArgsSchema.Flags) == 0 {
+	if task.ArgsSchema.Empty() {
 		return nil
 	}
-	declared := make(map[string]bool, len(task.ArgsSchema.Flags))
+	declaredFlags := make(map[string]bool, len(task.ArgsSchema.Flags))
 	for _, name := range task.ArgsSchema.Flags {
-		declared[name] = true
+		declaredFlags[name] = true
+	}
+	declaredDefines := make(map[string]bool, len(task.ArgsSchema.Defines))
+	for _, option := range task.ArgsSchema.Defines {
+		declaredDefines[option.Name] = true
 	}
 	for _, step := range task.Steps {
 		for _, arg := range step.Args {
@@ -62,11 +66,15 @@ func checkBoundArgumentsKeepTheirMeaning(task Task) error {
 				return fmt.Errorf("%w: task %q declares arguments and its step %q passes %q, which would make every bound argument an operand",
 					ErrInvalidCatalog, task.Name, step.Name, endOfOptions)
 			}
+			if defineName, isDefine := defineNameArgvClaims(arg); isDefine && declaredDefines[defineName] {
+				return fmt.Errorf("%w: task %q declares -D option %q and its step %q already passes %q; a bound value would repeat %s",
+					ErrInvalidCatalog, task.Name, defineName, step.Name, arg, "-D"+defineName)
+			}
 			if !strings.HasPrefix(arg, "-") {
 				continue
 			}
 			name := flagNameArgvClaims(arg)
-			if declared[name] {
+			if declaredFlags[name] {
 				return fmt.Errorf("%w: task %q declares flag %q and its step %q already passes %q; a bound value would be a second %s the program reads instead",
 					ErrInvalidCatalog, task.Name, name, step.Name, arg, "--"+name)
 			}

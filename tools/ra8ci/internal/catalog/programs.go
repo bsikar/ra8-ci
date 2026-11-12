@@ -9,10 +9,12 @@ import (
 	"strings"
 )
 
-// The dispatch seam. A reviewed task reaches its work through exactly two
-// shapes: an ra8ci tool the executor runs in process, or the pinned shell
-// running a reviewed script that lives in the verified checkout. Everything
-// else is refused at catalog review time.
+// The dispatch seam. A reviewed task reaches its work through exactly three
+// shapes: an ra8ci tool the executor runs in process, the pinned shell running
+// a reviewed script that lives in the verified checkout, or `zig build <step>`
+// naming an allowlisted step of ra8-firmware/build.zig with only typed -D
+// options declared in args_schema.defines. Everything else is refused at
+// catalog review time.
 //
 // just is the human front door and the plane never goes through it. A front
 // door recipe exists to make a developer's machine convenient: it is free to
@@ -49,23 +51,12 @@ const (
 var ErrFrontDoorProgram = errors.New("task dispatches through a human front door")
 
 // frontDoorPrograms are named so the refusal says why, rather than only that
-// the program was not bash. Deliberately the human and build-orchestration
-// front doors this repository actually has; a task that genuinely needs a
-// compiler or a build system reaches it inside its reviewed gate script, where
-// the pinned toolchain is set up, rather than naming it here.
-//
-// zig is on this list for the same reason make and ninja are, and it is the
-// one worth spelling out because it does not look like a front door. `zig
-// build` reads build.zig out of the checkout and decides from there what to
-// compile, with what flags, against which dependencies: the step would pin the
-// word "zig" and nothing about the work. That is the property a reviewed
-// digest exists to hold. It is also a second toolchain on the runner guest
-// whose absence answers as a gate failure rather than a missing tool, exactly
-// the confusion the just entry describes. A Zig task reaches the compiler
-// inside its reviewed script, where the toolchain version is set up and the
-// build line is reviewed text, the same way every C gate reaches its own
-// compiler today.
-var frontDoorPrograms = []string{"just", "make", "gmake", "cmake", "ninja", "zig"}
+// the program was not bash. Deliberately the unconditional human and
+// build-orchestration front doors this repository has; bare or unreviewed zig
+// invocations also fail with ErrFrontDoorProgram via validateZigStepDispatch,
+// while reviewed `zig build <step>` targets in reviewedZigBuildSteps are
+// admitted directly.
+var frontDoorPrograms = []string{"just", "make", "gmake", "cmake", "ninja"}
 
 // IsFrontDoorProgram reports whether a program is a human front door.
 func IsFrontDoorProgram(program string) bool {
@@ -130,54 +121,10 @@ func ValidateStepDispatch(step Step) error {
 		return err
 	}
 	if tool, named := ToolProgram(program); named {
-		if !validName(tool) || len(tool) > MaxToolNameBytes {
-			return fmt.Errorf("%w: step %q names an invalid ra8ci tool %q", ErrInvalidCatalog, step.Name, tool)
-		}
-		if err := checkToolProgramExists(step, tool); err != nil {
-			return err
-		}
-		if err := checkToolFlagsAreOnesTheToolParses(step, program); err != nil {
-			return err
-		}
-		if err := checkASelftestStepNamesNothingElse(step, program); err != nil {
-			return err
-		}
-		if err := checkFileArgumentsAreOnesTheToolReads(step, program); err != nil {
-			return err
-		}
-		if err := checkAnAllStepNamesTheWholeTree(step, program); err != nil {
-			return err
-		}
-		if err := checkToolFlagValuesAreOnesTheToolAccepts(step, program); err != nil {
-			return err
-		}
-		// Beside the file door, which asks whether the tool reads a path at
-		// all: this one asks how many it can read. See
-		// a_target_count_the_tool_takes.go.
-		if err := checkTheTargetCountIsOneTheToolTakes(step, program); err != nil {
-			return err
-		}
-		// Beside the repeat door, which judges one argv element against
-		// another: a flag the flag package sets twice, keeping the last and
-		// dropping a value review wrote down. See
-		// a_tool_flag_the_tool_reads_once.go.
-		if err := checkNoToolFlagIsNamedTwice(step, program); err != nil {
-			return err
-		}
-		// Last on the tool branch, and the only door that reads argv ORDER:
-		// for the three tools parsing with the flag package, an option
-		// written after a target is not an option, because the parser has
-		// already stopped. See a_tool_flag_the_parser_still_reads.go.
-		if err := checkNoToolFlagFollowsATarget(step, program); err != nil {
-			return err
-		}
-		// Last on the tool branch, and the mirror of the script companion
-		// door in the exclusive direction: that one refuses an option
-		// missing the companion it needs, this one an option standing
-		// beside one the tool will not take. Every other door here judges
-		// one element against the tool's contract; none can hold a rule
-		// about a pair. See a_scan_option_the_ci_scan_allows.go.
-		return checkNoToolOptionStandsBesideOneItExcludes(step, program)
+		return validateToolStepDispatch(step, program, tool)
+	}
+	if program == DispatchZig {
+		return validateZigStepDispatch(step)
 	}
 	if IsFrontDoorProgram(program) {
 		return fmt.Errorf("%w: step %q runs %q: %w, dispatch its reviewed script instead",
@@ -188,9 +135,64 @@ func ValidateStepDispatch(step Step) error {
 			ErrInvalidCatalog, step.Name, program, DispatchShell)
 	}
 	if program != DispatchShell {
-		return fmt.Errorf("%w: step %q names %q, not %q or an %s tool",
-			ErrInvalidCatalog, step.Name, program, DispatchShell, strings.TrimSuffix(ToolProgramPrefix, ":"))
+		return fmt.Errorf("%w: step %q names %q, not %q, %q or an %s tool",
+			ErrInvalidCatalog, step.Name, program, DispatchShell, DispatchZig, strings.TrimSuffix(ToolProgramPrefix, ":"))
 	}
+	return validateShellStepDispatch(step)
+}
+
+func validateToolStepDispatch(step Step, program, tool string) error {
+	if !validName(tool) || len(tool) > MaxToolNameBytes {
+		return fmt.Errorf("%w: step %q names an invalid ra8ci tool %q", ErrInvalidCatalog, step.Name, tool)
+	}
+	if err := checkToolProgramExists(step, tool); err != nil {
+		return err
+	}
+	if err := checkToolFlagsAreOnesTheToolParses(step, program); err != nil {
+		return err
+	}
+	if err := checkASelftestStepNamesNothingElse(step, program); err != nil {
+		return err
+	}
+	if err := checkFileArgumentsAreOnesTheToolReads(step, program); err != nil {
+		return err
+	}
+	if err := checkAnAllStepNamesTheWholeTree(step, program); err != nil {
+		return err
+	}
+	if err := checkToolFlagValuesAreOnesTheToolAccepts(step, program); err != nil {
+		return err
+	}
+	// Beside the file door, which asks whether the tool reads a path at
+	// all: this one asks how many it can read. See
+	// a_target_count_the_tool_takes.go.
+	if err := checkTheTargetCountIsOneTheToolTakes(step, program); err != nil {
+		return err
+	}
+	// Beside the repeat door, which judges one argv element against
+	// another: a flag the flag package sets twice, keeping the last and
+	// dropping a value review wrote down. See
+	// a_tool_flag_the_tool_reads_once.go.
+	if err := checkNoToolFlagIsNamedTwice(step, program); err != nil {
+		return err
+	}
+	// Last on the tool branch, and the only door that reads argv ORDER:
+	// for the three tools parsing with the flag package, an option
+	// written after a target is not an option, because the parser has
+	// already stopped. See a_tool_flag_the_parser_still_reads.go.
+	if err := checkNoToolFlagFollowsATarget(step, program); err != nil {
+		return err
+	}
+	// Last on the tool branch, and the mirror of the script companion
+	// door in the exclusive direction: that one refuses an option
+	// missing the companion it needs, this one an option standing
+	// beside one the tool will not take. Every other door here judges
+	// one element against the tool's contract; none can hold a rule
+	// about a pair. See a_scan_option_the_ci_scan_allows.go.
+	return checkNoToolOptionStandsBesideOneItExcludes(step, program)
+}
+
+func validateShellStepDispatch(step Step) error {
 	if len(step.Args) == 0 || !ValidScriptPath(step.Args[0]) {
 		return fmt.Errorf("%w: step %q must dispatch a reviewed script path as its first %s argument",
 			ErrInvalidCatalog, step.Name, DispatchShell)
@@ -249,6 +251,9 @@ func ValidateTaskDispatch(task Task) error {
 		if err := ValidateStepDispatch(step); err != nil {
 			return fmt.Errorf("%w (task %q)", err, task.Name)
 		}
+	}
+	if err := checkZigTaskArguments(task); err != nil {
+		return err
 	}
 	if err := checkAScopeSelectorIsNamedWhereTheToolRequiresOne(task); err != nil {
 		return err
