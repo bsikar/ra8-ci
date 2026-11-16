@@ -93,6 +93,7 @@ func TestATaskCarriesTheToolOptionDoorToEveryStep(t *testing.T) {
 }
 
 func TestTheToolOptionDoorSaysNothingAboutShellSteps(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript)
 	step := Step{Name: "gate", Program: DispatchShell, Args: []string{"scripts/ci" + ScriptPathSuffix, "--gate", "--sefltest"}}
 	if err := ValidateStepDispatch(step); err != nil {
 		t.Fatalf("a reviewed script owns its own options: %v", err)

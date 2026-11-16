@@ -42,6 +42,7 @@ func TestADeclaredFlagIsNotJudgedAgainstAWholeTreeScan(t *testing.T) {
 }
 
 func TestAWholeTreeScanOnAScriptStepIsNotJudged(t *testing.T) {
+	withReviewedScripts(t, shippedFormatTree)
 	task := boundTask(t, ArgsSchema{Positional: []string{"path"}},
 		"bash", "scripts/checks/format_tree.sh", "--all")
 	if err := ValidateReviewedTask(task); err != nil {

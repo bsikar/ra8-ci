@@ -143,6 +143,7 @@ func TestTaskBindArgumentsUsesTheReviewedSchema(t *testing.T) {
 		}
 	}
 	// A valid schema is accepted at runtime review and manifest admission.
+	withReviewedScripts(t, shippedFormatTree)
 	schemaTask := Task{Name: "format-check", Version: 1, Tier: "required",
 		Scope: "safe-local-read-only", OS: []string{"linux"}, DeadlineSeconds: 900,
 		BoardPolicy: "none", Retry: RetryPolicy{MaxAttempts: 1},

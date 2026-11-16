@@ -34,22 +34,13 @@ import (
 // does not travel with the digest. What travels is the list, and the list is
 // the review decision.
 //
-// DELIBERATELY A CLOSED LIST OF TWO, not a root prefix and not the 135 .sh
-// files the repository ships. Those 135 include gate internals, fixtures and
-// libraries meant to be sourced rather than dispatched, and a rule admitting
-// scripts/ wholesale would let a reviewed step dispatch any of them. The
-// dispatch surface is a review decision the same way the tool list is: adding a
-// script here is two edits, this list and the task using it, in the change that
-// reviews them together. TestTheShippedCatalogDispatchesOnlyReviewedScripts
-// holds the list to what the catalog actually names, so the pair cannot drift.
-var dispatchableScripts = []string{
-	// The gate driver. Carries 64 of the 66 shell steps in the shipped
-	// catalog; its argument contract is stated in reviewedScriptOptions.
-	"scripts/ci.sh",
-	// The formatter. Dispatched with no arguments, so no option contract is
-	// stated for it and the option doors admit it on its path alone.
-	"scripts/checks/format_tree.sh",
-}
+// DELIBERATELY EMPTY UNTIL A FIRMWARE SCRIPT IS REVIEWED. scripts/ci.sh and
+// scripts/checks/format_tree.sh belonged to the pre-split CMake/GitHub Actions
+// runner and do not exist in an ra8-firmware checkout; firmware checks now run
+// through reviewed `zig` subcommands and `ra8ci:` gates. Keeping this list
+// empty fails closed on any `bash` step until a real firmware script is added
+// here and in tasks.json together.
+var dispatchableScripts []string = nil
 
 // ReviewedScriptPaths returns every script a reviewed step may dispatch.
 func ReviewedScriptPaths() []string {
@@ -80,6 +71,10 @@ func checkTheScriptIsOneTheCheckoutShips(step Step) error {
 	script := step.Args[0]
 	if IsReviewedScriptPath(script) {
 		return nil
+	}
+	if len(dispatchableScripts) == 0 {
+		return fmt.Errorf("%w: step %q dispatches %q, which is not a reviewed script; %s dispatches no reviewed scripts, and an unreviewed path answers %q and exit 127 on every runner, having run nothing",
+			ErrInvalidCatalog, step.Name, script, DispatchShell, "No such file or directory")
 	}
 	return fmt.Errorf("%w: step %q dispatches %q, which is not a reviewed script; %s dispatches %s, and a path outside them answers %q and exit 127 on every runner, having run nothing",
 		ErrInvalidCatalog, step.Name, script, DispatchShell,

@@ -109,9 +109,9 @@ func TestANonHILTaskIsNotJudgedByThisRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, found := loaded.Task("format")
+	task, found := loaded.Task("format-check")
 	if !found {
-		t.Fatal("format fixture not found")
+		t.Fatal("format-check fixture not found")
 	}
 	task.DeadlineSeconds = 1
 	if task.HIL != nil {

@@ -47,11 +47,11 @@ func TestScopeIsSortedDeduplicatedAndFirstParty(t *testing.T) {
 	want := []string{
 		"README.md",
 		"apps/ui/main.c",
+		gateSource,
 		"docs/notes.txt",
 		"infra/deploy.sh",
 		"justfile",
 		"tools/ra8ci/go.mod",
-		gateSource,
 	}
 	// The gate sorts and de-duplicates, and it adds its own source to a set it
 	// may already hold, so the answer carries exactly one copy of it.
@@ -111,9 +111,9 @@ func TestScopeCarriesTheGateSourceGitWouldHide(t *testing.T) {
 	// added by name after the enumeration. An ignore rule over it does not
 	// remove it; that is what keeps a collapsed scope from reading as clean.
 	root := plantRepo(t, map[string]string{
-		".gitignore": "tools/\n",
+		".gitignore": gateSource + "\n",
 		"README.md":  "prose\n",
-		gateSource:   "package unsafeinstall\n",
+		gateSource:   "const std = @import(\"std\");\n",
 	})
 	got := derivedScope(t, root)
 	if !holds(got, gateSource) {

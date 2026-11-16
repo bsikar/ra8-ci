@@ -36,13 +36,11 @@ func plantedCheckout(t *testing.T, script string) string {
 			t.Fatal(err)
 		}
 	} else {
-		scriptDir := filepath.Join(root, "scripts", "checks")
-		if err := os.MkdirAll(scriptDir, 0700); err != nil {
+		binDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(binDir, "zig"), []byte(script), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(scriptDir, "format_tree.sh"), []byte(script), 0700); err != nil {
-			t.Fatal(err)
-		}
+		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
 	return root
 }

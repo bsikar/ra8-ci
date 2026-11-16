@@ -38,7 +38,7 @@ func TestCheckRunConfigIsDisabledWhenNeitherVariableIsSet(t *testing.T) {
 // operator who declares a correspondence and says nothing about the mode gets
 // the one that cannot move a pull request.
 func TestCheckRunConfigDefaultsToShadow(t *testing.T) {
-	path := writeCorrespondenceFile(t, `{"format": "lint-format"}`)
+	path := writeCorrespondenceFile(t, `{"format-check": "lint-format"}`)
 	t.Setenv(EnvShadowCorrespondenceFile, path)
 	os.Unsetenv(EnvCheckRunMode)
 	config, enabled, err := LoadCheckRunConfigFromEnv(catalogNames(t))
@@ -48,14 +48,14 @@ func TestCheckRunConfigDefaultsToShadow(t *testing.T) {
 	if config.Mode != ModeShadow {
 		t.Fatalf("mode = %s, want shadow", config.Mode)
 	}
-	job, covered := config.Correspondence.Job("format")
+	job, covered := config.Correspondence.Job("format-check")
 	if !covered || job != "lint-format" {
-		t.Fatalf("Job(format) = %q %v", job, covered)
+		t.Fatalf("Job(format-check) = %q %v", job, covered)
 	}
 }
 
 func TestCheckRunConfigReadsAnAuthoritativeDeployment(t *testing.T) {
-	path := writeCorrespondenceFile(t, `{"format": "lint-format", "unit-tests": "lint-tidy"}`)
+	path := writeCorrespondenceFile(t, `{"format-check": "lint-format", "zig-test": "lint-tidy"}`)
 	t.Setenv(EnvShadowCorrespondenceFile, path)
 	t.Setenv(EnvCheckRunMode, "authoritative")
 	config, enabled, err := LoadCheckRunConfigFromEnv(catalogNames(t))
@@ -125,14 +125,14 @@ func TestCheckRunConfigRequiresACorrespondenceOnceConfigured(t *testing.T) {
 // correspondence reviewed in the diff would not be the one running. The file
 // is read key by key to refuse it instead.
 func TestCheckRunConfigRefusesATaskDeclaredTwice(t *testing.T) {
-	path := writeCorrespondenceFile(t, `{"format": "lint-format", "format": "other-job"}`)
+	path := writeCorrespondenceFile(t, `{"format-check": "lint-format", "format-check": "other-job"}`)
 	t.Setenv(EnvShadowCorrespondenceFile, path)
 	os.Unsetenv(EnvCheckRunMode)
 	_, _, err := LoadCheckRunConfigFromEnv(catalogNames(t))
 	if !errors.Is(err, ErrCheckRunConfigUnreadable) {
 		t.Fatalf("want ErrCheckRunConfigUnreadable, got %v", err)
 	}
-	if !strings.Contains(err.Error(), "format") || !strings.Contains(err.Error(), "twice") {
+	if !strings.Contains(err.Error(), "format-check") || !strings.Contains(err.Error(), "twice") {
 		t.Fatalf("error should name the repeated task, got %v", err)
 	}
 }
@@ -143,12 +143,12 @@ func TestCheckRunConfigRefusesAFileThatIsNotACorrespondence(t *testing.T) {
 		body string
 	}{
 		{"empty file", ""},
-		{"an array", `["format"]`},
-		{"a bare string", `"format"`},
-		{"a job that is not a string", `{"format": 7}`},
-		{"a job that is an object", `{"format": {"job": "lint"}}`},
-		{"truncated object", `{"format": "lint-format"`},
-		{"trailing document", `{"format": "lint-format"} {"unit-tests": "lint-tidy"}`},
+		{"an array", `["format-check"]`},
+		{"a bare string", `"format-check"`},
+		{"a job that is not a string", `{"format-check": 7}`},
+		{"a job that is an object", `{"format-check": {"job": "lint"}}`},
+		{"truncated object", `{"format-check": "lint-format"`},
+		{"trailing document", `{"format-check": "lint-format"} {"zig-test": "lint-tidy"}`},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -197,7 +197,7 @@ func TestCheckRunConfigRefusesADeclarationTheCatalogDoesNotCarry(t *testing.T) {
 
 // A declaration larger than the bound is refused rather than read.
 func TestCheckRunConfigRefusesAnOversizedFile(t *testing.T) {
-	body := `{"format": "` + strings.Repeat("j", maxCorrespondenceFileBytes) + `"}`
+	body := `{"format-check": "` + strings.Repeat("j", maxCorrespondenceFileBytes) + `"}`
 	t.Setenv(EnvShadowCorrespondenceFile, writeCorrespondenceFile(t, body))
 	os.Unsetenv(EnvCheckRunMode)
 	_, enabled, err := LoadCheckRunConfigFromEnv(catalogNames(t))

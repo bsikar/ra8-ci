@@ -51,7 +51,7 @@ func TestACorrespondenceThatStopsEarlyIsRefusedAndNamesTheFile(t *testing.T) {
 // in shadow. A correspondence the catalog carries is the one case that enables
 // publishing, and it must still be shadow unless authoritative was spelled out.
 func TestAWholeCorrespondenceEnablesShadowPublishing(t *testing.T) {
-	path := writeCorrespondenceFile(t, `{"format": "lint-format", "unit-tests": "lint-tidy"}`)
+	path := writeCorrespondenceFile(t, `{"format-check": "lint-format", "zig-test": "lint-tidy"}`)
 	t.Setenv(EnvShadowCorrespondenceFile, path)
 	os.Unsetenv(EnvCheckRunMode)
 	config, enabled, err := LoadCheckRunConfigFromEnv(catalogNames(t))
@@ -64,8 +64,8 @@ func TestAWholeCorrespondenceEnablesShadowPublishing(t *testing.T) {
 	if config.Mode != ModeShadow {
 		t.Fatalf("mode %v, want shadow", config.Mode)
 	}
-	job, covered := config.Correspondence.Job("format")
+	job, covered := config.Correspondence.Job("format-check")
 	if !covered || job != "lint-format" {
-		t.Fatalf("format is paired with %q covered=%v", job, covered)
+		t.Fatalf("format-check is paired with %q covered=%v", job, covered)
 	}
 }

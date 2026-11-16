@@ -30,6 +30,7 @@ func readableTask() Task {
 }
 
 func TestAStepDeclaringOrdinaryArgumentsIsAdmitted(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	if err := ValidateReviewedTask(readableTask()); err != nil {
 		t.Fatalf("an ordinary reviewed step was refused: %v", err)
 	}
@@ -94,6 +95,7 @@ func TestAnEmptyDeclaredArgumentIsRefused(t *testing.T) {
 }
 
 func TestTheWidestDeclarableArgumentIsAdmittedAndOneByteMoreIsNot(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	task := readableTask()
 	// A script that states no argument contract, because this test is
 	// about how WIDE a declared argument may be, not about what any one
@@ -110,6 +112,7 @@ func TestTheWidestDeclarableArgumentIsAdmittedAndOneByteMoreIsNot(t *testing.T) 
 }
 
 func TestTheWidestDeclarableArgvIsAdmittedAndOneMoreIsNot(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	task := readableTask()
 	task.Steps[0].Args = make([]string, maxDeclaredArgumentsPerStep)
 	for i := range task.Steps[0].Args {
@@ -129,6 +132,7 @@ func TestTheWidestDeclarableArgvIsAdmittedAndOneMoreIsNot(t *testing.T) {
 // nothing re-splits it, so both shapes below are ordinary and most of the tree
 // declares the first.
 func TestTheDeclaredArgumentDoorDoesNotRefuseALeadingDash(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	task := readableTask()
 	task.Steps[0].Args[1] = "--gate"
 	if err := ValidateReviewedTask(task); err != nil {
@@ -137,6 +141,7 @@ func TestTheDeclaredArgumentDoorDoesNotRefuseALeadingDash(t *testing.T) {
 }
 
 func TestTheDeclaredArgumentDoorDoesNotChooseAnAlphabet(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	task := readableTask()
 	task.Steps[0].Args[0] = unstatedScript
 	task.Steps[0].Args[1] = "--pattern=*.zig"

@@ -187,7 +187,7 @@ func TestScanRefusesACancelledRun(t *testing.T) {
 // be read as findings against it.
 func TestRunDoesNotReportTheGateSourceAgainstItself(t *testing.T) {
 	root := plantFullScope(t, map[string]string{
-		gateSource: "package legacymake\n// Please run make misra\n",
+		gateSource: "# Please run make misra\n",
 	})
 	code, _, stderr := ranGate(t, root)
 	if code != 1 {

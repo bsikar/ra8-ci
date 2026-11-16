@@ -167,11 +167,11 @@ func TestADirectoryThatIsNotARepositoryIsAnErrorNotAnEmptyScope(t *testing.T) {
 	}
 }
 
-func TestSelfTestPassesOnAScopeThatCarriesInfraAndJust(t *testing.T) {
+func TestSelfTestPassesOnAScopeThatCarriesLibsAndJust(t *testing.T) {
 	root := plantRepo(t, map[string]string{
-		"infra/deploy.yml": "text\n",
-		"just/build.just":  "text\n",
-		"README.md":        "text\n",
+		"libs/ra8_core/README.md": "text\n",
+		"just/build.just":         "text\n",
+		"README.md":               "text\n",
 	})
 	var out, errs strings.Builder
 	if !selfTest(context.Background(), root, &out, &errs) {
@@ -188,13 +188,13 @@ func TestSelfTestPassesOnAScopeThatCarriesInfraAndJust(t *testing.T) {
 	}
 }
 
-func TestSelfTestFailsWhenTheDerivedScopeOmitsInfraOrJust(t *testing.T) {
+func TestSelfTestFailsWhenTheDerivedScopeOmitsLibsOrJust(t *testing.T) {
 	// Losing a whole top-level directory is exactly the silent collapse this
 	// detector exists to catch, so the self-test has to name it.
 	cases := map[string]map[string]string{
-		"no just/":  {"infra/deploy.yml": "text\n", "README.md": "text\n"},
-		"no infra/": {"just/build.just": "text\n", "README.md": "text\n"},
-		"neither":   {"README.md": "text\n"},
+		"no just/": {"libs/ra8_core/README.md": "text\n", "README.md": "text\n"},
+		"no libs/": {"just/build.just": "text\n", "README.md": "text\n"},
+		"neither":  {"README.md": "text\n"},
 	}
 	for label, files := range cases {
 		root := plantRepo(t, files)
@@ -202,7 +202,7 @@ func TestSelfTestFailsWhenTheDerivedScopeOmitsInfraOrJust(t *testing.T) {
 		if selfTest(context.Background(), root, &out, &errs) {
 			t.Errorf("%s: selfTest passed, want failure", label)
 		}
-		if !strings.Contains(errs.String(), "omits infra/ or just/") {
+		if !strings.Contains(errs.String(), "omits libs/ or just/") {
 			t.Errorf("%s: stderr = %q, want the omission named", label, errs.String())
 		}
 		if strings.Contains(out.String(), "PASS") {
@@ -224,14 +224,18 @@ func TestSelfTestFailsWhenTheScopeCannotBeDerived(t *testing.T) {
 		t.Errorf("stderr = %q, want the scope error named", errs.String())
 	}
 	if strings.Contains(out.String(), "PASS") {
-		t.Errorf("stdout = %q, must not claim PASS", out.String())
+		t.Errorf("stdout = %q, must not claim PASS", stdoutOrEmpty(&out))
 	}
+}
+
+func stdoutOrEmpty(b *strings.Builder) string {
+	return b.String()
 }
 
 func TestRunSelfTestAnswersOneOrZeroByItsOutcome(t *testing.T) {
 	good := plantRepo(t, map[string]string{
-		"infra/deploy.yml": "text\n",
-		"just/build.just":  "text\n",
+		"libs/ra8_core/README.md": "text\n",
+		"just/build.just":         "text\n",
 	})
 	var out, errs strings.Builder
 	if code := Run(context.Background(), good, []string{"--selftest"}, &out, &errs); code != 0 {

@@ -55,7 +55,7 @@ func mintedHILCatalog(t *testing.T) *catalog.Catalog {
       "deadline_seconds": 1800,
       "board_policy": "exclusive",
       "steps": [
-        {"name": "observe", "program": "bash", "args": ["scripts/ci.sh", "--gate", "mcdc"]}
+        {"name": "observe", "program": "zig", "args": ["build", "arm"]}
       ],
       "outputs": [],
       "retry": {"max_attempts": 1},

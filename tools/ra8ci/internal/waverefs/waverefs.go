@@ -238,13 +238,13 @@ func selfTest(ctx context.Context, root string, stdout, stderr io.Writer) bool {
 		return false
 	}
 	fmt.Fprintf(stdout, "ra8ci wave-references --selftest: scope has %d file(s), floor %d\n", len(paths), fileFloor)
-	hasInfra, hasJust := false, false
+	hasLibs, hasJust := false, false
 	for _, rel := range paths {
-		hasInfra = hasInfra || strings.HasPrefix(rel, "infra/")
+		hasLibs = hasLibs || strings.HasPrefix(rel, "libs/")
 		hasJust = hasJust || strings.HasPrefix(rel, "just/")
 	}
-	if !hasInfra || !hasJust {
-		fmt.Fprintln(stderr, "ra8ci wave-references --selftest: derived scope omits infra/ or just/")
+	if !hasLibs || !hasJust {
+		fmt.Fprintln(stderr, "ra8ci wave-references --selftest: derived scope omits libs/ or just/")
 		return false
 	}
 	fmt.Fprintf(stdout, "ra8ci wave-references --selftest: PASS (%d detector cases; %d scoped files)\n", len(tests), len(paths))

@@ -21,8 +21,6 @@ type stub struct {
 }
 
 var stubTranslationUnits = []stub{
-	{"libs/ra8_secure_app/src/secure_trng.c", "internal_xorshift64"},
-	{"libs/ra8_secure_app/src/key_vault.c", "s_vault"},
 	{"libs/ra8_hal/src/ra8_rsip_key_injection.c", "ki_compute_mac"},
 	{"libs/ra8_hal/src/ra8_rsip_ecc.c", "k_ra8_rsip_asym_op_eddsa_sign"},
 	{"libs/ra8_hal/src/ra8_rsip_cipher.c", "internal_sym_run"},

@@ -23,7 +23,10 @@ func TestUnreviewedZigIsRefusedAsAFrontDoor(t *testing.T) {
 		{"build"},
 		{"build", "-Doptimize=ReleaseSafe"},
 		{"build", "unknown-step"},
-		{"fmt", "--check", "."},
+		{"fmt"},
+		{"fmt", "."},
+		{"fmt", "--check"},
+		{"fmt", "--check", "src"},
 		{"test", "src/main.zig"},
 	} {
 		step := Step{Name: "zig-build", Program: "zig", Args: args}

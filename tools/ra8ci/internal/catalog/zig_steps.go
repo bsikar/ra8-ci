@@ -10,10 +10,11 @@ import (
 
 const (
 	// DispatchZig is the Zig toolchain entrypoint admitted only for reviewed
-	// `zig build <step>` targets in ra8-firmware/build.zig.
+	// `zig build <step>` targets in ra8-firmware/build.zig and `zig fmt --check .`.
 	DispatchZig = "zig"
 
 	zigBuildSubcommand = "build"
+	zigFmtSubcommand   = "fmt"
 )
 
 // The reviewed `zig build <step>` surface of ra8-firmware/build.zig.
@@ -53,13 +54,38 @@ func IsReviewedZigBuildStep(step string) bool {
 	return false
 }
 
+// IsReviewedZigFmtArgs reports whether args is the exact read-only whole-tree
+// formatting check `zig fmt --check .`.
+func IsReviewedZigFmtArgs(args []string) bool {
+	return len(args) == 3 && args[0] == zigFmtSubcommand && args[1] == "--check" && args[2] == "."
+}
+
+func validateZigFmtStepDispatch(step Step) error {
+	if len(step.Args) < 2 || step.Args[1] != "--check" {
+		return fmt.Errorf("%w: step %q runs %q without \"--check\": %w, only [\"fmt\", \"--check\", \".\"] may be dispatched",
+			ErrInvalidCatalog, step.Name, DispatchZig+" "+zigFmtSubcommand, ErrFrontDoorProgram)
+	}
+	if len(step.Args) < 3 || step.Args[2] != "." {
+		return fmt.Errorf("%w: step %q runs \"%s fmt --check\" without \".\": %w, only [\"fmt\", \"--check\", \".\"] may be dispatched",
+			ErrInvalidCatalog, step.Name, DispatchZig, ErrFrontDoorProgram)
+	}
+	if len(step.Args) > 3 {
+		return fmt.Errorf("%w: step %q passes extra argument %q to \"%s fmt --check .\"; a reviewed zig fmt step states only [\"fmt\", \"--check\", \".\"]",
+			ErrInvalidCatalog, step.Name, step.Args[3], DispatchZig)
+	}
+	return nil
+}
+
 func validateZigStepDispatch(step Step) error {
 	if len(step.Args) == 0 {
 		return fmt.Errorf("%w: step %q runs bare %q with no subcommand: %w, dispatch a reviewed \"%s build <step>\" target instead",
 			ErrInvalidCatalog, step.Name, DispatchZig, ErrFrontDoorProgram, DispatchZig)
 	}
+	if step.Args[0] == zigFmtSubcommand {
+		return validateZigFmtStepDispatch(step)
+	}
 	if step.Args[0] != zigBuildSubcommand {
-		return fmt.Errorf("%w: step %q runs \"%s %s\": %w, only reviewed \"%s build <step>\" targets may be dispatched",
+		return fmt.Errorf("%w: step %q runs \"%s %s\": %w, only reviewed \"%s build <step>\" targets or [\"fmt\", \"--check\", \".\"] may be dispatched",
 			ErrInvalidCatalog, step.Name, DispatchZig, step.Args[0], ErrFrontDoorProgram, DispatchZig)
 	}
 	if len(step.Args) == 1 {
@@ -80,18 +106,22 @@ func validateZigStepDispatch(step Step) error {
 
 // checkZigTaskArguments holds the argument schema and the step program in sync:
 // a `zig build` task may bind only typed -D options (never positional operands
-// or --flag=value options), and typed -D options may only be declared on a
-// `zig build` task.
+// or --flag=value options), `zig fmt --check .` takes no arguments at all, and
+// typed -D options may only be declared on a `zig build` task.
 func checkZigTaskArguments(task Task) error {
 	for _, step := range task.Steps {
 		if step.Program == DispatchZig {
 			if len(task.ArgsSchema.Positional) != 0 {
-				return fmt.Errorf("%w: task %q step %q dispatches %q and declares positional argument %q; a zig build task may only bind typed -D options in args_schema.defines",
+				return fmt.Errorf("%w: task %q step %q dispatches %q and declares positional argument %q; a zig task may not bind positional arguments",
 					ErrInvalidCatalog, task.Name, step.Name, DispatchZig, task.ArgsSchema.Positional[0])
 			}
 			if len(task.ArgsSchema.Flags) != 0 {
-				return fmt.Errorf("%w: task %q step %q dispatches %q and declares non--D flag %q; a zig build task may only bind typed -D options in args_schema.defines",
+				return fmt.Errorf("%w: task %q step %q dispatches %q and declares non--D flag %q; a zig task may not bind --flag arguments",
 					ErrInvalidCatalog, task.Name, step.Name, DispatchZig, task.ArgsSchema.Flags[0])
+			}
+			if len(task.ArgsSchema.Defines) != 0 && (len(step.Args) == 0 || step.Args[0] != zigBuildSubcommand) {
+				return fmt.Errorf("%w: task %q declares -D option %q on step %q (%q %v); args_schema.defines is only valid for %q build steps",
+					ErrInvalidCatalog, task.Name, task.ArgsSchema.Defines[0].Name, step.Name, step.Program, step.Args, DispatchZig)
 			}
 			continue
 		}

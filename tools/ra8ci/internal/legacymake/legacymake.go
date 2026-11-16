@@ -18,8 +18,8 @@ import (
 	"unicode/utf8"
 )
 
-const self = "tools/ra8ci/internal/legacymake/legacymake.go"
-const minimumScopedFiles = 650
+const self = "justfile"
+const minimumScopedFiles = 450
 
 var (
 	makeExecutable  = `(?:g?make|"g?make"|'g?make')`

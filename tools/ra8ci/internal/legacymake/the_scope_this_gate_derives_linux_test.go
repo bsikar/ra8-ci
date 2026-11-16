@@ -59,7 +59,6 @@ func TestScopeKeepsAuthoredAutomationAndProse(t *testing.T) {
 		"scripts/setup.sh":                "#!/bin/sh\n",
 		"tools/mcp/server.py":             "print()\n",
 		"apps/blink/Dockerfile":           "FROM x\n",
-		gateSource:                        "package legacymake\n",
 		// Neither authored automation nor prose: source, data and a plain
 		// text file outside the scoped trees are not this gate's business.
 		"apps/blink/main.c":  "int main(void){return 0;}\n",
@@ -83,7 +82,6 @@ func TestScopeKeepsAuthoredAutomationAndProse(t *testing.T) {
 		"justfile",
 		"scripts/setup.sh",
 		"tools/mcp/server.py",
-		gateSource,
 	}
 	got := derivedScope(t, root)
 	if !reflect.DeepEqual(got, want) {
@@ -94,7 +92,14 @@ func TestScopeKeepsAuthoredAutomationAndProse(t *testing.T) {
 func TestScopeNamesTheExactFilesByWholePath(t *testing.T) {
 	// The exact-file table is keyed by the path from the repository root, not
 	// by base name, so a nested copy of one of those names is not scoped.
-	got := scopeOf(t, ".clangd", "sub/.clangd", "justfile", "apps/blink/justfile", "CMakePresets.json", "sub/CMakePresets.json")
+	got := derivedScope(t, plantRepo(t, map[string]string{
+		".clangd":               "text\n",
+		"sub/.clangd":           "text\n",
+		"justfile":              "text\n",
+		"apps/blink/justfile":   "text\n",
+		"CMakePresets.json":     "text\n",
+		"sub/CMakePresets.json": "text\n",
+	}))
 	want := []string{".clangd", "CMakePresets.json", "justfile"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("scope = %v, want %v", got, want)
@@ -191,13 +196,13 @@ func TestScopeDropsVendoredTreesEvenWhenTheyWouldOtherwiseBeKept(t *testing.T) {
 }
 
 func TestScopeCarriesTheGateSourceGitWouldHide(t *testing.T) {
-	// The gate's own path is what the scope floor is checked against, so it is
-	// added by name after the enumeration and an ignore rule does not remove
-	// it. A .go file is scoped no other way.
+	// The gate's anchor path is what the scope floor is checked against, so it
+	// is added by name after the enumeration and an ignore rule does not remove
+	// it.
 	root := plantRepo(t, map[string]string{
-		".gitignore": "tools/\n",
+		".gitignore": gateSource + "\n",
 		"README.md":  "prose\n",
-		gateSource:   "package legacymake\n",
+		gateSource:   "build:\n",
 	})
 	got := derivedScope(t, root)
 	if !hasPath(got, gateSource) {
@@ -365,7 +370,7 @@ func TestRunRefusesAScopeBelowTheFloor(t *testing.T) {
 		t.Fatalf("Run = %d, want 2", code)
 	}
 	message := stderr.String()
-	for _, want := range []string{"scope collapsed to 2 file(s)", "at least 650", gateSource} {
+	for _, want := range []string{"scope collapsed to 2 file(s)", "at least 450", gateSource} {
 		if !strings.Contains(message, want) {
 			t.Fatalf("stderr = %q, want it to name %q", message, want)
 		}
