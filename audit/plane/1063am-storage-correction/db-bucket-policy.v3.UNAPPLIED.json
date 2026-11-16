@@ -1,0 +1,124 @@
+{
+  "Statement": [
+    {
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts"
+      ],
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::000000000000:user/ra8ci-pgbackrest-writer"
+      },
+      "Resource": [
+        "arn:aws:s3:::ra8ci-pgbackrest/ra8ci-control/*"
+      ],
+      "Sid": "WriterObjects"
+    },
+    {
+      "Action": [
+        "s3:ListBucket"
+      ],
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "ra8ci-control/",
+            "ra8ci-control/*"
+          ]
+        }
+      },
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::000000000000:user/ra8ci-pgbackrest-writer"
+      },
+      "Resource": [
+        "arn:aws:s3:::ra8ci-pgbackrest"
+      ],
+      "Sid": "WriterList"
+    },
+    {
+      "Action": [
+        "s3:GetBucketLocation"
+      ],
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::000000000000:user/ra8ci-pgbackrest-writer"
+      },
+      "Resource": [
+        "arn:aws:s3:::ra8ci-pgbackrest"
+      ],
+      "Sid": "WriterLocation"
+    },
+    {
+      "Action": [
+        "s3:GetObject"
+      ],
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::000000000000:user/ra8ci-pgbackrest-restore-reader"
+      },
+      "Resource": [
+        "arn:aws:s3:::ra8ci-pgbackrest/ra8ci-control/*"
+      ],
+      "Sid": "RestoreReaderObjects"
+    },
+    {
+      "Action": [
+        "s3:ListBucket"
+      ],
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "ra8ci-control/",
+            "ra8ci-control/*"
+          ]
+        }
+      },
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::000000000000:user/ra8ci-pgbackrest-restore-reader"
+      },
+      "Resource": [
+        "arn:aws:s3:::ra8ci-pgbackrest"
+      ],
+      "Sid": "RestoreReaderList"
+    },
+    {
+      "Action": [
+        "s3:GetBucketLocation"
+      ],
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::000000000000:user/ra8ci-pgbackrest-restore-reader"
+      },
+      "Resource": [
+        "arn:aws:s3:::ra8ci-pgbackrest"
+      ],
+      "Sid": "RestoreReaderLocation"
+    },
+    {
+      "Action": [
+        "s3:ListBucketMultipartUploads"
+      ],
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "ra8ci-control/",
+            "ra8ci-control/*"
+          ]
+        }
+      },
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::000000000000:user/ra8ci-pgbackrest-writer"
+      },
+      "Resource": [
+        "arn:aws:s3:::ra8ci-pgbackrest"
+      ],
+      "Sid": "WriterMultipartList"
+    }
+  ],
+  "Version": "2012-10-17"
+}

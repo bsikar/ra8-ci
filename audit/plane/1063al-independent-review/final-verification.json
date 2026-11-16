@@ -1,0 +1,53 @@
+[
+  {
+    "mode": "normal",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "audit\\plane\\1063ak-storage-correction\\verify_package.py"
+    ],
+    "exit_code": 0,
+    "result": {
+      "package_sha256": "dea9b2b7373c6ab6739e7c3552d33180c6766e33c05bc504b694245846ac15db",
+      "live_acceptance": false
+    }
+  },
+  {
+    "mode": "optimized",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "-O",
+      "audit\\plane\\1063ak-storage-correction\\verify_package.py"
+    ],
+    "exit_code": 0,
+    "result": {
+      "package_sha256": "dea9b2b7373c6ab6739e7c3552d33180c6766e33c05bc504b694245846ac15db",
+      "live_acceptance": false
+    }
+  },
+  {
+    "check": "named_predecessors",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "audit\\plane\\1063ak-storage-correction\\verify_antecedents.py",
+      "--root",
+      "C:\\Users\\sikar\\.t3\\scratch\\2026-10-22-pull-all-the-youtrack-tickets-1a40946c\\audit\\plane"
+    ],
+    "exit_code": 0,
+    "result": {
+      "preserved": {
+        "1063ai-db-storage-preparation": 73,
+        "1063ai-final-acceptance": 39,
+        "1063aj-nas-storage-correction": 5
+      },
+      "source_HEAD_checked": false
+    }
+  },
+  {
+    "check": "tested_source_lock",
+    "actual_sha256": "32abc5ca66a70c73fa8fd7520229e5d91aaa8f85e49d820506ea5799c692c012",
+    "matches_evidence": true
+  }
+]

@@ -1,0 +1,37 @@
+{
+  "independent_review": false,
+  "live_acceptance": false,
+  "results": [
+    {
+      "evidence": "unified-exec transcript, cell 22449 initial result",
+      "exit_code": 0,
+      "label": "windows-normal",
+      "skipped": 22,
+      "tests": 31
+    },
+    {
+      "evidence": "unified-exec session 22449 terminal result",
+      "exit_code": 0,
+      "label": "linux-root-normal",
+      "skipped": 0,
+      "tests": 31
+    },
+    {
+      "exit_code": 0,
+      "label": "windows-optimized",
+      "output_sha256": "97dfac63aac0b20a6a39cbf1bfa6bdc8c3d46893d3121a2af9388ac6f8895f62",
+      "skipped": 22,
+      "tests": 31
+    },
+    {
+      "exit_code": 0,
+      "label": "linux-root-optimized",
+      "output_sha256": "757a6f170e9c4c4e603f027bf7cef3ceb73b97aebafc9f1e0b538685773d80fd",
+      "skipped": 0,
+      "tests": 31
+    }
+  ],
+  "runtime_source_lock_sha256": "57c22f1c7f5ba009d2b15ef673ac6739f392da73f7760ff4593201d865ceb047",
+  "scope": "AUTHOR_INERT_VALIDATION_ONLY",
+  "tested_manifest_sha256": "3cf81629a5c5bcbd0f1e15fd842ea9103430225c96da06889186cfabee2395eb"
+}

@@ -1,0 +1,1 @@
+{"actual_clock": 1061, "authority_expires": 1050, "live_commands": false, "observed": [{"actual_clock_after_create": 1061, "receipt_file_exists": true}], "receipt_recorded_ended": 1000, "receive_returned_success": true, "reproduced": true, "status": "PARENT_RECEIVED"}

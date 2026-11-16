@@ -1,0 +1,206 @@
+[
+  {
+    "script": "reproduce_commit_expiry.py",
+    "mode": "normal",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063al-independent-review/reproduce_commit_expiry.py"
+    ],
+    "exit_code": 0,
+    "log": "reproduce_commit_expiry-normal.log",
+    "log_sha256": "b2f1bce418214a8bf172cd732d870c483ae64ee7e8ca38ab1412a6807efc7267",
+    "result": {
+      "actual_clock": 1061,
+      "authority_expires": 1050,
+      "live_commands": false,
+      "observed": [
+        {
+          "actual_clock_after_create": 1061,
+          "receipt_file_exists": true
+        }
+      ],
+      "receipt_recorded_ended": 1000,
+      "receive_returned_success": true,
+      "reproduced": true,
+      "status": "PARENT_RECEIVED"
+    }
+  },
+  {
+    "script": "reproduce_commit_expiry.py",
+    "mode": "optimized",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "-O",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063al-independent-review/reproduce_commit_expiry.py"
+    ],
+    "exit_code": 0,
+    "log": "reproduce_commit_expiry-optimized.log",
+    "log_sha256": "b2f1bce418214a8bf172cd732d870c483ae64ee7e8ca38ab1412a6807efc7267",
+    "result": {
+      "actual_clock": 1061,
+      "authority_expires": 1050,
+      "live_commands": false,
+      "observed": [
+        {
+          "actual_clock_after_create": 1061,
+          "receipt_file_exists": true
+        }
+      ],
+      "receipt_recorded_ended": 1000,
+      "receive_returned_success": true,
+      "reproduced": true,
+      "status": "PARENT_RECEIVED"
+    }
+  },
+  {
+    "script": "reproduce_dispatch_expiry.py",
+    "mode": "normal",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063al-independent-review/reproduce_dispatch_expiry.py"
+    ],
+    "exit_code": 0,
+    "log": "reproduce_dispatch_expiry-normal.log",
+    "log_sha256": "777fe3f7e34aa7ffd3424fd3aca6757eba21f6e07b2b6b7ba7f169f38c4176d1",
+    "result": [
+      {
+        "apply_error": "expired/future/overlong authority",
+        "kind": "fchown",
+        "lineage_calls": 3,
+        "live_commands": false,
+        "observation": [
+          {
+            "clock_at_return": 1050,
+            "kind": "fchown",
+            "mode": 493,
+            "uid": 100980
+          }
+        ],
+        "reproduced": true
+      },
+      {
+        "apply_error": "expired/future/overlong authority",
+        "kind": "fchmod",
+        "lineage_calls": 6,
+        "live_commands": false,
+        "observation": [
+          {
+            "clock_at_return": 1000,
+            "kind": "fchown",
+            "mode": 493,
+            "uid": 100980
+          },
+          {
+            "clock_at_return": 1050,
+            "kind": "fchmod",
+            "mode": 448,
+            "uid": 100980
+          }
+        ],
+        "reproduced": true
+      }
+    ]
+  },
+  {
+    "script": "reproduce_dispatch_expiry.py",
+    "mode": "optimized",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "-O",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063al-independent-review/reproduce_dispatch_expiry.py"
+    ],
+    "exit_code": 0,
+    "log": "reproduce_dispatch_expiry-optimized.log",
+    "log_sha256": "777fe3f7e34aa7ffd3424fd3aca6757eba21f6e07b2b6b7ba7f169f38c4176d1",
+    "result": [
+      {
+        "apply_error": "expired/future/overlong authority",
+        "kind": "fchown",
+        "lineage_calls": 3,
+        "live_commands": false,
+        "observation": [
+          {
+            "clock_at_return": 1050,
+            "kind": "fchown",
+            "mode": 493,
+            "uid": 100980
+          }
+        ],
+        "reproduced": true
+      },
+      {
+        "apply_error": "expired/future/overlong authority",
+        "kind": "fchmod",
+        "lineage_calls": 6,
+        "live_commands": false,
+        "observation": [
+          {
+            "clock_at_return": 1000,
+            "kind": "fchown",
+            "mode": 493,
+            "uid": 100980
+          },
+          {
+            "clock_at_return": 1050,
+            "kind": "fchmod",
+            "mode": 448,
+            "uid": 100980
+          }
+        ],
+        "reproduced": true
+      }
+    ]
+  }
+]
