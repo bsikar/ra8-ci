@@ -2,3 +2,7 @@
 # fixtures read the same bytes on every platform.
 * text=auto eol=lf
 *.pdf binary
+
+# Sealed audit packages include byte-hashed evidence with mixed native endings.
+# Preserve those exact bytes in Git and every checkout.
+audit/plane/** -text
