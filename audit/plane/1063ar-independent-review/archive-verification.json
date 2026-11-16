@@ -1,0 +1,31 @@
+{
+  "archive_sha256": "9977da4ae1b2a8857720cac00c48898af053496da325fd79d5e235c967e5f8f6",
+  "embedded_manifest_sha256": "fcca3f239c200574c7c2a4259ef848253873e1267d46b7a0dd408c47e89e8733",
+  "members": 25,
+  "checks": {
+    "RESULT.md": true,
+    "antecedents-correct-root.log": true,
+    "antecedents.log": true,
+    "commands.json": true,
+    "final-verification.json": true,
+    "git-byte-check.json": true,
+    "historical-verification.json": true,
+    "independent-normal.log": true,
+    "independent-optimized.log": true,
+    "independent_controls.py": true,
+    "linux-root-normal.log": true,
+    "linux-root-optimized.log": true,
+    "parent-cli-shape.json": true,
+    "preservation.json": true,
+    "reproduce_version_shape.py": true,
+    "run_review.py": true,
+    "verify-normal.log": true,
+    "verify-optimized.log": true,
+    "version-shape-normal.log": true,
+    "version-shape-optimized.log": true,
+    "version-shape-reproduction.json": true,
+    "windows-normal.log": true,
+    "windows-optimized.log": true
+  },
+  "pass_": true
+}

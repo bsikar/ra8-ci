@@ -1,0 +1,12 @@
+independent seven-second sequence [["readback", 1007], ["command", 1007], ["readback", 1014], ["fchown", 1014], ["readback", 1021], ["fchmod", 1021], ["readback", 1028], ["readback", 1035]]
+test_independent_original_preflight_60_second_bound (__main__.Extra.test_independent_original_preflight_60_second_bound) ... ok
+test_independent_published_prepared_after_expiry_rejected (__main__.Extra.test_independent_published_prepared_after_expiry_rejected) ... ok
+test_independent_reduced_sequence_and_original_preflight (__main__.Extra.test_independent_reduced_sequence_and_original_preflight) ... ok
+test_independent_scalar_command_after_guard (__main__.Extra.test_independent_scalar_command_after_guard) ... ok
+test_independent_exact_version_shapes_and_refusals (__main__.Parser.test_independent_exact_version_shapes_and_refusals) ... ok
+test_independent_real_snapshot_version_integration (__main__.Parser.test_independent_real_snapshot_version_integration) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 2.157s
+
+OK

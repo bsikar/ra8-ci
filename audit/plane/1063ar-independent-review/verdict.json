@@ -1,0 +1,14 @@
+{
+  "suite": "tests/ra8ci-storage-review-1063ap.md",
+  "package_sha256": "ec2afc456b3af5b5bcdd246cc00b1df2063a424c1a7d6c9d07e96c071c9eee80",
+  "verdicts": {
+    "dataset": "ACCEPT",
+    "export": "WITHHELD",
+    "topology": "DESIGN_ONLY"
+  },
+  "scope": "BOUNDED_FIXTURE_AND_INSTALLED_COLLECTOR_COMPATIBILITY_ONLY",
+  "live_authority": false,
+  "parent_wrapper_accepted": false,
+  "blocking_findings": [],
+  "parent_wrapper_obligation": "Separately review a wrapper that captures only normal accepted receive return into a protected predecessor handoff and never reconstructs acceptance from prepared files after exception."
+}

@@ -1,0 +1,19 @@
+test_independent_descriptor_validate_chmod (__main__.Controls.test_independent_descriptor_validate_chmod)
+Reject descriptor validate chmod in the isolated fixture. ... ok
+test_independent_descriptor_validate_chown (__main__.Controls.test_independent_descriptor_validate_chown)
+Reject descriptor validate chown in the isolated fixture. ... ok
+test_independent_missing_rename_symbol (__main__.Controls.test_independent_missing_rename_symbol)
+Reject missing rename symbol in the isolated fixture. ... ok
+test_independent_pending_fsync_failure (__main__.Controls.test_independent_pending_fsync_failure)
+Reject pending fsync failure in the isolated fixture. ... ok
+test_independent_prepared_and_chronology (__main__.Controls.test_independent_prepared_and_chronology)
+Reject prepared and chronology in the isolated fixture. ... ok
+test_independent_receive_collision (__main__.Controls.test_independent_receive_collision)
+Reject receive collision in the isolated fixture. ... ok
+test_independent_unsupported_rename_syscall (__main__.Controls.test_independent_unsupported_rename_syscall)
+Reject unsupported rename syscall in the isolated fixture. ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 4.653s
+
+OK

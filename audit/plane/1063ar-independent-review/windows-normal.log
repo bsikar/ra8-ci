@@ -1,0 +1,71 @@
+test_actual_ancestry_symlink_permissions_and_replacement (__main__.LinuxRuntime.test_actual_ancestry_symlink_permissions_and_replacement)
+Verify actual ancestry symlink permissions and replacement. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_actual_exclusive_creation_hardlink_and_fsync_order (__main__.LinuxRuntime.test_actual_exclusive_creation_hardlink_and_fsync_order)
+Verify actual exclusive creation hardlink and fsync order. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_atomic_publication_cannot_replace_existing_receipt (__main__.LinuxRuntime.test_atomic_publication_cannot_replace_existing_receipt)
+Exercise actual RENAME_NOREPLACE against a fixture-owned existing file. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_changed_package_and_changed_decision_before_dispatch (__main__.LinuxRuntime.test_changed_package_and_changed_decision_before_dispatch)
+Verify changed package and changed decision before dispatch. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_complete_flow_independent_receive_and_predecessor (__main__.LinuxRuntime.test_complete_flow_independent_receive_and_predecessor)
+Verify complete flow independent receive and predecessor. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_distinct_runtime_directories_cannot_hold_the_same_resource_lock (__main__.LinuxRuntime.test_distinct_runtime_directories_cannot_hold_the_same_resource_lock)
+Reject concurrent attempts even when each has a fresh runtime directory. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_each_descriptor_dispatch_has_one_fresh_metadata_readback (__main__.LinuxRuntime.test_each_descriptor_dispatch_has_one_fresh_metadata_readback)
+Keep the actual dispatch guard while avoiding redundant slow NAS snapshots. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_each_partial_command_refuses_receive_and_replay (__main__.LinuxRuntime.test_each_partial_command_refuses_receive_and_replay)
+Verify each partial command refuses receive and replay. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_expiry_after_final_lineage_refuses_real_fchmod (__main__.LinuxRuntime.test_expiry_after_final_lineage_refuses_real_fchmod)
+Block the review's expired permission syscall before it can execute. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_expiry_after_final_lineage_refuses_real_fchown (__main__.LinuxRuntime.test_expiry_after_final_lineage_refuses_real_fchown)
+Block the review's expired ownership syscall before it can execute. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_expiry_between_commands_stops_before_ownership (__main__.LinuxRuntime.test_expiry_between_commands_stops_before_ownership)
+Verify expiry between commands stops before ownership. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_expiry_during_pending_fsync_never_publishes (__main__.LinuxRuntime.test_expiry_during_pending_fsync_never_publishes)
+Do not rename a prepared receipt after authority is consumed by its sync. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_expiry_during_publication_fsync_never_returns_acceptance (__main__.LinuxRuntime.test_expiry_during_publication_fsync_never_returns_acceptance)
+Published prepared evidence is not acceptance after a slow directory sync. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_expiry_in_receipt_ancestry_validation_never_publishes (__main__.LinuxRuntime.test_expiry_in_receipt_ancestry_validation_never_publishes)
+Leave only pending evidence when receipt validation consumes authority. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_failed_create_dispatch_stops_before_ownership (__main__.LinuxRuntime.test_failed_create_dispatch_stops_before_ownership)
+Keep a failed initial dispatch UNKNOWN without a created checkpoint. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_failed_final_descriptor_operation_cannot_publish_postconditions (__main__.LinuxRuntime.test_failed_final_descriptor_operation_cannot_publish_postconditions)
+Retain all transitions while refusing receipt after the last command fails. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_missing_extra_and_failed_command_records_rejected (__main__.LinuxRuntime.test_missing_extra_and_failed_command_records_rejected)
+Verify missing extra and failed command records rejected. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_prepared_file_cannot_replace_accepted_bundle_and_clocks_are_distinct (__main__.LinuxRuntime.test_prepared_file_cannot_replace_accepted_bundle_and_clocks_are_distinct)
+Bind preparation, atomic admission and durable completion independently. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_real_bind_mount_replacement_changes_pinned_mount_identity (__main__.LinuxRuntime.test_real_bind_mount_replacement_changes_pinned_mount_identity)
+Reject a replacement bind mount inside a private Linux mount namespace. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_real_descriptor_ownership_and_mode_on_fixture_only (__main__.LinuxRuntime.test_real_descriptor_ownership_and_mode_on_fixture_only)
+Exercise the adapter's actual fchown/fchmod on a test-owned directory. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_receipt_directory_fsync_failure_never_returns_acceptance (__main__.LinuxRuntime.test_receipt_directory_fsync_failure_never_returns_acceptance)
+Keep a failed durability attempt UNKNOWN even if prepared JSON is visible. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_receive_expiry_during_readback_leaves_unknown (__main__.LinuxRuntime.test_receive_expiry_during_readback_leaves_unknown)
+Verify receive expiry during readback leaves unknown. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_replaced_guid_and_mount_never_received (__main__.LinuxRuntime.test_replaced_guid_and_mount_never_received)
+Verify replaced guid and mount never received. ... skipped 'actual Linux root descriptor/journal fixture required'
+test_authority_binding_deadline_and_schema (__main__.Models.test_authority_binding_deadline_and_schema)
+Verify authority binding deadline and schema. ... ok
+test_both_legacy_entrypoints_refuse_before_access (__main__.Models.test_both_legacy_entrypoints_refuse_before_access)
+Verify both legacy entrypoints refuse before access. ... ok
+test_capacity_bounds_and_budgets (__main__.Models.test_capacity_bounds_and_budgets)
+Verify capacity bounds and budgets. ... ok
+test_dataset_creation_and_export_preservation (__main__.Models.test_dataset_creation_and_export_preservation)
+Verify dataset creation and export preservation. ... ok
+test_installed_plain_version_and_exact_json_equivalent (__main__.Models.test_installed_plain_version_and_exact_json_equivalent)
+Handle actual midclt string formatting without accepting release/type drift. ... ok
+test_overlap_alias_and_noncanonical_refusals (__main__.Models.test_overlap_alias_and_noncanonical_refusals)
+Verify overlap alias and noncanonical refusals. ... ok
+test_parent_mount_alias_and_target_identity_refusals (__main__.Models.test_parent_mount_alias_and_target_identity_refusals)
+Verify parent mount alias and target identity refusals. ... ok
+test_policy_slash_prefix_and_reader_denies (__main__.Models.test_policy_slash_prefix_and_reader_denies)
+Verify policy slash prefix and reader denies. ... ok
+test_readback_actual_acquisition_duration_age_and_future (__main__.Models.test_readback_actual_acquisition_duration_age_and_future)
+Verify readback actual acquisition duration age and future. ... ok
+test_stable_surface_keeps_unknown_acl_encryption_and_export_fields (__main__.Models.test_stable_surface_keeps_unknown_acl_encryption_and_export_fields)
+Verify stable surface keeps unknown acl encryption and export fields. ... ok
+
+----------------------------------------------------------------------
+Ran 33 tests in 0.002s
+
+OK (skipped=23)

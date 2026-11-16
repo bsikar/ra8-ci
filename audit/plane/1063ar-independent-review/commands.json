@@ -1,0 +1,228 @@
+[
+  {
+    "name": "package-normal",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "verify_package.py"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063ap-storage-correction",
+    "rc": 0,
+    "log_sha256": "60bdc8ca01e0ce474e395e317df389c2331d24c422ff7521239ac5ab97ec6e8b"
+  },
+  {
+    "name": "windows-normal",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "test_correction.py"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063ap-storage-correction",
+    "rc": 0,
+    "log_sha256": "d03530cbaebcb3ac6777e36ce27a7b29f5188738babe3c55618a4951e2d0b24a"
+  },
+  {
+    "name": "antecedents-normal",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "verify_antecedents.py",
+      "--root",
+      "C:\\Users\\sikar\\.t3\\scratch\\2026-10-22-pull-all-the-youtrack-tickets-1a40946c\\audit\\plane",
+      "--local-root",
+      "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063ap-storage-correction",
+    "rc": 0,
+    "log_sha256": "7317fdf4275de6683229e4393f346ba226244f5be0d80ab4e2edc602947af964"
+  },
+  {
+    "name": "package-optimized",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "-O",
+      "verify_package.py"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063ap-storage-correction",
+    "rc": 0,
+    "log_sha256": "60bdc8ca01e0ce474e395e317df389c2331d24c422ff7521239ac5ab97ec6e8b"
+  },
+  {
+    "name": "windows-optimized",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "-O",
+      "test_correction.py"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063ap-storage-correction",
+    "rc": 0,
+    "log_sha256": "d03530cbaebcb3ac6777e36ce27a7b29f5188738babe3c55618a4951e2d0b24a"
+  },
+  {
+    "name": "antecedents-optimized",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "-O",
+      "verify_antecedents.py",
+      "--root",
+      "C:\\Users\\sikar\\.t3\\scratch\\2026-10-22-pull-all-the-youtrack-tickets-1a40946c\\audit\\plane",
+      "--local-root",
+      "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063ap-storage-correction",
+    "rc": 0,
+    "log_sha256": "7317fdf4275de6683229e4393f346ba226244f5be0d80ab4e2edc602947af964"
+  },
+  {
+    "name": "linux-root-normal",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--cd",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063ap-storage-correction",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "test_correction.py"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063ap-storage-correction",
+    "rc": 0,
+    "log_sha256": "e21e644bbd24fa5792f24c54c6a963f1c094da68e7d1b916ecb186dceb83c60c"
+  },
+  {
+    "name": "linux-root-optimized",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--cd",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063ap-storage-correction",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "-O",
+      "test_correction.py"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063ap-storage-correction",
+    "rc": 0,
+    "log_sha256": "93b7735144f1859df3f2c169bd79bfcdd02233b7e2327d04da9752c8c9179a6b"
+  },
+  {
+    "name": "independent-seven-normal",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063an-independent-review/independent_controls.py",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063ap-storage-correction"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4",
+    "rc": 0,
+    "log_sha256": "b8ea327351520491b2206eaec69237a4e0177d601b2549cf723bce98f4fccbf3"
+  },
+  {
+    "name": "independent-seven-optimized",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "-O",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063an-independent-review/independent_controls.py",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063ap-storage-correction"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4",
+    "rc": 0,
+    "log_sha256": "5c3febe3096262a43eb7a458fe02b206dd781f74363ec5b5df67e5c47bedb061"
+  },
+  {
+    "name": "independent-extra-normal",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "/mnt/c/Users/sikar/AppData/Local/Temp/1063ar-extra.py",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063ap-storage-correction"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4",
+    "rc": 0,
+    "log_sha256": "4b30a190f488d26879120b9ce5aeabd548324877d718b0ffebaa51404346d12b"
+  },
+  {
+    "name": "independent-extra-optimized",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "-O",
+      "/mnt/c/Users/sikar/AppData/Local/Temp/1063ar-extra.py",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063ap-storage-correction"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4",
+    "rc": 0,
+    "log_sha256": "4ab46afc471e785fef130cbfa3386530e29da127c19d5f862e49ffe6856c22e8"
+  }
+]

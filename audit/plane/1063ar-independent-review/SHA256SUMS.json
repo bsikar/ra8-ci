@@ -1,0 +1,22 @@
+{
+  "RESULT.md": "19fa741787acbea3dc6782da36567cc690d535bb1f5d9f856eded43517bb542d",
+  "antecedents-normal.log": "7317fdf4275de6683229e4393f346ba226244f5be0d80ab4e2edc602947af964",
+  "antecedents-optimized.log": "7317fdf4275de6683229e4393f346ba226244f5be0d80ab4e2edc602947af964",
+  "archive-verification.json": "3c77c6b43a3eae1315c3a2970f0b229c43d34658f462e2472f6442f3a493d43e",
+  "before.json": "a0848d3270552b1617d82746839503810ff443670779d444df507c0ac8393ea7",
+  "commands.json": "34c505fc430adcf73b831167da695a8edd81931c534c01bd59c36824f972484a",
+  "control-sources.json": "d0b8e5b628595e1f20a1cd6de0286bb349040eee780b43ae2a30f1f0536f76c9",
+  "final-verification.json": "514f96b89b56b58fd7414bb006cbfa5726ea1a64c45edc7b98be7d9f12a54f0c",
+  "git-byte-check.json": "24769ff09def31b2f76c37569c86cb3de6977f522f5a5d692963f3e988058d31",
+  "independent-extra-normal.log": "4b30a190f488d26879120b9ce5aeabd548324877d718b0ffebaa51404346d12b",
+  "independent-extra-optimized.log": "4ab46afc471e785fef130cbfa3386530e29da127c19d5f862e49ffe6856c22e8",
+  "independent-seven-normal.log": "b8ea327351520491b2206eaec69237a4e0177d601b2549cf723bce98f4fccbf3",
+  "independent-seven-optimized.log": "5c3febe3096262a43eb7a458fe02b206dd781f74363ec5b5df67e5c47bedb061",
+  "linux-root-normal.log": "e21e644bbd24fa5792f24c54c6a963f1c094da68e7d1b916ecb186dceb83c60c",
+  "linux-root-optimized.log": "93b7735144f1859df3f2c169bd79bfcdd02233b7e2327d04da9752c8c9179a6b",
+  "package-normal.log": "60bdc8ca01e0ce474e395e317df389c2331d24c422ff7521239ac5ab97ec6e8b",
+  "package-optimized.log": "60bdc8ca01e0ce474e395e317df389c2331d24c422ff7521239ac5ab97ec6e8b",
+  "verdict.json": "db9d52233afba7be5c921bb8a83918fc1c5bc1cf22f8dd3c46f8d4c60387c285",
+  "windows-normal.log": "d03530cbaebcb3ac6777e36ce27a7b29f5188738babe3c55618a4951e2d0b24a",
+  "windows-optimized.log": "d03530cbaebcb3ac6777e36ce27a7b29f5188738babe3c55618a4951e2d0b24a"
+}
