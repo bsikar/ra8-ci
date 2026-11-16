@@ -59,6 +59,7 @@ total	0
 ## Idempotence and Fault Tolerance
 
 - **Idempotent**: Running `ra8ci db prune` consecutively deletes zero rows on subsequent passes if no new rows have expired.
-- **Bounded Batches**: Deletions execute in batches (default 5,000 rows per statement) using Postgres tuple IDs (`ctid`), avoiding long-lived table locks.
-- **Interruptible**: Execution safely handles cancellation or interruption (`SIGINT`/`SIGTERM`) between batches without leaving dangling transactions.
-- **Audited**: Whenever at least one row is deleted, a single audit record (`action = "db.prune"`) records per-table deletion counts and exact cutoffs.
+- **Bounded Batches**: Deletions execute in bounded `ctid` batches (default 5,000 rows per statement) inside a single database transaction.
+- **Atomic and Interruptible**: `Prune` runs all table batches and writes the `db.prune` audit row within one transaction. Any SQL error, context cancellation, or interruption (`SIGINT`/`SIGTERM`) rolls back the transaction cleanly so no partial deletions are committed without an audit record.
+- **Scoped Append-Only Enforcement**: The `hil_observations_append_only` trigger remains enabled globally at all times. During pruning of `hil_observations`, `Prune` sets transaction-local (`is_local = true`) cutoff settings so the trigger permits only `DELETE` statements for rows older than the prune cutoff inside that transaction, then clears them immediately after the `hil_observations` batches complete.
+- **Audited**: Whenever at least one row is deleted, a single audit record (`action = "db.prune"`) commits atomically with the deletions and records per-table deletion counts and exact cutoffs.
