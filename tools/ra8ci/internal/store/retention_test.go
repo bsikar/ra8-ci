@@ -4,6 +4,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -135,5 +136,18 @@ func TestPruneTargetsOrderAndTables(t *testing.T) {
 		if gotTable := pruneTargets[i].table; gotTable != wantTable {
 			t.Errorf("pruneTargets[%d]: got table %q, want %q", i, gotTable, wantTable)
 		}
+	}
+}
+
+func TestPruneRejectsNilPool(t *testing.T) {
+	ctx := context.Background()
+	policy := DefaultRetentionPolicy()
+	now := time.Now().UTC()
+
+	if _, err := Prune(ctx, nil, policy, now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("Prune with nil pool: got %v, want ErrInvalid", err)
+	}
+	if _, err := PruneDryRun(ctx, nil, policy, now); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("PruneDryRun with nil pool: got %v, want ErrInvalid", err)
 	}
 }
