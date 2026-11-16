@@ -1,0 +1,18 @@
+{
+  "admissible": true,
+  "admission_bytes": 29686813949952,
+  "available_bytes": 29686813949952,
+  "full_images_bytes": 8589934592000,
+  "overhead_bytes": 1618343677132,
+  "post_reservation_floor_bytes": 16492674416640,
+  "quota_bytes": 13194139533312,
+  "reclaim_slack_bytes": 786838008628,
+  "recovery_budget_bytes": 3298534883328,
+  "recovery_budget_reserved": false,
+  "remaining_after_reservation_and_recovery_budget_bytes": 13194139533312,
+  "remaining_after_reservation_bytes": 16492674416640,
+  "reservation_bytes": 13194139533312,
+  "retained_31_full_bytes": 8321499136000,
+  "retention_guaranteed": false,
+  "wal_budget_bytes": 2199023255552
+}
