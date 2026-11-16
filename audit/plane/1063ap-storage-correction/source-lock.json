@@ -1,0 +1,21 @@
+{
+  "antecedent_manifest_sha256": "775fd7a8ffe018ea1e04ebf91ecbfc11c562f35256566cc388394e319172952e",
+  "base_head": "d834a22f2f7928c65c022bc266d2656d9a5fefd7",
+  "original_rejection_review_manifest_sha256": "fcca3f239c200574c7c2a4259ef848253873e1267d46b7a0dd408c47e89e8733",
+  "readonly_collector_evidence_manifest_sha256": "2fc5f6e11808eaed341b3edc635e2d7ae5aa37e2a451825ec7f7d842464b6c0f",
+  "rejection_review_publication_manifest_sha256": "44386d98d89c3284ea92f094e89383d749d3ee9551e7112af4f60dd205da8d4a",
+  "runtime_sha256": {
+    "authority_v3.py": "87fd4f6afd9c56d92f2c733ff138f436e832a5b7e5540c4b153beab9f48ddee1",
+    "journal_v3.py": "55173e0ba3c522ed2cce7db3864e8552cbf659127a2533474ce1140d6bfda066",
+    "metadata_v3.py": "e5638c2b7d2b506794becb292c2611c712f04088336053b0dc63d43778aef359",
+    "nas_parent_v2.py": "34325035406133cdeaec9f628f70bdac6dacdec8b6b016df8554b13299fa1765",
+    "parent_transaction.py": "4a33e62474f4f66ac48052faf749c9b8816e2fed63e394d9d09b769e82271d6e",
+    "plan_v3.py": "f4852d5596e27358a7d6d6ea99656aea81b1e4074cc6a024d47e6e65bb8bc7cd",
+    "test_correction.py": "979a716149066b676b2af4bb45e8ba9bc19682553fbbd0b08292e0e348d60a5b",
+    "transaction_v3.py": "33bb5c79352bbc33749936cf296575358ddcd976e4f3c3bb24017a6befeee8ff",
+    "trusted_fs.py": "296d593725827ffeddb7db95e4b0d2002fda95465cf1f01f70f464b9210fdd57",
+    "verify_antecedents.py": "0b403f1a6131dc04e172b6f83efa1ab3df7c6135fc904bef3c0194e98eb65976",
+    "verify_package.py": "ce2a691d29ea37fc0dc8d93b1678b5a3eb97e5fa824f492609e2e0e715b57570"
+  },
+  "supersedes_manifest_sha256": "20b06e80a9bf9c18ef82d44e3107c06f79f90ec086bb32b282c9fc7a8f287a88"
+}

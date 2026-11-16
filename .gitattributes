@@ -5,4 +5,4 @@
 
 # Sealed audit packages include byte-hashed evidence with mixed native endings.
 # Preserve those exact bytes in Git and every checkout.
-audit/plane/** -text
+audit/plane/** -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

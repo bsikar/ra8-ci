@@ -1,0 +1,49 @@
+{
+  "nas-dataset": {
+    "contract": "ra8ci-1063ap-plan-v4",
+    "host": "truenas",
+    "operations": [
+      {
+        "argv": [
+          "/usr/bin/midclt",
+          "call",
+          "pool.dataset.create",
+          "{\"acltype\":\"POSIX\",\"atime\":\"OFF\",\"compression\":\"OFF\",\"deduplication\":\"OFF\",\"encryption\":false,\"inherit_encryption\":true,\"name\":\"raid-z2/ra8ci-pgbackrest\",\"quota\":13194139533312,\"recordsize\":\"1M\",\"refquota\":0,\"refreservation\":0,\"reservation\":13194139533312,\"sync\":\"STANDARD\",\"type\":\"FILESYSTEM\"}"
+        ],
+        "kind": "command"
+      },
+      {
+        "gid": 100980,
+        "kind": "fchown",
+        "path": "/mnt/raid-z2/ra8ci-pgbackrest",
+        "uid": 100980
+      },
+      {
+        "kind": "fchmod",
+        "mode": 448,
+        "path": "/mnt/raid-z2/ra8ci-pgbackrest"
+      }
+    ],
+    "phase": "nas-dataset",
+    "policy_version": 3,
+    "status": "UNAPPLIED_REVIEW_REQUIRED"
+  },
+  "nas-export": {
+    "contract": "ra8ci-1063ap-plan-v4",
+    "host": "truenas",
+    "operations": [
+      {
+        "argv": [
+          "/usr/bin/midclt",
+          "call",
+          "sharing.nfs.create",
+          "{\"enabled\":true,\"expose_snapshots\":false,\"hosts\":[\"10.0.10.2\"],\"mapall_group\":null,\"mapall_user\":null,\"maproot_group\":null,\"maproot_user\":null,\"networks\":[],\"path\":\"/mnt/raid-z2/ra8ci-pgbackrest\",\"ro\":false,\"security\":[\"SYS\"]}"
+        ],
+        "kind": "command"
+      }
+    ],
+    "phase": "nas-export",
+    "policy_version": 3,
+    "status": "UNAPPLIED_REVIEW_REQUIRED"
+  }
+}

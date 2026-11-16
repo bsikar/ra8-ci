@@ -1,0 +1,12 @@
+test_independent_descriptor_validate_chmod (__main__.Controls.test_independent_descriptor_validate_chmod) ... ok
+test_independent_descriptor_validate_chown (__main__.Controls.test_independent_descriptor_validate_chown) ... ok
+test_independent_missing_rename_symbol (__main__.Controls.test_independent_missing_rename_symbol) ... ok
+test_independent_pending_fsync_failure (__main__.Controls.test_independent_pending_fsync_failure) ... ok
+test_independent_prepared_and_chronology (__main__.Controls.test_independent_prepared_and_chronology) ... ok
+test_independent_receive_collision (__main__.Controls.test_independent_receive_collision) ... ok
+test_independent_unsupported_rename_syscall (__main__.Controls.test_independent_unsupported_rename_syscall) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 2.939s
+
+OK

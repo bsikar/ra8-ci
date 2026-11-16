@@ -1,0 +1,10 @@
+{
+    "json_parse":  "JSONDecodeError",
+    "mutations":  false,
+    "return_code":  0,
+    "safe_version_text":  "TrueNAS-25.04.0",
+    "scope":  "READONLY_CLI_SHAPE_DIAGNOSTIC",
+    "stderr_sha256":  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stdout_bytes":  16,
+    "stdout_sha256":  "bf761917628f0ee7e21deace7bc6605ea3bd8b77c1fc88c11de683ba3c2c153d"
+}

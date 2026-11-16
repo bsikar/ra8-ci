@@ -1,0 +1,64 @@
+{
+  "classification": "PASS_READONLY_COMPATIBILITY_ADMISSION_PASS",
+  "inspection_attempts": 1,
+  "limitations": [
+    "Single read-only compatibility observation only.",
+    "No independent runtime acceptance, deployment authority, NFS reload acceptance, readiness or mutation validation.",
+    "Private metadata remained in remote process memory; transport stdout/stderr not persisted.",
+    "No retry, recovery, Git, PR or YouTrack changes."
+  ],
+  "local_end": 1794860535.4719753,
+  "local_start": 1794860527.9494898,
+  "observed": {
+    "acquisition_end": 1794860536.5163991,
+    "acquisition_start": 1794860530.3824713,
+    "admission": "PASS",
+    "available_bytes": 30877122620368,
+    "binary_sha256": [
+      "4c2850ffadd5369a648f6a10a1b797cb909085d7f10a9983d1ccaf8e00968acd",
+      "87fe48ad88899e1e97f39dab122ec2e76bf331b47f73a09379ed20da9f35c402",
+      "d4a96c06b3adf2b3b6911e7de72b5d9f881fd78d64412d850018f34dbaaed8ee"
+    ],
+    "collector": "PASS",
+    "dataset_count": 76,
+    "datasets_sha256": "bc092e9e13f890b10a249acdc0c22ef6c55ec064ebcf1f36e1a101b2fb0c1559",
+    "exports_count": 6,
+    "exports_sha256": "4847e7e7ab1e8df9be5ceb044200ae8522f0705824f450f12a60f3abc5dc0060",
+    "gid_free": true,
+    "host_sha256": "ecbb22111763b85067a23690ccc190e64e80e76fb07ea03d8d23dbe7c9d9b4f3",
+    "mount_count": 44,
+    "mounts_sha256": "8f9689a34b4393e81bff31bd9135805e7cc3390b7482f7ed675231f6c1e015f7",
+    "pool_health": "ONLINE",
+    "remote_end": 1794860536.5220613,
+    "remote_source_sha256": {
+      "metadata_v3.py": "e5638c2b7d2b506794becb292c2611c712f04088336053b0dc63d43778aef359",
+      "plan_v3.py": "f4852d5596e27358a7d6d6ea99656aea81b1e4074cc6a024d47e6e65bb8bc7cd",
+      "trusted_fs.py": "296d593725827ffeddb7db95e4b0d2002fda95465cf1f01f70f464b9210fdd57"
+    },
+    "remote_start": 1794860530.3325534,
+    "schema_sha256": "bb3e0d467631c0104a7cd3dae1018224601c02efc3da64afd0756294ce1de8b3",
+    "stage": "complete",
+    "supported_version": "TrueNAS-25.04.0",
+    "target_dataset_present": false,
+    "target_path_present": false,
+    "uid_free": true
+  },
+  "parser_fixture_cases": 8,
+  "parser_fixture_cases_passed": 8,
+  "read_only_scope": "Only snapshot and nas-dataset preconditions invoked; no Context/apply/receive/NasAdapter.execute or mutator invocation. In-memory module load; no remote staging or Python bytecode cache.",
+  "source_sha256_after": {
+    "metadata_v3.py": "e5638c2b7d2b506794becb292c2611c712f04088336053b0dc63d43778aef359",
+    "plan_v3.py": "f4852d5596e27358a7d6d6ea99656aea81b1e4074cc6a024d47e6e65bb8bc7cd",
+    "trusted_fs.py": "296d593725827ffeddb7db95e4b0d2002fda95465cf1f01f70f464b9210fdd57"
+  },
+  "source_sha256_before": {
+    "metadata_v3.py": "e5638c2b7d2b506794becb292c2611c712f04088336053b0dc63d43778aef359",
+    "plan_v3.py": "f4852d5596e27358a7d6d6ea99656aea81b1e4074cc6a024d47e6e65bb8bc7cd",
+    "trusted_fs.py": "296d593725827ffeddb7db95e4b0d2002fda95465cf1f01f70f464b9210fdd57"
+  },
+  "sources_unchanged": true,
+  "suite": "tests/ra8ci-nas-readonly-collector.md",
+  "transport": "COMPLETE",
+  "transport_failure_class": null,
+  "transport_returncode": 0
+}

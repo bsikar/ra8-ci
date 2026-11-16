@@ -1,0 +1,53 @@
+[
+  {
+    "label": "version-shape-normal",
+    "argv": [
+      "wsl.exe",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--cd",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063am-storage-correction",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063an-independent-review/reproduce_version_shape.py",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063am-storage-correction"
+    ],
+    "exit_code": 0,
+    "output_sha256": "733627d1b40bec6cf1836a907c111287cb03ea97f046f5ed53f9be309259171e"
+  },
+  {
+    "label": "version-shape-optimized",
+    "argv": [
+      "wsl.exe",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--cd",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063am-storage-correction",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "-O",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063an-independent-review/reproduce_version_shape.py",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063am-storage-correction"
+    ],
+    "exit_code": 0,
+    "output_sha256": "733627d1b40bec6cf1836a907c111287cb03ea97f046f5ed53f9be309259171e"
+  }
+]

@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "C:\Users\sikar\.t3\worktrees\ra8ci\t3-01f239bc-4225e703349415b4\audit\plane\1063am-storage-correction\verify_antecedents.py", line 76, in <module>
+    "preserved": verify(args.root, args.local_root),
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\sikar\.t3\worktrees\ra8ci\t3-01f239bc-4225e703349415b4\audit\plane\1063am-storage-correction\verify_antecedents.py", line 33, in verify
+    require(actual == expected, "antecedent membership or byte drift: " + name)
+  File "C:\Users\sikar\.t3\worktrees\ra8ci\t3-01f239bc-4225e703349415b4\audit\plane\1063am-storage-correction\trusted_fs.py", line 21, in require
+    raise ValueError(message)
+ValueError: antecedent membership or byte drift: 1063ai-db-storage-preparation

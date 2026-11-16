@@ -1,0 +1,167 @@
+[
+  {
+    "label": "verify-normal",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "verify_package.py"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063am-storage-correction",
+    "exit_code": 0,
+    "output_sha256": "51b35bd05e3ff6b93e8a0bc0bd69907cc991996e97f4412a5d0ed5ac97f82909"
+  },
+  {
+    "label": "windows-normal",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "test_correction.py"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063am-storage-correction",
+    "exit_code": 0,
+    "output_sha256": "97dfac63aac0b20a6a39cbf1bfa6bdc8c3d46893d3121a2af9388ac6f8895f62"
+  },
+  {
+    "label": "verify-optimized",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "-O",
+      "verify_package.py"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063am-storage-correction",
+    "exit_code": 0,
+    "output_sha256": "51b35bd05e3ff6b93e8a0bc0bd69907cc991996e97f4412a5d0ed5ac97f82909"
+  },
+  {
+    "label": "windows-optimized",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "-O",
+      "test_correction.py"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063am-storage-correction",
+    "exit_code": 0,
+    "output_sha256": "97dfac63aac0b20a6a39cbf1bfa6bdc8c3d46893d3121a2af9388ac6f8895f62"
+  },
+  {
+    "label": "antecedents",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-B",
+      "verify_antecedents.py",
+      "--root",
+      "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane",
+      "--local-root",
+      "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063am-storage-correction",
+    "exit_code": 1,
+    "output_sha256": "62023781fba889f15a8fdd715b2424ef82f5db4817a27032f82a0ec82720ea1c"
+  },
+  {
+    "label": "linux-root-normal",
+    "argv": [
+      "wsl.exe",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--cd",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063am-storage-correction",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "test_correction.py"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063am-storage-correction",
+    "exit_code": 0,
+    "output_sha256": "59d21071660a8b6d81c1370c25824968e32ce8690e514036faef0c7bbabf995e"
+  },
+  {
+    "label": "independent-normal",
+    "argv": [
+      "wsl.exe",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--cd",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063am-storage-correction",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063an-independent-review/independent_controls.py",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063am-storage-correction"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063am-storage-correction",
+    "exit_code": 0,
+    "output_sha256": "258d0f043c6d28f86feb5a897d758bedec04a72bdbdfa94bc0e76ec1776bc1e5"
+  },
+  {
+    "label": "linux-root-optimized",
+    "argv": [
+      "wsl.exe",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--cd",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063am-storage-correction",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "-O",
+      "test_correction.py"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063am-storage-correction",
+    "exit_code": 0,
+    "output_sha256": "55428b674d191900e15bf905dca73b25060d82474bc025ecfc0dd291aedd1710"
+  },
+  {
+    "label": "independent-optimized",
+    "argv": [
+      "wsl.exe",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--cd",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063am-storage-correction",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "--",
+      "python3",
+      "-B",
+      "-O",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063an-independent-review/independent_controls.py",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063am-storage-correction"
+    ],
+    "cwd": "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063am-storage-correction",
+    "exit_code": 0,
+    "output_sha256": "eff2be2e619fb2f6b34f3b73b05a52b7ee77cdec21f9f8b99981ec4764daf7fa"
+  }
+]

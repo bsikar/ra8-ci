@@ -1,0 +1,37 @@
+{
+  "independent_review": false,
+  "live_acceptance": false,
+  "results": [
+    {
+      "exit_code": 0,
+      "label": "windows-normal",
+      "output_sha256": "d03530cbaebcb3ac6777e36ce27a7b29f5188738babe3c55618a4951e2d0b24a",
+      "skipped": 23,
+      "tests": 33
+    },
+    {
+      "exit_code": 0,
+      "label": "windows-optimized",
+      "output_sha256": "d03530cbaebcb3ac6777e36ce27a7b29f5188738babe3c55618a4951e2d0b24a",
+      "skipped": 23,
+      "tests": 33
+    },
+    {
+      "exit_code": 0,
+      "label": "linux-root-normal",
+      "output_sha256": "872d2ed23d63600708f28a2bc68b740def4537f7aee43d583f8054b511077065",
+      "skipped": 0,
+      "tests": 33
+    },
+    {
+      "exit_code": 0,
+      "label": "linux-root-optimized",
+      "output_sha256": "be64fcae4fb0f93120e55c6f3398a0341b8036785d3d41cbde6a2cfe20765daf",
+      "skipped": 0,
+      "tests": 33
+    }
+  ],
+  "runtime_source_lock_sha256": "d46d1f896f5355e56136f795743f9c321d4b35c834b97f9018a597b02212a63f",
+  "scope": "AUTHOR_INERT_VALIDATION_ONLY",
+  "tested_manifest_sha256": "8d6ae69b3a09649c956c88ec25a2580d190c11c7a12bd797f682a57239614d0e"
+}

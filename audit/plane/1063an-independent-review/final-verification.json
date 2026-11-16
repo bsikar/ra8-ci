@@ -1,0 +1,12 @@
+{
+  "candidate_seal": "20b06e80a9bf9c18ef82d44e3107c06f79f90ec086bb32b282c9fc7a8f287a88",
+  "candidate_preserved": true,
+  "antecedent_counts": {
+    "1063ai-db-storage-preparation": 73,
+    "1063ai-final-acceptance": 39,
+    "1063aj-nas-storage-correction": 5,
+    "1063ak-storage-correction": 24,
+    "1063al-independent-review": 18
+  },
+  "live_acceptance": false
+}
