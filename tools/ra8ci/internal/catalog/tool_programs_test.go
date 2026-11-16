@@ -95,6 +95,7 @@ func TestReviewedToolProgramsCannotBeEditedThroughTheCopy(t *testing.T) {
 }
 
 func TestAReviewedScriptStepIsUntouchedByTheRegistry(t *testing.T) {
+	withReviewedScripts(t, "scripts/checks/format_tree.sh")
 	step := Step{Name: "gate", Program: DispatchShell, Args: []string{"scripts/checks/format_tree.sh"}}
 	if err := ValidateStepDispatch(step); err != nil {
 		t.Fatalf("bash dispatch refused: %v", err)

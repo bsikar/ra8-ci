@@ -101,6 +101,7 @@ func TestEveryDeclaredFlagIsJudgedNotOnlyTheFirst(t *testing.T) {
 func TestADeclaredSchemaIsNotJudgedAgainstAScriptStep(t *testing.T) {
 	// A reviewed script reads whatever it likes off its own argv, so this
 	// door has nothing to say about a bash dispatch.
+	withReviewedScripts(t, shippedFormatTree)
 	task := boundTask(t, ArgsSchema{Positional: []string{"path"}, Flags: []string{"anything"}},
 		"bash", "scripts/checks/format_tree.sh")
 	if err := ValidateReviewedTask(task); err != nil {

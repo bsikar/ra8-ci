@@ -14,6 +14,7 @@ import (
 // on a direct helper call.
 
 func TestTheWidestGrantableTaskNameIsAdmitted(t *testing.T) {
+	withReviewedScripts(t, shippedFormatTree)
 	task := filableTask()
 	task.Name = strings.Repeat("a", maxGrantableTaskNameBytes)
 	if err := ValidateReviewedTask(task); err != nil {
@@ -64,6 +65,7 @@ func TestTheGrantNameDoorDoesNotChooseAnAlphabet(t *testing.T) {
 func TestTheGrantNameDoorSaysNothingAboutStepNames(t *testing.T) {
 	// No grant carries a step name, so a step named wider than a grant could
 	// carry is left to the history bound alone.
+	withReviewedScripts(t, shippedFormatTree)
 	task := filableTask()
 	task.Steps = []Step{{
 		Name:    strings.Repeat("s", maxGrantableTaskNameBytes+1),

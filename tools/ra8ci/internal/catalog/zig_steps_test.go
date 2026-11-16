@@ -61,13 +61,43 @@ func TestEveryAllowlistedZigBuildStepIsAccepted(t *testing.T) {
 	}
 }
 
+func TestZigFmtCheckDotIsAcceptedAndMutatingOrPartialFmtIsRefused(t *testing.T) {
+	if !IsReviewedZigFmtArgs([]string{"fmt", "--check", "."}) {
+		t.Fatal("expected [\"fmt\", \"--check\", \".\"] to be reviewed")
+	}
+	validFmt := zigBuildTask("fmt-check", ArgsSchema{}, "fmt", "--check", ".")
+	if err := ValidateReviewedTask(validFmt); err != nil {
+		t.Fatalf("reviewed zig fmt --check . refused: %v", err)
+	}
+	for name, args := range map[string][]string{
+		"bare fmt":           {"fmt"},
+		"mutating fmt .":     {"fmt", "."},
+		"mutating fmt file":  {"fmt", "build.zig"},
+		"fmt check no path":  {"fmt", "--check"},
+		"fmt check subpath":  {"fmt", "--check", "src"},
+		"fmt check reversed": {"fmt", ".", "--check"},
+	} {
+		if IsReviewedZigFmtArgs(args) {
+			t.Fatalf("%s (%v): IsReviewedZigFmtArgs returned true", name, args)
+		}
+		err := ValidateTaskDispatch(zigBuildTask("fmt-check", ArgsSchema{}, args...))
+		if !errors.Is(err, ErrFrontDoorProgram) || !errors.Is(err, ErrInvalidCatalog) {
+			t.Fatalf("%s (%v): want ErrFrontDoorProgram + ErrInvalidCatalog, got %v", name, args, err)
+		}
+	}
+	extraFmt := zigBuildTask("fmt-check", ArgsSchema{}, "fmt", "--check", ".", "--exclude")
+	if err := ValidateReviewedTask(extraFmt); !errors.Is(err, ErrInvalidCatalog) {
+		t.Fatalf("zig fmt with extra arg accepted: %v", err)
+	}
+}
+
 func TestUnreviewedZigAndFrontDoorsRemainRefused(t *testing.T) {
 	zigCases := map[string][]string{
 		"bare zig":             {},
 		"zig version":          {"version"},
 		"zig run":              {"run", "src/main.zig"},
 		"zig cc":               {"cc", "-c", "src/main.c"},
-		"zig fmt":              {"fmt", "--check", "."},
+		"zig fmt mutating":     {"fmt", "."},
 		"zig build no step":    {"build"},
 		"zig build unknown":    {"build", "unknown-step"},
 		"zig build compile-db": {"build", "compile-db"},
@@ -124,18 +154,17 @@ func TestZigTaskRefusesNonDefineArgumentsAndDefinesRefuseNonZigSteps(t *testing.
 	defineSchema := ArgsSchema{
 		Defines: []DefineOption{{Name: "off-target", Type: DefineTypeBool}},
 	}
-	shellTask := Task{
-		Name: "shell-with-define", Version: 1, Tier: "required", Scope: "safe-local-read-only",
+	fmtWithDefine := zigBuildTask("fmt-check", defineSchema, "fmt", "--check", ".")
+	if err := ValidateReviewedTask(fmtWithDefine); !errors.Is(err, ErrInvalidCatalog) {
+		t.Fatalf("zig fmt --check . task declaring -D defines was accepted: %v", err)
+	}
+	toolTask := Task{
+		Name: "tool-with-define", Version: 1, Tier: "required", Scope: "safe-local-read-only",
 		OS: []string{"linux"}, DeadlineSeconds: 60, BoardPolicy: "none",
 		ArgsSchema: defineSchema,
-		Steps:      []Step{{Name: "script", Program: DispatchShell, Args: []string{"scripts/checks/format_tree.sh"}}},
+		Steps:      []Step{{Name: "tool", Program: "ra8ci:no-null", Args: []string{"--all"}}},
 		Retry:      RetryPolicy{MaxAttempts: 1},
 	}
-	if err := ValidateReviewedTask(shellTask); !errors.Is(err, ErrInvalidCatalog) {
-		t.Fatalf("bash task declaring -D defines was accepted: %v", err)
-	}
-	toolTask := shellTask
-	toolTask.Steps = []Step{{Name: "tool", Program: "ra8ci:no-null", Args: []string{"--all"}}}
 	if err := ValidateReviewedTask(toolTask); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("ra8ci tool task declaring -D defines was accepted: %v", err)
 	}

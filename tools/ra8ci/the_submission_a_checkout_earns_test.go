@@ -107,7 +107,7 @@ func TestSubmitSendsWhatTheCheckoutSaysAndSpeaksTheReceipt(t *testing.T) {
 	plane.serve(t, admitted())
 
 	spoke, err := spoken(t, func() error {
-		return submitRun(context.Background(), []string{"--idempotency-key", "key-1", "ascii", "copyright"})
+		return submitRun(context.Background(), []string{"--idempotency-key", "key-1", "ascii", "zig-test"})
 	})
 	if err != nil {
 		t.Fatalf("a submission from a clean checkout was refused: %v", err)
@@ -161,8 +161,8 @@ func TestSubmitSendsWhatTheCheckoutSaysAndSpeaksTheReceipt(t *testing.T) {
 	if sent.Tasks[0].Key != "task-001" || sent.Tasks[0].Name != "ascii" {
 		t.Fatalf("first task=%+v; want task-001 ascii", sent.Tasks[0])
 	}
-	if sent.Tasks[1].Key != "task-002" || sent.Tasks[1].Name != "copyright" {
-		t.Fatalf("second task=%+v; want task-002 copyright", sent.Tasks[1])
+	if sent.Tasks[1].Key != "task-002" || sent.Tasks[1].Name != "zig-test" {
+		t.Fatalf("second task=%+v; want task-002 zig-test", sent.Tasks[1])
 	}
 	for _, task := range sent.Tasks {
 		if task.Args == nil || task.DependsOnKeys == nil {

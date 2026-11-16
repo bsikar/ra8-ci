@@ -57,6 +57,7 @@ func TestAReviewedFlagThatIsNotDeclaredIsStillAdmitted(t *testing.T) {
 	// The ONE task in the v1 catalog that declares a schema is exactly this
 	// shape: ascii-rewrite passes a reviewed --checkout and declares a
 	// positional. Nothing about it collides, and it must keep running.
+	withReviewedScripts(t, shippedFormatTree)
 	task := collisionTask()
 	task.ArgsSchema = ArgsSchema{Positional: []string{"path"}}
 	task = withReviewedArgs(task, "--checkout")
@@ -68,6 +69,7 @@ func TestAReviewedFlagThatIsNotDeclaredIsStillAdmitted(t *testing.T) {
 func TestAPrefixOfADeclaredFlagDoesNotCollide(t *testing.T) {
 	// --mode-file is a different flag from --mode, and refusing it would be
 	// this rule reading names by prefix rather than by name.
+	withReviewedScripts(t, shippedFormatTree)
 	task := collisionTask()
 	task.ArgsSchema = ArgsSchema{Flags: []string{"mode"}}
 	task = withReviewedArgs(task, "--mode-file=review.json")
@@ -92,6 +94,7 @@ func TestAReviewedEndOfOptionsMarkerIsRefusedWhenArgumentsAreDeclared(t *testing
 func TestAReviewedEndOfOptionsMarkerIsAdmittedWhenNoArgumentsAreDeclared(t *testing.T) {
 	// 85 tasks declare no schema. This rule has nothing to say about any of
 	// them, whatever their reviewed argv looks like.
+	withReviewedScripts(t, shippedFormatTree)
 	task := collisionTask()
 	task = withReviewedArgs(task, "--", "--mode=strict")
 	if err := ValidateReviewedTask(task); err != nil {
@@ -101,6 +104,7 @@ func TestAReviewedEndOfOptionsMarkerIsAdmittedWhenNoArgumentsAreDeclared(t *test
 
 func TestASingleDashReviewedArgumentDoesNotCollide(t *testing.T) {
 	// "-" is stdin to most programs, not an end-of-options marker.
+	withReviewedScripts(t, shippedFormatTree)
 	task := collisionTask()
 	task.ArgsSchema = ArgsSchema{Positional: []string{"path"}}
 	task = withReviewedArgs(task, "-")
@@ -184,6 +188,7 @@ func TestTheRefusalNamesTheFlagAsBindingWouldSpellIt(t *testing.T) {
 func TestASingleDashPrefixOfADeclaredFlagDoesNotCollide(t *testing.T) {
 	// The single-dash spelling is read by NAME like the other one, not by
 	// prefix: -mode-file is a different flag from -mode.
+	withReviewedScripts(t, shippedFormatTree)
 	task := collisionTask()
 	task.ArgsSchema = ArgsSchema{Flags: []string{"mode"}}
 	task = withReviewedArgs(task, "-mode-file=review.json")
@@ -193,6 +198,7 @@ func TestASingleDashPrefixOfADeclaredFlagDoesNotCollide(t *testing.T) {
 }
 
 func TestASingleDashFlagTheSchemaDoesNotDeclareIsStillAdmitted(t *testing.T) {
+	withReviewedScripts(t, shippedFormatTree)
 	task := collisionTask()
 	task.ArgsSchema = ArgsSchema{Positional: []string{"path"}}
 	task = withReviewedArgs(task, "-checkout")
@@ -204,6 +210,7 @@ func TestASingleDashFlagTheSchemaDoesNotDeclareIsStillAdmitted(t *testing.T) {
 func TestAnOperandNamedLikeADeclaredFlagDoesNotCollide(t *testing.T) {
 	// A bare operand is not a flag however it is spelled, and refusing it
 	// would be this rule reading values rather than argv.
+	withReviewedScripts(t, shippedFormatTree)
 	task := collisionTask()
 	task.ArgsSchema = ArgsSchema{Flags: []string{"mode"}}
 	task = withReviewedArgs(task, "mode")

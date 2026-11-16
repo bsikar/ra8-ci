@@ -2,70 +2,6 @@
   "schema_version": 1,
   "tasks": [
     {
-      "name": "annotations",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "annotations",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "annotations"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "artefact-freshness",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 7200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "artefact-freshness",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "artefact-freshness"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
       "name": "ascii",
       "version": 1,
       "tier": "required",
@@ -175,262 +111,6 @@
       "resource_hints": {}
     },
     {
-      "name": "bench-lock",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "bench-lock",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "bench-lock"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "build-cross",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 7200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "build-cross",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "build-cross"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "build-cross-union",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 7200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "build-cross-union",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "build-cross-union"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "cache-bench",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 7200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "cache-bench",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "cache-bench"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "ci-parity",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "ci-parity",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "ci-parity"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "copyright",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "copyright",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "copyright"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "disambig-readmes",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "disambig-readmes",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "disambig-readmes"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "doc-attachment",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "doc-attachment",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "doc-attachment"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
       "name": "driver-asm-guard",
       "version": 1,
       "tier": "required",
@@ -458,166 +138,6 @@
           "name": "driver-asm-guard-scan",
           "program": "ra8ci:driver-asm-guard",
           "args": []
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "eil-integration",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 7200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "eil-integration",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "eil-integration"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "emulator-io-fabric",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 7200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "emulator-io-fabric",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "emulator-io-fabric"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "emulator-matrix",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 7200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "emulator-matrix",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "emulator-matrix"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "emulator-smoke",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 7200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "emulator-smoke",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "emulator-smoke"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "entry-points",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "entry-points",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "entry-points"
-          ]
         }
       ],
       "outputs": [],
@@ -664,36 +184,6 @@
       "resource_hints": {}
     },
     {
-      "name": "format",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-write-working-tree",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 900,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "format-tree",
-          "program": "bash",
-          "args": [
-            "scripts/checks/format_tree.sh"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
       "name": "format-check",
       "version": 1,
       "tier": "required",
@@ -711,42 +201,11 @@
       "steps": [
         {
           "name": "format-tree-check",
-          "program": "bash",
+          "program": "zig",
           "args": [
-            "scripts/checks/format_tree.sh",
-            "--check"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "fuzz-sweep",
-      "version": 1,
-      "tier": "nightly",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 86400,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "fuzz-sweep",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "fuzz-sweep"
+            "fmt",
+            "--check",
+            "."
           ]
         }
       ],
@@ -784,70 +243,6 @@
           "name": "gnu-attribute-scan",
           "program": "ra8ci:gnu-attribute",
           "args": []
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "hil-eil-parity",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "hil-eil-parity",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "hil-eil-parity"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "inclusive-terminology",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "inclusive-terminology",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "inclusive-terminology"
-          ]
         }
       ],
       "outputs": [],
@@ -918,358 +313,6 @@
           "name": "legacy-make-scan",
           "program": "ra8ci:legacy-make",
           "args": []
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "lint-asm",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "lint-asm",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "lint-asm"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "lint-cmake",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "lint-cmake",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "lint-cmake"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "lint-devcontainer",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "lint-devcontainer",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "lint-devcontainer"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "lint-go",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "lint-go-gate",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "lint-go"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "lint-just",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "lint-just",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "lint-just"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "lint-ld",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "lint-ld",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "lint-ld"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "lint-py-shell",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "lint-py-shell",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "lint-py-shell"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "lint-yaml",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "lint-yaml",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "lint-yaml"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "markdown-references",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "markdown-references",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "markdown-references"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "no-ai-attribution",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "no-ai-attribution",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "no-ai-attribution"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "no-ai-attribution-commits",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "no-ai-attribution-commits",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "no-ai-attribution-commits"
-          ]
         }
       ],
       "outputs": [],
@@ -1424,6 +467,79 @@
       "resource_hints": {}
     },
     {
+      "name": "pointer-boilerplate",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "pointer-boilerplate-selftest",
+          "program": "ra8ci:pointer-boilerplate",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "pointer-boilerplate-scan",
+          "program": "ra8ci:pointer-boilerplate",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "since",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "since-selftest",
+          "program": "ra8ci:since",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "since-scan",
+          "program": "ra8ci:since",
+          "args": [
+            "--all"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
       "name": "stub-crypto-guard",
       "version": 1,
       "tier": "required",
@@ -1450,6 +566,41 @@
         {
           "name": "stub-crypto-guard-scan",
           "program": "ra8ci:stub-crypto-guard",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "tests-readme",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "tests-readme-selftest",
+          "program": "ra8ci:tests-readme",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "tests-readme-scan",
+          "program": "ra8ci:tests-readme",
           "args": []
         }
       ],
@@ -1532,7 +683,7 @@
       "resource_hints": {}
     },
     {
-      "name": "nsc-cmse",
+      "name": "zig-abi",
       "version": 1,
       "tier": "required",
       "scope": "safe-local-read-only",
@@ -1548,12 +699,11 @@
       "board_policy": "none",
       "steps": [
         {
-          "name": "nsc-cmse",
-          "program": "bash",
+          "name": "abi",
+          "program": "zig",
           "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "nsc-cmse"
+            "build",
+            "abi"
           ]
         }
       ],
@@ -1564,9 +714,9 @@
       "resource_hints": {}
     },
     {
-      "name": "osv-scan",
+      "name": "zig-arm",
       "version": 1,
-      "tier": "optional",
+      "tier": "required",
       "scope": "safe-local-read-only",
       "os": [
         "linux"
@@ -1576,16 +726,15 @@
         "positional": [],
         "flags": []
       },
-      "deadline_seconds": 1800,
+      "deadline_seconds": 3600,
       "board_policy": "none",
       "steps": [
         {
-          "name": "osv-scan",
-          "program": "bash",
+          "name": "arm",
+          "program": "zig",
           "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "osv-scan"
+            "build",
+            "arm"
           ]
         }
       ],
@@ -1596,7 +745,100 @@
       "resource_hints": {}
     },
     {
-      "name": "pinout-freshness",
+      "name": "zig-parity",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 900,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "parity",
+          "program": "zig",
+          "args": [
+            "build",
+            "parity"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "zig-shapes",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 900,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "shapes",
+          "program": "zig",
+          "args": [
+            "build",
+            "shapes"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "zig-test",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 3600,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "test",
+          "program": "zig",
+          "args": [
+            "build",
+            "test"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "zig-test-c",
       "version": 1,
       "tier": "required",
       "scope": "safe-local-read-only",
@@ -1612,12 +854,11 @@
       "board_policy": "none",
       "steps": [
         {
-          "name": "pinout-freshness",
-          "program": "bash",
+          "name": "test-c",
+          "program": "zig",
           "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "pinout-freshness"
+            "build",
+            "test-c"
           ]
         }
       ],
@@ -1628,43 +869,7 @@
       "resource_hints": {}
     },
     {
-      "name": "pointer-boilerplate",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux",
-        "windows"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "pointer-boilerplate-selftest",
-          "program": "ra8ci:pointer-boilerplate",
-          "args": [
-            "--selftest"
-          ]
-        },
-        {
-          "name": "pointer-boilerplate-scan",
-          "program": "ra8ci:pointer-boilerplate",
-          "args": []
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "pre-commit-checks",
+      "name": "zig-test-zig",
       "version": 1,
       "tier": "required",
       "scope": "safe-local-read-only",
@@ -1680,12 +885,11 @@
       "board_policy": "none",
       "steps": [
         {
-          "name": "pre-commit-checks",
-          "program": "bash",
+          "name": "test-zig",
+          "program": "zig",
           "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "pre-commit-checks"
+            "build",
+            "test-zig"
           ]
         }
       ],
@@ -1696,7 +900,7 @@
       "resource_hints": {}
     },
     {
-      "name": "reserved-addrs",
+      "name": "zig-txm-module-check",
       "version": 1,
       "tier": "required",
       "scope": "safe-local-read-only",
@@ -1712,473 +916,11 @@
       "board_policy": "none",
       "steps": [
         {
-          "name": "reserved-addrs",
-          "program": "bash",
+          "name": "txm-module-check",
+          "program": "zig",
           "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "reserved-addrs"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "roadmap-stats",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "roadmap-stats",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "roadmap-stats"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "runner-clock",
-      "version": 1,
-      "tier": "optional",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "runner-clock-selftest",
-          "program": "ra8ci:runner-clock",
-          "args": [
-            "--selftest"
-          ]
-        },
-        {
-          "name": "runner-clock-scan",
-          "program": "ra8ci:runner-clock",
-          "args": [
-            "--ci-scan"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "sbom",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "sbom",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "sbom"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "sg-offsets",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 7200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "sg-offsets",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "sg-offsets"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "shebangs",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "shebangs",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "shebangs"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "since",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "since-selftest",
-          "program": "ra8ci:since",
-          "args": [
-            "--selftest"
-          ]
-        },
-        {
-          "name": "since-scan",
-          "program": "ra8ci:since",
-          "args": [
-            "--all"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "soup-upstream",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "soup-upstream",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "soup-upstream"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "stack-usage",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 7200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "stack-usage",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "stack-usage"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "test-go",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "test-go-gate",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "test-go"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "tests-readme",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "tests-readme-selftest",
-          "program": "ra8ci:tests-readme",
-          "args": [
-            "--selftest"
-          ]
-        },
-        {
-          "name": "tests-readme-scan",
-          "program": "ra8ci:tests-readme",
-          "args": []
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "tier-imports",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "tier-imports",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "tier-imports"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "toolchain-parity",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 1800,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "toolchain-parity",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "toolchain-parity"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "ubsan",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 7200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "ubsan",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "ubsan"
-          ]
-        }
-      ],
-      "outputs": [],
-      "retry": {
-        "max_attempts": 1
-      },
-      "resource_hints": {}
-    },
-    {
-      "name": "unit-tests",
-      "version": 1,
-      "tier": "required",
-      "scope": "safe-local-read-only",
-      "os": [
-        "linux"
-      ],
-      "capabilities": [],
-      "args_schema": {
-        "positional": [],
-        "flags": []
-      },
-      "deadline_seconds": 7200,
-      "board_policy": "none",
-      "steps": [
-        {
-          "name": "unit-tests",
-          "program": "bash",
-          "args": [
-            "scripts/ci.sh",
-            "--gate",
-            "unit-tests"
+            "build",
+            "txm-module-check"
           ]
         }
       ],

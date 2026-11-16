@@ -28,6 +28,7 @@ func secondStep() Step {
 }
 
 func TestATaskWithOneStepMayDeclareArguments(t *testing.T) {
+	withReviewedScripts(t, shippedFormatTree)
 	task := argumentStepsTask()
 	task.ArgsSchema = ArgsSchema{Positional: []string{"path"}, Flags: []string{"mode"}}
 	if err := ValidateReviewedTask(task); err != nil {
@@ -38,6 +39,7 @@ func TestATaskWithOneStepMayDeclareArguments(t *testing.T) {
 func TestATaskWithManyStepsAndNoArgumentsIsStillAdmitted(t *testing.T) {
 	// Eighteen tasks in the v1 catalog run several steps. None declares an
 	// argument, and this rule must leave every one of them alone.
+	withReviewedScripts(t, shippedFormatTree)
 	task := argumentStepsTask()
 	task.Steps = append(task.Steps, secondStep())
 	if err := ValidateReviewedTask(task); err != nil {

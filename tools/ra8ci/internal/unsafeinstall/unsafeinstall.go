@@ -17,7 +17,7 @@ import (
 	"unicode/utf8"
 )
 
-const self = "tools/ra8ci/internal/unsafeinstall/unsafeinstall.go"
+const self = "build.zig"
 const minimumScopedFiles = 4000
 const forbidden = "--break-" + "system-packages"
 

@@ -307,13 +307,12 @@ func TestRunExecutesOnlyReviewedTaskFromVerifiedCheckout(t *testing.T) {
 			t.Fatal(err)
 		}
 	} else {
-		scriptDir := filepath.Join(root, "scripts", "checks")
-		if err := os.MkdirAll(scriptDir, 0700); err != nil {
+		binDir := t.TempDir()
+		zigPath := filepath.Join(binDir, "zig")
+		if err := os.WriteFile(zigPath, []byte("#!/bin/sh\n[ \"$1\" = fmt ] && [ \"$2\" = --check ] && [ \"$3\" = . ] || exit 31\nprintf 'fixture-pass\\n'\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(scriptDir, "format_tree.sh"), []byte("#!/bin/sh\n[ \"$1\" = --check ] || exit 31\nprintf 'fixture-pass\\n'\n"), 0700); err != nil {
-			t.Fatal(err)
-		}
+		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
 	task, found := c.Task(taskName)
 	if !found {
@@ -328,7 +327,7 @@ func TestRunExecutesOnlyReviewedTaskFromVerifiedCheckout(t *testing.T) {
 	} else if err != nil || result.ExitCode != 0 || stdout.String() != "fixture-pass\n" {
 		t.Fatalf("result = %+v, output = %q, error = %v", result, stdout.String(), err)
 	}
-	task.Steps[0].Args = []string{"scripts/checks/format_tree.sh"}
+	task.Steps[0].Args = []string{"fmt", "."}
 	_, err = Run(context.Background(), root, task, io.Discard, io.Discard)
 	if !errors.Is(err, ErrUnreviewedTask) {
 		t.Fatalf("tampered task error = %v", err)

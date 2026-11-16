@@ -124,9 +124,9 @@ func TestANonHILTaskIsUntouchedByTheObservationRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, found := loaded.Task("format")
+	task, found := loaded.Task("format-check")
 	if !found {
-		t.Fatal("format fixture not found")
+		t.Fatal("format-check fixture not found")
 	}
 	if err := checkSafeStepCoversTheObservation(task); err != nil {
 		t.Fatalf("a non-HIL task was judged: %v", err)

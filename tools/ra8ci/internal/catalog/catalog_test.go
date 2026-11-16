@@ -21,12 +21,13 @@ func TestLoadReviewedTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := c.Names()
-	if len(names) != 66 {
-		t.Fatalf("catalog has %d tasks, want 66", len(names))
+	if len(names) != 27 {
+		t.Fatalf("catalog has %d tasks, want 27", len(names))
 	}
 	deadlines := map[string]int{
-		"format": 900, "format-check": 900, "lint-go": 1200, "test-go": 1800,
-		"ascii": 1800, "unit-tests": 7200, "fuzz-sweep": 86400,
+		"ascii": 1800, "format-check": 900,
+		"zig-abi": 1800, "zig-arm": 3600, "zig-parity": 900, "zig-shapes": 900,
+		"zig-test": 3600, "zig-test-c": 1800, "zig-test-zig": 1800, "zig-txm-module-check": 1800,
 	}
 	for name, deadline := range deadlines {
 		task, found := c.Task(name)
@@ -43,10 +44,35 @@ func TestLoadReviewedTasks(t *testing.T) {
 			t.Fatalf("task %q accepted unreviewed arguments", name)
 		}
 	}
-	for _, name := range []string{"hil-all", "bench-lock-selftest", "soup-upstream-refresh"} {
+	for _, name := range []string{"hil-all", "bench-lock-selftest", "soup-upstream-refresh", "format", "runner-clock", "unit-tests", "emulator-matrix"} {
 		if _, found := c.Task(name); found {
-			t.Fatalf("task %q must remain outside local dispatch until its safety boundary is modeled", name)
+			t.Fatalf("task %q must remain absent from the firmware catalog", name)
 		}
+	}
+	fmtCheck, found := c.Task("format-check")
+	if !found || len(fmtCheck.Steps) != 1 || fmtCheck.Steps[0].Program != DispatchZig ||
+		!reflect.DeepEqual(fmtCheck.Steps[0].Args, []string{"fmt", "--check", "."}) {
+		t.Fatalf("format-check task does not dispatch zig fmt --check .: %+v", fmtCheck)
+	}
+	for _, step := range ReviewedZigBuildSteps() {
+		zigTask, ok := c.Task("zig-" + step)
+		if !ok || len(zigTask.Steps) != 1 || zigTask.Steps[0].Program != DispatchZig ||
+			!reflect.DeepEqual(zigTask.Steps[0].Args, []string{"build", step}) {
+			t.Fatalf("zig-%s task does not preserve exact zig build argv: %+v", step, zigTask)
+		}
+	}
+	if _, found := c.Task("does-not-exist"); found {
+		t.Fatal("unknown task was found")
+	}
+	if c.Digest() != strings.TrimSpace(string(embedded.Digest())) {
+		t.Fatal("embedded catalog digest differs from manifest")
+	}
+}
+
+func TestReviewedCatalogInProcessGateStepShapes(t *testing.T) {
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
 	}
 	noGoto, found := c.Task("no-goto-setjmp")
 	if !found || len(noGoto.Steps) != 2 || noGoto.Steps[0].Program != "ra8ci:no-goto-setjmp" ||
@@ -78,17 +104,6 @@ func TestLoadReviewedTasks(t *testing.T) {
 		noNull.Steps[1].Program != "ra8ci:no-null" || !reflect.DeepEqual(noNull.Steps[1].Args, []string{"--all"}) {
 		t.Fatalf("no-null task does not preserve selftest-then-scan semantics: %+v", noNull)
 	}
-	gate, found := c.Task("emulator-matrix")
-	if !found || len(gate.Steps) != 1 || gate.Steps[0].Program != "bash" ||
-		!reflect.DeepEqual(gate.Steps[0].Args, []string{"scripts/ci.sh", "--gate", "emulator-matrix"}) {
-		t.Fatalf("CI gate task does not preserve exact argv: %+v", gate)
-	}
-	if _, found := c.Task("does-not-exist"); found {
-		t.Fatal("unknown task was found")
-	}
-	if c.Digest() != strings.TrimSpace(string(embedded.Digest())) {
-		t.Fatal("embedded catalog digest differs from manifest")
-	}
 }
 
 func TestCatalogReturnsCopies(t *testing.T) {
@@ -99,11 +114,11 @@ func TestCatalogReturnsCopies(t *testing.T) {
 	names := c.Names()
 	originalFirst := names[0]
 	names[0] = "mutated"
-	task, _ := c.Task("format")
+	task, _ := c.Task("format-check")
 	task.OS[0] = "windows"
 	task.Steps[0].Args[0] = "elsewhere"
-	again, found := c.Task("format")
-	if !found || again.OS[0] != "linux" || again.Steps[0].Args[0] != "scripts/checks/format_tree.sh" || c.Names()[0] != originalFirst {
+	again, found := c.Task("format-check")
+	if !found || again.OS[0] != "linux" || again.Steps[0].Args[0] != "fmt" || c.Names()[0] != originalFirst {
 		t.Fatalf("catalog was mutable through accessors: %+v", again)
 	}
 }
@@ -171,7 +186,7 @@ func TestParseRejectsUnsupportedTaskBehavior(t *testing.T) {
 		strings.Replace(base, `"max_attempts": 1`, `"max_attempts": 2`, 1),
 		strings.Replace(base, `"deadline_seconds": 900`, `"deadline_seconds": 0`, 1),
 		strings.Replace(base, `"linux"`, `"darwin"`, 1),
-		strings.Replace(base, `"program": "bash"`, `"program": ""`, 1),
+		strings.Replace(base, `"program": "zig"`, `"program": ""`, 1),
 		strings.Replace(base, `"tier": "required"`, `"tier": "unknown"`, 1),
 		strings.Replace(base, `"scope": "safe-local-read-only"`, `"scope": "unknown"`, 1),
 		strings.Replace(base, `"capabilities": []`, `"capabilities": ["board"]`, 1),
@@ -191,17 +206,17 @@ func TestValidateTaskRejectsUnsafeIdentityAndHints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, _ := c.Task("format")
+	task, _ := c.Task("format-check")
 	task.Name = "Format"
 	if !errors.Is(ValidateTask(task), ErrInvalidCatalog) {
 		t.Fatal("uppercase task name accepted")
 	}
-	task, _ = c.Task("format")
+	task, _ = c.Task("format-check")
 	task.ResourceHints.RAMBytes = -1
 	if !errors.Is(ValidateTask(task), ErrInvalidCatalog) {
 		t.Fatal("negative RAM hint accepted")
 	}
-	task, _ = c.Task("format")
+	task, _ = c.Task("format-check")
 	task.Steps[0].Args = append(task.Steps[0].Args, "bad\x00argument")
 	if !errors.Is(ValidateTask(task), ErrInvalidCatalog) {
 		t.Fatal("NUL argument accepted")
@@ -213,7 +228,7 @@ func TestNilCatalog(t *testing.T) {
 	if c.Digest() != "" || c.Names() != nil {
 		t.Fatal("nil catalog returned data")
 	}
-	if _, found := c.Task("format"); found {
+	if _, found := c.Task("format-check"); found {
 		t.Fatal("nil catalog found a task")
 	}
 }
@@ -233,9 +248,9 @@ func TestValidateHILTaskRequiresReviewedBoardAndObservationContract(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, found := catalog.Task("format")
+	task, found := catalog.Task("format-check")
 	if !found {
-		t.Fatal("format fixture not found")
+		t.Fatal("format-check fixture not found")
 	}
 	task.Scope = "hil"
 	task.BoardPolicy = "exclusive"

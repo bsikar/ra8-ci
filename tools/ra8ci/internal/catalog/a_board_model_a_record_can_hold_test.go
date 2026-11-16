@@ -110,9 +110,9 @@ func TestTheBoardModelDoorSaysNothingAboutATaskWithNoBoard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, found := loaded.Task("format")
+	task, found := loaded.Task("format-check")
 	if !found {
-		t.Fatal("format fixture not found")
+		t.Fatal("format-check fixture not found")
 	}
 	if task.HIL != nil {
 		t.Fatalf("the non-HIL fixture declares a board: %+v", task.HIL)

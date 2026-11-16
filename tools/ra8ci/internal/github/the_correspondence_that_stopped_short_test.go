@@ -48,7 +48,7 @@ func TestTheCorrespondenceBoundIsJudgedOnWhatWasRead(t *testing.T) {
 	// Padding sits inside the object as whitespace the decoder skips, so
 	// the file grows to the bound without the declared job name growing
 	// with it.
-	const head = `{"format": "lint-format"`
+	const head = `{"format-check": "lint-format"`
 	const tail = "}"
 	padded := func(size int) string {
 		return head + strings.Repeat(" ", size-len(head)-len(tail)) + tail

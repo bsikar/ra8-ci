@@ -33,7 +33,7 @@ func testCorrespondence(t *testing.T, pairs map[string]string) *ShadowCorrespond
 // used in these tests is checked against the embedded catalog by construction,
 // so a catalog rename breaks the tests rather than the lab.
 func TestCorrespondenceRefusesATaskTheCatalogDoesNotCarry(t *testing.T) {
-	_, err := NewShadowCorrespondence(map[string]string{"format": "lint", "no-such-task": "other"}, catalogNames(t))
+	_, err := NewShadowCorrespondence(map[string]string{"format-check": "lint", "no-such-task": "other"}, catalogNames(t))
 	if !errors.Is(err, ErrShadowCorrespondenceInvalid) {
 		t.Fatalf("want ErrShadowCorrespondenceInvalid, got %v", err)
 	}
@@ -51,12 +51,12 @@ func TestCorrespondenceRefusesAnUncheckableDeclaration(t *testing.T) {
 	}{
 		{"no pairs", map[string]string{}, names},
 		{"nil pairs", nil, names},
-		{"nothing to check against", map[string]string{"format": "lint"}, nil},
+		{"nothing to check against", map[string]string{"format-check": "lint"}, nil},
 		{"task name outside the catalog rule", map[string]string{"Format": "lint"}, names},
-		{"empty job", map[string]string{"format": ""}, names},
-		{"job with surrounding space", map[string]string{"format": " lint"}, names},
-		{"job with a control character", map[string]string{"format": "lint\tjob"}, names},
-		{"job over the bound", map[string]string{"format": strings.Repeat("j", maxActionsJobName+1)}, names},
+		{"empty job", map[string]string{"format-check": ""}, names},
+		{"job with surrounding space", map[string]string{"format-check": " lint"}, names},
+		{"job with a control character", map[string]string{"format-check": "lint\tjob"}, names},
+		{"job over the bound", map[string]string{"format-check": strings.Repeat("j", maxActionsJobName+1)}, names},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -71,27 +71,27 @@ func TestCorrespondenceRefusesAnUncheckableDeclaration(t *testing.T) {
 // attributed, and grading both against it would report a conflict for a task
 // that may have passed.
 func TestCorrespondenceRefusesOneJobCoveringTwoTasks(t *testing.T) {
-	_, err := NewShadowCorrespondence(map[string]string{"format": "lint", "unit-tests": "lint"}, catalogNames(t))
+	_, err := NewShadowCorrespondence(map[string]string{"format-check": "lint", "zig-test": "lint"}, catalogNames(t))
 	if !errors.Is(err, ErrShadowCorrespondenceAmbiguous) {
 		t.Fatalf("want ErrShadowCorrespondenceAmbiguous, got %v", err)
 	}
 }
 
 func TestCorrespondenceReportsWhatItCovers(t *testing.T) {
-	correspondence := testCorrespondence(t, map[string]string{"unit-tests": "lint-tidy", "format": "lint-format"})
-	job, covered := correspondence.Job("format")
+	correspondence := testCorrespondence(t, map[string]string{"zig-test": "lint-tidy", "format-check": "lint-format"})
+	job, covered := correspondence.Job("format-check")
 	if !covered || job != "lint-format" {
-		t.Fatalf("Job(format) = %q %v", job, covered)
+		t.Fatalf("Job(format-check) = %q %v", job, covered)
 	}
-	if _, covered := correspondence.Job("lint-go"); covered {
-		t.Fatal("lint-go is not in this correspondence")
+	if _, covered := correspondence.Job("ascii"); covered {
+		t.Fatal("ascii is not in this correspondence")
 	}
 	tasks := correspondence.Tasks()
-	if len(tasks) != 2 || tasks[0] != "format" || tasks[1] != "unit-tests" {
-		t.Fatalf("Tasks() = %v, want [format unit-tests]", tasks)
+	if len(tasks) != 2 || tasks[0] != "format-check" || tasks[1] != "zig-test" {
+		t.Fatalf("Tasks() = %v, want [format-check zig-test]", tasks)
 	}
 	tasks[0] = "mutated"
-	if again := correspondence.Tasks(); again[0] != "format" {
+	if again := correspondence.Tasks(); again[0] != "format-check" {
 		t.Fatal("Tasks() returned the internal slice")
 	}
 }
