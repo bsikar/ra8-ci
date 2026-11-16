@@ -10,6 +10,7 @@ import (
 )
 
 func TestAStepNamingTheRegistryDumpIsRefused(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--list-gates"))
 	if err == nil {
 		t.Fatal("a step that dumps the registry and exits 0 would be recorded as a passing gate")
@@ -23,6 +24,7 @@ func TestAStepNamingTheRegistryDumpIsRefused(t *testing.T) {
 }
 
 func TestAStepNamingUsageIsRefusedInBothSpellings(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	for _, spelling := range []string{"-h", "--help"} {
 		if err := ValidateStepDispatch(scriptStep("scripts/ci.sh", spelling)); err == nil {
 			t.Fatalf("%s prints usage and exits 0 without running a gate", spelling)
@@ -31,6 +33,7 @@ func TestAStepNamingUsageIsRefusedInBothSpellings(t *testing.T) {
 }
 
 func TestAReportingModeIsRefusedBesideTheGateItWouldSkip(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	// The arm sits before the single-gate branch, so the gate name is
 	// parsed, never used.
 	if err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--gate", "format", "--list-gates")); err == nil {
@@ -39,18 +42,21 @@ func TestAReportingModeIsRefusedBesideTheGateItWouldSkip(t *testing.T) {
 }
 
 func TestAnOrdinaryGateStepIsStillAdmitted(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	if err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--gate", "format", "--container")); err != nil {
 		t.Fatalf("a step that actually runs its gate must be admitted: %v", err)
 	}
 }
 
 func TestTheInternalProbeIsDeliberatelyNotRefusedHere(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	if err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--selftest-abort", "hang")); err != nil {
 		t.Fatalf("the probe runs the real suite runner and is not a reporting mode: %v", err)
 	}
 }
 
 func TestAReportingModeSpellingIsReadExactly(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	// --list-gates=1 is not an arm of the parser at all, so the option
 	// door refuses it first and this one never has to guess.
 	if err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--list-gates=1")); err == nil {
@@ -59,6 +65,7 @@ func TestAReportingModeSpellingIsReadExactly(t *testing.T) {
 }
 
 func TestAScriptStatingNoReportingModesIsAdmitted(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	if _, stated := ScriptReportingModes(unstatedScript); stated {
 		t.Fatal("this test is about a script with no stated reporting modes")
 	}

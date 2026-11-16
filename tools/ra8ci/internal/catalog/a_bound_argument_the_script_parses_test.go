@@ -16,6 +16,7 @@ const boundScript = "scripts/ci.sh"
 // a refusal here is this door's and not an earlier one's.
 func scriptBoundTask(t *testing.T, schema ArgsSchema, args ...string) Task {
 	t.Helper()
+	withReviewedScripts(t, shippedGateScript, shippedFormatTree)
 	task := Task{
 		Name: "bound-script-fixture", Version: 1, Tier: "required",
 		Scope: "safe-local-read-only", OS: []string{"linux"},

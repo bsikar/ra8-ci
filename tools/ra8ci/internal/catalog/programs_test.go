@@ -17,7 +17,7 @@ func TestEveryReviewedTaskDispatchesThroughTheSeam(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	shells, tools := 0, 0
+	zigs, tools := 0, 0
 	for _, name := range definitions.Names() {
 		task, found := definitions.Task(name)
 		if !found {
@@ -35,16 +35,14 @@ func TestEveryReviewedTaskDispatchesThroughTheSeam(t *testing.T) {
 				continue
 			}
 			if step.Program == DispatchZig {
+				zigs++
 				continue
 			}
-			shells++
-			if step.Program != DispatchShell {
-				t.Fatalf("task %q step %q names %q", name, step.Name, step.Program)
-			}
+			t.Fatalf("task %q step %q names unexpected program %q", name, step.Name, step.Program)
 		}
 	}
-	if shells == 0 || tools == 0 {
-		t.Fatalf("expected both dispatch shapes in the reviewed catalog, got %d shell and %d tool steps", shells, tools)
+	if zigs == 0 || tools == 0 {
+		t.Fatalf("expected both zig and tool dispatch shapes in the reviewed catalog, got %d zig and %d tool steps", zigs, tools)
 	}
 }
 
@@ -91,9 +89,12 @@ func TestShellStepMustDispatchAReviewedScript(t *testing.T) {
 			t.Fatalf("%s: want a refusal, got %v", name, err)
 		}
 	}
+	withReviewedScripts(t, "scripts/ci.sh", "scripts/checks/format_tree.sh")
 	accepted := []Step{
 		{Name: "gate", Program: DispatchShell, Args: []string{"scripts/ci.sh", "--gate", "tidy"}},
 		{Name: "format", Program: DispatchShell, Args: []string{"scripts/checks/format_tree.sh", "--check"}},
+		{Name: "zig-fmt", Program: DispatchZig, Args: []string{"fmt", "--check", "."}},
+		{Name: "zig-test", Program: DispatchZig, Args: []string{"build", "test"}},
 		{Name: "selftest", Program: ToolProgramPrefix + "no-null", Args: []string{"--selftest"}},
 		{Name: "scan", Program: ToolProgramPrefix + "no-null"},
 	}
@@ -107,12 +108,12 @@ func TestShellStepMustDispatchAReviewedScript(t *testing.T) {
 func TestParseRefusesAManifestThatGoesThroughTheFrontDoor(t *testing.T) {
 	mutated := strings.Replace(
 		string(embedded.Manifest()),
-		"\"program\": \"bash\",\n          \"args\": [\n            \"scripts/ci.sh\",\n            \"--gate\",\n            \"lint-go\"",
-		"\"program\": \"just\",\n          \"args\": [\n            \"quality::local::gate\",\n            \"lint-go\"",
+		"\"program\": \"zig\",\n          \"args\": [\n            \"build\",\n            \"test\"",
+		"\"program\": \"just\",\n          \"args\": [\n            \"zig::test\"",
 		1,
 	)
 	if mutated == string(embedded.Manifest()) {
-		t.Fatal("mutation did not apply; the reviewed lint-go step changed shape")
+		t.Fatal("mutation did not apply; the reviewed zig-test step changed shape")
 	}
 	if _, err := Parse([]byte(mutated), digestOf(t, []byte(mutated))); !errors.Is(err, ErrFrontDoorProgram) {
 		t.Fatalf("want ErrFrontDoorProgram from the review boundary, got %v", err)

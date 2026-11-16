@@ -11,8 +11,8 @@ import (
 func TestSplitSubmitTasksAttachesArgumentsToTheTaskTheyFollow(t *testing.T) {
 	tasks, err := splitSubmitTasks([]string{
 		"format-check",
-		"run-gate", "gate=lint-go", "jobs=4",
-		"test-go", "package=catalog",
+		"zig-arm", "optimize=Debug", "jobs=4",
+		"zig-test", "filter=box",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -23,10 +23,10 @@ func TestSplitSubmitTasksAttachesArgumentsToTheTaskTheyFollow(t *testing.T) {
 	if tasks[0].Name != "format-check" || len(tasks[0].Words) != 0 {
 		t.Fatalf("first task = %+v", tasks[0])
 	}
-	if tasks[1].Name != "run-gate" || strings.Join(tasks[1].Words, " ") != "gate=lint-go jobs=4" {
+	if tasks[1].Name != "zig-arm" || strings.Join(tasks[1].Words, " ") != "optimize=Debug jobs=4" {
 		t.Fatalf("second task = %+v", tasks[1])
 	}
-	if tasks[2].Name != "test-go" || strings.Join(tasks[2].Words, " ") != "package=catalog" {
+	if tasks[2].Name != "zig-test" || strings.Join(tasks[2].Words, " ") != "filter=box" {
 		t.Fatalf("third task = %+v", tasks[2])
 	}
 }

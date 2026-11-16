@@ -12,9 +12,9 @@ func handoffHILTask(t *testing.T) Task {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, found := loaded.Task("format")
+	task, found := loaded.Task("format-check")
 	if !found {
-		t.Fatal("format fixture not found")
+		t.Fatal("format-check fixture not found")
 	}
 	task.Scope = "hil"
 	task.BoardPolicy = "exclusive"

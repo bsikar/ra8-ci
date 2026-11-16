@@ -257,7 +257,7 @@ func TestRunOnceRejectsInvalidAndWritableGrants(t *testing.T) {
 	}
 	for _, mutation := range []func(*protocol.Assignment){
 		func(a *protocol.Assignment) { a.SchemaVersion = 2 },
-		func(a *protocol.Assignment) { a.Task.Name = "format"; a.CatalogSHA256 = definitions.Digest() },
+		func(a *protocol.Assignment) { a.Task.Name = "ascii-rewrite"; a.CatalogSHA256 = definitions.Digest() },
 	} {
 		a := testAssignment()
 		mutation(&a)
@@ -403,10 +403,17 @@ func TestPostRejectsHTTPFailureAndMissingBody(t *testing.T) {
 
 func fixtureCheckout(t *testing.T, script string) (string, source.Result) {
 	t.Helper()
+	if runtime.GOOS != "windows" {
+		binDir := t.TempDir()
+		zigPath := filepath.Join(binDir, "zig")
+		if err := os.WriteFile(zigPath, []byte("#!/bin/sh\n"+script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
 	root := t.TempDir()
 	files := map[string][]byte{
-		"scripts/checks/format_tree.sh": []byte(script),
-		"tests/agent_fixture.c":         []byte("TEST_ASSERT_EQ(actual, expected);\n"),
+		"tests/agent_fixture.c": []byte("TEST_ASSERT_EQ(actual, expected);\n"),
 	}
 	for relative, data := range files {
 		path := filepath.Join(root, relative)

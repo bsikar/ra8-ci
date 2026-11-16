@@ -14,6 +14,7 @@ func companionStep(args ...string) Step {
 }
 
 func TestAContainerStepWithNoGateIsRefused(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, shippedFormatTree)
 	err := ValidateStepDispatch(companionStep("scripts/ci.sh", "--container"))
 	if !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("ci.sh refuses --container with no gate name, got %v", err)
@@ -24,6 +25,7 @@ func TestAContainerStepWithNoGateIsRefused(t *testing.T) {
 }
 
 func TestAContainerStepNamingAGateIsAdmitted(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, shippedFormatTree)
 	for _, args := range [][]string{
 		{"scripts/ci.sh", "--gate", "format", "--container"},
 		{"scripts/ci.sh", "--container", "--gate", "format"},
@@ -54,6 +56,7 @@ func TestAStepNamingNeitherHalfIsAdmitted(t *testing.T) {
 }
 
 func TestTheCompanionIsReadInEitherSpelling(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, shippedFormatTree)
 	bare := ValidateStepDispatch(companionStep("scripts/ci.sh", "--container", "--gate", "format"))
 	equals := ValidateStepDispatch(companionStep("scripts/ci.sh", "--container", "--gate=format"))
 	if bare != nil || equals != nil {
@@ -76,6 +79,7 @@ func TestASilentlyIgnoredFlagIsNotRefusedHere(t *testing.T) {
 }
 
 func TestAnUnstatedScriptNamesNoCompanion(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, shippedFormatTree)
 	if err := ValidateStepDispatch(companionStep("scripts/checks/format_tree.sh", "--container")); err != nil {
 		t.Fatalf("this door extends where a contract is stated, not everywhere: %v", err)
 	}

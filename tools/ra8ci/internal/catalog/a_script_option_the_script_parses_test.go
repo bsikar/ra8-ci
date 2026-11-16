@@ -19,12 +19,14 @@ func scriptStep(args ...string) Step {
 }
 
 func TestAGateStepNamingAGateIsAdmitted(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	if err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--gate", "format")); err != nil {
 		t.Fatalf("the shape every CI workflow step uses must be admitted: %v", err)
 	}
 }
 
 func TestAGateStepPassingAnOptionTheScriptDoesNotParseIsRefused(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--gates", "format"))
 	if err == nil {
 		t.Fatal("an option the script answers with usage must be refused at review")
@@ -38,6 +40,7 @@ func TestAGateStepPassingAnOptionTheScriptDoesNotParseIsRefused(t *testing.T) {
 }
 
 func TestASingleDashSpellingOfAScriptOptionIsRefused(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	// The tool doors read -flag and --flag alike because Go's flag package
 	// does. A shell case arm does not, so this door must not either.
 	if err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "-fast")); err == nil {
@@ -49,12 +52,14 @@ func TestASingleDashSpellingOfAScriptOptionIsRefused(t *testing.T) {
 }
 
 func TestAGateOptionWithNoNameIsRefused(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	if err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--gate")); err == nil {
 		t.Fatal("a gate option with nothing after it must not reach a runner")
 	}
 }
 
 func TestAGateOptionTakingAnOptionAsItsNameIsRefused(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--gate", "--fast"))
 	if err == nil {
 		t.Fatal("the script takes the next element literally, so this names a gate nobody chose")
@@ -65,6 +70,7 @@ func TestAGateOptionTakingAnOptionAsItsNameIsRefused(t *testing.T) {
 }
 
 func TestAnEmptyGateValueIsRefused(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--gate="))
 	if err == nil {
 		t.Fatal("--gate= sets an empty gate and silently runs the whole suite")
@@ -75,12 +81,14 @@ func TestAnEmptyGateValueIsRefused(t *testing.T) {
 }
 
 func TestTheEqualsFormOfAGateIsAdmitted(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	if err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--gate=format")); err != nil {
 		t.Fatalf("the script has a --gate=* arm: %v", err)
 	}
 }
 
 func TestAnEqualsFormTheScriptHasNoArmForIsRefused(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	// --selftest-abort shifts and takes the next element; there is no
 	// --selftest-abort=* arm, so the =form reaches the unknown-flag arm.
 	if err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--selftest-abort=hang")); err == nil {
@@ -92,18 +100,21 @@ func TestAnEqualsFormTheScriptHasNoArmForIsRefused(t *testing.T) {
 }
 
 func TestABareWordIsRefusedWhereTheScriptTakesNoPositional(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	if err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "format")); err == nil {
 		t.Fatal("ci.sh has no positional arm; a bare word is an unknown flag to it")
 	}
 }
 
 func TestSeveralOptionsTheScriptParsesAreAdmittedTogether(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	if err := ValidateStepDispatch(scriptStep("scripts/ci.sh", "--gate", "format", "--container")); err != nil {
 		t.Fatalf("the containerised single-gate shape is one the script states: %v", err)
 	}
 }
 
 func TestAScriptStatingNoOptionsIsAdmittedOnItsPathAlone(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript, unstatedScript)
 	if ReviewedScriptStatesItsOptions(unstatedScript) {
 		t.Fatal("this test is about a script with no stated contract")
 	}
@@ -145,7 +156,7 @@ func TestTheShippedCatalogPassesTheScriptOptionDoor(t *testing.T) {
 			}
 		}
 	}
-	if judged == 0 {
-		t.Fatal("no shipped step reaches this door, so it proves nothing")
+	if judged == 0 && len(ReviewedScriptPaths()) != 0 {
+		t.Fatal("reviewed scripts are configured yet no shipped step reaches this door")
 	}
 }

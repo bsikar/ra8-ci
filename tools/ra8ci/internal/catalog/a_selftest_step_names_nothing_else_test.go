@@ -51,6 +51,7 @@ func TestAScanStepWithSeveralOptionsIsStillAdmitted(t *testing.T) {
 }
 
 func TestTheSelftestDoorSaysNothingAboutShellSteps(t *testing.T) {
+	withReviewedScripts(t, unstatedScript)
 	step := Step{Name: "gate", Program: DispatchShell, Args: []string{unstatedScript, "--selftest", "--all"}}
 	if err := ValidateStepDispatch(step); err != nil {
 		t.Fatalf("a reviewed script owns its own options: %v", err)

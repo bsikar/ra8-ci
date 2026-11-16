@@ -7,30 +7,18 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bsikar/ra8ci/internal/testfirmwaretree"
 )
 
-// The self-test derives its scope from the repository the gate ships in, so it
-// is the one assertion in this package that can go red because the TREE moved
-// rather than because the gate did. CI runs it that way, so the tests do too.
-func treeTheGateShipsIn(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
-	if err != nil {
-		t.Fatalf("repository root: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(root, ".git")); err != nil {
-		t.Skipf("not running inside a checkout: %v", err)
-	}
-	return root
-}
-
+// The self-test derives its scope from the firmware checkout the gate scans, so
+// it is the one assertion in this package that can go red because the firmware
+// tree moved rather than because the gate did.
 func TestTheSelfTestHoldsOverTheTreeItShipsIn(t *testing.T) {
 	var out, errs bytes.Buffer
-	if code := Run(context.Background(), treeTheGateShipsIn(t), []string{"--selftest"}, &out, &errs); code != 0 {
+	if code := Run(context.Background(), testfirmwaretree.Root(t), []string{"--selftest"}, &out, &errs); code != 0 {
 		t.Fatalf("code = %d, want 0; stderr %q", code, errs.String())
 	}
 	if !strings.Contains(out.String(), "PASS") {
@@ -47,7 +35,7 @@ func TestTheSelfTestHoldsOverTheTreeItShipsIn(t *testing.T) {
 // operator how much headroom the real tree has before the floor refuses it.
 func TestTheSelfTestReportsTheRealScopeAgainstItsFloor(t *testing.T) {
 	var out bytes.Buffer
-	if code := Run(context.Background(), treeTheGateShipsIn(t), []string{"--selftest"}, &out, io.Discard); code != 0 {
+	if code := Run(context.Background(), testfirmwaretree.Root(t), []string{"--selftest"}, &out, io.Discard); code != 0 {
 		t.Fatalf("code = %d, want 0", code)
 	}
 	if !strings.Contains(out.String(), "scope has") {

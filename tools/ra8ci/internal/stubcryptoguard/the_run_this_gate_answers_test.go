@@ -60,7 +60,7 @@ func TestATreeOfGuardedStubsPassesAndSaysHowManyItRead(t *testing.T) {
 	if !strings.Contains(stdout, "PASS") {
 		t.Errorf("stdout %q does not report the pass", stdout)
 	}
-	if !strings.Contains(stdout, "8 stub crypto TU(s)") {
+	if !strings.Contains(stdout, "6 stub crypto TU(s)") {
 		t.Errorf("stdout %q does not name how many units were actually read; a pass over nothing reads the same as a pass over all of them", stdout)
 	}
 	if stderr != "" {

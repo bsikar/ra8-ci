@@ -44,6 +44,7 @@ func stepOrdinalName(i int) string {
 }
 
 func TestATaskHistoryCanFileIsAdmitted(t *testing.T) {
+	withReviewedScripts(t, shippedFormatTree)
 	if err := ValidateReviewedTask(filableTask()); err != nil {
 		t.Fatalf("an ordinary reviewed task must be admitted: %v", err)
 	}
@@ -77,6 +78,7 @@ func TestATaskNamedWiderThanHistoryFilesIsRefused(t *testing.T) {
 }
 
 func TestTheWidestFilableStepCountIsAdmitted(t *testing.T) {
+	withReviewedScripts(t, shippedFormatTree)
 	task := filableTask()
 	task.Steps = namedStepsFor(maxFilableSteps)
 	if err := ValidateReviewedTask(task); err != nil {
@@ -99,6 +101,7 @@ func TestATaskDeclaringMoreStepsThanHistoryFilesIsRefused(t *testing.T) {
 }
 
 func TestTheWidestFilableStepNameIsAdmitted(t *testing.T) {
+	withReviewedScripts(t, shippedFormatTree)
 	task := filableTask()
 	task.Steps[0].Name = strings.Repeat("a", maxFilableNameBytes)
 	if err := ValidateReviewedTask(task); err != nil {

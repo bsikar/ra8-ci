@@ -18,16 +18,22 @@ func valueStep(argv ...string) Step {
 	}
 }
 
+func validateValueStep(t *testing.T, step Step) error {
+	t.Helper()
+	withReviewedScripts(t, shippedGateScript, shippedFormatTree)
+	return ValidateStepDispatch(step)
+}
+
 func TestAnAbortProbeModeTheScriptDrivesIsAdmitted(t *testing.T) {
 	for _, mode := range []string{"hang", "destroy", "fail"} {
-		if err := ValidateStepDispatch(valueStep("--selftest-abort", mode)); err != nil {
+		if err := validateValueStep(t, valueStep("--selftest-abort", mode)); err != nil {
 			t.Fatalf("%s is one of the probe's own registries: %v", mode, err)
 		}
 	}
 }
 
 func TestAnAbortProbeModeTheScriptNamesNowhereIsRefused(t *testing.T) {
-	err := ValidateStepDispatch(valueStep("--selftest-abort", "crash"))
+	err := validateValueStep(t, valueStep("--selftest-abort", "crash"))
 	if !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("a probe mode with no registry behind it was admitted: %v", err)
 	}
@@ -38,14 +44,14 @@ func TestAnAbortProbeModeTheScriptNamesNowhereIsRefused(t *testing.T) {
 
 func TestAnAbortProbeModeIsReadExactly(t *testing.T) {
 	for _, mode := range []string{"Hang", "hang ", "hangs", ""} {
-		if err := ValidateStepDispatch(valueStep("--selftest-abort", mode)); !errors.Is(err, ErrInvalidCatalog) {
+		if err := validateValueStep(t, valueStep("--selftest-abort", mode)); !errors.Is(err, ErrInvalidCatalog) {
 			t.Fatalf("a shell case arm is exact, so %q must be refused: %v", mode, err)
 		}
 	}
 }
 
 func TestAMissingProbeModeStaysTheOptionDoorsRefusal(t *testing.T) {
-	err := ValidateStepDispatch(valueStep("--selftest-abort"))
+	err := validateValueStep(t, valueStep("--selftest-abort"))
 	if !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("--selftest-abort with nothing after it must be refused: %v", err)
 	}
@@ -55,13 +61,13 @@ func TestAMissingProbeModeStaysTheOptionDoorsRefusal(t *testing.T) {
 }
 
 func TestAGateNameIsNotJudgedHere(t *testing.T) {
-	if err := ValidateStepDispatch(valueStep("--gate", "a-gate-no-registry-has")); err != nil {
+	if err := validateValueStep(t, valueStep("--gate", "a-gate-no-registry-has")); err != nil {
 		t.Fatalf("the gate registry is deliberately not restated on this seam: %v", err)
 	}
 }
 
 func TestAValuelessOptionIsNotReadAsAValueTaker(t *testing.T) {
-	if err := ValidateStepDispatch(valueStep("--fast")); err != nil {
+	if err := validateValueStep(t, valueStep("--fast")); err != nil {
 		t.Fatalf("a valueless switch has no value to judge: %v", err)
 	}
 }
@@ -72,7 +78,7 @@ func TestAnUnstatedScriptHasNoValueContract(t *testing.T) {
 		Program: DispatchShell,
 		Args:    []string{"scripts/checks/format_tree.sh", "--selftest-abort", "crash"},
 	}
-	if err := ValidateStepDispatch(step); err != nil {
+	if err := validateValueStep(t, step); err != nil {
 		t.Fatalf("a script this seam does not state was judged by ci.sh's values: %v", err)
 	}
 }

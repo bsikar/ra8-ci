@@ -18,8 +18,14 @@ func modeStep(argv ...string) Step {
 	}
 }
 
+func validateModeStep(t *testing.T, step Step) error {
+	t.Helper()
+	withReviewedScripts(t, shippedGateScript, shippedFormatTree)
+	return ValidateStepDispatch(step)
+}
+
 func TestAFastFlagBesideANamedGateIsRefused(t *testing.T) {
-	err := ValidateStepDispatch(modeStep("--gate", "misra", "--fast"))
+	err := validateModeStep(t, modeStep("--gate", "misra", "--fast"))
 	if !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("a --fast a single-gate run never reads was admitted: %v", err)
 	}
@@ -32,25 +38,25 @@ func TestAFastFlagBesideANamedGateIsRefused(t *testing.T) {
 }
 
 func TestARebuildFlagBesideANamedGateIsRefused(t *testing.T) {
-	if err := ValidateStepDispatch(modeStep("--gate", "misra", "--rebuild")); !errors.Is(err, ErrInvalidCatalog) {
+	if err := validateModeStep(t, modeStep("--gate", "misra", "--rebuild")); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("a --rebuild that rebuilds nothing on the single-gate path was admitted: %v", err)
 	}
 }
 
 func TestANativeFlagBesideANamedGateIsRefused(t *testing.T) {
-	if err := ValidateStepDispatch(modeStep("--gate", "misra", "--native")); !errors.Is(err, ErrInvalidCatalog) {
+	if err := validateModeStep(t, modeStep("--gate", "misra", "--native")); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("a --native the single-gate branch exits before reading was admitted: %v", err)
 	}
 }
 
 func TestTheEqualsSpellingOfAGateSelectsTheSameMode(t *testing.T) {
-	if err := ValidateStepDispatch(modeStep("--gate=misra", "--fast")); !errors.Is(err, ErrInvalidCatalog) {
+	if err := validateModeStep(t, modeStep("--gate=misra", "--fast")); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("--gate=value did not select the single-gate mode: %v", err)
 	}
 }
 
 func TestARebuildBesideANativeSuiteIsRefused(t *testing.T) {
-	err := ValidateStepDispatch(modeStep("--native", "--rebuild"))
+	err := validateModeStep(t, modeStep("--native", "--rebuild"))
 	if !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("a --rebuild the native branch never reads was admitted: %v", err)
 	}
@@ -60,13 +66,13 @@ func TestARebuildBesideANativeSuiteIsRefused(t *testing.T) {
 }
 
 func TestAFastFlagBesideANativeSuiteIsAdmitted(t *testing.T) {
-	if err := ValidateStepDispatch(modeStep("--native", "--fast")); err != nil {
+	if err := validateModeStep(t, modeStep("--native", "--fast")); err != nil {
 		t.Fatalf("the native branch is handed fast and reads it, so this must stand: %v", err)
 	}
 }
 
 func TestAContainerisedNamedGateFallingIntoTheNativeSuiteIsRefused(t *testing.T) {
-	err := ValidateStepDispatch(modeStep("--native", "--gate", "misra", "--container"))
+	err := validateModeStep(t, modeStep("--native", "--gate", "misra", "--container"))
 	if !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("a named gate the native branch drops on the floor was admitted: %v", err)
 	}
@@ -76,25 +82,25 @@ func TestAContainerisedNamedGateFallingIntoTheNativeSuiteIsRefused(t *testing.T)
 }
 
 func TestAContainerisedNamedGateIsAdmittedOnItsOwn(t *testing.T) {
-	if err := ValidateStepDispatch(modeStep("--gate", "misra", "--container")); err != nil {
+	if err := validateModeStep(t, modeStep("--gate", "misra", "--container")); err != nil {
 		t.Fatalf("the supported toolchain-image path was refused: %v", err)
 	}
 }
 
 func TestARebuildOnTheHostPathIsAdmitted(t *testing.T) {
-	if err := ValidateStepDispatch(modeStep("--rebuild", "--fast")); err != nil {
+	if err := validateModeStep(t, modeStep("--rebuild", "--fast")); err != nil {
 		t.Fatalf("host mode reads every flag it is given and must refuse none here: %v", err)
 	}
 }
 
 func TestAPlainGateStepIsAdmitted(t *testing.T) {
-	if err := ValidateStepDispatch(modeStep("--gate", "misra")); err != nil {
+	if err := validateModeStep(t, modeStep("--gate", "misra")); err != nil {
 		t.Fatalf("the shipped shape of every ci.sh step was refused: %v", err)
 	}
 }
 
 func TestAContainerWithoutAGateKeepsTheCombinationRefusal(t *testing.T) {
-	err := ValidateStepDispatch(modeStep("--container", "--fast"))
+	err := validateModeStep(t, modeStep("--container", "--fast"))
 	if !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("--container without a gate must still be refused: %v", err)
 	}
@@ -107,7 +113,7 @@ func TestAContainerWithoutAGateKeepsTheCombinationRefusal(t *testing.T) {
 }
 
 func TestAReportingModeKeepsItsOwnRefusal(t *testing.T) {
-	err := ValidateStepDispatch(modeStep("--list-gates", "--fast"))
+	err := validateModeStep(t, modeStep("--list-gates", "--fast"))
 	if !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("a reporting mode must still be refused: %v", err)
 	}
@@ -122,7 +128,7 @@ func TestAnUnstatedScriptIsAdmittedOnItsPathAlone(t *testing.T) {
 		Program: DispatchShell,
 		Args:    []string{"scripts/checks/format_tree.sh", "--fast"},
 	}
-	if err := ValidateStepDispatch(step); err != nil {
+	if err := validateModeStep(t, step); err != nil {
 		t.Fatalf("a script this seam does not state was judged by ci.sh's modes: %v", err)
 	}
 }

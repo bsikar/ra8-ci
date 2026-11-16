@@ -80,6 +80,7 @@ func TestWaveReferencesRefusesAPathItWouldIgnore(t *testing.T) {
 }
 
 func TestTheFileArgumentDoorSaysNothingAboutTheShell(t *testing.T) {
+	withReviewedScripts(t, shippedGateScript)
 	step := Step{Name: "gate", Program: DispatchShell, Args: []string{"scripts/ci.sh", "--gate", "ascii"}}
 	if err := ValidateStepDispatch(step); err != nil {
 		t.Fatalf("a reviewed shell step was refused: %v", err)

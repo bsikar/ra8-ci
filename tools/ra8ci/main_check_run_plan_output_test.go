@@ -82,7 +82,7 @@ func TestADocumentIsRefusedWholeWhenALaterSummaryIsTooLong(t *testing.T) {
 	if err == nil {
 		t.Fatal("a document with an unpublishable run in it was planned")
 	}
-	if !strings.Contains(err.Error(), second) || strings.Contains(err.Error(), first) {
+	if !strings.Contains(err.Error(), "\""+second+"\"") || strings.Contains(err.Error(), "\""+first+"\"") {
 		t.Fatalf("refusal %v, want only the unpublishable task named", err)
 	}
 	if planned != nil {
