@@ -1,0 +1,27 @@
+test_06_linux_impact_mutation_with_matching_approval_hash_refused_at_parent (__main__.IndependentLinuxRootControls.test_06_linux_impact_mutation_with_matching_approval_hash_refused_at_parent)
+Mandatory 3a: refuse mutated accepted_effect or service_identity_sha256 at apply. ... ok
+test_07_linux_unrelated_nonsnapshot_dataset_refused_before_dispatch (__main__.IndependentLinuxRootControls.test_07_linux_unrelated_nonsnapshot_dataset_refused_before_dispatch)
+Mandatory 3b: refuse unrelated non-snapshot dataset creation before dispatch. ... ok
+test_08_linux_exec_reload_out_of_window_and_nonzero_status_refused (__main__.IndependentLinuxRootControls.test_08_linux_exec_reload_out_of_window_and_nonzero_status_refused)
+Mandatory 3c: refuse ExecReload outside [floor(before.end), after.end] or status!=0. ... ok
+test_09_linux_receive_authority_tamper_expired_clock_and_nfs_post_tamper_refused (__main__.IndependentLinuxRootControls.test_09_linux_receive_authority_tamper_expired_clock_and_nfs_post_tamper_refused)
+Mandatory 3d: refuse tampered receive authority, expired clock, and tampered nfs-journal. ... ok
+test_10_linux_predecessor_permissions_and_public_response_sanitization (__main__.IndependentLinuxRootControls.test_10_linux_predecessor_permissions_and_public_response_sanitization)
+Refuse non-0600 dataset-predecessor.json and verify zero private leakage. ... ok
+test_11_linux_witness_bk1_and_bk2_end_to_end_receipt_and_receive_gaps (__main__.IndependentLinuxRootControls.test_11_linux_witness_bk1_and_bk2_end_to_end_receipt_and_receive_gaps)
+Witness BK-1 & BK-2 in real Linux/root 4-phase flow. ... ok
+test_01_portable_impact_wrong_accepted_effect_and_digest_mismatches (__main__.IndependentPortableControls.test_01_portable_impact_wrong_accepted_effect_and_digest_mismatches)
+Refuse mutated nfs_impact fields even when approval.nfs_impact_sha256 matches. ... ok
+test_02_portable_apply_17_fields_and_receive_15_fields_exhaustive (__main__.IndependentPortableControls.test_02_portable_apply_17_fields_and_receive_15_fields_exhaustive)
+Verify exact 17-field apply and 15-field receive authority schemas. ... ok
+test_03_portable_colliding_namespace_and_derived_review_refusals (__main__.IndependentPortableControls.test_03_portable_colliding_namespace_and_derived_review_refusals)
+Refuse colliding namespace == dataset_namespace and weakened review verdicts. ... ok
+test_04_portable_bootstrap_envelope_and_private_error_suppression (__main__.IndependentPortableControls.test_04_portable_bootstrap_envelope_and_private_error_suppression)
+Refuse non-dict JSON envelopes, oversized stdin, and non-isolated flags. ... ok
+test_05_portable_witness_bk2_verify_retained_nfs_accepts_unsafe_active_export (__main__.IndependentPortableControls.test_05_portable_witness_bk2_verify_retained_nfs_accepts_unsafe_active_export)
+Witness BK-2: verify_nfs_post_invariants/verify_retained_nfs omit target export checks. ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 37.267s
+
+OK

@@ -1,0 +1,148 @@
+{
+  "actual_host_execution_proved": false,
+  "author_suites": {
+    "linux_root_normal": {
+      "discovered": 17,
+      "exit_code": 0,
+      "passed": 17,
+      "skipped": 0
+    },
+    "linux_root_optimized": {
+      "discovered": 17,
+      "exit_code": 0,
+      "passed": 17,
+      "skipped": 0
+    },
+    "windows_normal": {
+      "discovered": 17,
+      "exit_code": 0,
+      "passed": 8,
+      "skipped": 9
+    },
+    "windows_optimized": {
+      "discovered": 17,
+      "exit_code": 0,
+      "passed": 8,
+      "skipped": 9
+    }
+  },
+  "candidate": "1063bm-nfs-export-transaction",
+  "candidate_and_dependencies_unchanged": true,
+  "candidate_seal": "01f8d594ddef411e440205042e517538067076b25be142bcf3aad5aada58424d",
+  "contract": "ra8ci-1063bm-independent-export-review-v1",
+  "dependency_seals": {
+    "1063ap-storage-correction": "ec2afc456b3af5b5bcdd246cc00b1df2063a424c1a7d6c9d07e96c071c9eee80",
+    "1063ar-independent-review": "75df31c2de990c9b240a7e42872aba67bcdfc6dd25ccb0d6bfbda2852281531a",
+    "1063as-parent-dataset": "2a2761afed75316d54353c4fdf06fecd40d0ee03082a62ce2a04c15ffbf236f0",
+    "1063at-independent-parent-review": "601dfc1fdfee5fbf52eb10f4e95baea802a2eeaa20233c8944a7d5ec9aa7db83",
+    "1063bg-nfs-event-proof": "1f1fbe215cbb3234ff218be6915602b9eae4f4f9c34b131de249cf0da49e7cfa",
+    "1063bh-independent-nfs-event-proof": "4bb7580d8da87b2c9c683c34cccc005e93671b1898156259f96b5fd7b208eeca",
+    "1063bi-snapshot-catalog-continuity": "a94d68410e96f33c1fdd3cc2c2c00d3e8d4d1a4666b8e08fb41c196b71c7439f",
+    "1063bj-independent-catalog-and-nfs-probe": "1e2d826ab0746a398bbb31146a94c3bfc60e24497e9c3a88573743e785367b7f",
+    "1063bk-nfs-export-transaction": "367c08475778f39d4dd54eec886682f2ae948e877578c05cff67144de9712cdc",
+    "1063bl-independent-nfs-export-review": "70c358784251b5130f2b342768d241feb0a0cb7f176691cb17b9a496cf7f5fd2"
+  },
+  "evidence": [
+    "before.json",
+    "after.json",
+    "verification.json",
+    "commands.json",
+    "test-summary.json",
+    "lint-compliance.json",
+    "source-inspection.json",
+    "helper-sources.json"
+  ],
+  "export": "ACCEPT",
+  "export_wrapper_accepted": true,
+  "finding_summary": "No blocking or non-blocking findings observed in exact candidate 1063bm-nfs-export-transaction under static contract inspection and 8 isolated bytecode-free author and adversarial reviewer test runs. All prior 1063bl findings (BK-1, BK-2, BK-3) are verified closed.",
+  "findings": [],
+  "independent_controls": {
+    "linux_root_normal": {
+      "discovered": 12,
+      "exit_code": 0,
+      "passed": 12,
+      "skipped": 0
+    },
+    "linux_root_optimized": {
+      "discovered": 12,
+      "exit_code": 0,
+      "passed": 12,
+      "skipped": 0
+    },
+    "windows_normal": {
+      "discovered": 12,
+      "exit_code": 0,
+      "passed": 6,
+      "skipped": 6
+    },
+    "windows_optimized": {
+      "discovered": 12,
+      "exit_code": 0,
+      "passed": 6,
+      "skipped": 6
+    }
+  },
+  "limitations": [
+    "Acceptance applies strictly to exact candidate 1063bm-nfs-export-transaction (01f8d594ddef411e440205042e517538067076b25be142bcf3aad5aada58424d) and its 10 pinned dependency-lock.json packages under bounded inert verification.",
+    "Zero live hosts (truenas, proxmox, dev, or any SSH/HTTP endpoint) were contacted during this review; actual_host_execution_proved and live_authority remain false.",
+    "Live TrueNAS execution still requires separately staged namespace creation, fresh live preflight evidence digests, and separately constructed short-lived ra8ci-1063ap-nfs-impact-v4, ra8ci-1063bm-apply-v1, and ra8ci-1063bm-receive-v1 decisions.",
+    "Any failed apply or receive attempt leaves retained private evidence in UNKNOWN_NO_RETRY state without automatic retry, rollback, or cleanup authority.",
+    "PVE NFS storage mount/attachment, VM 9100 / LXC 9102 plane deployment, OpenBao TLS dev setup, and encrypted pgBackRest backup/restore verification remain separate unproved downstream steps (topology = DESIGN_ONLY)."
+  ],
+  "lint_and_size_compliant": true,
+  "live_authority": false,
+  "live_host_contacts": 0,
+  "package_sha256": "01f8d594ddef411e440205042e517538067076b25be142bcf3aad5aada58424d",
+  "remediation_verified": {
+    "BK-1": {
+      "evidence_tests": [
+        "IndependentPortableControls.test_06_portable_bk1_closed_receipt_22_25_reconstruction_and_continuity",
+        "IndependentLinuxRootControls.test_12_linux_bk1_and_bk2_end_to_end_remediation_verified"
+      ],
+      "locations": [
+        "1063bm-nfs-export-transaction/export_journal.py:606-643",
+        "1063bm-nfs-export-transaction/export_journal.py:765-875",
+        "1063bm-nfs-export-transaction/parent_export.py:658-669",
+        "1063bm-nfs-export-transaction/test_export.py:507-533,814-830"
+      ],
+      "status": "CLOSED",
+      "summary": "verify_export_receipt enforces exact 8-key export_bundle, reconstructs all 22 ra8ci-1063bm-prepared-v1 and 25 ra8ci-1063bm-complete-v1 fields from verified stage, retained, retained_nfs, decision, fresh, and fresh_nfs evidence, enforces retained -> fresh and fresh -> current metadata and NFS continuity (rejecting synchronized 17-field tampering and post-apply reloads/worker/client drift), and is invoked by parent_export.receive on read-back export-receipt.json prior to returning public success."
+    },
+    "BK-2": {
+      "evidence_tests": [
+        "IndependentPortableControls.test_05_portable_bk2_closed_target_active_export_predicates",
+        "IndependentLinuxRootControls.test_12_linux_bk1_and_bk2_end_to_end_remediation_verified"
+      ],
+      "locations": [
+        "1063bm-nfs-export-transaction/export_journal.py:51-73",
+        "1063bm-nfs-export-transaction/export_journal.py:225-292",
+        "1063bm-nfs-export-transaction/test_export.py:333-355"
+      ],
+      "status": "CLOSED",
+      "summary": "verify_target_active_export and verify_nfs_post_invariants enforce exact target path (/mnt/raid-z2/ra8ci-pgbackrest), 10.0.10.2(...) client restriction, all 8 required options, absence of all 11 forbidden options (ro, insecure, no_root_squash, all_squash, async, crossmnt, nohide, zfs_snapdir, subtree_check, insecure_locks, no_auth_nlm), sec=sys only, and anonuid/anongid == 65534 across verify_retained_nfs, verify_fresh_nfs_continuity, parent_export.receive, and verify_export_receipt."
+    },
+    "BK-3": {
+      "evidence_tests": [
+        "IndependentPortableControls.test_03_portable_bk3_colliding_namespace_and_derived_review_refusals",
+        "IndependentPortableControls.test_04_portable_bk3_bootstrap_envelope_and_private_error_suppression"
+      ],
+      "locations": [
+        "1063bm-nfs-export-transaction/PROCEDURE.md:22-27,75-87",
+        "1063bm-nfs-export-transaction/bootstrap.py:44-48",
+        "1063bm-nfs-export-transaction/test_export.py:164-178,208"
+      ],
+      "status": "CLOSED",
+      "summary": "PROCEDURE.md accurately matches the receive implementation, inner ra8ci-1063bm-complete-v1 contract, and nfs_probe.py TZ=UTC usage; test_export.py includes an explicit colliding namespace == dataset_namespace assertion; and bootstrap.py checks type(envelope) is dict before set(envelope)."
+    }
+  },
+  "topology": "DESIGN_ONLY",
+  "verdict": "ACCEPT",
+  "verdicts": {
+    "apply": "ACCEPT",
+    "export": "ACCEPT",
+    "preflight": "ACCEPT",
+    "receive": "ACCEPT",
+    "staging": "ACCEPT",
+    "topology": "DESIGN_ONLY"
+  }
+}

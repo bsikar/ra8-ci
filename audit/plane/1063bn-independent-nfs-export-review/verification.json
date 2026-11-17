@@ -1,0 +1,9 @@
+{
+  "before_after_equal": true,
+  "candidate_file_count": 11,
+  "candidate_seal": "01f8d594ddef411e440205042e517538067076b25be142bcf3aad5aada58424d",
+  "candidate_verified": true,
+  "dependency_file_count": 170,
+  "dependency_package_count": 10,
+  "source_lock_verified": true
+}

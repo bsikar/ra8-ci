@@ -1,0 +1,89 @@
+{
+  "independent_review": false,
+  "live_acceptance": false,
+  "results": [
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063bm-nfs-export-transaction\\test_export.py"
+      ],
+      "exit_code": 0,
+      "label": "windows-normal",
+      "output_sha256": "a49f9a56d3bd38f51964d65740193fbd90bfc3a9cde62db42f31051c6097fb0a",
+      "skipped": 9,
+      "tests": 17
+    },
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "-O",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063bm-nfs-export-transaction\\test_export.py"
+      ],
+      "exit_code": 0,
+      "label": "windows-optimized",
+      "output_sha256": "14b7ef510788f4f696e46d0af078b84c962eb28bc842593a8a87216b141f9471",
+      "skipped": 9,
+      "tests": 17
+    },
+    {
+      "argv": [
+        "wsl",
+        "-d",
+        "Ubuntu",
+        "-u",
+        "root",
+        "--",
+        "unshare",
+        "--net",
+        "--mount",
+        "--propagation",
+        "private",
+        "/usr/bin/python3",
+        "-I",
+        "-B",
+        "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063bm-nfs-export-transaction/test_export.py"
+      ],
+      "exit_code": 0,
+      "label": "linux-root-normal",
+      "output_sha256": "94b6a2559560655e1788bf0285ca032688a084ab30447f5e5524f350bee8fc4e",
+      "skipped": 0,
+      "tests": 17
+    },
+    {
+      "argv": [
+        "wsl",
+        "-d",
+        "Ubuntu",
+        "-u",
+        "root",
+        "--",
+        "unshare",
+        "--net",
+        "--mount",
+        "--propagation",
+        "private",
+        "/usr/bin/python3",
+        "-I",
+        "-B",
+        "-O",
+        "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063bm-nfs-export-transaction/test_export.py"
+      ],
+      "exit_code": 0,
+      "label": "linux-root-optimized",
+      "output_sha256": "650fd5311e589e2d1fdf5abcdca28a15d40c53a9e521cc2f03f8ec39bba97a7a",
+      "skipped": 0,
+      "tests": 17
+    }
+  ],
+  "scope": "AUTHOR_INERT_EXPORT_PARENT_VALIDATION",
+  "source_sha256": {
+    "bootstrap.py": "a2739c4a5cf619e1dc9d486db81eafc7ce8716987b837d432a21750da22344c0",
+    "export_journal.py": "2b440f504c1c2a22357175c1615557e0adb0f4b74fe874b804da850d22884d16",
+    "parent_export.py": "17752b7f3fe6da7bbb6f935517454b8368ddcd532e7c883fffb85b06be558a0b",
+    "test_export.py": "602d3da5fe1a71f46bbb1b1dce33da2667ee0f1a27f046d0f30e89c154ccaccc"
+  }
+}

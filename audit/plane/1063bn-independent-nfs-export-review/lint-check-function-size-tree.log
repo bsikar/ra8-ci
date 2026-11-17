@@ -1,0 +1,80 @@
+check_function_size.py: 75 function(s) exceed the 60-line cap (NASA P10 Rule 4):
+
+  lines  location
+    232  scripts\dev\lib\proxmox_lab_network.sh:68  setup_lab_network() {
+    207  scripts\dev\prepare_proxmox_lab_windows_template.sh:268  main() {
+    162  infra\terraform\lab-guest-policy.py:645  def selftest() -> None:
+    160  scripts\ci\lib\macos_sdk.sh:319  ra8_macos_sdk_selftest() {
+    148  scripts\dev\prepare_proxmox_lab_windows_template.sh:119  generate_autounattend() {
+    143  scripts\ci\gates\manual.sh:237  gate_macos_host_build() (
+    133  scripts\ci\lib\macos_sdk_link.sh:259  ra8_macos_sdk_link_selftest() {
+    122  audit\plane\1063ak-storage-correction\journal_v3.py:22  def verify_retained(journal: dict, phase: str, seal: str) -> dict:
+    122  audit\plane\1063am-storage-correction\journal_v3.py:22  def verify_retained(journal: dict, phase: str, seal: str) -> dict:
+    122  audit\plane\1063ap-storage-correction\journal_v3.py:22  def verify_retained(journal: dict, phase: str, seal: str) -> dict:
+    122  infra\terraform\service_import.py:118  def check_witness(w: dict, config: dict, root: Path, now: float) ->...
+    119  scripts\ci\lib\macos_host_roots.sh:158  ra8_macos_host_roots_selftest() {
+    116  scripts\checks\check_arch_compiles.py:367  def selftest(cc: list[str]) -> int:
+    112  scripts\hil\lib\sleep_verdict.py:172  def _selftest() -> int:
+    110  infra\terraform\service_import_selftest.py:41  def setUp(self) -> None:
+    110  scripts\checks\check_attribution_gates.py:340  def selftest() -> int:
+    109  audit\plane\1063bc-export-continuation\nfs_probe.py:349  def observe(metadata: dict, guard: object) -> dict:
+    109  audit\plane\1063be-nfs-probe-correction\nfs_probe.py:394  def observe(metadata: dict, guard: object) -> dict:
+    109  audit\plane\1063bg-nfs-event-proof\nfs_probe.py:429  def observe(metadata: dict, guard: object) -> dict:
+    109  infra\ansible\plugins\callback\lab_ci_reporter.py:35  def _sample_guest_metrics(self, result: object) -> str | None:
+    103  audit\plane\1063am-storage-correction\transaction_v3.py:330  def receive(ctx: Context) -> dict:
+    103  audit\plane\1063ap-storage-correction\transaction_v3.py:333  def receive(ctx: Context) -> dict:
+    101  scripts\ci\lib\host_arch.sh:169  ra8_host_arch_selftest() {
+     96  scripts\dev\proxmox_lab_ci.sh:796  run_ci() {
+     96  scripts\dev\proxmox_lab_server_runner.sh:431  setup_shared_linux_network() {
+     95  audit\plane\1063bi-snapshot-catalog-continuity\continuity_bridge.py:49  def qualify(modules: object, bundle: dict, current: dict) -> dict:
+     95  scripts\checks\check_measured_counts.py:604  def _selftest_cases() -> list[tuple[str, list[str]]]:
+     91  infra\terraform\service_import.py:254  def reconcile(raw: dict, status: dict, w: dict, config: dict) -> None:
+     90  audit\plane\1063bg-nfs-event-proof\nfs_probe.py:541  def postconditions(before: dict, after: dict) -> None:
+     89  scripts\dev\proxmox_lab_server_runner.sh:220  runner_selftest() {
+     86  scripts\checks\check_zig_abi_policy.py:672  def _library_findings(
+     85  audit\plane\1063be-nfs-probe-correction\nfs_probe.py:506  def postconditions(before: dict, after: dict) -> None:
+     85  scripts\ci\lib\native_host_gates.sh:127  ra8_native_host_gates_selftest() {
+     82  audit\plane\1063am-storage-correction\transaction_v3.py:245  def apply(ctx: Context) -> dict:
+     82  audit\plane\1063ap-storage-correction\transaction_v3.py:248  def apply(ctx: Context) -> dict:
+     82  scripts\hil\lib\ad2_sleep_probe.py:463  def _selftest_cases() -> list[tuple[str, dict, int, dict]]:
+     81  audit\plane\1063ak-storage-correction\transaction_v3.py:310  def receive(ctx: Context) -> dict:
+     81  audit\plane\1063be-nfs-probe-correction\nfs_probe.py:230  def admit_existing(metadata: dict, observation: dict) -> None:
+     81  audit\plane\1063bg-nfs-event-proof\nfs_probe.py:233  def admit_existing(metadata: dict, observation: dict) -> None:
+     81  scripts\checks\check_image_headroom.py:350  def selftest() -> int:
+     80  audit\plane\1063ak-storage-correction\metadata_v3.py:335  def snapshot(guard: Callable[[], None] = lambda: None) -> dict:
+     80  audit\plane\1063am-storage-correction\metadata_v3.py:335  def snapshot(guard: Callable[[], None] = lambda: None) -> dict:
+     80  audit\plane\1063ap-storage-correction\metadata_v3.py:346  def snapshot(guard: Callable[[], None] = lambda: None) -> dict:
+     78  scripts\checks\check_zig_abi_policy.py:478  def _contract_test_findings(
+     78  scripts\dev\proxmox_lab_manage.py:335  def cmd_start(args: argparse.Namespace) -> int:
+     77  scripts\checks\check_board_memory_map.py:274  def selftest() -> int:
+     76  scripts\checks\soup_selftest.py:486  def _selftest_release_basis_cases() -> list[tuple[str, bool]]:
+     76  scripts\dev\prepare_proxmox_lab_linux_template.sh:115  main() {
+     76  scripts\hil\lib\ad2_sleep_probe.py:162  def classify_probe(
+     75  scripts\checks\check_unsupported_exclusions.py:172  def selftest() -> int:
+     74  audit\plane\1063bc-export-continuation\nfs_probe.py:229  def admit_existing(metadata: dict, observation: dict) -> None:
+     74  scripts\checks\zig_abi_compile.py:154  def _compiled_findings(
+     73  audit\plane\1063ak-storage-correction\transaction_v3.py:234  def apply(ctx: Context) -> dict:
+     73  audit\plane\1063am-storage-correction\authority_v3.py:130  def predecessor(bundle: dict, current: dict, seal: str) -> None:
+     73  audit\plane\1063ap-storage-correction\authority_v3.py:130  def predecessor(bundle: dict, current: dict, seal: str) -> None:
+     72  scripts\checks\check_jpeg_concurrency_contract.py:189  def _selftest_rules(tmp: Path, failures: list[str]) -> None:
+     71  scripts\dev\lib\proxmox_lab_network.sh:301  cleanup_lab_network() {
+     71  scripts\dev\proxmox_lab_manage.py:216  def build_source_archive(output_path: str) -> int:
+     70  scripts\checks\soup_inventory_selftest.py:121  def _agreement_cases() -> tuple[tuple[str, tuple, str, str, tuple[s...
+     68  audit\plane\1063az-snapshot-continuity\continuity_bridge.py:49  def qualify(modules: object, bundle: dict, current: dict) -> dict:
+     67  audit\plane\1063ak-storage-correction\authority_v3.py:26  def apply_gate(  # noqa: PLR0913 -- keep independent authority bind...
+     67  audit\plane\1063am-storage-correction\authority_v3.py:26  def apply_gate(  # noqa: PLR0913 -- keep independent authority bind...
+     67  audit\plane\1063ap-storage-correction\authority_v3.py:26  def apply_gate(  # noqa: PLR0913 -- keep independent authority bind...
+     67  scripts\checks\k3s_arm64_preflight_selftest.py:241  def _ansible() -> list[str]:
+     66  scripts\checks\check_measured_counts.py:432  def run(root: Path, update: bool) -> int:
+     66  scripts\checks\check_zig_abi_policy.py:814  def _validate(
+     65  audit\plane\1063ak-storage-correction\test_correction.py:28  def observed(exists: bool = False, exported: bool = False) -> dict:
+     65  audit\plane\1063am-storage-correction\test_correction.py:30  def observed(exists: bool = False, exported: bool = False) -> dict:
+     65  audit\plane\1063ap-storage-correction\test_correction.py:30  def observed(exists: bool = False, exported: bool = False) -> dict:
+     64  scripts\checks\check_soup_consumer_census.py:377  def selftest() -> int:
+     62  infra\terraform\lab-guest-policy.py:392  def _facts(vmid: int) -> dict[str, Any]:
+     61  audit\plane\1063al-independent-review\reproduce_dispatch_expiry.py:18  def reproduce(kind: str) -> dict:
+     61  infra\ansible\plugins\action\async_status.py:88  def run(
+     61  scripts\checks\check_measured_counts.py:308  def analyse(
+     61  scripts\checks\check_viewer_read_path.py:204  def selftest(tmp_root: Path) -> list[str]:
+
+Extract a helper, or split the function along its responsibilities.

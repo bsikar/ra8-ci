@@ -1,0 +1,136 @@
+{
+  "actual_host_execution_proved": false,
+  "author_suites": {
+    "linux_root_normal": {
+      "discovered": 15,
+      "exit_code": 0,
+      "passed": 15,
+      "skipped": 0
+    },
+    "linux_root_optimized": {
+      "discovered": 15,
+      "exit_code": 0,
+      "passed": 15,
+      "skipped": 0
+    },
+    "windows_normal": {
+      "discovered": 15,
+      "exit_code": 0,
+      "passed": 6,
+      "skipped": 9
+    },
+    "windows_optimized": {
+      "discovered": 15,
+      "exit_code": 0,
+      "passed": 6,
+      "skipped": 9
+    }
+  },
+  "candidate": "1063bk-nfs-export-transaction",
+  "candidate_and_dependencies_unchanged": true,
+  "candidate_seal": "367c08475778f39d4dd54eec886682f2ae948e877578c05cff67144de9712cdc",
+  "contract": "ra8ci-1063bk-independent-export-review-v1",
+  "dependency_seals": {
+    "1063ap-storage-correction": "ec2afc456b3af5b5bcdd246cc00b1df2063a424c1a7d6c9d07e96c071c9eee80",
+    "1063ar-independent-review": "75df31c2de990c9b240a7e42872aba67bcdfc6dd25ccb0d6bfbda2852281531a",
+    "1063as-parent-dataset": "2a2761afed75316d54353c4fdf06fecd40d0ee03082a62ce2a04c15ffbf236f0",
+    "1063at-independent-parent-review": "601dfc1fdfee5fbf52eb10f4e95baea802a2eeaa20233c8944a7d5ec9aa7db83",
+    "1063bg-nfs-event-proof": "1f1fbe215cbb3234ff218be6915602b9eae4f4f9c34b131de249cf0da49e7cfa",
+    "1063bh-independent-nfs-event-proof": "4bb7580d8da87b2c9c683c34cccc005e93671b1898156259f96b5fd7b208eeca",
+    "1063bi-snapshot-catalog-continuity": "a94d68410e96f33c1fdd3cc2c2c00d3e8d4d1a4666b8e08fb41c196b71c7439f",
+    "1063bj-independent-catalog-and-nfs-probe": "1e2d826ab0746a398bbb31146a94c3bfc60e24497e9c3a88573743e785367b7f"
+  },
+  "evidence": [
+    "before.json",
+    "after.json",
+    "verification.json",
+    "commands.json",
+    "test-summary.json",
+    "lint-compliance.json",
+    "source-inspection.json",
+    "helper-sources.json"
+  ],
+  "export": "WITHHELD",
+  "export_wrapper_accepted": false,
+  "finding_summary": "REJECT due to two high-severity defects in receive and export-receipt verification (BK-1, BK-2), plus non-blocking procedure/test drift (BK-3). Staging, preflight, and apply controls are sound, but receive/handoff verification fails to bind receipt fields or post-apply continuity and omits target active-export security predicates on retained/receipt NFS observations.",
+  "findings": [
+    {
+      "blocking": true,
+      "evidence_test": "IndependentLinuxRootControls.test_11_linux_witness_bk1_and_bk2_end_to_end_receipt_and_receive_gaps",
+      "id": "BK-1",
+      "locations": [
+        "1063bk-nfs-export-transaction/export_journal.py:682-724",
+        "1063bk-nfs-export-transaction/parent_export.py:635-678",
+        "1063bk-nfs-export-transaction/PROCEDURE.md:79-81",
+        "1063bk-nfs-export-transaction/test_export.py:603-615"
+      ],
+      "remediation": "Reconstruct expected prepared canonically via build_prepared_export (or explicit field-by-field derivation from stage, retained, retained_nfs, decision, fresh, and fresh_nfs) and enforce exact top-level key sets on export_bundle, prepared, and receipt (matching 1063ap/authority_v3.py:predecessor). In verify_export_receipt, also enforce metadata_v3.postconditions(retained[\"before\"], export_bundle[\"fresh\"], PHASE), metadata_v3.lineage(retained[\"after\"], export_bundle[\"fresh\"]), structural equality between retained[\"after\"] and export_bundle[\"fresh\"], and verify_fresh_nfs_continuity(modules, retained_nfs[\"nfs_before\"], retained_nfs[\"nfs_after\"], export_bundle[\"fresh_nfs\"]) before comparing export_bundle[\"fresh_nfs\"] to current_nfs. Invoke verify_export_receipt on the persisted export-receipt.json readback in parent_export.receive before returning public success.",
+      "severity": "HIGH",
+      "summary": "verify_export_receipt self-compares receipt to export_bundle[\"prepared\"] instead of reconstructing prepared from retained journals, stage, decision, and fresh observations (leaving 17 of 25 receipt fields and bundle/receipt key-set schemas unverified), omits continuity verification between retained[\"after\"]/retained_nfs[\"nfs_after\"] and export_bundle[\"fresh\"]/export_bundle[\"fresh_nfs\"], and is never called by parent_export.receive despite PROCEDURE.md:80."
+    },
+    {
+      "blocking": true,
+      "evidence_test": "IndependentPortableControls.test_05_portable_witness_bk2_verify_retained_nfs_accepts_unsafe_active_export; IndependentLinuxRootControls.test_11_linux_witness_bk1_and_bk2_end_to_end_receipt_and_receive_gaps",
+      "id": "BK-2",
+      "locations": [
+        "1063bk-nfs-export-transaction/export_journal.py:191-265"
+      ],
+      "remediation": "Factor out the wall-clock-independent active target-export predicates from 1063bg/nfs_probe.py:postconditions (exact new row path == /mnt/raid-z2/ra8ci-pgbackrest, exact client 10.0.10.2, required flags rw/sec=sys/root_squash/no_all_squash/secure/sync/wdelay/hide/no_subtree_check, anonuid=65534, anongid=65534, and absence of forbidden flags no_root_squash/all_squash/insecure/async/no_wdelay/nohide/crossmnt/zfs_snapdir/subtree_check/insecure_locks/no_auth_nlm) and enforce them inside verify_nfs_post_invariants so verify_retained_nfs, parent_export.receive, and verify_export_receipt reject any unsafe retained or receipt active export.",
+      "severity": "HIGH",
+      "summary": "verify_nfs_post_invariants checks only that the active export multiset added one row without checking the new row's path, client (10.0.10.2), anonuid/anongid (65534), or required/forbidden NFS export flags; verify_retained_nfs and verify_export_receipt accept arbitrary unsafe exports (including 0.0.0.0/0, no_root_squash, anonuid=0), and end-to-end parent_export.receive accepts retained and live exports carrying forbidden flags (async, crossmnt, nohide, zfs_snapdir, subtree_check, insecure_locks, no_auth_nlm) that nfs_probe.postconditions rejects."
+    },
+    {
+      "blocking": false,
+      "evidence_test": "IndependentPortableControls.test_03_portable_colliding_namespace_and_derived_review_refusals; IndependentPortableControls.test_04_portable_bootstrap_envelope_and_private_error_suppression",
+      "id": "BK-3",
+      "locations": [
+        "1063bk-nfs-export-transaction/PROCEDURE.md:22-25,76-81",
+        "1063bk-nfs-export-transaction/test_export.py:150-164",
+        "1063bk-nfs-export-transaction/bootstrap.py:44-47"
+      ],
+      "remediation": "Align PROCEDURE.md receive description and contract name with actual code (or add explicit continuity_bridge.qualify + top-level export handoff contract if intended), clarify that TZ=UTC is set by nfs_probe.py subprocess ENV rather than parent_export.CHILD_ENVIRONMENT, add an explicit colliding-namespace assertion to test_export.py, and check isinstance/type(envelope) is dict before set(envelope) in bootstrap.py.",
+      "severity": "LOW",
+      "summary": "PROCEDURE.md overstates receive steps and names a nonexistent ra8ci-1063bk-export-handoff-v1 contract; test_export.py omits a colliding namespace == dataset_namespace test promised by its docstring; bootstrap.py checks set(envelope) before type(envelope) is dict."
+    }
+  ],
+  "independent_controls": {
+    "linux_root_normal": {
+      "discovered": 11,
+      "exit_code": 0,
+      "passed": 11,
+      "skipped": 0
+    },
+    "linux_root_optimized": {
+      "discovered": 11,
+      "exit_code": 0,
+      "passed": 11,
+      "skipped": 0
+    },
+    "windows_normal": {
+      "discovered": 11,
+      "exit_code": 0,
+      "passed": 5,
+      "skipped": 6
+    },
+    "windows_optimized": {
+      "discovered": 11,
+      "exit_code": 0,
+      "passed": 5,
+      "skipped": 6
+    }
+  },
+  "lint_and_size_compliant": true,
+  "live_authority": false,
+  "live_host_contacts": 0,
+  "package_sha256": "367c08475778f39d4dd54eec886682f2ae948e877578c05cff67144de9712cdc",
+  "topology": "DESIGN_ONLY",
+  "verdict": "REJECT",
+  "verdicts": {
+    "apply": "ACCEPT",
+    "export": "WITHHELD",
+    "preflight": "ACCEPT",
+    "receive": "REJECT",
+    "staging": "ACCEPT",
+    "topology": "DESIGN_ONLY"
+  }
+}

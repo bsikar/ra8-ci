@@ -1,0 +1,35 @@
+test_environment_injection_and_identity_drift_refused (__main__.LinuxExportFlow.test_environment_injection_and_identity_drift_refused)
+Refuse startup injection before staging and boot/libc/source drift afterwards. ... ok
+test_failed_or_sync_faulted_receive_never_reconstructs_handoff (__main__.LinuxExportFlow.test_failed_or_sync_faulted_receive_never_reconstructs_handoff)
+Never turn a faulted receive or pre-existing complete.json into accepted handoff. ... ok
+test_late_expiry_after_work_or_during_close_refuses_public_success (__main__.LinuxExportFlow.test_late_expiry_after_work_or_during_close_refuses_public_success)
+Refuse public success if clocks expire during response construction or close. ... ok
+test_missing_reload_or_client_drop_aborts_before_postconditions (__main__.LinuxExportFlow.test_missing_reload_or_client_drop_aborts_before_postconditions)
+Refuse to publish postconditions if reload did not run or a client dropped. ... ok
+test_normal_four_phase_export_flow_and_receipt_verification (__main__.LinuxExportFlow.test_normal_four_phase_export_flow_and_receipt_verification)
+Complete stage, preflight, apply and receive and verify the export receipt. ... ok
+test_partial_command_failure_preserves_unknown_without_retry (__main__.LinuxExportFlow.test_partial_command_failure_preserves_unknown_without_retry)
+Preserve started/returned evidence and refuse replay or receive when midclt fails. ... ok
+test_preflight_to_apply_drift_refuses_before_command_dispatch (__main__.LinuxExportFlow.test_preflight_to_apply_drift_refuses_before_command_dispatch)
+Abort before sharing.nfs.create if clients or reload state changed after preflight. ... ok
+test_stage_and_preflight_replay_preserve_existing_bytes (__main__.LinuxExportFlow.test_stage_and_preflight_replay_preserve_existing_bytes)
+Refuse duplicate stage or preflight without overwriting retained private files. ... ok
+test_stage_handoff_host_and_staged_file_tamper_refused (__main__.LinuxExportFlow.test_stage_handoff_host_and_staged_file_tamper_refused)
+Reject wrong predecessor handoff, wrong host hash and post-stage code edits. ... ok
+test_bootstrap_dual_source_pin_and_private_error_suppression (__main__.Models.test_bootstrap_dual_source_pin_and_private_error_suppression)
+Pin both parent and journal sources and suppress private exception messages. ... ok
+test_exact_six_dependency_and_review_payloads (__main__.Models.test_exact_six_dependency_and_review_payloads)
+Bind AP, AR, BG, BH, BI and BJ manifests and enforce review verdict predicates. ... ok
+test_impact_apply_and_receive_authority_bindings (__main__.Models.test_impact_apply_and_receive_authority_bindings)
+Reject mutated digests, wrong contracts and expired clocks on export decisions. ... ok
+test_payload_namespace_and_collision_refusals (__main__.Models.test_payload_namespace_and_collision_refusals)
+Reject tampered manifests, path traversal names and colliding namespaces. ... ok
+test_retained_and_fresh_nfs_continuity_refusals (__main__.Models.test_retained_and_fresh_nfs_continuity_refusals)
+Refuse unchanged reload events, client loss, worker restarts and table drift. ... ok
+test_unknown_mode_and_extra_packet_fields_refused (__main__.Models.test_unknown_mode_and_extra_packet_fields_refused)
+Refuse dataset, retry, cleanup, PVE and extra selector fields before disk access. ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 25.320s
+
+OK

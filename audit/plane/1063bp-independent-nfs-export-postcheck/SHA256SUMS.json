@@ -1,0 +1,9 @@
+{
+  "RESULT.md": "1bf94469095c28468b766296974eb91a68b0197e52ab8492febdbd1684d26665",
+  "after.json": "eaa7ed10eb81406addeac3c054a3c990c2875a770713303d9e4ae6a40627818e",
+  "before.json": "eaa7ed10eb81406addeac3c054a3c990c2875a770713303d9e4ae6a40627818e",
+  "helper-sources.json": "dbbe31e766893f25afb8cd9bafa7e60022f1c0d4764da3fd2fdfb0cd6b6bc570",
+  "readonly-intent.json": "94216bf5fb9085078af2a757ee53b30c67b5a059fba33269b0d8d86d9fd0e3cc",
+  "readonly-response.json": "d537f97739a93483d94417fc7d96d40ac38490c0555df5662ef18cdfda5a1a4e",
+  "verdict.json": "ce8981f1fbc423ddc8efd8eee6d2677c0d9316ad470b86d0baf2b2be68012485"
+}

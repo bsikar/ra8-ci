@@ -1,0 +1,19 @@
+{
+  "check_file_size": {
+    "exit_code": 0,
+    "log": "lint-check-file-size.log",
+    "summary": "check_file_size.py: 2088 file(s) scanned, none over 1000 lines."
+  },
+  "check_function_size_1063bk": {
+    "exit_code": 0,
+    "log": "lint-check-function-size-1063bk.log",
+    "summary": "check_function_size.py: 11 file(s) scanned, no functions over 60 lines."
+  },
+  "check_function_size_tree_1063bk_entries": [],
+  "check_ruff_require": {
+    "exit_code": 0,
+    "log": "lint-check-ruff.log",
+    "summary": "check_ruff.py: clean (253 files, no lint findings)."
+  },
+  "compliant": true
+}

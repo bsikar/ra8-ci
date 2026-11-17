@@ -1,0 +1,74 @@
+[
+  {
+    "discovered": 17,
+    "exit_code": 0,
+    "log": "windows-normal.log",
+    "name": "windows-normal",
+    "output_sha256": "68a0ea4fc6b0ae46e285d6bfbf8b94fc172f12f4a4a6f36dfc85a3de166b846f",
+    "passed": 8,
+    "skipped": 9
+  },
+  {
+    "discovered": 17,
+    "exit_code": 0,
+    "log": "windows-optimized.log",
+    "name": "windows-optimized",
+    "output_sha256": "b66e29030dae8c0b18806eb7ab53e065ee6cd627a2f17c6e7d0181ee403f9489",
+    "passed": 8,
+    "skipped": 9
+  },
+  {
+    "discovered": 17,
+    "exit_code": 0,
+    "log": "linux-root-normal.log",
+    "name": "linux-root-normal",
+    "output_sha256": "9121090124a1f07141dca71626ae60a34de0f4248e772edb432e61d927b7fe27",
+    "passed": 17,
+    "skipped": 0
+  },
+  {
+    "discovered": 17,
+    "exit_code": 0,
+    "log": "linux-root-optimized.log",
+    "name": "linux-root-optimized",
+    "output_sha256": "b9a333d3dd8b36da5b14b251464442c9fb85012623c767ced7c2edc9af99aad1",
+    "passed": 17,
+    "skipped": 0
+  },
+  {
+    "discovered": 12,
+    "exit_code": 0,
+    "log": "independent-windows-normal.log",
+    "name": "independent-windows-normal",
+    "output_sha256": "7b2ee478971784b2d5f37633ec87e474855a10c08d091bd73d236b22331287f7",
+    "passed": 6,
+    "skipped": 6
+  },
+  {
+    "discovered": 12,
+    "exit_code": 0,
+    "log": "independent-windows-optimized.log",
+    "name": "independent-windows-optimized",
+    "output_sha256": "89d996b324985ea70cfe7d763881a644dcb2cb7ea62141686a35c90fa21c3d8f",
+    "passed": 6,
+    "skipped": 6
+  },
+  {
+    "discovered": 12,
+    "exit_code": 0,
+    "log": "independent-linux-root-normal.log",
+    "name": "independent-linux-root-normal",
+    "output_sha256": "fec921fe0f4b7ee3497cad08db76cde3c0963a605ef8b2220f22722a6254aa78",
+    "passed": 12,
+    "skipped": 0
+  },
+  {
+    "discovered": 12,
+    "exit_code": 0,
+    "log": "independent-linux-root-optimized.log",
+    "name": "independent-linux-root-optimized",
+    "output_sha256": "1d34608d7d1ebaf037bf2cb6d9ca38c5831a1e3633cc42d7b39f5557c27ddcb0",
+    "passed": 12,
+    "skipped": 0
+  }
+]
