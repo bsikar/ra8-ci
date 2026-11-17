@@ -1,0 +1,30 @@
+[
+  {
+    "name": "windows-normal",
+    "discovered": 23,
+    "passed": 22,
+    "skipped": 1,
+    "pass_expected": true
+  },
+  {
+    "name": "windows-optimized",
+    "discovered": 23,
+    "passed": 22,
+    "skipped": 1,
+    "pass_expected": true
+  },
+  {
+    "name": "linux-root-normal",
+    "discovered": 23,
+    "passed": 23,
+    "skipped": 0,
+    "pass_expected": true
+  },
+  {
+    "name": "linux-root-optimized",
+    "discovered": 23,
+    "passed": 23,
+    "skipped": 0,
+    "pass_expected": true
+  }
+]

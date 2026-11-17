@@ -1,0 +1,9 @@
+{
+  "pass_expected": true,
+  "errors": [],
+  "candidate_seal": "a94d68410e96f33c1fdd3cc2c2c00d3e8d4d1a4666b8e08fb41c196b71c7439f",
+  "bg_seal": "1f1fbe215cbb3234ff218be6915602b9eae4f4f9c34b131de249cf0da49e7cfa",
+  "bh_seal": "4bb7580d8da87b2c9c683c34cccc005e93671b1898156259f96b5fd7b208eeca",
+  "candidate_files": 9,
+  "dependency_files": 205
+}

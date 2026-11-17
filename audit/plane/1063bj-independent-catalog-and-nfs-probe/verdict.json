@@ -1,0 +1,107 @@
+{
+  "candidate_seal": "a94d68410e96f33c1fdd3cc2c2c00d3e8d4d1a4666b8e08fb41c196b71c7439f",
+  "bg_seal": "1f1fbe215cbb3234ff218be6915602b9eae4f4f9c34b131de249cf0da49e7cfa",
+  "bh_seal": "4bb7580d8da87b2c9c683c34cccc005e93671b1898156259f96b5fd7b208eeca",
+  "pure_policy_fixture_verdict": "ACCEPT",
+  "author_suites": "PASS four modes",
+  "independent_controls_per_mode": 11,
+  "actual_preoperation_installed_compatibility": "PASS_INSTALLED_PREOP_COMPATIBILITY",
+  "actual_readonly_qualification": {
+    "active_timestamp_utc_parsed": true,
+    "available_bytes": 17682982918576,
+    "binary_sha256": {
+      "/usr/bin/systemctl": "24293ed63c20e56fa43aae9f5b55c830827cb3eac6210f4ec313c03795efe1e6",
+      "/usr/sbin/exportfs": "656afd787a96f48430b64ed7c652f2de060ac8c92f0fefa83303c27ec5f0e800"
+    },
+    "boot_sha256": "7dbd35230166d5b6e13662d7863ebbe47cf5fc8c2285b1f0879f27a5f39880b8",
+    "contract": "ra8ci-1063bj-readonly-v1",
+    "counts": {
+      "backing": 6,
+      "clients": 3,
+      "exports": 6,
+      "workers": 12
+    },
+    "handoff_sha256": "ead10c43df029af9ec24068df957d6d543871223fd90338def1034532575bef6",
+    "hashes": {
+      "backing": "1cbd2786f1b1949d286f86828a49aa904191d652dc6d8b5fc119ff4759e55661",
+      "clients": "78cdcd1fa60e7e33f4794e5996d9b2fc9e25beb6d018bd680951b2aaf92c967b",
+      "config": "e71ee79bc7bffb79e25cddf5b8676e2d339b8a0be760477218ed7cd8692bddce",
+      "exports": "7c28b792629323afedcd3ba6de52f167cf3df7a35fed22f2f3028435e9cd9cbf",
+      "invocation": "f72480e0cf71c1c91aa3eca15fb63df6a2ffcf3cb5f8c0f7aa1f4c0d5a790ac3",
+      "reload": "85e03269c15067ac40569bdc5ac380c3f528baee81965329180bc384ce789642",
+      "unit": "3ebfeee58f898c3bb8da4c87485ce822a7f2cfa31bf18fbab5a265a990524df2",
+      "workers": "9c1d6356b4876e2c4f721e4398a6f46d9eb9418de2dcb8f1f78d6e979f5e6bed"
+    },
+    "health": {
+      "ActiveState": "active",
+      "CanReload": "yes",
+      "LoadState": "loaded",
+      "ReloadResult": "success",
+      "Result": "success",
+      "SubState": "exited",
+      "Type": "oneshot"
+    },
+    "host_sha256": "ecbb22111763b85067a23690ccc190e64e80e76fb07ea03d8d23dbe7c9d9b4f3",
+    "metadata_end": 1794883147.6399043,
+    "metadata_start": 1794883144.48301,
+    "operation_authority": false,
+    "probe_end": 1794883148.119526,
+    "probe_start": 1794883147.6739902,
+    "qualification": {
+      "classification": "UNRELATED_SNAPSHOT_CATALOG_CHANGED",
+      "clock_parent_count": 1,
+      "contract": "ra8ci-1063bi-continuity-v1",
+      "current_structural_sha256": "d23655ed1eaa1ae1a9deaa0c43631f14d7d75ba8b509a7348fa58b19cf72e585",
+      "operation_authority": false,
+      "original_handoff_sha256": "ead10c43df029af9ec24068df957d6d543871223fd90338def1034532575bef6",
+      "original_receipt_sha256": "b135153fb9b9e60d7b7e85a1d6455825966b8901998dea194cb733d6729dc7e3",
+      "retained_structural_sha256": "74f8b7aabcfdc292f8a8140af8f97843035311571130571c3a8ecef849524f72",
+      "snapshot_added_count": 2,
+      "snapshot_removed_count": 2,
+      "snapshot_replaced_count": 0,
+      "target_guid": "1827808907276753882"
+    },
+    "qualification_sha256": "300744e222b998a4ccb26c73d0d9b2276b715d995cc35dfddf38948902db82c0",
+    "query_child_TZ_UTC": true,
+    "receipt_sha256": "b135153fb9b9e60d7b7e85a1d6455825966b8901998dea194cb733d6729dc7e3",
+    "remote_epoch": 1794883148.1198046,
+    "source_sha256": {
+      "etc_files/exports.mako": "bb3a423a9971dd28a0aa804521387801cd1cd1116c0749f79c9218130c20c665",
+      "etc_files/nfs.conf.mako": "18939dee05ea7578c6e805daf9f9e0544da342d200221e9579f0c1526595690e",
+      "plugins/nfs.py": "be8f2c4f0ff21e31961f0a12a6294dcd6ae363e221e2ec476402e897882f4c49",
+      "plugins/service.py": "7c12a9c696503c82baba29b6952088f60bff54cec50865481b6594cc90d50ee1",
+      "plugins/service_/services/base.py": "3f78cb821332a18757104ab4374d921227254cf4e6f479717c85b8a43ffd8f21",
+      "plugins/service_/services/base_interface.py": "87fdf2d22f694d4d129169acbf123e41372985ec7ff2389325b321534f53efc2",
+      "plugins/service_/services/nfs.py": "6011293e6f5eb2eb43e33725c7cdadd47a0a1427b47cb75bec20cb681cbdadb0",
+      "service/service_mixin.py": "2af917baa66aaef2b25ffcbe08c96ae17124b6e31c4772bdd041c636e0517d3b"
+    },
+    "status": "PASS_INSTALLED_PREOP_COMPATIBILITY",
+    "unit_files_sha256": {
+      "/etc/systemd/system/nfs-server.service.d/override.conf": "86a9dab0cb8981f8d99b51065224c25d1d519e7ddbf842b043b1055e757ce154",
+      "/lib/systemd/system/nfs-server.service": "e2e28ba7993271afa6d40bb7b1d58e895ba7663c9517252a1dd6323d15c0fa67",
+      "/run/systemd/generator/nfs-server.service.d/order-with-mounts.conf": "6591ab3a6cc43008caae25a8340339a8e80eba775dd049b6565c0b5872e3eae4"
+    }
+  },
+  "response_validated": true,
+  "ssh_attempts": 1,
+  "NAS_writes": 0,
+  "staging": 0,
+  "Context_construction": 0,
+  "service_actions": 0,
+  "reloads": 0,
+  "credential_access": 0,
+  "cleanup": 0,
+  "retries": 0,
+  "operation_authority": false,
+  "candidate_and_dependencies_unchanged": true,
+  "original_UNKNOWN_unchanged": true,
+  "unproved": [
+    "export/new action/reload execution",
+    "post-reload client continuity",
+    "PVE share access",
+    "backup protocol and restore",
+    "CI readiness"
+  ],
+  "export": "WITHHELD",
+  "topology": "DESIGN_ONLY"
+}

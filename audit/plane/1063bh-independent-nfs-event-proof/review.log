@@ -1,0 +1,4 @@
+Four OS/mode suites PASS. Independent controls: 42/mode PASS.
+Fixture/source gate ACCEPT.
+One bounded read-only SSH; validated UNKNOWN_NO_RETRY exact-AZ-qualify: one snapshot replacement only.
+BG observe not reached; no retry. Candidate/dependencies unchanged. No operation authority.

@@ -1,0 +1,25 @@
+test_real_private_receipt_then_unrelated_snapshot_catalog_change (__main__.AcceptedReceipt.test_real_private_receipt_then_unrelated_snapshot_catalog_change)
+Generate a real journal/handoff before qualifying only its permitted external delta. ... skipped 'actual Linux/root fixture required'
+test_historical_validator_and_current_guards_are_mandatory (__main__.Models.test_historical_validator_and_current_guards_are_mandatory)
+Propagate every underlying validation failure before qualification output. ... ok
+test_multiple_parents_additions_removals_and_replacements_accepted (__main__.Models.test_multiple_parents_additions_removals_and_replacements_accepted)
+Accept bounded multi-snapshot additions, removals and GUID replacements. ... ok
+test_non_dataset_drift_and_capacity_refused (__main__.Models.test_non_dataset_drift_and_capacity_refused)
+Keep every other structural group and capacity predicate intact. ... ok
+test_non_snapshot_addition_and_removal_refused (__main__.Models.test_non_snapshot_addition_and_removal_refused)
+Filesystem/volume creation or deletion cannot be reclassified as snapshot churn. ... ok
+test_snapshot_clock_and_source_must_advance_exactly (__main__.Models.test_snapshot_clock_and_source_must_advance_exactly)
+Do not hide source changes, clock regression, equality or malformed values. ... ok
+test_target_and_parent_property_drift_refused (__main__.Models.test_target_and_parent_property_drift_refused)
+Reject target GUID/ownership-surface and parent stable/unknown property changes. ... ok
+test_target_descendants_and_malformed_snapshot_names_refused (__main__.Models.test_target_descendants_and_malformed_snapshot_names_refused)
+Keep snapshots of the backup target and noncanonical identities outside scope. ... ok
+test_unchanged_and_bounded_catalog_changes (__main__.Models.test_unchanged_and_bounded_catalog_changes)
+Accept only the exact two documented classifications without authority. ... ok
+test_untracked_parent_missing_clock_same_guid_and_bound_refused (__main__.Models.test_untracked_parent_missing_clock_same_guid_and_bound_refused)
+Refuse missing parents, missing clock advance, unreplaced snapshot drift and bounds. ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.004s
+
+OK (skipped=1)

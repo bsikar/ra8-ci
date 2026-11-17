@@ -1,0 +1,39 @@
+{
+  "candidate_seal": "1f1fbe215cbb3234ff218be6915602b9eae4f4f9c34b131de249cf0da49e7cfa",
+  "pure_policy_fixture_verdict": "ACCEPT",
+  "correction_specific_BC_BE_witnesses": "PASS",
+  "author_suites": "PASS four modes",
+  "independent_controls_per_mode": 42,
+  "actual_preoperation_installed_compatibility": "UNKNOWN_NOT_REACHED_AZ_REFUSAL",
+  "actual_readonly_qualification": {
+    "contract": "ra8ci-1063bh-readonly-v1",
+    "error_class": "ValueError",
+    "failed_checkpoint": "exact-AZ-qualify",
+    "predicate_sha256": "4588ad78645929b2f9c1cd9c44bacd5c45d4073d3aeeb88721ce1144364d554d",
+    "public_predicate": "one snapshot replacement only",
+    "status": "UNKNOWN_NO_RETRY"
+  },
+  "response_validated": true,
+  "ssh_attempts": 1,
+  "NAS_writes": 0,
+  "staging": 0,
+  "Context_construction": 0,
+  "service_actions": 0,
+  "reloads": 0,
+  "credential_access": 0,
+  "cleanup": 0,
+  "retries": 0,
+  "operation_authority": false,
+  "candidate_and_dependencies_unchanged": true,
+  "original_UNKNOWN_unchanged": true,
+  "unproved": [
+    "installed BG observe and UTC timestamp compatibility",
+    "export/new action/reload execution",
+    "post-reload client continuity",
+    "PVE share access",
+    "backup protocol and restore",
+    "CI readiness"
+  ],
+  "export": "WITHHELD",
+  "topology": "DESIGN_ONLY"
+}

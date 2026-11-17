@@ -1,0 +1,23 @@
+{
+  "verdict": "ACCEPT",
+  "source_seal": "1f1fbe215cbb3234ff218be6915602b9eae4f4f9c34b131de249cf0da49e7cfa",
+  "reviewed": [
+    "BC/BD REVISE and BE/BF REVISE",
+    "all BG source and README",
+    "source lock, exact membership, manifest and 174 dependency file hashes",
+    "fixed read APIs only",
+    "protected root file reads",
+    "source/unit/binary bindings",
+    "renewal age excluded, all existing client identity/status preserved",
+    "exports.d empty including hidden entries and immutable before operations",
+    "public NSS lookup only",
+    "existing numeric definitions/table security and root mappings",
+    "query env fixed TZ=UTC for children only",
+    "semantic PID/start/stop comparison and one-second lower bound",
+    "42 independent inert controls per mode with valid current BG timestamp schema baseline"
+  ],
+  "four_suites_pass": true,
+  "normal_AV_scope_receipts_qualified": true,
+  "collector_sanitizer_pass": true,
+  "operation_authority": false
+}

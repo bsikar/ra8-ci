@@ -1,0 +1,21 @@
+{
+  "after.json": "501bf3a3aa8e1ec5604293052b4285a63a83c7b970a72097732101d8eaf8f64a",
+  "before.json": "501bf3a3aa8e1ec5604293052b4285a63a83c7b970a72097732101d8eaf8f64a",
+  "collector-source.json": "4bed02b56e701a3b2fdf7c33f46c1cb537aad5e70919ffa50dcfeada9f59e6ca",
+  "commands.json": "97ac6c637c403c6fd923759e54d40ebf08c7bdb9758968f658dbf23ee5bdb9c5",
+  "helper-sources.json": "5a096fe31e9247d8be9447571691baab273b94de1d1d2578546f725f54e1ea48",
+  "independent-controls-normal.json": "fb9e71798198730c6b3b349e24fbe01ae256778c65d21ad18345961ddae73b20",
+  "independent-controls-optimized.json": "fb9e71798198730c6b3b349e24fbe01ae256778c65d21ad18345961ddae73b20",
+  "intent.json": "78b9a2090a3dac3f2d14147936b8c851a5a4fbd14234c4554d7853bb622b1c9f",
+  "linux-root-normal.log": "c3757aea9aaea789d281d6cc3c733331625d1d3317b0cc1d96d8bffb4d8a8aeb",
+  "linux-root-optimized.log": "008aabe0eda89561f219ec1982aa811e5462173348e78291e17f08642a4d12ab",
+  "result.json": "12d0f91ded181795750b32e49b35d5e1fb62c798bf97e5599f9d51f12113f1db",
+  "RESULT.md": "ca56b18953b6a31068f2f19a3873c3205abaa0241c7f9fb06bf074103b95adc6",
+  "review.log": "8dd7ba012ba2bb41175f8c44c01f5ac679902f8fb3da5e26cfec28c8aeb8a26b",
+  "source-review.json": "f10330101ec4c0b78736608292bcac2b1ab9fc227aa6c53b546e2058743240bb",
+  "test-summary.json": "23f45bdd173b79af004a2eb3aac9c6b42ca630bfc620c4a04dc91266f0cff9bf",
+  "unknown-originals-verification.json": "381b3007d7f3147aed6b7dccc7315aa96837e0265ecedd35dc364f98c25323fb",
+  "verdict.json": "0ae63810c8882454a1f2d5a37e2545c746ad7da45e6edb52f522a0f19ee9066c",
+  "windows-normal.log": "1c8c3f3b6acaa517bf38ce155c6e3292165c32cc677abd125a87d46952386635",
+  "windows-optimized.log": "728bd54f22013c2497a93c10a0fc15c28b8e838277a9b26faa0d87c6d4798a0b"
+}

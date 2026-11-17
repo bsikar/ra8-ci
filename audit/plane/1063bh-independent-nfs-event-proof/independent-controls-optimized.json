@@ -1,0 +1,338 @@
+[
+  {
+    "candidate": "BC",
+    "name": "valid_baseline",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BC",
+    "name": "anonymous-root",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BC",
+    "name": "duplicate-option",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BC",
+    "name": "duplicate-action",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BC",
+    "name": "cosmetic",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BC",
+    "name": "unknown-only",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BC",
+    "name": "failed-active",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "NFS unit is not healthy and reloadable"
+  },
+  {
+    "candidate": "BC",
+    "name": "backing-replaced",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "existing export backing identity changed"
+  },
+  {
+    "candidate": "BC",
+    "name": "client-revoked",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "existing NFS client identity or status changed"
+  },
+  {
+    "candidate": "BC",
+    "name": "invocation-unbound",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "NFS observation field binding"
+  },
+  {
+    "candidate": "BC",
+    "name": "contradictory-existing-squash",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BE",
+    "name": "valid_baseline",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BE",
+    "name": "anonymous-root",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "target anonymous identity must remain nobody"
+  },
+  {
+    "candidate": "BE",
+    "name": "duplicate-option",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "duplicate or invalid export option"
+  },
+  {
+    "candidate": "BE",
+    "name": "duplicate-action",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "duplicate systemd action field"
+  },
+  {
+    "candidate": "BE",
+    "name": "cosmetic",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BE",
+    "name": "unknown-only",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BE",
+    "name": "failed-active",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "NFS unit is not healthy and reloadable"
+  },
+  {
+    "candidate": "BE",
+    "name": "backing-replaced",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "existing export backing identity changed"
+  },
+  {
+    "candidate": "BE",
+    "name": "client-revoked",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "existing NFS client identity or status changed"
+  },
+  {
+    "candidate": "BE",
+    "name": "invocation-unbound",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "NFS observation field binding"
+  },
+  {
+    "candidate": "BE",
+    "name": "contradictory-existing-squash",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "contradictory active squash flags"
+  },
+  {
+    "candidate": "BG",
+    "name": "valid_baseline",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BG",
+    "name": "anonymous-root",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "target anonymous identity must remain nobody"
+  },
+  {
+    "candidate": "BG",
+    "name": "duplicate-option",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "duplicate or invalid export option"
+  },
+  {
+    "candidate": "BG",
+    "name": "duplicate-action",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "duplicate systemd action field"
+  },
+  {
+    "candidate": "BG",
+    "name": "cosmetic",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "new semantic reload event not observed"
+  },
+  {
+    "candidate": "BG",
+    "name": "unknown-only",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "new semantic reload event not observed"
+  },
+  {
+    "candidate": "BG",
+    "name": "failed-active",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "NFS unit is not healthy and reloadable"
+  },
+  {
+    "candidate": "BG",
+    "name": "backing-replaced",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "existing export backing identity changed"
+  },
+  {
+    "candidate": "BG",
+    "name": "client-revoked",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "existing NFS client identity or status changed"
+  },
+  {
+    "candidate": "BG",
+    "name": "invocation-unbound",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "NFS observation field binding"
+  },
+  {
+    "candidate": "BG",
+    "name": "contradictory-existing-squash",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "contradictory active squash flags"
+  },
+  {
+    "candidate": "BG",
+    "name": "stale-pid",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "reload event outside observed change interval"
+  },
+  {
+    "candidate": "BG",
+    "name": "future-pid",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "reload event outside observed change interval"
+  },
+  {
+    "candidate": "BG",
+    "name": "reverse-event",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "reload event clock order"
+  },
+  {
+    "candidate": "BG",
+    "name": "below-floor",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "reload event outside observed change interval"
+  },
+  {
+    "candidate": "BG",
+    "name": "exact-floor",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BG",
+    "name": "within-floor-second",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BG",
+    "name": "fractional",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BG",
+    "name": "nan-clock",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "NFS evidence stale or slow"
+  },
+  {
+    "candidate": "BG",
+    "name": "reversed-observation",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "NFS evidence stale or slow"
+  }
+]

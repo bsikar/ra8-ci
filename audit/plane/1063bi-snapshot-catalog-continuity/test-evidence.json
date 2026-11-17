@@ -1,0 +1,87 @@
+{
+  "independent_review": false,
+  "live_acceptance": false,
+  "results": [
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063bi-snapshot-catalog-continuity\\test_bridge.py"
+      ],
+      "exit_code": 0,
+      "label": "windows-normal",
+      "output_sha256": "1c8c3f3b6acaa517bf38ce155c6e3292165c32cc677abd125a87d46952386635",
+      "skipped": 1,
+      "tests": 10
+    },
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "-O",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063bi-snapshot-catalog-continuity\\test_bridge.py"
+      ],
+      "exit_code": 0,
+      "label": "windows-optimized",
+      "output_sha256": "a5f95e17cf1d2c0b95a90f4a25e36b35f0f0d36b48b76b6ad022648c1b870ce0",
+      "skipped": 1,
+      "tests": 10
+    },
+    {
+      "argv": [
+        "wsl",
+        "-d",
+        "Ubuntu",
+        "-u",
+        "root",
+        "--",
+        "unshare",
+        "--net",
+        "--mount",
+        "--propagation",
+        "private",
+        "python3",
+        "-I",
+        "-B",
+        "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063bi-snapshot-catalog-continuity/test_bridge.py"
+      ],
+      "exit_code": 0,
+      "label": "linux-root-normal",
+      "output_sha256": "bd52f25d1162576eaaabd44186ec7910841ea0fbe09eaa362f731a2d3c76965f",
+      "skipped": 0,
+      "tests": 10
+    },
+    {
+      "argv": [
+        "wsl",
+        "-d",
+        "Ubuntu",
+        "-u",
+        "root",
+        "--",
+        "unshare",
+        "--net",
+        "--mount",
+        "--propagation",
+        "private",
+        "python3",
+        "-I",
+        "-B",
+        "-O",
+        "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063bi-snapshot-catalog-continuity/test_bridge.py"
+      ],
+      "exit_code": 0,
+      "label": "linux-root-optimized",
+      "output_sha256": "de88c5ddde6ddf696d529e2b39fdc71be7f0533e0f1795fe5dfaa459b5042450",
+      "skipped": 0,
+      "tests": 10
+    }
+  ],
+  "scope": "AUTHOR_INERT_SNAPSHOT_CATALOG_CONTINUITY_VALIDATION",
+  "source_sha256": {
+    "continuity_bridge.py": "1007c20499dbdef3ab5d5958af486faf31e3ce5249e74585fc5d9ee7387d7113",
+    "test_bridge.py": "55dc6f7742226f87db97790e21410a7ad63f253e40dbc28688e7c42eae57a397"
+  }
+}

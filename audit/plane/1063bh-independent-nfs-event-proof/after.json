@@ -1,0 +1,7 @@
+{
+  "pass_expected": true,
+  "errors": [],
+  "candidate_seal": "1f1fbe215cbb3234ff218be6915602b9eae4f4f9c34b131de249cf0da49e7cfa",
+  "candidate_files": 10,
+  "dependency_files": 174
+}

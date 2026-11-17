@@ -1,0 +1,24 @@
+{
+  "verdict": "ACCEPT",
+  "source_seal": "a94d68410e96f33c1fdd3cc2c2c00d3e8d4d1a4666b8e08fb41c196b71c7439f",
+  "bg_seal": "1f1fbe215cbb3234ff218be6915602b9eae4f4f9c34b131de249cf0da49e7cfa",
+  "bh_seal": "4bb7580d8da87b2c9c683c34cccc005e93671b1898156259f96b5fd7b208eeca",
+  "reviewed": [
+    "all BI source and README",
+    "source lock, exact membership, manifest and 205 dependency file hashes across 10 predecessor packages",
+    "original history validated via authority_v3.predecessor(bundle, old, AP_SEAL) without reconstructing failed results",
+    "current desired, host_guard, guard_exposure, fresh clocks (entry and exit), and 15 TiB available floor independently validated",
+    "non-dataset structural fields and backup target property map locked exactly",
+    "non-snapshot ZFS object membership (filesystem, volume, etc.) locked exactly",
+    "target and descendant snapshots excluded; canonical raid-z2 snapshot naming and decimal >0 GUID enforced",
+    "retained unreplaced snapshots required to match full property maps",
+    "mutated snapshot parents required to be existing stable unrelated filesystems or volumes with only strictly advancing decimal snapshots_changed values and unchanged source/metadata",
+    "every catalog mutation requires a parent snapshots_changed advance (touched <= clocks)",
+    "MAX_SNAPSHOT_CHANGES = 256 bounds both len(added) + len(removed) + 2 * len(replaced) and len(clocks)",
+    "11 independent inert controls per mode including final freshness refusal, private projection/immutability, clock metadata addition refusal, unreplaced snapshot property drift refusal, parent clock advance without snapshot change vs snapshot mutation without parent clock advance, and exact AZ refusal on a multi-snapshot delta that BI accepts"
+  ],
+  "four_suites_pass": true,
+  "normal_AV_scope_receipts_qualified": true,
+  "collector_sanitizer_pass": true,
+  "operation_authority": false
+}

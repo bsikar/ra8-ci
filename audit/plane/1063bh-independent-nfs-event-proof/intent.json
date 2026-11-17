@@ -1,0 +1,28 @@
+{
+  "at": 1794881634.3279946,
+  "candidate_seal": "1f1fbe215cbb3234ff218be6915602b9eae4f4f9c34b131de249cf0da49e7cfa",
+  "normal_AV_verified": true,
+  "source_and_tests_pass": true,
+  "ssh_argv": [
+    "ssh",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "StrictHostKeyChecking=yes",
+    "-o",
+    "ConnectTimeout=10",
+    "-o",
+    "ConnectionAttempts=1",
+    "-o",
+    "ServerAliveInterval=5",
+    "-o",
+    "ServerAliveCountMax=1",
+    "truenas",
+    "sudo -n /usr/bin/python3 -I -B -"
+  ],
+  "timeout_seconds": 120,
+  "host_contact_limit": 1,
+  "retries": 0,
+  "collector_sha256": "c852cb6e4370a0b45d5654a7e55cce72887f191fb5db4d36ab94b67a9637759d",
+  "program_sha256": "88c827630d5e9db97025c35a7138fc18a5f68cd62dca36b9e01e3583312a614f"
+}

@@ -1,0 +1,4 @@
+Four OS/mode suites PASS. Independent controls: 11/mode PASS.
+Fixture/source gate ACCEPT.
+One bounded read-only SSH; validated PASS_INSTALLED_PREOP_COMPATIBILITY (UNRELATED_SNAPSHOT_CATALOG_CHANGED: +2/-2/0, 1 parent clock; exact BG observe PASS).
+Candidate/dependencies unchanged. No operation authority.

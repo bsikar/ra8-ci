@@ -1,0 +1,90 @@
+[
+  {
+    "name": "final_freshness_refusal",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "INERT_FINAL_FRESHNESS_REFUSAL",
+    "classification": null
+  },
+  {
+    "name": "private_projection_and_immutability",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null,
+    "classification": "UNRELATED_SNAPSHOT_CATALOG_CHANGED"
+  },
+  {
+    "name": "clock_metadata_addition_refusal",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "strictly advancing snapshot clock required",
+    "classification": null
+  },
+  {
+    "name": "unreplaced_snapshot_property_drift_refusal",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "existing snapshot properties changed without replacement GUID",
+    "classification": null
+  },
+  {
+    "name": "parent_clock_advance_without_snapshot_change_accepted",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null,
+    "classification": "UNRELATED_SNAPSHOT_CATALOG_CHANGED"
+  },
+  {
+    "name": "snapshot_mutation_without_parent_clock_advance_refusal",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "catalog mutation lacks parent snapshot clock advance",
+    "classification": null
+  },
+  {
+    "name": "multi_snapshot_delta_az_refusal",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "one snapshot replacement only",
+    "classification": null
+  },
+  {
+    "name": "multi_snapshot_delta_bi_acceptance",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null,
+    "classification": "UNRELATED_SNAPSHOT_CATALOG_CHANGED"
+  },
+  {
+    "name": "bound_exact_256_accepted",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null,
+    "classification": "UNRELATED_SNAPSHOT_CATALOG_CHANGED"
+  },
+  {
+    "name": "bound_257_refused",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "snapshot catalog delta exceeds reviewed bound",
+    "classification": null
+  },
+  {
+    "name": "clock_parent_bound_257_refused",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "snapshot clock delta exceeds reviewed bound",
+    "classification": null
+  }
+]

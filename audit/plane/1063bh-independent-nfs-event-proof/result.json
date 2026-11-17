@@ -1,0 +1,16 @@
+{
+  "result": {
+    "contract": "ra8ci-1063bh-readonly-v1",
+    "error_class": "ValueError",
+    "failed_checkpoint": "exact-AZ-qualify",
+    "predicate_sha256": "4588ad78645929b2f9c1cd9c44bacd5c45d4073d3aeeb88721ce1144364d554d",
+    "public_predicate": "one snapshot replacement only",
+    "status": "UNKNOWN_NO_RETRY"
+  },
+  "response_validated": true,
+  "transport_returncode": 2,
+  "ssh_attempts": 1,
+  "retries": 0,
+  "raw_streams_persisted": false,
+  "immutable_bytes_unchanged": true
+}
