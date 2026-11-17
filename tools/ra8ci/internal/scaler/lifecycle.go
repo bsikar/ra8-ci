@@ -35,11 +35,6 @@ func (h *Handler) assigned(ctx context.Context, job github.Job) error {
 	if vm.CleanupRequested {
 		return nil
 	}
-	if vm.State == "reserved" || vm.State == "stopped" {
-		if err := h.backup.Check(ctx, h.config.BackupApprovalID); err != nil {
-			return fmt.Errorf("off-VM backup gate before VM launch: %w", err)
-		}
-	}
 	if vm.State == "reserved" {
 		vm, err = h.execute(ctx, vm, "clone", store.RunnerVMSafetyEvidence{})
 		if err != nil {

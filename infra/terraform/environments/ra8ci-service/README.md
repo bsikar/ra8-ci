@@ -2,7 +2,7 @@
 
 This root records the separately bootstrapped VM 9100 and audits drift. It has
 no authorization for ongoing configuration apply. Creation, template/image
-preparation, startup, guest bootstrap and backup enablement belong to separate
+preparation, startup, guest bootstrap belong to separate
 coordinator procedures. The plane backing user and privilege-separated token
 remain VM.Audit only on exact `/vms/9100`, with no inherited extra privileges.
 Do not grant VM.Allocate, VM.Config.Disk or other mutation privileges.
@@ -37,5 +37,4 @@ and encrypted saved-plan audit. Its lab/runner behavior is unchanged. Do not
 use a direct CLI apply, generic wrapper, alternate workspace or alternate key
 as a bypass. Future configuration management would require a new explicit
 reviewed contract. Dedicated production state selection, recovery/escrow,
-backup-reader policy, monitoring and timer enablement remain separate gates in
-the state-store and backup documentation under `infra/proxmox/plane`.
+monitoring and local state recovery remain separate from VM provisioning.

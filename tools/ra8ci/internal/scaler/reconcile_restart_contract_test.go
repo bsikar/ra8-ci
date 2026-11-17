@@ -32,7 +32,7 @@ func TestRunnerVMRestartContractReconcilesUnresolvedCloneWithoutSecondMutation(t
 
 	restarted, err := NewHandler(
 		firstHandler.config, ledger, firstHandler.vms, firstHandler.metadata,
-		firstHandler.bootstrap, firstHandler.runners, firstHandler.backup, firstHandler.admission,
+		firstHandler.bootstrap, firstHandler.runners, firstHandler.admission,
 	)
 	if err != nil {
 		t.Fatal(err)

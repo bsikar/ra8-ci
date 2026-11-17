@@ -98,22 +98,6 @@ func TestTheGitHubCommandNamesItsSubcommandsWhenItCannotDispatch(t *testing.T) {
 	}
 }
 
-func TestTheBackupCommandTakesRefreshOrKeygenAndNothingElse(t *testing.T) {
-	for _, arguments := range [][]string{
-		{},
-		{"refresh", "now"},
-		{"Refresh"},
-		{"KEYGEN"},
-		{"restore"},
-		{""},
-	} {
-		err := backupCommand(context.Background(), arguments)
-		if err == nil || err.Error() != "usage: ra8ci backup refresh|keygen" {
-			t.Errorf("backup %q answered %v; want the usage refusal", arguments, err)
-		}
-	}
-}
-
 // unsetSessionEnvironment clears every scale-set variable for the test and
 // restores what was there afterwards. t.Setenv registers the restore; the
 // unset immediately after it is what the check actually sees.

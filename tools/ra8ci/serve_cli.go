@@ -18,7 +18,6 @@ import (
 	"github.com/bsikar/ra8ci/internal/catalog"
 	"github.com/bsikar/ra8ci/internal/mtls"
 	"github.com/bsikar/ra8ci/internal/neutral"
-	"github.com/bsikar/ra8ci/internal/scaler"
 	"github.com/bsikar/ra8ci/internal/server"
 	"github.com/bsikar/ra8ci/internal/store"
 )
@@ -37,23 +36,6 @@ func serve(ctx context.Context) error {
 	boardVerifier, err := neutral.LoadVerifierFile(boardAgentKeyPath)
 	if err != nil {
 		return fmt.Errorf("load board-agent trust allowlist: %w", err)
-	}
-	backupPublicKeyPath := os.Getenv("RA8CI_BACKUP_PUBLIC_KEY_FILE")
-	backupAttestationPath := os.Getenv("RA8CI_BACKUP_ATTESTATION_FILE")
-	backupApprovalID := os.Getenv("RA8CI_BACKUP_APPROVAL_ID")
-	if backupPublicKeyPath == "" || backupAttestationPath == "" || backupApprovalID == "" {
-		return errors.New("server requires signed backup readiness configuration")
-	}
-	backupPublicKey, err := scaler.LoadBackupPublicKey(backupPublicKeyPath)
-	if err != nil {
-		return err
-	}
-	backupGate, err := scaler.NewSignedBackupGate(backupAttestationPath, backupPublicKey, backupApprovalID, 20*time.Minute, 48*time.Hour, 90*24*time.Hour)
-	if err != nil {
-		return err
-	}
-	if err := backupGate.Check(ctx, backupApprovalID); err != nil {
-		return fmt.Errorf("server startup blocked by off-VM backup/restore readiness: %w", err)
 	}
 	// The listener's own identity and the authorities it trusts clients from
 	// are both decided here, before the socket opens. Loading them without
@@ -111,8 +93,7 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	api, err := server.NewWithOptions(st, cat, boardVerifier, os.Getenv("RA8CI_AGENT_TRUSTED_COMMIT"),
-		func(checkCtx context.Context) error { return backupGate.Check(checkCtx, backupApprovalID) })
+	api, err := server.NewWithOptions(st, cat, boardVerifier, os.Getenv("RA8CI_AGENT_TRUSTED_COMMIT"))
 	if err != nil {
 		return err
 	}

@@ -5,9 +5,7 @@ the Proxmox host, rebuild the plane and runner templates and rerun interrupted
 jobs. Keep guest lifecycle reconciliation for failures where the host survives.
 
 RA8CI-113 retires network-filesystem retention and database restore as plane
-requirements. The existing service bootstrap and startup checks still require
-the old database backup repository until the reviewed cutover removes that
-dependency and validates startup against a fresh database. Retire the live
-repository only after the replacement startup path has been verified.
+requirements. Apply the replacement bootstrap and verify that the local API and CI run
+with WAL archiving disabled before detaching the legacy repository.
 
 The local state-store recovery procedure is in [STATE_BACKUP.md](STATE_BACKUP.md).

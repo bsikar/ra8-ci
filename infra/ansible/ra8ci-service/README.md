@@ -15,12 +15,9 @@ reading its agent key. The control VM runs only the server and database.
 
 The playbook requires these out-of-band inputs:
 
-- `ra8ci_deployment_approved`, `ra8ci_network_approved`, and
-  `ra8ci_off_vm_backup_approved` must all be true after the corresponding
-  reviews. The first converge creates a full backup but leaves the ra8ci
-  server stopped. Only after a successful restore into a separate VM should
-  the operator set `ra8ci_restore_drill_approved=true` and rerun the playbook
-  to start the API. That value is not set by this playbook.
+- Review the deployment, network, and failure route before setting
+  `ra8ci_deployment_approved`, `ra8ci_network_approved`, and
+  `ra8ci_failure_route_accepted` to true.
 - `ra8ci_data_device` is the exact `/dev/disk/by-id/...` path of the separate
   `RA8CIDATA` disk; `ra8ci_data_disk_serial` must be `RA8CIDATA`.
   `ra8ci_initialize_blank_disk=true` is required only on a brand-new, empty
@@ -49,15 +46,7 @@ The playbook requires these out-of-band inputs:
   32-byte AES-256 key. Source it from the control-plane's protected secret
   manager, not from an inventory or command-line extra-vars. The server uses
   it to encrypt Terraform state before PostgreSQL writes; retain this key
-  independently of the encrypted PostgreSQL backups or state is unrecoverable.
-- `ra8ci_backup_s3_endpoint`, `ra8ci_backup_s3_bucket`,
-  `ra8ci_backup_s3_region`, `ra8ci_backup_s3_key`,
-  `ra8ci_backup_s3_secret`, `ra8ci_backup_s3_uri_style`,
-  `ra8ci_backup_repo_path`, and `ra8ci_backup_cipher_pass` select a genuinely
-  off-VM S3-compatible store. Inject secrets from protected controller
-  storage with Ansible Vault or a reviewed secret plugin; never put them in
-  an inventory, command-line extra-vars, repository, CI log, or Terraform
-  state. TLS verification remains enabled.
+  in protected storage while any encrypted state depends on it.
 
 The PostgreSQL cluster is created directly on the mounted dedicated disk.
 PostgreSQL listens only on its Unix socket and peer-authenticates three
@@ -71,50 +60,7 @@ the server nor any guest receives a migration or operator connection string.
 table requires an explicit review of this playbook's write allowlist before
 the server is restarted.
 
-pgBackRest archives WAL continuously to the encrypted remote repository,
-forces a WAL switch within 15 minutes, takes a daily full backup, and retains
-at least 30 days of full-backup history. Its check timer runs every 15
-minutes. A successful `pgbackrest check` and first full backup are required
-before ra8ci starts. Monitor timer failures, archive lag, and S3 capacity
-externally; a timer alone is not an alert. The playbook never restores over a
-live cluster. A restore drill must stop the server on a separate isolated VM,
-restore with pgBackRest, verify data and audit rows, and keep dispatch/board
-grants drained until Proxmox guests and the board agent's generation
-high-water are reconciled. The encrypted database backup includes the
-Terraform backend-state ciphertext. Keep the application-layer state key and
-the pgBackRest repository cipher key recoverable from separate protected
-secret-manager paths; do not include either plaintext key in the backup repository.
-
+The API starts after the reviewed local cluster, schema and TLS files are ready.
 Install the pinned collections from `requirements.yml`, then run
 `ansible-playbook --syntax-check` and a private reviewed `--check` against the
-exact inventory before apply. Never enable or publish secret diffs, inventory dumps, or private task output. A check run is not a substitute for a real restore drill or a reviewed
-network/credential boundary.
-
-The API process also verifies a signed readiness attestation at startup and
-refuses to listen if its signature is invalid, the last `pgbackrest info`
-check is older than 20 minutes, the latest completed full backup is older
-than 48 hours, or the restore drill is older than 90 days. The `ra8ci
-backup-monitor` oneshot runs as `postgres` with a separate Ed25519 signing
-key; the API identity receives only the public key and read-only attestation.
-The timer refreshes this evidence every 15 minutes from pgBackRest's JSON
-output. The server identity cannot create or alter readiness evidence.
-
-Before first convergence, a separate reviewed staging action must prepare the
-service identities (including postgres), root-owned protected /etc/ra8ci directory,
-and custody-accepted signing pair. The signer is postgres:postgres 0600 and the
-public verifier is root:ra8ci_service 0640. Pre_tasks require this pair already
-present. Convergence neither generates nor replaces it. After the isolated restore drill, an operator must set
-`ra8ci_restore_drill_approved=true` and pass its actual UTC time as
-`ra8ci_restore_drill_at` (`YYYY-MM-DDTHH:MM:SSZ`), then rerun the playbook.
-The persisted receipt is not refreshed on later converges; a changed
-approval or timestamp is rejected. The monitor creates an attestation before
-the API is started. Revoking approval stops the API and its evidence timer.
-
-
-1063x package input validation is FIRST-only with restore approval false. Later
-convergence requires initialization false and the retained approved filesystem
-UUID as ra8ci_expected_data_uuid. A separate later-input schema and validator
-must be designed, tested and reviewed before that lane can execute. Notification
-delivery for DB backup/check/monitor failures must be accepted before first
-convergence. Approval flags alone do not install a route. Bind actual signed
-distribution snapshot versions before mutation.
+exact inventory before apply. Never enable or publish secret diffs, inventory dumps, or private task output. A check run is not a substitute for a reviewed network and credential boundary.

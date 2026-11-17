@@ -91,12 +91,12 @@ func TestADuplicateVMIDIsRefusedAtConstruction(t *testing.T) {
 	h, _, _, _, _ := testHarness(t)
 	cfg := h.config
 	cfg.VMIDs = []int{9000, 9002, 9000}
-	_, err := NewHandler(cfg, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.backup, h.admission)
+	_, err := NewHandler(cfg, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.admission)
 	if err == nil || !strings.Contains(err.Error(), "duplicate") {
 		t.Fatalf("error = %v, want a refusal naming the duplicate", err)
 	}
 	cfg.VMIDs = []int{9000, 9002}
-	if _, err := NewHandler(cfg, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.backup, h.admission); err != nil {
+	if _, err := NewHandler(cfg, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.admission); err != nil {
 		t.Fatalf("a distinct allowlist was refused: %v", err)
 	}
 }

@@ -77,8 +77,6 @@ class ImportTests(unittest.TestCase):
                 "ssh_public_keys": ["ssh-ed25519 fixture"],
                 "proxmox_endpoint": "https://pve.example.invalid:8006",
                 "network_approved": True,
-                "off_vm_backup_approved": True,
-                "off_vm_backup_target": "fixture",
             },
         )
         raw = {

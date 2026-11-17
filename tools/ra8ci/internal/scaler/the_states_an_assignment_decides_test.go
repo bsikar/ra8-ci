@@ -5,7 +5,6 @@ package scaler
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
@@ -104,25 +103,6 @@ func TestALateAssignmentNeverUndoesAFinishedReservation(t *testing.T) {
 // The gate is asked before a stopped reservation is started, not only before
 // a reserved one is cloned. Restarting a guest that already exists is still
 // new capacity, and the refusal names the gate rather than the guest.
-func TestAStoppedReservationIsNotStartedWhileTheBackupGateRefuses(t *testing.T) {
-	h, ledger, fake, _, job := testHarness(t)
-	expired(t, h, ledger, job)
-	rowInState(t, ledger, "stopped")
-	h.backup = testBackupGate{err: errors.New("no full backup inside the window")}
-	clones, starts := hypervisorCalls(fake)
-	err := h.assigned(context.Background(), assignedJob(job))
-	if err == nil {
-		t.Fatal("a stopped reservation was started with the backup gate refusing")
-	}
-	if !strings.Contains(err.Error(), "off-VM backup gate before VM launch") {
-		t.Fatalf("the refusal does not name the gate: %v", err)
-	}
-	if nowClones, nowStarts := hypervisorCalls(fake); nowClones != clones || nowStarts != starts {
-		t.Fatalf("a gated assignment still asked the hypervisor: clone %d->%d, start %d->%d",
-			clones, nowClones, starts, nowStarts)
-	}
-}
-
 // The guest identity is derived from the row and checked against the VMIDs
 // this handler was configured for. A row naming a VMID outside that set is
 // refused before the hypervisor is asked anything at all, which is what
