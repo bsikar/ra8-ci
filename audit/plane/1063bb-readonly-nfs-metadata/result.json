@@ -1,0 +1,95 @@
+{
+  "attempts": 1,
+  "observed": {
+    "client_count": 3,
+    "client_info_field_names": [
+      [
+        "Implementation domain",
+        "Implementation name",
+        "Implementation time",
+        "address",
+        "admin-revoked states",
+        "callback address",
+        "callback state",
+        "clientid",
+        "minor version",
+        "name",
+        "seconds from last renew",
+        "status"
+      ],
+      [
+        "Implementation domain",
+        "Implementation name",
+        "Implementation time",
+        "address",
+        "admin-revoked states",
+        "callback address",
+        "callback state",
+        "clientid",
+        "minor version",
+        "name",
+        "seconds from last renew",
+        "status"
+      ],
+      [
+        "Implementation domain",
+        "Implementation name",
+        "Implementation time",
+        "address",
+        "admin-revoked states",
+        "callback address",
+        "callback state",
+        "clientid",
+        "minor version",
+        "name",
+        "seconds from last renew",
+        "status"
+      ]
+    ],
+    "end": 1794878404.2969306,
+    "exec_reload_has_exportfs_r": true,
+    "exec_reload_sha256": "59d1598f2c8b2746b557788b255ef3f47bdfbc739110cb5dd9874ce9f47916ba",
+    "exec_reload_status_zero": true,
+    "installed_source_sha256": {
+      "etc_files/exports.mako": "bb3a423a9971dd28a0aa804521387801cd1cd1116c0749f79c9218130c20c665",
+      "etc_files/nfs.conf.mako": "18939dee05ea7578c6e805daf9f9e0544da342d200221e9579f0c1526595690e",
+      "plugins/nfs.py": "be8f2c4f0ff21e31961f0a12a6294dcd6ae363e221e2ec476402e897882f4c49",
+      "plugins/service.py": "7c12a9c696503c82baba29b6952088f60bff54cec50865481b6594cc90d50ee1",
+      "plugins/service_/services/base.py": "3f78cb821332a18757104ab4374d921227254cf4e6f479717c85b8a43ffd8f21",
+      "plugins/service_/services/base_interface.py": "87fdf2d22f694d4d129169acbf123e41372985ec7ff2389325b321534f53efc2",
+      "plugins/service_/services/nfs.py": "6011293e6f5eb2eb43e33725c7cdadd47a0a1427b47cb75bec20cb681cbdadb0",
+      "service/service_mixin.py": "2af917baa66aaef2b25ffcbe08c96ae17124b6e31c4772bdd041c636e0517d3b"
+    },
+    "kernel_export_table_sha256": "4be85f716d419cf03f2b7de11fa2c73913c93dd9d0d3b79aef5695ec40f44c76",
+    "nfs_config_sha256": "39bf4a02815b380e5b4d49813fbacd0a8a075b2545ec5ed0b778e10d6bfa6a52",
+    "nfs_protocols": [
+      "NFSV3",
+      "NFSV4"
+    ],
+    "nfs_service_state": "RUNNING",
+    "nfsd_threads": 12,
+    "nfsd_versions": "+3 +4 +4.1 +4.2",
+    "raw_private_values_persisted": false,
+    "start": 1794878404.0787685,
+    "status": "READONLY_NFS_METADATA",
+    "unit": {
+      "ActiveState": "active",
+      "CanReload": "yes",
+      "LoadState": "loaded",
+      "ReloadResult": "success",
+      "Result": "success",
+      "SubState": "exited",
+      "Type": "oneshot"
+    },
+    "unit_files_sha256": {
+      "/etc/systemd/system/nfs-server.service.d/override.conf": "86a9dab0cb8981f8d99b51065224c25d1d519e7ddbf842b043b1055e757ce154",
+      "/lib/systemd/system/nfs-server.service": "e2e28ba7993271afa6d40bb7b1d58e895ba7663c9517252a1dd6323d15c0fa67",
+      "/run/systemd/generator/nfs-server.service.d/order-with-mounts.conf": "6591ab3a6cc43008caae25a8340339a8e80eba775dd049b6565c0b5872e3eae4"
+    },
+    "unit_invocation_sha256": "e17dc4a80cf9a7c2c7ff638d2975269b44cb2b94c1ea0efc07b13bd5c32b40e2"
+  },
+  "raw_streams_persisted": false,
+  "source": "import hashlib,json,os,pathlib,subprocess,time\nstart=time.time()\ndef sha(value): return hashlib.sha256(value).hexdigest()\ndef q(argv): return subprocess.run(argv,capture_output=True,timeout=10,check=True,env={\"PATH\":\"/usr/sbin:/usr/bin:/sbin:/bin\",\"LANG\":\"C.UTF-8\",\"LC_ALL\":\"C.UTF-8\",\"PYTHONDONTWRITEBYTECODE\":\"1\"}).stdout\ntry:\n assert os.geteuid()==0\n prefix=pathlib.Path(\"/usr/lib/python3/dist-packages/middlewared\")\n relative=(\"plugins/nfs.py\",\"plugins/service.py\",\"plugins/service_/services/nfs.py\",\"plugins/service_/services/base.py\",\"plugins/service_/services/base_interface.py\",\"service/service_mixin.py\",\"etc_files/exports.mako\",\"etc_files/nfs.conf.mako\")\n hashes={name:sha((prefix/name).read_bytes()) for name in relative}\n raw=q([\"/usr/bin/systemctl\",\"show\",\"nfs-server.service\",\"--property=LoadState,ActiveState,SubState,CanReload,Type,Result,ReloadResult,ExecReload,InvocationID,FragmentPath,DropInPaths\"])\n unit=dict(line.split(\"=\",1) for line in raw.decode().splitlines() if \"=\" in line)\n paths=[unit[\"FragmentPath\"]]+unit[\"DropInPaths\"].split()\n assert all(path.startswith((\"/lib/systemd/system/\",\"/usr/lib/systemd/system/\",\"/run/systemd/generator/nfs-server.service.d/\",\"/etc/systemd/system/nfs-server.service.d/\")) for path in paths)\n files={path:sha(pathlib.Path(path).read_bytes()) for path in paths}\n configs=json.loads(q([\"/usr/bin/midclt\",\"call\",\"nfs.config\"]))\n service=json.loads(q([\"/usr/bin/midclt\",\"call\",\"service.query\",'[[\"service\",\"=\",\"nfs\"]]','{\"get\":true}']))\n clients=pathlib.Path(\"/proc/fs/nfsd/clients\")\n keys=[]\n for client in sorted(clients.iterdir()):\n  raw=(client/\"info\").read_text()\n  keys.append(sorted(set(line.split(\":\",1)[0].strip() for line in raw.splitlines() if \":\" in line)))\n kernel=q([\"/usr/sbin/exportfs\",\"-v\"])\n reload=unit.get(\"ExecReload\",\"\")\n result={\"status\":\"READONLY_NFS_METADATA\",\"start\":start,\"end\":time.time(),\"installed_source_sha256\":hashes,\"unit_files_sha256\":files,\"unit\":{k:unit.get(k) for k in (\"LoadState\",\"ActiveState\",\"SubState\",\"CanReload\",\"Type\",\"Result\",\"ReloadResult\")},\"unit_invocation_sha256\":sha(unit.get(\"InvocationID\",\"\").encode()),\"exec_reload_sha256\":sha(reload.encode()),\"exec_reload_has_exportfs_r\":\"exportfs\" in reload and \" -r\" in reload,\"exec_reload_status_zero\":\"status=0\" in reload,\"nfs_service_state\":service.get(\"state\"),\"nfs_protocols\":configs.get(\"protocols\"),\"nfs_config_sha256\":sha(json.dumps(configs,sort_keys=True,separators=(\",\",\":\")).encode()),\"nfsd_versions\":pathlib.Path(\"/proc/fs/nfsd/versions\").read_text().strip(),\"nfsd_threads\":int(pathlib.Path(\"/proc/fs/nfsd/threads\").read_text()),\"client_count\":len(keys),\"client_info_field_names\":keys,\"kernel_export_table_sha256\":sha(kernel),\"raw_private_values_persisted\":False}\n print(json.dumps(result,sort_keys=True))\nexcept Exception as error:\n print(json.dumps({\"status\":\"UNKNOWN_NO_RETRY\",\"error_class\":type(error).__name__,\"start\":start,\"end\":time.time()}));raise SystemExit(2)\n",
+  "source_sha256": "667f0647d7fc3ec85e910133c0ecfa40da1ded6b705c94e775d1430b688e87a2",
+  "transport_returncode": 0
+}

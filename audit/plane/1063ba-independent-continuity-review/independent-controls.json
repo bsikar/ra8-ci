@@ -1,0 +1,38 @@
+{
+  "all_pass": true,
+  "results": [
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "C:\\Users\\sikar\\AppData\\Local\\Temp\\ra8ci-ba-controls.py",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063az-snapshot-continuity"
+      ],
+      "result": {
+        "all_pass": true,
+        "clock_metadata_addition_refusal": true,
+        "final_freshness_refusal": true,
+        "private_projection_and_immutability": true
+      },
+      "returncode": 0
+    },
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "-O",
+        "C:\\Users\\sikar\\AppData\\Local\\Temp\\ra8ci-ba-controls.py",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063az-snapshot-continuity"
+      ],
+      "result": {
+        "all_pass": true,
+        "clock_metadata_addition_refusal": true,
+        "final_freshness_refusal": true,
+        "private_projection_and_immutability": true
+      },
+      "returncode": 0
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "blockers": [],
+  "candidate_seal": "b77d2b0baa8d07465380efa1c56c1ff01b8a75148c14edae9c6d93e4bea3f321",
+  "host_contacts": 0,
+  "limitations": "Classification does not prove scheduler, owner, cause, contents, recovery readiness or operation authority. AP stable projection is used exactly as pinned; its explicit volatile property exclusions remain unchanged.",
+  "policy": "Historical auth.predecessor validates original bundle against its recorded observation. Current AP desired/host/exposure/fresh and 15 TiB predicates remain mandatory. Non-dataset structure, target full property map, every existing unrelated object and parent properties except advancing snapshots_changed value stay exact. One actual snapshot removal/addition only; same existing unrelated filesystem/volume parent; canonical identity/type, distinct positive GUID, target/descendant exclusion and unchanged clock source/metadata enforced.",
+  "read_only": "AZ imports only hashlib/json/time. AP imported modules have no collection or operations on import. No Context, NasAdapter, staging, apply, receive or mutation called by qualification.",
+  "tests_before_host": true
+}

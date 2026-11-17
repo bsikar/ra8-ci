@@ -1,0 +1,85 @@
+{
+  "all_pass": true,
+  "results": [
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063az-snapshot-continuity\\test_bridge.py"
+      ],
+      "label": "windows-normal",
+      "log_sha256": "b2d54601784f85f848b710cd80d653ef4d624ab51017e82091cba83b1500c6bc",
+      "passes": 8,
+      "returncode": 0,
+      "skips": 1,
+      "tests": 9
+    },
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "-O",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063az-snapshot-continuity\\test_bridge.py"
+      ],
+      "label": "windows-optimized",
+      "log_sha256": "023b817a1a7ed73f03a94f9c6356d9cae39237faad83b848f7d6f81e2a662f13",
+      "passes": 8,
+      "returncode": 0,
+      "skips": 1,
+      "tests": 9
+    },
+    {
+      "argv": [
+        "wsl",
+        "-d",
+        "Ubuntu",
+        "-u",
+        "root",
+        "--",
+        "unshare",
+        "--net",
+        "--mount",
+        "--propagation",
+        "private",
+        "python3",
+        "-I",
+        "-B",
+        "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063az-snapshot-continuity/test_bridge.py"
+      ],
+      "label": "linux-root-normal",
+      "log_sha256": "434daf486918b458fbf7083291f7c7d8a6d1355cd61f9c5b6f8d981fafc3eeda",
+      "passes": 9,
+      "returncode": 0,
+      "skips": 0,
+      "tests": 9
+    },
+    {
+      "argv": [
+        "wsl",
+        "-d",
+        "Ubuntu",
+        "-u",
+        "root",
+        "--",
+        "unshare",
+        "--net",
+        "--mount",
+        "--propagation",
+        "private",
+        "python3",
+        "-I",
+        "-B",
+        "-O",
+        "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063az-snapshot-continuity/test_bridge.py"
+      ],
+      "label": "linux-root-optimized",
+      "log_sha256": "29f9ab4611ee612a1687a76738f330b629249648ad307b0e99287d10d29ca2da",
+      "passes": 9,
+      "returncode": 0,
+      "skips": 0,
+      "tests": 9
+    }
+  ]
+}

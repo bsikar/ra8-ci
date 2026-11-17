@@ -1,0 +1,34 @@
+{
+  "host_contacts": 1,
+  "immutable_bytes_unchanged": true,
+  "raw_streams_persisted": false,
+  "response_validated": true,
+  "result": {
+    "available_bytes": 17682982750096,
+    "boot_sha256": "7dbd35230166d5b6e13662d7863ebbe47cf5fc8c2285b1f0879f27a5f39880b8",
+    "contract": "ra8ci-1063ba-readonly-v1",
+    "dataset_delta_counts": {
+      "added": 1,
+      "changed": 1,
+      "removed": 1
+    },
+    "fresh_end": 1794878428.8004405,
+    "fresh_start": 1794878425.5674114,
+    "host_sha256": "ecbb22111763b85067a23690ccc190e64e80e76fb07ea03d8d23dbe7c9d9b4f3",
+    "operation_authority": false,
+    "qualification": {
+      "classification": "ONE_UNRELATED_SNAPSHOT_REPLACEMENT",
+      "contract": "ra8ci-1063az-continuity-v1",
+      "current_structural_sha256": "b745ef5d957fe9a66f68a0fa97c4ee6f30749658be44eec3a8022a39c445b02f",
+      "operation_authority": false,
+      "original_handoff_sha256": "ead10c43df029af9ec24068df957d6d543871223fd90338def1034532575bef6",
+      "original_receipt_sha256": "b135153fb9b9e60d7b7e85a1d6455825966b8901998dea194cb733d6729dc7e3",
+      "retained_structural_sha256": "74f8b7aabcfdc292f8a8140af8f97843035311571130571c3a8ecef849524f72",
+      "target_guid": "1827808907276753882"
+    },
+    "remote_epoch": 1794878428.8297274,
+    "status": "PASS_BOUNDED_CONTINUITY"
+  },
+  "retries": 0,
+  "transport_returncode": 0
+}
