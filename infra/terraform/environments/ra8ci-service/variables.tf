@@ -17,18 +17,6 @@ variable "network_approved" {
   default     = false
 }
 
-variable "off_vm_backup_approved" {
-  description = "Operator attestation that an encrypted off-VM destination and restore procedure were approved."
-  type        = bool
-  default     = false
-}
-
-variable "off_vm_backup_target" {
-  description = "Nonsecret identity of the approved off-VM backup destination for review."
-  type        = string
-  default     = ""
-}
-
 variable "proxmox_endpoint" {
   description = "Reviewed HTTPS Proxmox API endpoint, supplied only at runtime."
   type        = string

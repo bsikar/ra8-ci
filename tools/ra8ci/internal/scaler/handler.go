@@ -35,7 +35,6 @@ type Options struct {
 	TemplateVMID      int
 	TemplateName      string
 	TemplateDigest    string
-	BackupApprovalID  string
 	CleanupApprovalID string
 	MaxReconcileBatch int
 	// UnclaimedLease is how long a reservation may hold a minted runner
@@ -102,13 +101,6 @@ type RunnerObservation struct {
 	RunnerDeregistered bool
 }
 
-// BackupGate checks current off-VM database backup/restore readiness before
-// new capacity is reserved. Cleanup and reconciliation remain possible when
-// this check fails.
-type BackupGate interface {
-	Check(context.Context, string) error
-}
-
 // Provisioner is injected. The production implementation must use approved
 // run-scoped Terraform state and Ansible readiness; direct Proxmox control is
 // exercised only by test fixtures pending a separate safety review.
@@ -147,7 +139,6 @@ type Handler struct {
 	metadata  MetadataResolver
 	bootstrap Bootstrapper
 	runners   RunnerObserver
-	backup    BackupGate
 	admission github.Admission
 }
 
@@ -156,12 +147,12 @@ var _ github.Handler = (*Handler)(nil)
 var _ Ledger = (*store.Store)(nil)
 
 // NewHandler fails closed until every external trust boundary has an
-// implementation and the disposable VM/template/backup approvals are exact.
-func NewHandler(cfg Options, ledger Ledger, vms Provisioner, metadata MetadataResolver, bootstrap Bootstrapper, runners RunnerObserver, backup BackupGate, admission github.Admission) (*Handler, error) {
-	if ledger == nil || vms == nil || metadata == nil || bootstrap == nil || runners == nil || backup == nil || admission == nil ||
+// implementation and the disposable VM/template approvals are exact.
+func NewHandler(cfg Options, ledger Ledger, vms Provisioner, metadata MetadataResolver, bootstrap Bootstrapper, runners RunnerObserver, admission github.Admission) (*Handler, error) {
+	if ledger == nil || vms == nil || metadata == nil || bootstrap == nil || runners == nil || admission == nil ||
 		cfg.Actor == "" || len(cfg.Actor) > 256 || cfg.ScaleSetID <= 0 || !infrastructurePart.MatchString(cfg.Node) || !infrastructurePart.MatchString(cfg.Pool) || cfg.Pool == "ra8ci-control" || !infrastructurePart.MatchString(cfg.Storage) ||
-		cfg.TemplateVMID < 9000 || !runnerName.MatchString(cfg.TemplateName) || !digestPattern.MatchString(cfg.TemplateDigest) || !store.ValidID(cfg.BackupApprovalID) || !store.ValidID(cfg.CleanupApprovalID) || cfg.BackupApprovalID == cfg.CleanupApprovalID || len(cfg.VMIDs) == 0 {
-		return nil, errors.New("scaler requires approved infrastructure, backup, and trusted service interfaces")
+		cfg.TemplateVMID < 9000 || !runnerName.MatchString(cfg.TemplateName) || !digestPattern.MatchString(cfg.TemplateDigest) || !store.ValidID(cfg.CleanupApprovalID) || len(cfg.VMIDs) == 0 {
+		return nil, errors.New("scaler requires approved infrastructure and trusted service interfaces")
 	}
 	seen := make(map[int]struct{}, len(cfg.VMIDs))
 	for _, vmid := range cfg.VMIDs {
@@ -180,7 +171,7 @@ func NewHandler(cfg Options, ledger Ledger, vms Provisioner, metadata MetadataRe
 		return nil, errors.New("scaler reconciliation batch out of range")
 	}
 	cfg.VMIDs = append([]int(nil), cfg.VMIDs...)
-	return &Handler{config: cfg, ledger: ledger, vms: vms, metadata: metadata, bootstrap: bootstrap, runners: runners, backup: backup, admission: admission}, nil
+	return &Handler{config: cfg, ledger: ledger, vms: vms, metadata: metadata, bootstrap: bootstrap, runners: runners, admission: admission}, nil
 }
 
 func (h *Handler) Process(ctx context.Context, message github.Message) error {
@@ -288,9 +279,6 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 	}
 	if !errors.Is(err, store.ErrNotFound) {
 		return store.RunnerVM{}, err
-	}
-	if err := h.backup.Check(ctx, h.config.BackupApprovalID); err != nil {
-		return store.RunnerVM{}, fmt.Errorf("off-VM backup gate: %w", err)
 	}
 	for _, vmid := range h.config.VMIDs {
 		input, err := h.jobInput(ctx, job, vmid)

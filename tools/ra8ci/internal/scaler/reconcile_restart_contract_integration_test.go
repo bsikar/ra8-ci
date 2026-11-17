@@ -96,7 +96,7 @@ func TestIntegrationRunnerVMRestartReconcilesPostgresLedger(t *testing.T) {
 
 	firstHandler, err := NewHandler(
 		cfg, st, templateHandler.vms, templateHandler.metadata,
-		templateHandler.bootstrap, templateHandler.runners, templateHandler.backup, templateHandler.admission,
+		templateHandler.bootstrap, templateHandler.runners, templateHandler.admission,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestIntegrationRunnerVMRestartReconcilesPostgresLedger(t *testing.T) {
 	fake.mu.Unlock()
 	restarted, err := NewHandler(
 		cfg, st, templateHandler.vms, templateHandler.metadata,
-		templateHandler.bootstrap, templateHandler.runners, templateHandler.backup, templateHandler.admission,
+		templateHandler.bootstrap, templateHandler.runners, templateHandler.admission,
 	)
 	if err != nil {
 		t.Fatal(err)

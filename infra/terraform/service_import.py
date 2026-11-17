@@ -216,11 +216,8 @@ def check_witness(w: dict, config: dict, root: Path, now: float) -> None:
     )
     runtime.https_origin(v["proxmox_endpoint"])
     require(
-        v.get("network_approved") is True
-        and v.get("off_vm_backup_approved") is True
-        and isinstance(v.get("off_vm_backup_target"), str)
-        and bool(v["off_vm_backup_target"].strip()),
-        "external approvals required",
+        v.get("network_approved") is True,
+        "network approval required",
     )
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", v["node_name"]) is not None, "node rejected")
     identity = w["identity"]

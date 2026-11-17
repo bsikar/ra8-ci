@@ -29,7 +29,7 @@ func TestAVMIDOutsideTheDisposablePoolIsRefusedAtConstruction(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := base
 			cfg.VMIDs = allowlist
-			_, err := NewHandler(cfg, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.backup, h.admission)
+			_, err := NewHandler(cfg, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.admission)
 			if err == nil {
 				t.Fatal("the handler started with a VMID outside the disposable pool")
 			}
@@ -54,7 +54,7 @@ func TestThePoolAdmitsItsFloorAndTheTemplatesNeighbours(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := base
 			cfg.VMIDs = allowlist
-			if _, err := NewHandler(cfg, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.backup, h.admission); err != nil {
+			if _, err := NewHandler(cfg, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.admission); err != nil {
 				t.Fatalf("a valid allowlist was refused: %v", err)
 			}
 		})

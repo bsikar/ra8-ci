@@ -120,9 +120,6 @@ func topLevelCommands() []topLevelCommand {
 		{Name: "github", Usage: strings.Join(githubUsageNames(), "|"), Run: func(ctx context.Context, args []string) int {
 			return reportError(githubCommand(ctx, args))
 		}},
-		{Name: "backup", Usage: "backup refresh|keygen", Run: func(ctx context.Context, args []string) int {
-			return reportError(backupCommand(ctx, args))
-		}},
 		{Name: "board", Usage: boardUsage(), Run: func(ctx context.Context, args []string) int {
 			return reportError(boardCommand(ctx, args))
 		}},
