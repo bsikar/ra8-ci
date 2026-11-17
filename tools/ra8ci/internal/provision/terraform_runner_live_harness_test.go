@@ -216,16 +216,16 @@ func (r *liveRunnerRuntime) runnerConfig() TerraformConfig { return r.inner.runn
 func (r *liveRunnerRuntime) WithSession(ctx context.Context, reservationID string,
 	callback func(*TerraformSession) error) error {
 	return r.inner.WithSession(ctx, reservationID, func(session *TerraformSession) error {
-		if err := callback(session); err != nil {
-			return err
-		}
+		callbackErr := callback(session)
 		state, err := session.StatePull(ctx)
-		if err != nil {
-			return err
+		if err == nil {
+			r.ledger.state = append(r.ledger.state[:0], state...)
 		}
-		r.ledger.state = append(r.ledger.state[:0], state...)
 		clear(state)
-		return nil
+		if callbackErr != nil {
+			return callbackErr
+		}
+		return err
 	})
 }
 

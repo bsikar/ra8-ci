@@ -26,8 +26,54 @@ import (
 	"github.com/bsikar/ra8ci/internal/store"
 )
 
-func openLiveProvisioner(ctx context.Context, t *testing.T, config liveRunnerConfig) (
-	*proxmox.Client, *liveRunnerLedger, *TerraformRunnerProvisioner, map[int]TerraformRunnerProfile) {
+type liveProxmoxClient interface {
+	Get(context.Context, proxmox.Identity) (proxmox.VM, error)
+	GetTemplate(context.Context, int) (proxmox.Template, error)
+	BridgePresent(context.Context, string) (bool, error)
+	OccupiedVMIDs(context.Context) ([]int, error)
+	ClearInheritedProtection(context.Context, proxmox.Identity) error
+}
+
+type liveRunnerObserver struct {
+	liveProxmoxClient
+	repositoryRoot string
+	runID          string
+	vmid           int
+	checkRecipeNet func(context.Context, string, string, int) (bool, error)
+}
+
+// BridgePresent checks Proxmox's configured node network inventory first, then
+// falls back to lab-guest-policy.py check-network for the per-run runtime
+// vmbr19 bridge that lab-guest.sh creates outside /etc/network/interfaces.
+func (o *liveRunnerObserver) BridgePresent(ctx context.Context, name string) (bool, error) {
+	present, err := o.liveProxmoxClient.BridgePresent(ctx, name)
+	if err != nil || present || name != labCIBridge || o.runID == "" || o.vmid == 0 {
+		return present, err
+	}
+	check := o.checkRecipeNet
+	if check == nil {
+		check = checkLiveRecipeBridge
+	}
+	return check(ctx, o.repositoryRoot, o.runID, o.vmid)
+}
+
+func checkLiveRecipeBridge(ctx context.Context, repositoryRoot, runID string, vmid int) (bool, error) {
+	policyPath := filepath.Join(repositoryRoot, "infra", "terraform", "lab-guest-policy.py")
+	cmd := exec.CommandContext(ctx, "python3", policyPath, "--profile", "linux",
+		"--vm-id", strconv.Itoa(vmid), "check-network", runID)
+	output, err := cmd.CombinedOutput()
+	if err == nil {
+		return true, nil
+	}
+	message := strings.TrimSpace(string(output))
+	if strings.Contains(message, labCIBridge+" is not the active bridge owned by this recipe run") {
+		return false, nil
+	}
+	return false, fmt.Errorf("verify temporary recipe bridge %s: %w: %s", labCIBridge, err, message)
+}
+
+func openLiveProvisioner(ctx context.Context, t *testing.T, repositoryRoot string, config liveRunnerConfig) (
+	*proxmox.Client, *liveRunnerObserver, *liveRunnerLedger, *TerraformRunnerProvisioner, map[int]TerraformRunnerProfile) {
 	t.Helper()
 	runtime, err := OpenPinnedTerraformRuntime(ctx, config.Terraform)
 	if err != nil {
@@ -50,6 +96,7 @@ func openLiveProvisioner(ctx context.Context, t *testing.T, config liveRunnerCon
 	if err := os.Remove(config.Proxmox.TokenFile); err != nil {
 		t.Fatal("remove temporary Proxmox token file after client initialization")
 	}
+	observer := &liveRunnerObserver{liveProxmoxClient: client, repositoryRoot: repositoryRoot}
 	ledger := &liveRunnerLedger{ops: make(map[string]store.RunnerVMOperation)}
 	profiles := make(map[int]TerraformRunnerProfile, 19)
 	for vmid := 9020; vmid <= 9039; vmid++ {
@@ -68,14 +115,14 @@ func openLiveProvisioner(ctx context.Context, t *testing.T, config liveRunnerCon
 		t.Fatal("prepare private runner key store")
 	}
 	provisioner, err := NewTerraformRunnerProvisioner(&liveRunnerRuntime{inner: runtime, ledger: ledger},
-		ledger, client, keys, TerraformRunnerConfig{Actor: config.Runner.Actor,
+		ledger, observer, keys, TerraformRunnerConfig{Actor: config.Runner.Actor,
 			ProxmoxEndpoint: config.Proxmox.Endpoint, OpenBaoAddress: config.Runner.OpenBaoAddress,
 			OpenBaoKVMount: config.Runner.OpenBaoKVMount, OpenBaoSecretPath: config.Runner.OpenBaoSecretPath,
 			Profiles: profiles, ModuleDirectory: config.Runner.ModuleDirectory})
 	if err != nil {
 		t.Fatalf("construct constrained Terraform runner provisioner: %v", err)
 	}
-	return client, ledger, provisioner, profiles
+	return client, observer, ledger, provisioner, profiles
 }
 
 func exerciseLiveLifecycle(ctx context.Context, t *testing.T, repositoryRoot string, config liveRunnerConfig,
@@ -163,7 +210,52 @@ func assertGuestAbsentAfterDestroy(ctx context.Context, t *testing.T, client *pr
 		}
 	}
 	t.Logf("guest destroyed: VMID %d is absent from Proxmox inventory", identity.VMID)
-	t.Logf("live lifecycle passed: VMID %d cloned, started, boot-probed, stopped, destroyed, reconciled, and absent", identity.VMID)
+}
+
+func setupLiveReservation(ctx context.Context, t *testing.T, repositoryRoot, jobID string, workflowRunID int64) (
+	liveRunnerConfig, *proxmox.Client, *liveRunnerLedger, *TerraformRunnerProvisioner,
+	store.RunnerVM, proxmox.Identity, TerraformRunnerProfile) {
+	t.Helper()
+	config := createLiveRunnerConfig(t, repositoryRoot)
+	verifyLiveWrapperConfig(t, repositoryRoot, config)
+	client, observer, ledger, provisioner, profiles := openLiveProvisioner(ctx, t, repositoryRoot, config)
+	input := store.RunnerVMInput{ScaleSetID: 1, JobID: jobID,
+		RunnerRequestID: 1, WorkflowRunID: workflowRunID, WorkflowAttempt: 1,
+		Repository: "owner/repo", WorkflowRef: "refs/heads/dev",
+		CommitSHA: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+	vm, created, err := provisioner.Reserve(ctx, input, time.Now().Add(time.Hour))
+	if err != nil || !created {
+		t.Fatalf("reserve live runner VMID: created=%t err=%v", created, err)
+	}
+	runID := fmt.Sprintf("%016x", uint64(vm.WorkflowRunID))
+	output, err := runLiveLabNetworkAction(ctx, repositoryRoot, "up", runID, vm.VMID)
+	if err != nil {
+		t.Fatalf("bring up the live test's reviewed lab network: %v: %s", err, output)
+	}
+	observer.runID = runID
+	observer.vmid = vm.VMID
+	t.Log(output)
+	t.Cleanup(func() {
+		observer.runID = ""
+		observer.vmid = 0
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cleanupCancel()
+		downOut, downErr := runLiveLabNetworkAction(cleanupCtx, repositoryRoot, "down", runID, vm.VMID)
+		if downErr != nil {
+			t.Errorf("live lifecycle network cleanup failed: %v: %s", downErr, downOut)
+			return
+		}
+		t.Log(downOut)
+	})
+	identity := proxmox.Identity{VMID: vm.VMID, Node: vm.Node, Pool: vm.Pool, Storage: vm.Storage,
+		Name: vm.Name, ReservationID: vm.ID, CreationOperationID: vm.CreationOperationID,
+		RunID: runID}
+	t.Cleanup(func() {
+		if err := cleanupLiveRunner(provisioner, client, ledger, identity); err != nil {
+			t.Errorf("live lifecycle cleanup needs operator attention: %v", err)
+		}
+	})
+	return config, client, ledger, provisioner, vm, identity, profiles[vm.VMID]
 }
 
 func TestLiveTerraformRunnerLifecycle(t *testing.T) {
@@ -175,46 +267,43 @@ func TestLiveTerraformRunnerLifecycle(t *testing.T) {
 		t.Fatal("locate live lifecycle test source")
 	}
 	repositoryRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "../../../.."))
-	config := createLiveRunnerConfig(t, repositoryRoot)
-	verifyLiveWrapperConfig(t, repositoryRoot, config)
-
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Minute)
 	defer cancel()
-	client, ledger, provisioner, profiles := openLiveProvisioner(ctx, t, config)
-	input := store.RunnerVMInput{ScaleSetID: 1, JobID: "live-lifecycle-acceptance",
-		RunnerRequestID: 1, WorkflowRunID: time.Now().Unix(), WorkflowAttempt: 1,
-		Repository: "owner/repo", WorkflowRef: "refs/heads/dev",
-		CommitSHA: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
-	vm, created, err := provisioner.Reserve(ctx, input, time.Now().Add(time.Hour))
-	if err != nil || !created {
-		t.Fatal("reserve live runner VMID")
-	}
-	runID := fmt.Sprintf("%016x", uint64(vm.WorkflowRunID))
-	if output, err := runLiveLabNetworkAction(ctx, repositoryRoot, "up", runID, vm.VMID); err != nil {
-		t.Fatalf("bring up the live test's reviewed lab network: %v: %s", err, output)
-	} else {
-		t.Log(output)
-	}
-	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cleanupCancel()
-		output, err := runLiveLabNetworkAction(cleanupCtx, repositoryRoot, "down", runID, vm.VMID)
+	baseWorkflowRunID := time.Now().Unix()
+
+	t.Run("failed_after_clone_cleanup", func(t *testing.T) {
+		config, client, ledger, provisioner, vm, identity, _ := setupLiveReservation(
+			ctx, t, repositoryRoot, "live-failed-clone-cleanup", baseWorkflowRunID)
+		diagDir := config.Terraform.DiagnosticDirectory
+		clone := ledger.beginClone()
+		cloneResult, err := provisioner.Clone(ctx, clone, proxmox.CloneSpec{Target: identity,
+			TemplateVMID: 9001, TemplateName: vm.TemplateName, TemplateDigest: vm.TemplateDigest})
 		if err != nil {
-			t.Errorf("live lifecycle network cleanup failed: %v: %s", err, output)
-			return
+			t.Fatalf("clone runner guest for post-clone cleanup proof: %v%s", err, liveTerraformDiagnostics(diagDir))
 		}
-		t.Log(output)
-	})
-	identity := proxmox.Identity{VMID: vm.VMID, Node: vm.Node, Pool: vm.Pool, Storage: vm.Storage,
-		Name: vm.Name, ReservationID: vm.ID, CreationOperationID: vm.CreationOperationID,
-		RunID: runID}
-	t.Cleanup(func() {
+		if settleErr := ledger.settle(clone, cloneResult); settleErr != nil {
+			t.Fatalf("reconcile runner guest after clone: %v", settleErr)
+		}
+		cloned, err := client.Get(ctx, identity)
+		if err != nil || cloned.Protected || cloned.Status != "stopped" {
+			t.Fatalf("verify cloned stopped unprotected guest: status=%q protected=%t err=%v",
+				cloned.Status, cloned.Protected, err)
+		}
+		t.Logf("clone unprotected: VMID %d has protection disabled before simulated post-clone abort", identity.VMID)
 		if err := cleanupLiveRunner(provisioner, client, ledger, identity); err != nil {
-			t.Errorf("live lifecycle cleanup needs operator attention: %v", err)
+			t.Fatalf("cleanupLiveRunner after post-clone abort failed: %v%s", err, liveTerraformDiagnostics(diagDir))
 		}
+		assertGuestAbsentAfterDestroy(ctx, t, client, identity)
+		t.Logf("post-clone failure cleanup passed: VMID %d destroyed, reconciled, and absent", identity.VMID)
 	})
-	exerciseLiveLifecycle(ctx, t, repositoryRoot, config, client, ledger, provisioner, vm, identity, profiles[vm.VMID])
-	assertGuestAbsentAfterDestroy(ctx, t, client, identity)
+
+	t.Run("full_lifecycle", func(t *testing.T) {
+		config, client, ledger, provisioner, vm, identity, profile := setupLiveReservation(
+			ctx, t, repositoryRoot, "live-lifecycle-acceptance", baseWorkflowRunID+1)
+		exerciseLiveLifecycle(ctx, t, repositoryRoot, config, client, ledger, provisioner, vm, identity, profile)
+		assertGuestAbsentAfterDestroy(ctx, t, client, identity)
+		t.Logf("live lifecycle passed: VMID %d cloned, started, boot-probed, stopped, destroyed, reconciled, and absent", identity.VMID)
+	})
 }
 
 func runLiveLabNetworkAction(ctx context.Context, repositoryRoot, action, runID string, vmid int) (string, error) {
@@ -287,32 +376,65 @@ func probeRunnerSSH(ctx context.Context, t *testing.T, repositoryRoot string, vm
 	t.Fatal("runner did not pass the bounded SSH boot probe")
 }
 
+type liveRunnerCleanupClient interface {
+	Get(context.Context, proxmox.Identity) (proxmox.VM, error)
+	ClearInheritedProtection(context.Context, proxmox.Identity) error
+}
+
 func reconcilePendingLiveOp(ctx context.Context, provisioner *TerraformRunnerProvisioner,
-	ledger *liveRunnerLedger, identity proxmox.Identity) error {
+	ledger *liveRunnerLedger, identity proxmox.Identity) (string, error) {
 	op, getErr := ledger.GetRunnerVMOperation(ctx, ledger.vm.CurrentOperationID)
 	if getErr != nil {
-		return errors.New("cannot read unresolved lifecycle operation")
+		return "", errors.New("cannot read unresolved lifecycle operation")
 	}
 	result, reconcileErr := provisioner.Reconcile(ctx, op.ID, identity, op.Kind, "")
 	if reconcileErr != nil {
-		return errors.New("cannot reconcile unresolved lifecycle operation")
+		return "", fmt.Errorf("cannot reconcile unresolved %s operation: %w", op.Kind, reconcileErr)
 	}
 	if result.TerraformEvidence != nil {
 		if ledger.settle(proxmox.Action{ID: op.ID}, result) != nil {
-			return errors.New("cannot settle reconciled lifecycle operation")
+			return "", errors.New("cannot settle reconciled lifecycle operation")
 		}
-		return nil
+		return op.Kind, nil
 	}
 	if result.TerraformPreflightNoEffect != nil {
 		if ledger.settleNoEffect(proxmox.Action{ID: op.ID}) != nil {
-			return errors.New("cannot settle lifecycle operation with no effect")
+			return "", errors.New("cannot settle lifecycle operation with no effect")
 		}
-		return nil
+		return op.Kind, nil
 	}
-	return errors.New("lifecycle operation has no safe reconciliation evidence")
+	return "", errors.New("lifecycle operation has no safe reconciliation evidence")
 }
 
-func cleanupLiveRunner(provisioner *TerraformRunnerProvisioner, client *proxmox.Client,
+func reconcileAndObserveLiveCleanup(ctx context.Context, provisioner *TerraformRunnerProvisioner,
+	client liveRunnerCleanupClient, ledger *liveRunnerLedger, identity proxmox.Identity) (proxmox.VM, bool, error) {
+	kind, err := reconcilePendingLiveOp(ctx, provisioner, ledger, identity)
+	if err != nil {
+		return proxmox.VM{}, false, err
+	}
+	observed, err := client.Get(ctx, identity)
+	if errors.Is(err, proxmox.ErrNotFound) {
+		return proxmox.VM{}, true, nil
+	}
+	if err != nil {
+		return proxmox.VM{}, false, fmt.Errorf("read runner guest after reconciliation: %w", err)
+	}
+	if observed.Locked {
+		return proxmox.VM{}, false, fmt.Errorf("runner guest lock %q is held after reconciliation; cleanup refused", observed.Lock)
+	}
+	if kind == "clone" && observed.Protected && observed.Status == "stopped" {
+		if err := client.ClearInheritedProtection(ctx, identity); err != nil {
+			return proxmox.VM{}, false, fmt.Errorf("clear inherited clone protection during cleanup: %w", err)
+		}
+		observed, err = client.Get(ctx, identity)
+		if err != nil {
+			return proxmox.VM{}, false, fmt.Errorf("re-read runner guest after clearing inherited protection: %w", err)
+		}
+	}
+	return observed, false, nil
+}
+
+func cleanupLiveRunner(provisioner *TerraformRunnerProvisioner, client liveRunnerCleanupClient,
 	ledger *liveRunnerLedger, identity proxmox.Identity) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
 	defer cancel()
@@ -320,20 +442,21 @@ func cleanupLiveRunner(provisioner *TerraformRunnerProvisioner, client *proxmox.
 	if errors.Is(err, proxmox.ErrNotFound) {
 		return nil
 	}
-	if err != nil || observed.Locked || observed.Protected {
-		return errors.New("runner guest is unavailable, locked, or protected; cleanup refused")
+	if err != nil {
+		return fmt.Errorf("read runner guest before cleanup: %w", err)
+	}
+	if observed.Locked {
+		return fmt.Errorf("runner guest lock %q is held; cleanup refused", observed.Lock)
 	}
 	if ledger.vm.UnknownOutcome && ledger.vm.CurrentOperationID != "" {
-		if err := reconcilePendingLiveOp(ctx, provisioner, ledger, identity); err != nil {
+		var absent bool
+		observed, absent, err = reconcileAndObserveLiveCleanup(ctx, provisioner, client, ledger, identity)
+		if err != nil || absent {
 			return err
 		}
-		observed, err = client.Get(ctx, identity)
-		if errors.Is(err, proxmox.ErrNotFound) {
-			return nil
-		}
-		if err != nil || observed.Locked || observed.Protected {
-			return errors.New("runner guest remains unavailable, locked, or protected after reconciliation")
-		}
+	}
+	if observed.Protected {
+		return errors.New("runner guest protection flag is enabled; cleanup refused")
 	}
 	if observed.Status == "running" {
 		stop := ledger.begin("stop")
@@ -347,7 +470,7 @@ func cleanupLiveRunner(provisioner *TerraformRunnerProvisioner, client *proxmox.
 		}
 	}
 	if observed.Status != "stopped" {
-		return errors.New("runner guest is not stopped; cleanup refused")
+		return fmt.Errorf("runner guest is %s, not stopped; cleanup refused", observed.Status)
 	}
 	destroy := ledger.begin("destroy")
 	result, destroyErr := provisioner.Destroy(ctx, destroy, identity, proxmox.DestroyProof{
