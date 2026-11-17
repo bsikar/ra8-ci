@@ -168,8 +168,10 @@ type TerraformRunnerProvisioner struct {
 		BridgePresent(context.Context, string) (bool, error)
 		OccupiedVMIDs(context.Context) ([]int, error)
 	}
-	keys   *SSHAccessStore
-	config TerraformRunnerConfig
+	keys                   *SSHAccessStore
+	config                 TerraformRunnerConfig
+	postApplySettleTimeout time.Duration
+	postApplySettlePoll    time.Duration
 }
 
 // NewTerraformRunnerProvisioner rejects incomplete or unapproved runtime wiring.
@@ -633,11 +635,60 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action proxmox.A
 	if err != nil {
 		return proxmox.Result{}, &proxmox.UnknownOutcomeError{OperationID: action.ID, Cause: err}
 	}
-	return p.Reconcile(ctx, action.ID, proxmox.Identity{
+	return p.reconcileAfterApply(ctx, action.ID, proxmox.Identity{
 		VMID: vm.VMID, Node: vm.Node, Pool: vm.Pool, Storage: vm.Storage,
 		Name: vm.Name, ReservationID: vm.ID, CreationOperationID: vm.CreationOperationID,
 		RunID: fmt.Sprintf("%016x", uint64(vm.WorkflowRunID)),
-	}, kind, "")
+	}, kind)
+}
+
+// reconcileAfterApply waits out Proxmox pvestatd's ~10-second /cluster/resources
+// broadcast lag after a synchronous QEMU task completes, without retrying Apply
+// or relaxing any permanent marker, pool, node, storage, or bridge refusal.
+func (p *TerraformRunnerProvisioner) reconcileAfterApply(ctx context.Context,
+	operationID string, identity proxmox.Identity, kind string) (proxmox.Result, error) {
+	timeout := p.postApplySettleTimeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	poll := p.postApplySettlePoll
+	if poll <= 0 {
+		poll = 500 * time.Millisecond
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		result, err := p.Reconcile(ctx, operationID, identity, kind, "")
+		if err == nil {
+			return result, nil
+		}
+		if !transientPostApplyLag(err) || !time.Now().Before(deadline) {
+			if errors.Is(err, proxmox.ErrUnknownOutcome) {
+				return proxmox.Result{}, err
+			}
+			return proxmox.Result{}, &proxmox.UnknownOutcomeError{OperationID: operationID, Cause: err}
+		}
+		timer := time.NewTimer(poll)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return proxmox.Result{}, &proxmox.UnknownOutcomeError{OperationID: operationID, Cause: ctx.Err()}
+		case <-timer.C:
+		}
+	}
+}
+
+func transientPostApplyLag(err error) bool {
+	if errors.Is(err, proxmox.ErrUnavailable) {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "inconsistent VM status") ||
+		strings.Contains(msg, "guest name differs from reservation") ||
+		strings.Contains(msg, "Proxmox guest remains locked") ||
+		strings.Contains(msg, "while Proxmox reports it absent") ||
+		strings.Contains(msg, "while Proxmox still reports the runner VM") ||
+		strings.Contains(msg, "Terraform start did not reach running state") ||
+		strings.Contains(msg, "Terraform stop did not reach stopped state")
 }
 
 // LowestAvailableVMID selects the first reviewed slot absent from both the
