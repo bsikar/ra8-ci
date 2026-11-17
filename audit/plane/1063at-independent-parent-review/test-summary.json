@@ -1,0 +1,50 @@
+[
+  {
+    "name": "windows-normal",
+    "discovered": 16,
+    "passed": 4,
+    "skipped": 12,
+    "exit_code": 0,
+    "log": "windows-normal.log"
+  },
+  {
+    "name": "linux-root-normal",
+    "discovered": 16,
+    "passed": 16,
+    "skipped": 0,
+    "exit_code": 0,
+    "log": "linux-root-normal.log"
+  },
+  {
+    "name": "independent-extra-normal",
+    "discovered": 10,
+    "passed": 10,
+    "skipped": 0,
+    "exit_code": 0,
+    "log": "independent-extra-normal.log"
+  },
+  {
+    "name": "windows-optimized",
+    "discovered": 16,
+    "passed": 4,
+    "skipped": 12,
+    "exit_code": 0,
+    "log": "windows-optimized.log"
+  },
+  {
+    "name": "linux-root-optimized",
+    "discovered": 16,
+    "passed": 16,
+    "skipped": 0,
+    "exit_code": 0,
+    "log": "linux-root-optimized.log"
+  },
+  {
+    "name": "independent-extra-optimized",
+    "discovered": 10,
+    "passed": 10,
+    "skipped": 0,
+    "exit_code": 0,
+    "log": "independent-extra-optimized.log"
+  }
+]

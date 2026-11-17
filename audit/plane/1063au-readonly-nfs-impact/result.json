@@ -1,0 +1,35 @@
+{
+  "observed": {
+    "enabled_export_count": 6,
+    "end": 1794876888.9673426,
+    "established_tcp_2049_count": 3,
+    "exec_reload_sha256": "59d1598f2c8b2746b557788b255ef3f47bdfbc739110cb5dd9874ce9f47916ba",
+    "export_count": 6,
+    "exports_sha256": "96172686fc90e646b75cc2d837a0babea8a9d9fa2615c6d817451ecbb2b05e95",
+    "limitations": [
+      "Counts only; no private client addresses or export definitions persisted.",
+      "No workload ownership or continuity proof.",
+      "No service or export mutations."
+    ],
+    "nfsd_client_directory_count": 3,
+    "reload_nonempty": true,
+    "reload_uses_exportfs_r": true,
+    "source_sha256": {
+      "nfs.py": "be8f2c4f0ff21e31961f0a12a6294dcd6ae363e221e2ec476402e897882f4c49",
+      "service.py": "7c12a9c696503c82baba29b6952088f60bff54cec50865481b6594cc90d50ee1"
+    },
+    "start": 1794876888.8056345,
+    "status": "READONLY_OBSERVATION",
+    "unit": {
+      "ActiveState": "active",
+      "CanReload": "yes",
+      "DropInPaths": "/run/systemd/generator/nfs-server.service.d/order-with-mounts.conf /etc/systemd/system/nfs-server.service.d/override.conf",
+      "FragmentPath": "/lib/systemd/system/nfs-server.service",
+      "SubState": "exited"
+    }
+  },
+  "raw_output_persisted": false,
+  "source": "import hashlib,json,os,pathlib,subprocess,time\nstart=time.time()\ndef sha(raw): return hashlib.sha256(raw).hexdigest()\ndef query(argv):\n p=subprocess.run(argv,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=10,check=True,env={\"PATH\":\"/usr/sbin:/usr/bin:/sbin:/bin\",\"LANG\":\"C.UTF-8\",\"LC_ALL\":\"C.UTF-8\",\"PYTHONDONTWRITEBYTECODE\":\"1\"}); return p.stdout\ntry:\n assert os.geteuid()==0\n raw=query([\"/usr/bin/systemctl\",\"show\",\"nfs-server.service\",\"--property=ActiveState,SubState,CanReload,ExecReload,FragmentPath,DropInPaths\"])\n unit=dict(line.split(\"=\",1) for line in raw.decode().splitlines() if \"=\" in line)\n exports=json.loads(query([\"/usr/bin/midclt\",\"call\",\"sharing.nfs.query\"]))\n tcp=query([\"/usr/bin/ss\",\"-Hnt\",\"state\",\"established\",\"(\",\"sport\",\"=\",\":2049\",\")\"])\n clients=pathlib.Path(\"/proc/fs/nfsd/clients\")\n names=list(clients.iterdir()) if clients.is_dir() else None\n sources={}\n for name in (\"nfs.py\",\"service.py\"):\n  path=pathlib.Path(\"/usr/lib/python3/dist-packages/middlewared/plugins\")/name\n  sources[name]=sha(path.read_bytes())\n reload=unit.get(\"ExecReload\",\"\")\n print(json.dumps({\"status\":\"READONLY_OBSERVATION\",\"start\":start,\"end\":time.time(),\"unit\":{k:unit.get(k) for k in (\"ActiveState\",\"SubState\",\"CanReload\",\"FragmentPath\",\"DropInPaths\")},\"exec_reload_sha256\":sha(reload.encode()),\"reload_uses_exportfs_r\":\"exportfs\" in reload and \" -r\" in reload,\"reload_nonempty\":bool(reload),\"export_count\":len(exports),\"exports_sha256\":sha(json.dumps(exports,sort_keys=True,separators=(\",\",\":\")).encode()),\"enabled_export_count\":sum(x.get(\"enabled\",False) for x in exports),\"established_tcp_2049_count\":len(tcp.splitlines()),\"nfsd_client_directory_count\":None if names is None else len(names),\"source_sha256\":sources,\"limitations\":[\"Counts only; no private client addresses or export definitions persisted.\",\"No workload ownership or continuity proof.\",\"No service or export mutations.\"]},sort_keys=True))\nexcept Exception as error:\n print(json.dumps({\"status\":\"UNKNOWN_NO_RETRY\",\"error_class\":type(error).__name__,\"start\":start,\"end\":time.time()})); raise SystemExit(2)\n",
+  "source_sha256": "371eefb3fe2a8b9deca422605e5e5eb0c425aa793849ebb9e447c1a325779132",
+  "transport_returncode": 0
+}

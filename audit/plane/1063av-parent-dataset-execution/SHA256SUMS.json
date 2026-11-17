@@ -1,0 +1,13 @@
+{
+  "RESULT.md": "615e1b73e9c53c6bccc6693ebfa3ce0c73638744d09330666e5e97503a3ab373",
+  "apply-intent.json": "448e96a48df3d2bdd451424d826459d0a13f7621227c2f4929c8693a3d21b673",
+  "apply-response.json": "0f94ce53e5cf60cb6fda5a1cfb45648f4484c20339e5f647ae21a775561b5a61",
+  "controller-source.json": "6e9f212bf3b2e9550ec7c705197082b97172a11eb065d9a879e3b033f0afbc94",
+  "preflight-intent.json": "da9ae9b321a270543da79f8f5e9df31060cd8d3b2f50e47507780e4ea5f1c5d8",
+  "preflight-response.json": "09ecef713d5261308e1bba88e250fea2169e2cf4f3d4bc27f7cb493cfbfcab0c",
+  "receive-intent.json": "cb31cc9804fd8782a856124fecd89a4ad764ee4eb380f72eb2f98d3d25d11c11",
+  "receive-response.json": "ecbbf7e071c93f94c37f776c3a45a79df17bbee302cf0440841e28399d561a40",
+  "scope.json": "0d9b6c875b45efe1db35bd73d343b6178a10711fd74e79c5cdc36940531edd15",
+  "stage-intent.json": "c1337000627aa7ac253f53d82faa1baf3f562eb6efb65a87c329e74ac1dfc331",
+  "stage-response.json": "ef2a1d513dc411ca11f83bcf2fe5c63d1790133afbe23da85457f06e1b8c3903"
+}

@@ -1,0 +1,37 @@
+test_changed_parent_and_boot_refused (__main__.LinuxFlow.test_changed_parent_and_boot_refused)
+Bind every later phase to the staged parent bytes and boot incarnation. ... ok
+test_failed_receive_cannot_reconstruct_existing_status_file (__main__.LinuxFlow.test_failed_receive_cannot_reconstruct_existing_status_file)
+An exception before return must never be replaced by file-based acceptance. ... ok
+test_handoff_sync_failure_cannot_return_acceptance (__main__.LinuxFlow.test_handoff_sync_failure_cannot_return_acceptance)
+Do not report parent success if capturing the normal core return fails. ... ok
+test_missing_installed_syscall_refuses_before_staging_success (__main__.LinuxFlow.test_missing_installed_syscall_refuses_before_staging_success)
+An unsupported host primitive leaves only a partial private stage, never data work. ... ok
+test_normal_flow_captures_only_returned_bundle (__main__.LinuxFlow.test_normal_flow_captures_only_returned_bundle)
+Persist the real normal return and publish only its private byte hash. ... ok
+test_slow_apply_response_never_returns_pending_success (__main__.LinuxFlow.test_slow_apply_response_never_returns_pending_success)
+Keep expired post-apply acknowledgements UNKNOWN without replay. ... ok
+test_slow_context_close_precedes_final_admission (__main__.LinuxFlow.test_slow_context_close_precedes_final_admission)
+Do not admit success before the last context cleanup syscall has returned. ... ok
+test_slow_preflight_response_never_reports_freshness (__main__.LinuxFlow.test_slow_preflight_response_never_reports_freshness)
+Refuse a preflight whose response construction outlives the readback bound. ... ok
+test_slow_receive_response_never_returns_parent_acceptance (__main__.LinuxFlow.test_slow_receive_response_never_returns_parent_acceptance)
+A stored normal bundle cannot override an expired final public response. ... ok
+test_stage_and_preflight_replay_refused (__main__.LinuxFlow.test_stage_and_preflight_replay_refused)
+Preserve existing stage/preflight bytes without cleanup or replacement. ... ok
+test_stage_host_mismatch_and_source_tamper (__main__.LinuxFlow.test_stage_host_mismatch_and_source_tamper)
+Reject wrong-host observations before staging and changed code before import. ... ok
+test_startup_environment_injection_refused (__main__.LinuxFlow.test_startup_environment_injection_refused)
+Refuse an injected child Python search path before staging or metadata access. ... ok
+test_bootstrap_hash_gate_and_private_failure_output (__main__.Models.test_bootstrap_hash_gate_and_private_failure_output)
+Execute only pinned inert source and suppress private exception messages. ... ok
+test_exact_package_and_review_payloads (__main__.Models.test_exact_package_and_review_payloads)
+Bind both the accepted runtime and its independent verdict artifact. ... ok
+test_payload_and_namespace_tampering_refused (__main__.Models.test_payload_and_namespace_tampering_refused)
+Reject missing, changed or path-traversing public source before import. ... ok
+test_unknown_mode_has_no_execution_path (__main__.Models.test_unknown_mode_has_no_execution_path)
+Refuse export, recovery and cleanup before accessing staged files. ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 9.102s
+
+OK

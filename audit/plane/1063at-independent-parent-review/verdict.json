@@ -1,0 +1,37 @@
+{
+  "contract": "ra8ci-1063at-independent-parent-review-v1",
+  "candidate": "1063as-parent-dataset",
+  "candidate_sha256": "2a2761afed75316d54353c4fdf06fecd40d0ee03082a62ce2a04c15ffbf236f0",
+  "package_sha256": "ec2afc456b3af5b5bcdd246cc00b1df2063a424c1a7d6c9d07e96c071c9eee80",
+  "review_sha256": "75df31c2de990c9b240a7e42872aba67bcdfc6dd25ccb0d6bfbda2852281531a",
+  "verdicts": {
+    "staging": "ACCEPT",
+    "preflight": "ACCEPT",
+    "apply": "ACCEPT",
+    "receive": "ACCEPT",
+    "export": "WITHHELD",
+    "topology": "DESIGN_ONLY"
+  },
+  "parent_wrapper_accepted": true,
+  "live_authority": false,
+  "actual_host_execution_proved": false,
+  "findings": [],
+  "finding_summary": "No blocking finding observed in the exact wrapper source and bounded inert execution. This is not an absence-of-all-bugs proof.",
+  "limitations": [
+    "Acceptance applies only to exact candidate seal and pinned AP/AR dependencies under this bounded inert suite.",
+    "No NAS, SSH, PVE, guest, credentials, live decisions, Git writes, external updates or real adapter operation occurred.",
+    "Actual target NAS Python/libc/boot, filesystem publication support, host-wide exclusion behavior and host execution remain unproved.",
+    "WSL root private fixtures test real filesystem primitives in isolated network/mount namespaces; they do not prove target NAS or database service durability, retention, performance, readiness or client continuity.",
+    "A retained private handoff or completed status file after a late fault is not an accepted public response. Preserve evidence and UNKNOWN; this review supplies no recovery or replay authority.",
+    "A live continuation still requires separately authorized staging, fresh exact host/preflight evidence and distinct current apply and receive decisions. Export remains withheld; topology remains design only."
+  ],
+  "evidence": [
+    "before.json",
+    "after.json",
+    "verification.json",
+    "commands.json",
+    "test-summary.json",
+    "source-inspection.json",
+    "control-sources.json"
+  ]
+}

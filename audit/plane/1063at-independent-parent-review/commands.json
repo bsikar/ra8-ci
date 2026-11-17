@@ -1,0 +1,123 @@
+[
+  {
+    "name": "windows-normal",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-I",
+      "-B",
+      "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063as-parent-dataset\\test_parent.py"
+    ],
+    "exit_code": 0,
+    "started_utc": "2026-11-17T00:54:31.890778+00:00",
+    "log": "windows-normal.log"
+  },
+  {
+    "name": "linux-root-normal",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "python3",
+      "-I",
+      "-B",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063as-parent-dataset/test_parent.py"
+    ],
+    "exit_code": 0,
+    "started_utc": "2026-11-17T00:54:32.028431+00:00",
+    "log": "linux-root-normal.log"
+  },
+  {
+    "name": "independent-extra-normal",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "python3",
+      "-I",
+      "-B",
+      "/mnt/c/Users/sikar/AppData/Local/Temp/ra8ci-1063at-extra.py",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063as-parent-dataset"
+    ],
+    "exit_code": 0,
+    "started_utc": "2026-11-17T00:54:55.728202+00:00",
+    "log": "independent-extra-normal.log"
+  },
+  {
+    "name": "windows-optimized",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-I",
+      "-B",
+      "-O",
+      "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063as-parent-dataset\\test_parent.py"
+    ],
+    "exit_code": 0,
+    "started_utc": "2026-11-17T00:55:03.173111+00:00",
+    "log": "windows-optimized.log"
+  },
+  {
+    "name": "linux-root-optimized",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "python3",
+      "-I",
+      "-B",
+      "-O",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063as-parent-dataset/test_parent.py"
+    ],
+    "exit_code": 0,
+    "started_utc": "2026-11-17T00:55:03.474373+00:00",
+    "log": "linux-root-optimized.log"
+  },
+  {
+    "name": "independent-extra-optimized",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "python3",
+      "-I",
+      "-B",
+      "-O",
+      "/mnt/c/Users/sikar/AppData/Local/Temp/ra8ci-1063at-extra.py",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063as-parent-dataset"
+    ],
+    "exit_code": 0,
+    "started_utc": "2026-11-17T00:55:13.075549+00:00",
+    "log": "independent-extra-optimized.log"
+  }
+]

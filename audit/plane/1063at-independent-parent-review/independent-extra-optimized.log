@@ -1,0 +1,15 @@
+test_extra_packet_fields_before_load (__main__.Extra.test_extra_packet_fields_before_load) ... ok
+test_extra_flat_membership (__main__.Extra.test_extra_flat_membership) ... ok
+test_extra_root_permissions (__main__.Extra.test_extra_root_permissions) ... ok
+test_extra_libc_and_environment_identity (__main__.Extra.test_extra_libc_and_environment_identity) ... ok
+test_extra_wrong_apply_namespace (__main__.Extra.test_extra_wrong_apply_namespace) ... ok
+test_extra_receive_exact_commands (__main__.Extra.test_extra_receive_exact_commands) ... ok
+test_extra_partial_handoff (__main__.Extra.test_extra_partial_handoff) ... ok
+test_extra_delayed_handoff_write (__main__.Extra.test_extra_delayed_handoff_write) ... ok
+test_extra_receive_close_failure (__main__.Extra.test_extra_receive_close_failure) ... ok
+test_extra_receive_close_expiry (__main__.Extra.test_extra_receive_close_expiry) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 7.238s
+
+OK

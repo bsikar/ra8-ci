@@ -1,0 +1,38 @@
+{
+  "source_gate": {
+    "source": "1063as-parent-dataset/bootstrap.py:22-48; parent_dataset.py:89-123",
+    "assessment": "Pinned parent bytes execute only after hash equality. AP/AR SHA256SUMS bytes and flat exact membership checked before module execution. Extra member and altered payload controls refuse."
+  },
+  "scope": {
+    "source": "1063as-parent-dataset/parent_dataset.py:80-87,314-321,509-526",
+    "assessment": "Four fixed modes only, fixed nas-dataset phase and base. Strict per-phase field sets and lowercase hex namespace. Eight extra packet selector fields refuse before namespace loading."
+  },
+  "private_staging": {
+    "source": "1063as-parent-dataset/parent_dataset.py:126-167,314-370,373-402",
+    "assessment": "Root-private ancestry, single-link regular no-follow inputs, protected payload hashes and fresh exclusive namespace. Inert 0755 namespace control refuses before preflight marker."
+  },
+  "execution": {
+    "source": "1063as-parent-dataset/parent_dataset.py:170-211,373-388",
+    "assessment": "Boot, running interpreter, loaded libc, isolation flags and clean fixed child environment bound across phases. Additional libc and child environment hash changes refuse; author tests cover boot and Python hash."
+  },
+  "filesystem": {
+    "source": "1063as-parent-dataset/parent_dataset.py:278-311; test_parent.py:test_missing_installed_syscall_refuses_before_staging_success",
+    "assessment": "Actual Linux private-file probe performs publication and expected collision without overwrite. Missing libc primitive refuses staging success, leaving partial private namespace and zero inert mutations."
+  },
+  "adapter_lock": {
+    "source": "1063as-parent-dataset/parent_dataset.py:219-221; 1063ap-storage-correction/transaction_v3.py:38,110-140",
+    "assessment": "Default parent context supplies no adapter parameter: accepted Context chooses NasAdapter and fixed /var/lib/ra8ci-1063ap-exclusion host-wide lock. Only Python fixtures inject FakeNas and their private sibling lock. No CLI or packet selector permits this."
+  },
+  "decisions_markers": {
+    "source": "1063as-parent-dataset/parent_dataset.py:405-488; 1063ap-storage-correction/transaction_v3.py:248-330,333-429",
+    "assessment": "Exclusive phase-start markers, exact fresh apply and separate receive v4 authorities. Additional mismatched apply transaction and receive command hashes refuse before corresponding markers. Author replay test verifies retained bytes unchanged."
+  },
+  "handoff_final_admission": {
+    "source": "1063as-parent-dataset/parent_dataset.py:243-269,468-506,529-548",
+    "assessment": "Receive captures only normal runtime return, retains exact handoff bytes and readback, closes context, constructs/hashes response, then admits current authority and freshness. Additional partial handoff, delayed handoff persistence, failing receive context close and expiry after receive context close all return only classified UNKNOWN via actual parent.main. Existing misleading complete.json test cannot reconstruct return."
+  },
+  "package_content": {
+    "source": "1063as-parent-dataset/PROCEDURE.md; RESULT.md; source-lock.json; dependency-lock.json; bootstrap.py; parent_dataset.py; test_parent.py",
+    "assessment": "Package is an UNAPPLIED proposal plus public source/locks and inert tests; no valid live authority or actual NAS invocation is bundled. Fixtures contain synthetic authorities only."
+  }
+}
