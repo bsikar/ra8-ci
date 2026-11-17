@@ -1,0 +1,10 @@
+{
+  "ORIGINAL-SEALED-REVIEW.zip": "e81550da54137be3de5c3ea565435cba354690a188609baec4b6656c9d93a466",
+  "PUBLICATION-NOTE.md": "b912fcbe9010fececf9f62195c4bbac5ed62843c3888d92d435c2437092f9f9f",
+  "RESULT.md": "ff470a1dbcdf716bd804220f5888029ec1c89c347dbea437ab02a91d9b6f2269",
+  "before.json": "07414e80daed01828d185fa6e379f28e1a48705286b878f72fbbb14980ba4210",
+  "collector.py.json": "97a2bd5fdac7bf2e392cf1366964244f266c5d7253e73b2e25cff149a3b43d03",
+  "controller.py.json": "6aaeb986da8dbae2689c537b2a2528e752b8e50f951c0bb62f2eafd2a364a18d",
+  "intent.json": "db9e06a68b45605907672098487a618ad0a9e6173243556c3777db0e4b08da72",
+  "result.json": "ae81ea8c269eacd855ab783f845c73f0298a4febb46662076c5da2a50b785f83"
+}
