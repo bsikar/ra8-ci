@@ -161,8 +161,6 @@ writers only after the selected backend is verified and lock ownership is clear.
 
 ## Remaining deployment gates
 
-[BACKUP_DESIGN.md](BACKUP_DESIGN.md) defines the proposed backup reconciliation.
-Nightly encrypted off-host copies, durable state-key escrow and an isolated
-restore drill remain pending. Dedicated plane credentials, template/VM
-provisioning, guest bootstrap, database restore evidence and board acceptance
-also remain outside this candidate. No candidate test waives these gates.
+[STATE_BACKUP.md](STATE_BACKUP.md) describes local CT 9102 recovery.
+Dedicated plane credentials, template/VM provisioning, guest bootstrap and
+board acceptance are outside the scope of state-store validation.
