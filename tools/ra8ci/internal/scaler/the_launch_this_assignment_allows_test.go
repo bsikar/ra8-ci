@@ -41,36 +41,6 @@ func TestAnAssignmentRefusesAnEventOfAnotherKind(t *testing.T) {
 	}
 }
 
-// Nothing is launched while the off-VM backup gate is unhappy: a guest
-// cloned now could not be restored from if the lab were lost, so the gate
-// sits in front of the clone rather than after it.
-func TestNoGuestIsLaunchedWhileTheBackupGateRefuses(t *testing.T) {
-	h, ledger, fake, bootstrap, job := testHarness(t)
-	h.backup = testBackupGate{err: errors.New("no full backup inside the window")}
-	ctx := context.Background()
-	err := h.assigned(ctx, assignedJob(job))
-	if err == nil || !strings.Contains(err.Error(), "off-VM backup gate") {
-		t.Fatalf("an assignment under a refusing gate = %v", err)
-	}
-	if !strings.Contains(err.Error(), "no full backup inside the window") {
-		t.Fatalf("the gate's own reason was dropped: %v", err)
-	}
-	// The gate is judged before the reservation is written, so a refused
-	// assignment leaves no row behind at all: the next pass starts from a
-	// clean queue rather than from a half-made reservation.
-	if _, err := ledger.GetRunnerVMByJob(ctx, 42, job.JobID); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("a refused assignment left a reservation behind: %v", err)
-	}
-	if bootstrap.calls != 0 {
-		t.Fatalf("bootstrap ran %d time(s) under a refusing gate", bootstrap.calls)
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	if fake.cloneCalls != 0 || fake.startCalls != 0 {
-		t.Fatalf("hypervisor touched under a refusing gate: clone=%d start=%d", fake.cloneCalls, fake.startCalls)
-	}
-}
-
 // The guest is observed again immediately before the start, because the
 // ledger's idea of stopped is older than the hypervisor's.
 func TestAStartNeedsAGuestThatIsStableAndStopped(t *testing.T) {

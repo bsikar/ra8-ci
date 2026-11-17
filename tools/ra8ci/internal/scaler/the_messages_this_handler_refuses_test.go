@@ -136,14 +136,14 @@ func TestTheReconcileBatchIsDefaultedAndBounded(t *testing.T) {
 	for _, size := range []int{-1, 1001} {
 		cfg := base
 		cfg.MaxReconcileBatch = size
-		_, err := NewHandler(cfg, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.backup, h.admission)
+		_, err := NewHandler(cfg, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.admission)
 		if err == nil || !strings.Contains(err.Error(), "batch out of range") {
 			t.Fatalf("batch %d = %v, want a refusal naming the range", size, err)
 		}
 	}
 	cfg := base
 	cfg.MaxReconcileBatch = 1000
-	if _, err := NewHandler(cfg, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.backup, h.admission); err != nil {
+	if _, err := NewHandler(cfg, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.admission); err != nil {
 		t.Fatalf("the top of the range was refused: %v", err)
 	}
 }

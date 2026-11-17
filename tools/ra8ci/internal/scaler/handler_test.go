@@ -313,10 +313,6 @@ func (testObserver) DrainAndDeregister(_ context.Context, vm store.RunnerVM, _ g
 	return RunnerObservation{RunnerID: vm.ExternalRunnerID, RunnerName: vm.ExternalRunnerName, EvidenceID: id, ObservedAt: time.Now(), Drained: true, NoActiveJob: true, RunnerDeregistered: true}, nil
 }
 
-type testBackupGate struct{ err error }
-
-func (b testBackupGate) Check(_ context.Context, _ string) error { return b.err }
-
 type fakeProxmox struct {
 	mu                sync.Mutex
 	exists            bool
@@ -469,15 +465,18 @@ func testHarness(t *testing.T) (*Handler, *memoryLedger, *fakeProxmox, *testBoot
 	if err != nil {
 		t.Fatal(err)
 	}
-	approval, _ := store.NewID()
-	config := Options{Actor: "github-scaler", ScaleSetID: 42, VMIDs: []int{9000}, Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab", TemplateVMID: 9001, TemplateName: "ra8-lab-template", TemplateDigest: testDigest, BackupApprovalID: approval, CleanupApprovalID: mustDistinctID(t, approval)}
+	approval, err := store.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := Options{Actor: "github-scaler", ScaleSetID: 42, VMIDs: []int{9000}, Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab", TemplateVMID: 9001, TemplateName: "ra8-lab-template", TemplateDigest: testDigest, CleanupApprovalID: approval}
 	policy, err := github.NewPolicy("bsikar", "ra8-firmware", []string{testWorkflow}, []string{"push"}, []string{"CI / test-go"}, []string{"ra8ci"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ledger := &memoryLedger{}
 	bootstrap := &testBootstrapper{}
-	handler, err := NewHandler(config, ledger, client, testMetadataResolver{}, bootstrap, testObserver{}, testBackupGate{}, policy)
+	handler, err := NewHandler(config, ledger, client, testMetadataResolver{}, bootstrap, testObserver{}, policy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -607,22 +606,17 @@ func TestLostStartUPIDFailsClosed(t *testing.T) {
 func TestConstructorRejectsMissingApprovals(t *testing.T) {
 	h, _, _, _, _ := testHarness(t)
 	config := h.config
-	config.BackupApprovalID = ""
-	if _, err := NewHandler(config, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.backup, h.admission); err == nil {
-		t.Fatal("missing backup approval accepted")
-	}
-	config = h.config
-	config.CleanupApprovalID = config.BackupApprovalID
-	if _, err := NewHandler(config, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.backup, h.admission); err == nil {
-		t.Fatal("reused backup approval for cleanup accepted")
+	config.CleanupApprovalID = ""
+	if _, err := NewHandler(config, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.admission); err == nil {
+		t.Fatal("missing cleanup approval accepted")
 	}
 	config = h.config
 	config.VMIDs = []int{9000, 9000}
-	if _, err := NewHandler(config, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.backup, h.admission); err == nil {
+	if _, err := NewHandler(config, h.ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.admission); err == nil {
 		t.Fatal("duplicate VMIDs accepted")
 	}
 	config = h.config
-	if _, err := NewHandler(config, h.ledger, h.vms, h.metadata, nil, h.runners, h.backup, h.admission); err == nil {
+	if _, err := NewHandler(config, h.ledger, h.vms, h.metadata, nil, h.runners, h.admission); err == nil {
 		t.Fatal("missing JIT bootstrap accepted")
 	}
 	if err := h.Process(context.Background(), github.Message{ScaleSetID: 99}); err == nil {
@@ -734,22 +728,6 @@ func TestEarlyCompletionMonotonicallyFencesAssignment(t *testing.T) {
 	defer fake.mu.Unlock()
 	if fake.cloneCalls != 0 || fake.startCalls != 0 {
 		t.Fatal("late assignment started completed job")
-	}
-}
-
-func TestBackupGateFailsClosedBeforeReserve(t *testing.T) {
-	h, ledger, fake, _, job := testHarness(t)
-	h.backup = testBackupGate{err: errors.New("off-VM backup stale")}
-	if err := h.Process(context.Background(), github.Message{ScaleSetID: 42, Assigned: []github.Job{assignedJob(job)}}); err == nil {
-		t.Fatal("stale backup allowed reservation")
-	}
-	if ledger.reserveCalls != 0 {
-		t.Fatal("VM reserved while backup stale")
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	if fake.cloneCalls != 0 {
-		t.Fatal("VM cloned while backup stale")
 	}
 }
 

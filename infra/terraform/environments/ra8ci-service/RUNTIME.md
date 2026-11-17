@@ -36,7 +36,7 @@ regenerated. PBKDF2 address `key_provider.pbkdf2.state` and AES-GCM method
 
 Supply `service_enabled=true`, vm_id 9100, template_vm_id 9101, exact node/name,
 pool, datastores, private bridge, IP/gateway/DNS, admin SSH keys and explicit
-network/off-VM-backup approvals. Default disk sizes are 32/250 GiB, CPU 4 and
+network approval. Default disk sizes are 32/250 GiB, CPU 4 and
 memory 16384 MiB unless explicitly supplied. Raw live geometry must match.
 OpenBao and encryption variables and `start_after_review` are reserved. The
 runtime always injects start_after_review=false. Trusted Python performs one
@@ -180,7 +180,7 @@ object. Preserve history; no automatic overwrite/adoption or repair is implied.
 After success, use the unchanged validate/plan wrapper for protected encrypted
 drift audit. Known boot_order/on_boot and operation-default omissions report
 `update`, never zero-change acceptance. Do not execute that plan. Startup,
-network connection, configuration management, production recovery and backup
+network connection, configuration management, local state recovery
 enablement remain independently unauthorized by this state-tracking contract.
 
 ## Review checks

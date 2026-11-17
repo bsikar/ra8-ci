@@ -79,7 +79,6 @@ func TestEveryWordTheFrontDoorNamesReachesItsOwnHandler(t *testing.T) {
 		"board-agent":                   nil,
 		"sync":                          nil,
 		"github":                        nil,
-		"backup":                        nil,
 		"board":                         nil,
 		"hil":                           nil,
 		"report":                        nil,

@@ -54,7 +54,6 @@ check-scripts:
     .venv/bin/python3 -B -I infra/network/fg_bringup.py --selftest
     python3 -B infra/proxmox/plane/ra8ci_plane_state_selftest.py
     python3 -B infra/proxmox/plane/ra8ci_plane_locking_selftest.py
-    python3 -B infra/proxmox/plane/ra8ci_plane_backup_selftest.py --scratch "$(mktemp -d)"
     python3 -B infra/terraform/service_runtime_selftest.py --source . --scratch "$(mktemp -d)"
     python3 -B infra/terraform/service_import_selftest.py --source . --scratch "$(mktemp -d)"
     python3 -B -O infra/terraform/service_import_selftest.py --source . --scratch "$(mktemp -d)"

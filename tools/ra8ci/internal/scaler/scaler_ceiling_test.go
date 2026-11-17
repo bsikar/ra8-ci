@@ -4,51 +4,15 @@
 package scaler
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/bsikar/ra8ci/internal/store"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
 )
-
-func TestSignedBackupGateAtMaxBackupAttestationBytesAndOnePast(t *testing.T) {
-	gate, attestation, key := backupGateFixture(t)
-	signed, err := SignBackupAttestation(attestation, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	writePadded := func(size int) {
-		pad := size - len(signed)
-		if pad < 0 {
-			t.Fatalf("size %d smaller than %d-byte attestation", size, len(signed))
-		}
-		raw := append(append([]byte{}, signed...), bytes.Repeat([]byte("\n"), pad)...)
-		if err := os.WriteFile(gate.path, raw, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := testprivatefile.OwnerOnly(gate.path); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	writePadded(maxBackupAttestationBytes)
-	if err := gate.Check(context.Background(), gate.approvalID); err != nil {
-		t.Fatalf("attestation at %d bytes refused: %v", maxBackupAttestationBytes, err)
-	}
-
-	writePadded(maxBackupAttestationBytes + 1)
-	err = gate.Check(context.Background(), gate.approvalID)
-	if err == nil || err.Error() != "backup attestation must be a bounded, non-writable regular file" {
-		t.Fatalf("attestation at %d bytes got %v, want bounded-file refusal", maxBackupAttestationBytes+1, err)
-	}
-}
 
 type perIDRevoker struct {
 	failIDs map[string]error
