@@ -1,0 +1,88 @@
+{
+  "independent_review": false,
+  "live_acceptance": false,
+  "results": [
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063as-parent-dataset\\test_parent.py"
+      ],
+      "exit_code": 0,
+      "label": "windows-normal",
+      "output_sha256": "0d6497bb6eba58b3f8b9e89357135c0720bc0db3b65f72f4af06865bc864b117",
+      "skipped": 12,
+      "tests": 16
+    },
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "-O",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063as-parent-dataset\\test_parent.py"
+      ],
+      "exit_code": 0,
+      "label": "windows-optimized",
+      "output_sha256": "10daebba15195ac202be1155f86fbfeb685b72fe5fd15f366ff2752f094d4f68",
+      "skipped": 12,
+      "tests": 16
+    },
+    {
+      "argv": [
+        "wsl",
+        "-d",
+        "Ubuntu",
+        "-u",
+        "root",
+        "--",
+        "unshare",
+        "--net",
+        "--mount",
+        "--propagation",
+        "private",
+        "python3",
+        "-I",
+        "-B",
+        "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063as-parent-dataset/test_parent.py"
+      ],
+      "exit_code": 0,
+      "label": "linux-root-normal",
+      "output_sha256": "e26f3057e47706cbfda0c290bf46b90107f2ec61163ce38f70b6fe23bcd86e7e",
+      "skipped": 0,
+      "tests": 16
+    },
+    {
+      "argv": [
+        "wsl",
+        "-d",
+        "Ubuntu",
+        "-u",
+        "root",
+        "--",
+        "unshare",
+        "--net",
+        "--mount",
+        "--propagation",
+        "private",
+        "python3",
+        "-I",
+        "-B",
+        "-O",
+        "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063as-parent-dataset/test_parent.py"
+      ],
+      "exit_code": 0,
+      "label": "linux-root-optimized",
+      "output_sha256": "2f2b59cdbcafe0ba6068cd4baec698faecc42b005e14b21991047eb851c37940",
+      "skipped": 0,
+      "tests": 16
+    }
+  ],
+  "scope": "AUTHOR_INERT_PARENT_WRAPPER_VALIDATION",
+  "source_sha256": {
+    "bootstrap.py": "309ec8181457b83d2678de1913f7286e721c10f6435a014d38c817fb8d0b944b",
+    "parent_dataset.py": "fed0beb93334becfc40b78f35b23018d3440ae18cc5f802bc52612fb934278fa",
+    "test_parent.py": "669e99659f9aa1aea81c0a3b83d7144b8e5621e46fedb993d3c7978d53deaa52"
+  }
+}
