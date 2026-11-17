@@ -1,0 +1,86 @@
+[
+  {
+    "name": "windows-normal",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-I",
+      "-B",
+      "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063bc-export-continuation\\test_probe.py"
+    ],
+    "returncode": 0,
+    "discovered": 18,
+    "passed": 17,
+    "skipped": 1,
+    "expected_summary_present": true,
+    "log_sha256": "4dce46eded588be26f3b6c061b5a8829d7ccd7bf26bad2f68cece4bd3d26c703"
+  },
+  {
+    "name": "windows-optimized",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-I",
+      "-B",
+      "-O",
+      "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063bc-export-continuation\\test_probe.py"
+    ],
+    "returncode": 0,
+    "discovered": 18,
+    "passed": 17,
+    "skipped": 1,
+    "expected_summary_present": true,
+    "log_sha256": "4dce46eded588be26f3b6c061b5a8829d7ccd7bf26bad2f68cece4bd3d26c703"
+  },
+  {
+    "name": "linux-root-normal",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "python3",
+      "-I",
+      "-B",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063bc-export-continuation/test_probe.py"
+    ],
+    "returncode": 0,
+    "discovered": 18,
+    "passed": 18,
+    "skipped": 0,
+    "expected_summary_present": true,
+    "log_sha256": "11d6bd8eeb15706a43392f9f0f51b9c67b4d65b8998538a7cc8ac6c27db6771e"
+  },
+  {
+    "name": "linux-root-optimized",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "python3",
+      "-I",
+      "-B",
+      "-O",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063bc-export-continuation/test_probe.py"
+    ],
+    "returncode": 0,
+    "discovered": 18,
+    "passed": 18,
+    "skipped": 0,
+    "expected_summary_present": true,
+    "log_sha256": "d6dd108c15f57cc45a0a22840177ed7a088855786657262b64dbbb1a5158d435"
+  }
+]

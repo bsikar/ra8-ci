@@ -1,0 +1,34 @@
+{
+  "fixed_read_only_calls": [
+    "systemctl show nfs-server.service --property=<fixed property list>",
+    "midclt call service.query <fixed NFS filter> {\"get\":true}",
+    "midclt call nfs.config",
+    "midclt call sharing.nfs.query [] {}",
+    "midclt call filesystem.stat /etc/exports.d",
+    "exportfs -v"
+  ],
+  "source_binding": "eight exact installed source hashes",
+  "unit_binding": "complete exact observed fragment/dropin path set and three file hashes",
+  "binaries": "protected root reads of systemctl/exportfs; identities retained across observations",
+  "protected_read": "resolved root-owned nonwritable ancestry, O_NOFOLLOW/nonblocking regular root-owned file, bounded read and stable fd metadata",
+  "clients": "full fixed client field set retained except seconds from last renew",
+  "exports_d": "existing real empty directory including hidden entries plus IMMUTABLE required; never repaired",
+  "definition_validation": "exact enabled path/table coverage, numeric clients, public NSS mapping, SYS/secure and rw/ro requirements; incomplete contradictory mapping-option rejection",
+  "blocking_finding": {
+    "id": "BD-1",
+    "function": "postconditions",
+    "predicate": "target options required-set inclusion and narrow forbidden-set check does not constrain anonuid/anongid",
+    "reproduction": "after target details gain ,anonuid=0,anongid=0; otherwise valid before/after observations; returns normally",
+    "impact": "squashed UID/GID 0 may map to UID/GID 0 while target security check reports success",
+    "source_lines": [
+      504,
+      512
+    ],
+    "scope": "pure-policy inert observation; no actual export or reload performed"
+  },
+  "additional_inert_parser_weaknesses": [
+    "admit_existing accepts all_squash with no_all_squash and root_squash with no_root_squash",
+    "unit_health accepts duplicate status=0 and status=1 tokens; malformed synthetic systemctl record only"
+  ],
+  "verdict": "REVISE"
+}

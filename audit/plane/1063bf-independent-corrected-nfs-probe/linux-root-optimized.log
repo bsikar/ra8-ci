@@ -1,0 +1,47 @@
+test_conflicting_existing_squash_or_repeated_options_refused (__main__.Models.test_conflicting_existing_squash_or_repeated_options_refused)
+An active positive flag cannot conceal its opposite or a repeated option key. ... ok
+test_duplicate_or_multiple_systemd_action_fields_refused (__main__.Models.test_duplicate_or_multiple_systemd_action_fields_refused)
+Parse singular fields instead of matching a successful token inside conflicting data. ... ok
+test_existing_backing_directory_replacement_refused (__main__.Models.test_existing_backing_directory_replacement_refused)
+Unchanged textual export options cannot hide a changed backing directory. ... ok
+test_existing_client_loss_or_status_change_refused (__main__.Models.test_existing_client_loss_or_status_change_refused)
+Preserve actual observed client registry identities and status. ... ok
+test_existing_configuration_and_table_mismatches_refused (__main__.Models.test_existing_configuration_and_table_mismatches_refused)
+Refuse stale generated profiles, unsupported DNS/security and missing active rows. ... ok
+test_existing_named_mapping_matches_active_numeric_identity (__main__.Models.test_existing_named_mapping_matches_active_numeric_identity)
+Validate root and all-user mappings against source-resolved IDs before reload. ... ok
+test_exportfs_layouts_and_space_paths_bind_to_known_paths (__main__.Models.test_exportfs_layouts_and_space_paths_bind_to_known_paths)
+Parse exact managed paths rather than splitting private path names at spaces. ... ok
+test_insecure_conflicting_or_missing_options_refused (__main__.Models.test_insecure_conflicting_or_missing_options_refused)
+Do not accept a positive option alongside a contradictory security flag. ... ok
+test_normal_completion_and_new_client_are_allowed (__main__.Models.test_normal_completion_and_new_client_are_allowed)
+New client activity may coexist with unchanged existing identities and state. ... ok
+test_numeric_network_and_world_existing_profiles (__main__.Models.test_numeric_network_and_world_existing_profiles)
+Normalize exportfs dotted masks while keeping only exact declared clients. ... ok
+test_old_export_record_loss_change_or_duplicate_loss_refused (__main__.Models.test_old_export_record_loss_change_or_duplicate_loss_refused)
+Compare a multiset so duplicate records cannot disappear unnoticed. ... ok
+test_reload_failure_or_never_run_cannot_certify_completion (__main__.Models.test_reload_failure_or_never_run_cannot_certify_completion)
+A running oneshot with a failed or unexecuted action cannot become a postcheck. ... ok
+test_running_unit_alone_cannot_certify_reload (__main__.Models.test_running_unit_alone_cannot_certify_reload)
+An unchanged completion record refuses even when every other observation looks good. ... ok
+test_service_restart_source_binary_or_configuration_change_refused (__main__.Models.test_service_restart_source_binary_or_configuration_change_refused)
+Reject worker replacement and each configuration/code identity change. ... ok
+test_source_pins_equal_observed_readonly_sources (__main__.Models.test_source_pins_equal_observed_readonly_sources)
+Bind installed source constants to the separately attributed live observation. ... ok
+test_stale_slow_future_and_delayed_result_refused (__main__.Models.test_stale_slow_future_and_delayed_result_refused)
+Admit evidence again after potentially expensive hashing and comparisons. ... ok
+test_target_anonymous_root_or_other_identity_refused (__main__.Models.test_target_anonymous_root_or_other_identity_refused)
+Root squashing must resolve to nobody, never root or the application owner. ... ok
+test_unmanaged_disabled_empty_ambiguous_or_malformed_table_refused (__main__.Models.test_unmanaged_disabled_empty_ambiguous_or_malformed_table_refused)
+Refuse to overwrite reload effects that cannot be tied to managed definitions. ... ok
+test_unresolved_existing_mapping_fails_before_any_operation (__main__.Models.test_unresolved_existing_mapping_fails_before_any_operation)
+A stale named account must be found before regeneration could omit its share. ... ok
+test_zero_extra_or_wrong_target_addition_refused (__main__.Models.test_zero_extra_or_wrong_target_addition_refused)
+Require exactly one new target record, rather than a table/count boolean. ... ok
+test_root_file_bounds_owner_and_ancestry (__main__.ProtectedRead.test_root_file_bounds_owner_and_ancestry)
+Accept a protected file and reject writable ancestry, unsafe owner and oversized data. ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 0.013s
+
+OK

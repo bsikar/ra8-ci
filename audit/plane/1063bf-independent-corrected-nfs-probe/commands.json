@@ -1,0 +1,66 @@
+[
+  {
+    "name": "windows-normal",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-I",
+      "-B",
+      "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063be-nfs-probe-correction\\test_probe.py"
+    ],
+    "returncode": 0
+  },
+  {
+    "name": "windows-optimized",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-I",
+      "-B",
+      "-O",
+      "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063be-nfs-probe-correction\\test_probe.py"
+    ],
+    "returncode": 0
+  },
+  {
+    "name": "linux-root-normal",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "python3",
+      "-I",
+      "-B",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063be-nfs-probe-correction/test_probe.py"
+    ],
+    "returncode": 0
+  },
+  {
+    "name": "linux-root-optimized",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "python3",
+      "-I",
+      "-B",
+      "-O",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063be-nfs-probe-correction/test_probe.py"
+    ],
+    "returncode": 0
+  }
+]

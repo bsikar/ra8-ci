@@ -1,0 +1,87 @@
+{
+  "independent_review": false,
+  "live_acceptance": false,
+  "results": [
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063bc-export-continuation\\test_probe.py"
+      ],
+      "exit_code": 0,
+      "label": "windows-normal",
+      "output_sha256": "4dce46eded588be26f3b6c061b5a8829d7ccd7bf26bad2f68cece4bd3d26c703",
+      "skipped": 1,
+      "tests": 18
+    },
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "-O",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063bc-export-continuation\\test_probe.py"
+      ],
+      "exit_code": 0,
+      "label": "windows-optimized",
+      "output_sha256": "4dce46eded588be26f3b6c061b5a8829d7ccd7bf26bad2f68cece4bd3d26c703",
+      "skipped": 1,
+      "tests": 18
+    },
+    {
+      "argv": [
+        "wsl",
+        "-d",
+        "Ubuntu",
+        "-u",
+        "root",
+        "--",
+        "unshare",
+        "--net",
+        "--mount",
+        "--propagation",
+        "private",
+        "python3",
+        "-I",
+        "-B",
+        "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063bc-export-continuation/test_probe.py"
+      ],
+      "exit_code": 0,
+      "label": "linux-root-normal",
+      "output_sha256": "7692bc2478a6c1e4e34ae0a18514e576c88e42dd468f840d4b63db5d3a56be65",
+      "skipped": 0,
+      "tests": 18
+    },
+    {
+      "argv": [
+        "wsl",
+        "-d",
+        "Ubuntu",
+        "-u",
+        "root",
+        "--",
+        "unshare",
+        "--net",
+        "--mount",
+        "--propagation",
+        "private",
+        "python3",
+        "-I",
+        "-B",
+        "-O",
+        "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063bc-export-continuation/test_probe.py"
+      ],
+      "exit_code": 0,
+      "label": "linux-root-optimized",
+      "output_sha256": "fac59603513955f88be5d5932f571d3bf8a2eddd62dc046619046c9a3e1175bb",
+      "skipped": 0,
+      "tests": 18
+    }
+  ],
+  "scope": "AUTHOR_INERT_NFS_PROBE_VALIDATION",
+  "source_sha256": {
+    "nfs_probe.py": "82e0b1acfc661df3b297cc79643e851a50e723e54bed00d73e9d17e80ee1f512",
+    "test_probe.py": "1e81d4e9ab983411c8a7271c69eaafc9afd866b9a9a25de28bcd01f0588bc522"
+  }
+}

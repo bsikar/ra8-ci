@@ -1,0 +1,86 @@
+[
+  {
+    "name": "windows-normal",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-I",
+      "-B",
+      "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063be-nfs-probe-correction\\test_probe.py"
+    ],
+    "returncode": 0,
+    "discovered": 21,
+    "passed": 20,
+    "skipped": 1,
+    "expected_summary_present": true,
+    "log_sha256": "a47216b5f0b232817f0468525b2afaa01a36eaf3a6ecb62dbc9496002e3242be"
+  },
+  {
+    "name": "windows-optimized",
+    "argv": [
+      "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "-I",
+      "-B",
+      "-O",
+      "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063be-nfs-probe-correction\\test_probe.py"
+    ],
+    "returncode": 0,
+    "discovered": 21,
+    "passed": 20,
+    "skipped": 1,
+    "expected_summary_present": true,
+    "log_sha256": "a47216b5f0b232817f0468525b2afaa01a36eaf3a6ecb62dbc9496002e3242be"
+  },
+  {
+    "name": "linux-root-normal",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "python3",
+      "-I",
+      "-B",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063be-nfs-probe-correction/test_probe.py"
+    ],
+    "returncode": 0,
+    "discovered": 21,
+    "passed": 21,
+    "skipped": 0,
+    "expected_summary_present": true,
+    "log_sha256": "7ea49b92e0f9564c8e8ef1efdbd7f1536de8fe4a8afc29eeefd3c82433c1a1b3"
+  },
+  {
+    "name": "linux-root-optimized",
+    "argv": [
+      "wsl",
+      "-d",
+      "Ubuntu",
+      "-u",
+      "root",
+      "--",
+      "unshare",
+      "--net",
+      "--mount",
+      "--propagation",
+      "private",
+      "python3",
+      "-I",
+      "-B",
+      "-O",
+      "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063be-nfs-probe-correction/test_probe.py"
+    ],
+    "returncode": 0,
+    "discovered": 21,
+    "passed": 21,
+    "skipped": 0,
+    "expected_summary_present": true,
+    "log_sha256": "7ea49b92e0f9564c8e8ef1efdbd7f1536de8fe4a8afc29eeefd3c82433c1a1b3"
+  }
+]

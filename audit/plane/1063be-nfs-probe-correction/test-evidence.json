@@ -1,0 +1,87 @@
+{
+  "independent_review": false,
+  "live_acceptance": false,
+  "results": [
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063be-nfs-probe-correction\\test_probe.py"
+      ],
+      "exit_code": 0,
+      "label": "windows-normal",
+      "output_sha256": "a47216b5f0b232817f0468525b2afaa01a36eaf3a6ecb62dbc9496002e3242be",
+      "skipped": 1,
+      "tests": 21
+    },
+    {
+      "argv": [
+        "C:\\Users\\sikar\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+        "-I",
+        "-B",
+        "-O",
+        "C:\\Users\\sikar\\.t3\\worktrees\\ra8ci\\t3-01f239bc-4225e703349415b4\\audit\\plane\\1063be-nfs-probe-correction\\test_probe.py"
+      ],
+      "exit_code": 0,
+      "label": "windows-optimized",
+      "output_sha256": "87b95eb28a682bc544ce6a73f68fb142ed7edcda7d3ea2d6631e34ed663eba53",
+      "skipped": 1,
+      "tests": 21
+    },
+    {
+      "argv": [
+        "wsl",
+        "-d",
+        "Ubuntu",
+        "-u",
+        "root",
+        "--",
+        "unshare",
+        "--net",
+        "--mount",
+        "--propagation",
+        "private",
+        "python3",
+        "-I",
+        "-B",
+        "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063be-nfs-probe-correction/test_probe.py"
+      ],
+      "exit_code": 0,
+      "label": "linux-root-normal",
+      "output_sha256": "14297c8e9fdd973b9509a05f41fefc2b3b1a8d1c5fa2b0f61dcf20e4fe80bec2",
+      "skipped": 0,
+      "tests": 21
+    },
+    {
+      "argv": [
+        "wsl",
+        "-d",
+        "Ubuntu",
+        "-u",
+        "root",
+        "--",
+        "unshare",
+        "--net",
+        "--mount",
+        "--propagation",
+        "private",
+        "python3",
+        "-I",
+        "-B",
+        "-O",
+        "/mnt/c/Users/sikar/.t3/worktrees/ra8ci/t3-01f239bc-4225e703349415b4/audit/plane/1063be-nfs-probe-correction/test_probe.py"
+      ],
+      "exit_code": 0,
+      "label": "linux-root-optimized",
+      "output_sha256": "dfc48ab8e72b6bc2813ef6039ffdd09fc643601a82fe4d70383e042287d8c3a8",
+      "skipped": 0,
+      "tests": 21
+    }
+  ],
+  "scope": "AUTHOR_INERT_CORRECTED_NFS_PROBE_VALIDATION",
+  "source_sha256": {
+    "nfs_probe.py": "7784b5ee72dcb8a328dc25a8d584f418d93db5468e8d71143590e07940831c16",
+    "test_probe.py": "24445e1be2dc881b703716b997ae9c0762e59ea264c1f615b40b27181a3796a6"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "pass": true,
+  "errors": [],
+  "candidate_seal": "7667ab8b8e8aff95a1dc060efa152184b33bd886e4ced0ee8463e9d002226e69",
+  "candidate_file_count": 10,
+  "dependency_file_count": 147,
+  "primary_count": 8,
+  "manifest_matches_seal": true
+}

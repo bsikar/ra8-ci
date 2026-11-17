@@ -1,0 +1,34 @@
+{
+  "verdict": "REVISE",
+  "fixed_read_only_calls": [
+    "systemctl show fixed NFS unit properties",
+    "midclt service.query fixed NFS filter",
+    "midclt nfs.config",
+    "midclt sharing.nfs.query [] {}",
+    "midclt filesystem.stat /etc/exports.d",
+    "exportfs -v"
+  ],
+  "source_binding": "eight exact installed middleware/template hashes",
+  "unit_binding": "complete three-file fragment/dropin set and hashes",
+  "binary_binding": "root-protected reads and before/after hash equality for systemctl and exportfs",
+  "protected_read": "resolved root-owned nonwritable ancestry; nofollow/nonblocking regular root-owned fd; bounded size and stable fd identity",
+  "client_comparison": "all observed fixed identity/status fields except renewal age retained; existing clients must survive unchanged",
+  "exports_d": "already real directory, empty including hidden entries, IMMUTABLE required; no repair",
+  "existing_definition_validation": "enabled exact coverage, numeric clients, SYS and secure, rw/ro, NSS numeric mappings, mutually exclusive squash options",
+  "correction_validation": "all three BD witnesses accepted inertly by BC and rejected by BE in normal and optimized modes; no controller execution",
+  "target_policy": "explicit sync, hide, no_subtree_check; no zfs_snapdir, async, crossmnt, nohide, insecure locks; anon UID/GID 65534",
+  "blocker": {
+    "id": "BF-1",
+    "function": "postconditions",
+    "source_lines": [
+      322,
+      380,
+      532
+    ],
+    "predicate": "raw ExecReload string inequality stands in for a new completed action",
+    "reproduction": "set after unit ExecReload to before reload with only semicolon whitespace normalization, bind after reload to it, preserve all other pair fields. Returns normally. Parsed action dictionaries are identical. A second witness adds only an unknown field to the old action and also returns normally.",
+    "impact": "postcondition can claim a new reload completion from the same completed action with changed serialization. No operation-specific execution identity or timestamp is required.",
+    "scope": "inert policy counterexamples only; no evidence that installed systemctl spontaneously changes serialization; no NAS inference"
+  },
+  "recommendation": "require and validate actual completed-action identity/time fields with canonical parsing and a new completion attributable to the operation; raw textual differences and ignored fields must not suffice"
+}

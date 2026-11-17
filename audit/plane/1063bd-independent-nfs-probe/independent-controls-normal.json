@@ -1,0 +1,37 @@
+[
+  {
+    "name": "failed_unit_even_while_active",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass": true,
+    "literal_message": "NFS unit is not healthy and reloadable"
+  },
+  {
+    "name": "middleware_state_binding",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass": true,
+    "literal_message": "NFS observation field binding"
+  },
+  {
+    "name": "target_root_squash_with_anonymous_root_mapping",
+    "expected_rejection": true,
+    "rejected": false,
+    "pass": false,
+    "literal_message": null
+  },
+  {
+    "name": "existing_contradictory_mapping_options",
+    "expected_rejection": true,
+    "rejected": false,
+    "pass": false,
+    "literal_message": null
+  },
+  {
+    "name": "contradictory_reload_status_fields",
+    "expected_rejection": true,
+    "rejected": false,
+    "pass": false,
+    "literal_message": null
+  }
+]

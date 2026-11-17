@@ -1,0 +1,106 @@
+[
+  {
+    "candidate": "BC",
+    "name": "BD_anonymous_root",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BC",
+    "name": "BD_conflicting_squash",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BC",
+    "name": "BD_duplicate_result",
+    "expected_rejection": false,
+    "rejected": false,
+    "pass_expected": true,
+    "literal_message": null
+  },
+  {
+    "candidate": "BE",
+    "name": "BD_anonymous_root",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "target anonymous identity must remain nobody"
+  },
+  {
+    "candidate": "BE",
+    "name": "BD_conflicting_squash",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "contradictory active squash flags"
+  },
+  {
+    "candidate": "BE",
+    "name": "BD_duplicate_result",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "duplicate systemd action field"
+  },
+  {
+    "candidate": "BE",
+    "name": "unchanged_action_only_whitespace_changed",
+    "expected_rejection": true,
+    "rejected": false,
+    "pass_expected": false,
+    "literal_message": null
+  },
+  {
+    "candidate": "BE",
+    "name": "unchanged_action_only_unknown_field_added",
+    "expected_rejection": true,
+    "rejected": false,
+    "pass_expected": false,
+    "literal_message": null
+  },
+  {
+    "candidate": "BE",
+    "name": "failed_active_unit",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "NFS unit is not healthy and reloadable"
+  },
+  {
+    "candidate": "BE",
+    "name": "unbound_invocation",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "NFS observation field binding"
+  },
+  {
+    "candidate": "BE",
+    "name": "backing_device_changed",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "existing export backing identity changed"
+  },
+  {
+    "candidate": "BE",
+    "name": "non_nobody_gid",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "target anonymous identity must remain nobody"
+  },
+  {
+    "candidate": "BE",
+    "name": "repeated_security_key",
+    "expected_rejection": true,
+    "rejected": true,
+    "pass_expected": true,
+    "literal_message": "duplicate or invalid export option"
+  }
+]

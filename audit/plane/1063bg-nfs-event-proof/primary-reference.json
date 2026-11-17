@@ -1,0 +1,42 @@
+{
+  "truenas-exports.mako": {
+    "preserved_local_path": "C:\\Users\\sikar\\.t3\\scratch\\2026-10-22-pull-all-the-youtrack-tickets-1a40946c\\audit\\plane\\1063ai-final-acceptance\\primary\\truenas-exports.mako",
+    "sha256": "bb3a423a9971dd28a0aa804521387801cd1cd1116c0749f79c9218130c20c665",
+    "url": "https://raw.githubusercontent.com/truenas/middleware/TS-25.04.0/src/middlewared/middlewared/etc_files/exports.mako"
+  },
+  "truenas-nfs-conf.mako": {
+    "preserved_local_path": "C:\\Users\\sikar\\.t3\\scratch\\2026-10-22-pull-all-the-youtrack-tickets-1a40946c\\audit\\plane\\1063ai-final-acceptance\\primary\\truenas-nfs-conf.mako",
+    "sha256": "18939dee05ea7578c6e805daf9f9e0544da342d200221e9579f0c1526595690e",
+    "url": "https://raw.githubusercontent.com/truenas/middleware/TS-25.04.0/src/middlewared/middlewared/etc_files/nfs.conf.mako"
+  },
+  "truenas-nfs.py": {
+    "preserved_local_path": "C:\\Users\\sikar\\.t3\\scratch\\2026-10-22-pull-all-the-youtrack-tickets-1a40946c\\audit\\plane\\1063ai-final-acceptance\\primary\\truenas-nfs.py",
+    "sha256": "be8f2c4f0ff21e31961f0a12a6294dcd6ae363e221e2ec476402e897882f4c49",
+    "url": "https://raw.githubusercontent.com/truenas/middleware/TS-25.04.0/src/middlewared/middlewared/plugins/nfs.py"
+  },
+  "truenas-service-base.py": {
+    "preserved_local_path": "C:\\Users\\sikar\\.t3\\scratch\\2026-10-22-pull-all-the-youtrack-tickets-1a40946c\\audit\\plane\\1063ai-final-acceptance\\primary\\truenas-service-base.py",
+    "sha256": "3f78cb821332a18757104ab4374d921227254cf4e6f479717c85b8a43ffd8f21",
+    "url": "https://raw.githubusercontent.com/truenas/middleware/TS-25.04.0/src/middlewared/middlewared/plugins/service_/services/base.py"
+  },
+  "truenas-service-interface.py": {
+    "preserved_local_path": "C:\\Users\\sikar\\.t3\\scratch\\2026-10-22-pull-all-the-youtrack-tickets-1a40946c\\audit\\plane\\1063ai-final-acceptance\\primary\\truenas-service-interface.py",
+    "sha256": "87fdf2d22f694d4d129169acbf123e41372985ec7ff2389325b321534f53efc2",
+    "url": "https://raw.githubusercontent.com/truenas/middleware/TS-25.04.0/src/middlewared/middlewared/plugins/service_/services/base_interface.py"
+  },
+  "truenas-service-mixin.py": {
+    "preserved_local_path": "C:\\Users\\sikar\\.t3\\scratch\\2026-10-22-pull-all-the-youtrack-tickets-1a40946c\\audit\\plane\\1063ai-final-acceptance\\primary\\truenas-service-mixin.py",
+    "sha256": "2af917baa66aaef2b25ffcbe08c96ae17124b6e31c4772bdd041c636e0517d3b",
+    "url": "https://raw.githubusercontent.com/truenas/middleware/TS-25.04.0/src/middlewared/middlewared/service/service_mixin.py"
+  },
+  "truenas-service-nfs.py": {
+    "preserved_local_path": "C:\\Users\\sikar\\.t3\\scratch\\2026-10-22-pull-all-the-youtrack-tickets-1a40946c\\audit\\plane\\1063ai-final-acceptance\\primary\\truenas-service-nfs.py",
+    "sha256": "6011293e6f5eb2eb43e33725c7cdadd47a0a1427b47cb75bec20cb681cbdadb0",
+    "url": "https://raw.githubusercontent.com/truenas/middleware/TS-25.04.0/src/middlewared/middlewared/plugins/service_/services/nfs.py"
+  },
+  "truenas-service.py": {
+    "preserved_local_path": "C:\\Users\\sikar\\.t3\\scratch\\2026-10-22-pull-all-the-youtrack-tickets-1a40946c\\audit\\plane\\1063ai-final-acceptance\\primary\\truenas-service.py",
+    "sha256": "7c12a9c696503c82baba29b6952088f60bff54cec50865481b6594cc90d50ee1",
+    "url": "https://raw.githubusercontent.com/truenas/middleware/TS-25.04.0/src/middlewared/middlewared/plugins/service.py"
+  }
+}

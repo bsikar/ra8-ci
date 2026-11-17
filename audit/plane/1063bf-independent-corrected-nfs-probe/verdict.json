@@ -1,0 +1,26 @@
+{
+  "candidate_seal": "7667ab8b8e8aff95a1dc060efa152184b33bd886e4ced0ee8463e9d002226e69",
+  "pure_policy_fixture_verdict": "REVISE",
+  "correction_specific_BD_witnesses": "PASS",
+  "author_suites": "PASS four modes",
+  "independent_blocker": "BF-1 raw reload serialization difference accepted as new execution",
+  "actual_preoperation_installed_compatibility": "NOT_ATTEMPTED_SOURCE_CONTROL_BLOCKER",
+  "ssh_attempts": 0,
+  "NAS_writes": 0,
+  "staging": 0,
+  "Context_construction": 0,
+  "service_actions": 0,
+  "reloads": 0,
+  "retries": 0,
+  "operation_authority": false,
+  "candidate_and_dependencies_unchanged": true,
+  "original_UNKNOWN_unchanged": true,
+  "unproved": [
+    "installed probe compatibility",
+    "export/reload execution",
+    "post-reload client continuity",
+    "PVE share access",
+    "backup protocol and restore",
+    "CI readiness"
+  ]
+}

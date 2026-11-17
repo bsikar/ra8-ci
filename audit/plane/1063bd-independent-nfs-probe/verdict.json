@@ -1,0 +1,21 @@
+{
+  "candidate_seal": "a0bde58b95d24c205c9bdcd3b5b812ab4250421f119326602c25511dc88603cd",
+  "pure_policy_fixture_verdict": "REVISE",
+  "author_suites": "PASS: Windows 17 pass/1 explicit skip each mode; Linux/root 18 pass each mode",
+  "independent_controls": "two expected rejections verified; target root anonymous mapping, contradictory existing squash flags and duplicate reload status tokens accepted in normal and optimized modes",
+  "actual_read_only_compatibility": "NOT_ATTEMPTED_SOURCE_CONTROL_BLOCKER",
+  "ssh_attempts": 0,
+  "NAS_writes": 0,
+  "original_AW": "UNKNOWN_UNCHANGED",
+  "original_AX": "UNKNOWN_UNCHANGED",
+  "candidate_and_dependencies_unchanged": true,
+  "operation_authority": false,
+  "unproved": [
+    "installed probe compatibility",
+    "export/reload execution",
+    "post-reload client continuity",
+    "PVE share access",
+    "backup protocol and restore",
+    "CI readiness"
+  ]
+}
