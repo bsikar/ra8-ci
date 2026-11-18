@@ -30,8 +30,8 @@ Windows template, WinRM boundary, and Windows CI command are reviewed.
 
 `infra/terraform/lab-guest.sh` exposes separate, short-lived Linux and Windows
 lifecycles for the OpenTofu/provisioning acceptance. Linux defaults to VMID
-9020 and accepts reservation IDs 9020–9039 except 9021, which is reserved for
-Windows. Linux uses template 9001; Windows uses VMID 9021 and template 9011.
+9020 and accepts reservation IDs 9020-9039 except 9021, which is reserved for
+Windows. Linux uses template 9001; Windows uses VMID 9021 and template 9012.
 Set `RA8_TOFU_GUEST_PROFILE` and
 `RA8_TOFU_GUEST_VM_ID` to select a profile and reservation explicitly. An
 occupied VMID is refused before planning. Each profile/VMID has its own
@@ -95,11 +95,13 @@ the temporary bridge and firewall active until destroy.
   because an LXC shares the Proxmox host kernel even when unprivileged. It
   additionally requires the explicit `allow_lxc = true` gate.
 - The Windows path clones only from a prebuilt Windows Server amd64 template
-  with VirtIO drivers, Cloudbase-Init, and a reviewed WinRM policy. OpenTofu
-  does not download Windows media, run Sysprep, inject a password, or enable a
-  Windows network interface.
-- Windows credentials belong in OpenBao and the later Ansible inventory path;
-  they must not be placed in OpenTofu variables, state, plans, or templates.
+  with VirtIO drivers, `qemu-guest-agent`, OpenSSH Server, and a fail-closed
+  `AtStartup` PowerShell `config-2` metadata reader. OpenTofu does not download
+  Windows media, run Sysprep, inject a password, or enable a Windows network
+  interface.
+- Any Windows runtime secrets outside the ephemeral per-run SSH key belong in
+  OpenBao and the later Ansible inventory path; they must not be placed in
+  OpenTofu variables, state, plans, or templates.
 - The Proxmox API credential is read from OpenBao through a dedicated,
   read-only AppRole and an ephemeral KV v2 value; it is not stored in this
   repository or OpenTofu state.
@@ -192,16 +194,16 @@ The current Linux fixture is Debian 12 amd64 (`template_vm_id = 9001`, VM
 their templates are reviewed; keep each template and guest in the reserved
 9000-9099 range.
 
-The Windows profile expects a prebuilt Windows Server amd64 template. Before
-enabling `lab_windows_vm`, prepare and review a template with:
+The Windows profile expects a prebuilt Windows Server amd64 template (`9012`).
+Before enabling `lab_windows_vm`, prepare and review a template with:
 
-- Windows Server with the selected Desktop Experience or Server Core choice.
-- VirtIO storage/network drivers installed and verified.
-- Cloudbase-Init configured for Proxmox metadata and the intended local
-  management account.
-- WinRM configured for the lab security boundary, with no broad LAN trust.
-- No production credentials, SSH keys, host mounts, passthrough devices, or
-  unknown startup tasks.
+- Windows Server Core with `vioscsi`, `NetKVM`, and `vioserial` VirtIO drivers
+  installed into `DriverStore` plus `qemu-guest-agent`.
+- Inbox OpenSSH Server configured for key-based authentication (`sshd` Manual
+  until host keys and `administrators_authorized_keys` are installed from the
+  Proxmox `config-2` drive on `ide2` by the `AtStartup` PowerShell task).
+- No baked `Administrator` password, no `AutoLogon`, no WinRM listeners, no
+  production credentials, no SSH keys, and no host mounts or passthrough devices.
 
 The first Windows enablement should remain stopped and disconnected, just like
 the Linux fixture. Windows-specific Ansible bootstrap and credentials are a
