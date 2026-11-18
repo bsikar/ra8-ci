@@ -47,8 +47,8 @@ LAB_CI_ADDRESS_PREFIX = "10.250.19."
 LAB_DEFAULT_LINUX_VM_ID = 9002
 DEV_VM_ID = 9000
 WINDOWS_VM_ID = 9021
-PROTECTED_TEMPLATE_IDS = {9001, 9011}
-LINUX_RESERVED_IDS = {DEV_VM_ID, 9001, 9011, WINDOWS_VM_ID}
+PROTECTED_TEMPLATE_IDS = {9001, 9011, 9012}
+LINUX_RESERVED_IDS = {DEV_VM_ID, 9001, 9011, 9012, WINDOWS_VM_ID}
 
 
 def _require(cond: bool, message: str) -> None:
@@ -136,7 +136,7 @@ def get_active_vms(*, strict: bool = False) -> list[dict[str, Any]]:
             status = parts[2]
             run_match = re.search(r"-([0-9a-f]{16})$", name)
             run_id = run_match.group(1) if run_match else ""
-            if "template" in name or vmid in (9001, 9011):
+            if "template" in name or vmid in PROTECTED_TEMPLATE_IDS:
                 vm_type = "template"
             elif "windows" in name or vmid == WINDOWS_VM_ID:
                 vm_type = "windows"
@@ -878,14 +878,14 @@ def _run_selftest() -> None:
     sp.add_argument("profile", nargs="?", default="all")
     sp.add_argument("run_id", nargs="?")
     _require(parser.parse_args(["stop", "linux", rid]).run_id == rid, "explicit stop run_id")
-    for protected in ("9000", "9001", "9011", "9021", "9100", "09002"):
+    for protected in ("9000", "9001", "9011", "9012", "9021", "9100", "09002"):
         try:
             linux_vm_identity(protected)
         except ValueError:
             continue
         msg = f"accepted protected/out-of-range Linux VMID {protected}"
         raise AssertionError(msg)
-    for protected_or_invalid in (9000, 9001, 9011, 9100):
+    for protected_or_invalid in (9000, 9001, 9011, 9012, 9100):
         try:
             vm_ip(protected_or_invalid)
         except ValueError:
@@ -901,7 +901,7 @@ def _run_selftest() -> None:
     _require('nft delete table ip "$table"' in cs, "cleanup table")
     _require("other_tables=$(nft list tables" in cs, "cleanup other tables")
     _require('ip link delete "$bridge" type bridge' in cs, "cleanup bridge")
-    for invalid_vmid in (9000, 9001, 9011, 9021, 9100):
+    for invalid_vmid in (9000, 9001, 9011, 9012, 9021, 9100):
         try:
             linux_run_cleanup_script(invalid_vmid, "0123456789abcdef")
         except ValueError:
