@@ -36,5 +36,5 @@ The existing `RA8_TOFU_ENV=ra8ci-service` wrapper still supports only validate
 and encrypted saved-plan audit. Its lab/runner behavior is unchanged. Do not
 use a direct CLI apply, generic wrapper, alternate workspace or alternate key
 as a bypass. Future configuration management would require a new explicit
-reviewed contract. Dedicated production state selection, recovery/escrow,
-monitoring and local state recovery remain separate from VM provisioning.
+reviewed contract. Dedicated production state selection and key custody remain
+separate from VM provisioning.
