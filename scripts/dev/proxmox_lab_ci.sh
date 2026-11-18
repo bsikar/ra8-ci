@@ -100,7 +100,7 @@ WINDOWS_BRIDGE="$RA8_LAB_CI_BRIDGE"
 WINDOWS_SUBNET="$RA8_LAB_CI_SUBNET"
 WINDOWS_GATEWAY="$RA8_LAB_CI_GATEWAY"
 WINDOWS_VM_ID=9021
-WINDOWS_TEMPLATE_ID=9011
+WINDOWS_TEMPLATE_ID=9012
 WINDOWS_HOST="$RA8_LAB_CI_WINDOWS_HOST"
 
 LAB_BRIDGE=""
@@ -168,7 +168,7 @@ validate_node() {
 linux_guest_ip() {
   local vmid="$1"
   [[ "$vmid" =~ ^90[0-9]{2}$ ]] && ((vmid >= 9000 && vmid <= 9099)) &&
-    ((vmid != 9000 && vmid != LINUX_TEMPLATE_ID && vmid != WINDOWS_TEMPLATE_ID && vmid != WINDOWS_VM_ID)) || return 1
+    ((vmid != 9000 && vmid != LINUX_TEMPLATE_ID && vmid != 9011 && vmid != WINDOWS_TEMPLATE_ID && vmid != WINDOWS_VM_ID)) || return 1
   printf '%s%s\n' "$RA8_LAB_CI_ADDRESS_PREFIX" "$((vmid - 9000 + 10))"
 }
 
@@ -421,7 +421,7 @@ build_windows_tfvar() {
       name: $name,
       run_id: $run_id,
       vm_id: $vm_id,
-      template_vm_id: 9011,
+      template_vm_id: 9012,
       pool_id: "ra8-tf-lab",
       datastore_id: "ra8-tf-lab",
       node_name: $node,
@@ -732,7 +732,7 @@ selftest() {
   fi
   [[ "$(linux_guest_ip 9002)" == "10.250.19.12" ]] || die "selftest failed VMID 9002 address mapping"
   [[ "$(linux_guest_ip 9099)" == "10.250.19.109" ]] || die "selftest failed VMID 9099 address mapping"
-  if linux_guest_ip 9001 >/dev/null 2>&1 || linux_guest_ip 9011 >/dev/null 2>&1 || linux_guest_ip 9021 >/dev/null 2>&1 || linux_guest_ip 9100 >/dev/null 2>&1; then
+  if linux_guest_ip 9001 >/dev/null 2>&1 || linux_guest_ip 9011 >/dev/null 2>&1 || linux_guest_ip 9012 >/dev/null 2>&1 || linux_guest_ip 9021 >/dev/null 2>&1 || linux_guest_ip 9100 >/dev/null 2>&1; then
     die "selftest accepted a protected or out-of-range VMID"
   fi
   [[ "$(shared_network_cleanup_action ra8_lab_ci_0123456789abcdef '')" == preserve ]] ||
@@ -742,7 +742,7 @@ selftest() {
   [[ "$(shared_network_cleanup_action '' '')" == remove ]] ||
     die "selftest failed to remove vmbr19 after the last run and guest"
   [[ "$LINUX_GATEWAY" == "$RA8_LAB_CI_GATEWAY" ]] || die "selftest changed the pinned lab gateway"
-  [[ "$WINDOWS_VM_ID" == 9021 && "$WINDOWS_TEMPLATE_ID" == 9011 &&
+  [[ "$WINDOWS_VM_ID" == 9021 && "$WINDOWS_TEMPLATE_ID" == 9012 &&
      "$WINDOWS_BRIDGE" == "$RA8_LAB_CI_BRIDGE" && "$WINDOWS_HOST" == "$RA8_LAB_CI_WINDOWS_HOST" ]] ||
     die "selftest changed the Windows disposable guest identity or network"
   [[ "$(derive_uplink_from_route '1.1.1.1 via 10.0.10.1 dev vmbr1 src 10.0.10.2')" == "vmbr1" ]] ||

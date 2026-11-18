@@ -73,7 +73,7 @@ source "$SCRIPT_DIR/lib/lab_ci_network.sh"
 runner_linux_guest_ip() {
   local vmid="$1"
   [[ "$vmid" =~ ^90[0-9]{2}$ ]] && ((vmid >= 9000 && vmid <= 9099)) &&
-    ((vmid != 9000 && vmid != 9001 && vmid != 9010 && vmid != 9011 && vmid != 9021)) || return 1
+    ((vmid != 9000 && vmid != 9001 && vmid != 9010 && vmid != 9011 && vmid != 9012 && vmid != 9021)) || return 1
   printf '%s%s\n' "$RA8_LAB_CI_ADDRESS_PREFIX" "$((vmid - 9000 + 10))"
 }
 
@@ -136,7 +136,7 @@ legacy_bridge_adoptable() {
   local tag network_option
   local -a tag_array=() network_array=() ipconfig_array=()
   [[ "$vmid" =~ ^90[0-9]{2}$ ]] && ((vmid >= 9000 && vmid <= 9099)) &&
-    ((vmid != 9000 && vmid != 9001 && vmid != 9010 && vmid != 9011 && vmid != 9021)) || return 1
+    ((vmid != 9000 && vmid != 9001 && vmid != 9010 && vmid != 9011 && vmid != 9012 && vmid != 9021)) || return 1
   [[ "$run_id" =~ ^[0-9a-f]{16}$ && "$vm_status" == running &&
      "$vm_name" == "ra8-lab-linux-$run_id" &&
      "$description" == "Disposable RA8 lab VM; RA8_LAB_RUN=$run_id" &&
@@ -187,7 +187,7 @@ adopt_legacy_shared_linux_network() {
   bridge_ports="$(ip -o link show master "$bridge" | awk -F': ' '{name=$2; sub(/@.*/, "", name); print name}')"
   [[ "$bridge_ports" =~ ^tap(90[0-9]{2})i0$ ]] || return 1
   vmid="${BASH_REMATCH[1]}"
-  [[ "$vmid" != 9001 && "$vmid" != 9010 && "$vmid" != 9011 ]] || return 1
+  [[ "$vmid" != 9001 && "$vmid" != 9010 && "$vmid" != 9011 && "$vmid" != 9012 ]] || return 1
 
   nft_tables="$(nft list tables | awk '$1 == "table" && $2 == "ip" && $3 ~ /^ra8_lab_ci_[0-9a-f]+$/ {print $3}')"
   [[ "$(printf '%s\n' "$nft_tables" | wc -l | tr -d ' ')" == 1 ]] || return 1
@@ -221,7 +221,7 @@ runner_selftest() {
   runner_linux_guest_ip 9000 >/dev/null 2>&1 && return 1
   [[ "$(runner_linux_guest_ip 9002)" == 10.250.19.12 ]] || return 1
   [[ "$(runner_linux_guest_ip 9099)" == 10.250.19.109 ]] || return 1
-  for vmid in 9000 9001 9010 9011 9021 9100; do
+  for vmid in 9000 9001 9010 9011 9012 9021 9100; do
     runner_linux_guest_ip "$vmid" >/dev/null 2>&1 && return 1
   done
   [[ "$(runner_run_dir linux aaaaaaaaaaaaaaaa)" != "$(runner_run_dir linux bbbbbbbbbbbbbbbb)" ]] || return 1
@@ -364,7 +364,7 @@ echo "$(ts) Initializing background execution for profile '$PROFILE' (PID: $$)..
 if [[ "$PROFILE" == "linux" ]]; then
   REQUESTED_VM_ID="${REQUESTED_VM_ID:-$RA8_LAB_CI_DEFAULT_LINUX_VMID}"
   if [[ ! "$REQUESTED_VM_ID" =~ ^90[0-9]{2}$ ]] ||
-     ((REQUESTED_VM_ID < 9000 || REQUESTED_VM_ID > 9099 || REQUESTED_VM_ID == 9000 || REQUESTED_VM_ID == 9001 || REQUESTED_VM_ID == 9010 || REQUESTED_VM_ID == 9011 || REQUESTED_VM_ID == 9021)); then
+     ((REQUESTED_VM_ID < 9000 || REQUESTED_VM_ID > 9099 || REQUESTED_VM_ID == 9000 || REQUESTED_VM_ID == 9001 || REQUESTED_VM_ID == 9010 || REQUESTED_VM_ID == 9011 || REQUESTED_VM_ID == 9012 || REQUESTED_VM_ID == 9021)); then
     echo "$(ts) error: Linux VMID is outside the disposable guest allowlist."
     exit 2
   fi
@@ -389,7 +389,7 @@ elif [[ "$PROFILE" == "windows" ]]; then
     exit 2
   }
   VM_ID=9010
-  TEMPLATE_ID=9011
+  TEMPLATE_ID=9012
   BRIDGE="vmbr8"
   SUBNET="10.250.8.0/24"
   GATEWAY="10.250.8.1"

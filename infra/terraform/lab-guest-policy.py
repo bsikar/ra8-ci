@@ -34,7 +34,7 @@ PROFILES = {
         "disk_limit_mib": 32 * 1024,
     },
     "windows": {
-        "template_id": 9011,
+        "template_id": 9012,
         "template_name": "ra8-lab-windows-template",
         "template_marker": "RA8_LAB_TEMPLATE=windows-ci-v1",
         "vm_id": 9021,
@@ -49,7 +49,7 @@ LAB_CI_BRIDGE = "vmbr19"
 LAB_CI_SUBNET = "10.250.19.0/24"
 LAB_CI_GATEWAY = "10.250.19.1"
 LAB_CI_ADDRESS_PREFIX = "10.250.19."
-LAB_CI_RESERVED_VMIDS = (9000, 9001, 9011, 9021)
+LAB_CI_RESERVED_VMIDS = (9000, 9001, 9011, 9012, 9021)
 BRIDGE = LAB_CI_BRIDGE
 POOL = "ra8-tf-lab"
 DATASTORE = "ra8-tf-lab"
