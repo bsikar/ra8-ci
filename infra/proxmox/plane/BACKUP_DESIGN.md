@@ -1,11 +1,26 @@
 # Plane recovery
 
-The plane is rebuildable from version-controlled configuration. After losing
-the Proxmox host, rebuild the plane and runner templates and rerun interrupted
-jobs. Keep guest lifecycle reconciliation for failures where the host survives.
+The control plane (`VM 9100`), state container (`CT 9102`), and runner
+templates are rebuildable from version-controlled configuration. Off-host NAS
+exports, PostgreSQL archive/backup schedules, restore drills, and scheduled
+`CT 9102` `vzdump` jobs are retired (`RA8CI-113`).
 
-RA8CI-113 retires network-filesystem retention and database restore as plane
-requirements. Apply the replacement bootstrap and verify that the local API and CI run
-with WAL archiving disabled before detaching the legacy repository.
+When rebuilding `VM 9100` from scratch while `pve1` survives:
 
-The local state-store recovery procedure is in [STATE_BACKUP.md](STATE_BACKUP.md).
+1. Reclaim any pre-loss disposable `ra8-lab-ci-*` (`9020-9039` and `9021`)
+   guests in Proxmox pool `ra8-tf-lab` and any idle `ra8_lab_ci_*` nftables
+   tables on `pve1` before re-enabling dispatch.
+2. Converge `VM 9100` with `infra/ansible/ra8ci-service/site.yml`
+   (`archive_mode = 'off'`).
+3. Reconcile or reset `ra8ci board-agent` local high-water state and board
+   quarantine on `star` before HIL dispatch (a fresh database starts at
+   generation `0` and quarantines any board whose local `high_water` exceeds
+   server state), then rerun interrupted CI jobs.
+
+If OpenBao is also rebuilt from scratch, preserve the distinct AppRole policy
+contract: `terraform-proxmox-read` (`secret/terraform/proxmox-lab`) keeps the
+`default` policy for `auth/token/lookup-self` and `revoke-self`, whereas the
+plane's `ra8ci-service` role (`kv/data/infra/ra8ci-service/development/proxmox`)
+uses `no_default_policy=true` exact KV read.
+
+State-store posture for `CT 9102` is in [STATE_BACKUP.md](STATE_BACKUP.md).

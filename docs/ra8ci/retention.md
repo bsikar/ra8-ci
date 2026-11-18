@@ -23,10 +23,11 @@ All core control-plane entities and audit trails are preserved indefinitely and 
 - `audit`: Append-only governance record of all operations (including prune runs).
 - `agent_artifacts`: Artifact metadata manifests remain intact even after data chunks age out.
 - `boards`, `board_leases`, `runner_vm*`: Hardware and VM tracking infrastructure.
+- `demand_events`, `local_runs`, `local_run_steps`: Demand state and uploaded offline run records.
 
 ## Privilege and Role Requirements
 
-The runtime application role (`ra8ci_runtime`) has no `DELETE` privilege across schema tables. Pruning must be executed using the migration connection string via the `RA8CI_MIGRATION_DATABASE_URL` environment variable.
+The runtime application role (`ra8ci_service`) has no `DELETE` privilege across schema tables. Pruning must be executed using the migration connection string via the `RA8CI_MIGRATION_DATABASE_URL` environment variable.
 
 ## Usage
 
@@ -42,7 +43,7 @@ Execute pruning in bounded batches:
 ra8ci db prune
 ```
 
-Output is printed as tab-separated values per table followed by a total count:
+Output is printed as tab-separated values per table followed by a total count (preceded by `dry run: nothing deleted` when `--dry-run` is set):
 
 ```text
 log_chunks	0

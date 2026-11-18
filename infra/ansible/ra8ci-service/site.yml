@@ -18,6 +18,7 @@
       - resource_samples
       - artifacts
       - attempt_artifacts
+      - agent_artifacts
       - log_chunks
       - boards
       - board_waiters
@@ -35,6 +36,7 @@
       - runner_lifecycle
       - external_operations
       - idempotency_keys
+      - demand_events
     ra8ci_runtime_append_tables:
       - audit
       - board_events
@@ -42,6 +44,9 @@
       - local_runs
       - local_run_steps
       - hil_observations
+      - agent_artifact_chunks
+      - board_yield_samples
+      - demand_deliveries
     ra8ci_runtime_readonly_tables:
       - schema_migrations
       - board_fixture_profiles
@@ -597,6 +602,9 @@
         - local_runs
         - local_run_steps
         - hil_observations
+        - agent_artifact_chunks
+        - board_yield_samples
+        - demand_deliveries
 
     - name: Grant runtime read access only to the current reviewed tables
       community.postgresql.postgresql_privs:
