@@ -1,9 +1,8 @@
 # State-store deployment contract
 
-This document covers the RA8FW-1063b candidate only. It does not record a live
-installation, a successful deployment, or completion of RA8FW-1063. The existing
-state service must be preserved until the coordinator reviews and installs a
-validated candidate. Historical bootstrap scripts are not convergence tools.
+This document defines the deployment and convergence contract for the `CT 9102`
+SeaweedFS state service (`ra8ci_plane_state.py`). Historical bootstrap scripts
+are not convergence tools.
 
 ## Inputs and boundaries
 
@@ -20,39 +19,29 @@ configuration and failed secret-store reads are errors, not permission to create
 new keys. Credential rotation, provider migration and old-data removal require
 separate reviewed procedures. Never remove an old store during convergence.
 
-An operator may separately provision one `backup-plane` identity. Convergence
-preserves it only when its credentials are distinct from both existing roles
-and its policy contains bucket-scoped `List` plus a sorted, unique selection of
-exact `.tfstate` object `Read` grants. Wildcards, writes, administration, foreign
-buckets, traversal and probe/lock keys are rejected. Bucket listing can expose
-neighbouring key metadata; object reads remain restricted to the selected keys.
-Ordinary convergence neither creates this role nor rotates its keys. Any other
-additional identity still requires explicit policy migration.
+Ordinary convergence also preserves two optional existing S3 identities when
+already present in `/etc/seaweedfs/s3.json`:
+- `service-development`: a distinct policy-only credential pair (`actions: []`)
+  authorized via bucket policy for `ra8ci-service/development.tfstate` state
+  and lock operations.
+- `backup-plane`: a legacy read-only identity (`List` plus sorted exact
+  `.tfstate` `Read` grants) retained only for backward-compatible config
+  preservation after `RA8CI-113` retired off-host state exports. New
+  deployments do not provision `backup-plane`.
 
-The pinned 4.50 server's legacy `Identity.CanDo` matcher does not authorize
-literal object-path grants: its non-wildcard branch compares bucket grants
-only. A valid configuration therefore does not prove that an exact object can
-be read. This was reproduced with an authenticated version listing succeeding
-and the selected version GET returning `AccessDenied`. See the
-[pinned authorization implementation](https://github.com/seaweedfs/seaweedfs/blob/ec8f9793502c59ce3381cc4151bfc0806afd92e8/weed/s3api/auth_credentials.go).
+Ordinary convergence neither creates these optional roles nor rotates their
+keys. Any other additional identity requires explicit policy migration. When
+using ARN-scoped bucket policies on SeaweedFS 4.50, note that legacy
+`Identity.CanDo` compares bucket-level grants only; read and preserve any
+existing bucket policy before changing it, and never replace an unrelated
+policy or add wildcard principals or resources.
 
-Provision a separately reviewed bucket-policy Allow for the reader's exact
-principal ARN, `s3:GetObject` and `s3:GetObjectVersion`, and each exact selected
-object ARN. Read and preserve any existing bucket policy before changing it;
-never replace an unrelated policy or add wildcard principals/resources. The
-legacy role remains restricted as above. Do not work around this server behavior
-by granting whole-bucket Read. Bucket-policy management is outside ordinary
-service convergence. Read back the effective policy and prove selected-version
-GET success together with neighbouring-object, PUT and DELETE denial before
-enabling backups. Repeat those checks after policy changes or server upgrades.
-
-The candidate pins SeaweedFS 4.50 for Linux amd64. The release archive digest is
-`8fc88061421a74d1cd486d1cd9dc5874d6495f9ed17fed8fa677bb16bd195b07`,
-from the official release API's `linux_amd64.tar.gz` asset metadata at
-<https://api.github.com/repos/seaweedfs/seaweedfs/releases/tags/4.50>.
-The coordinator supplied this provenance; this documentation task did not
-redownload or independently hash the archive. Installed-binary observations are
-separate evidence and do not replace archive checksum verification. Installation
+The state service pins SeaweedFS 4.50 for Linux amd64. The release archive
+digest is `8fc88061421a74d1cd486d1cd9dc5874d6495f9ed17fed8fa677bb16bd195b07`
+(<https://api.github.com/repos/seaweedfs/seaweedfs/releases/tags/4.50>), and
+`ra8ci_plane_state.py` enforces extracted executable SHA-256
+`0c6d5539b58357d8a1cceb098dc6f086e8aa2f50c1d1072c7442618e6130fb25` during both
+`install-binary` and `converge`. Installation
 must reject a mismatch before replacing an executable. OpenTofu remains pinned
 to 1.13.0. The coordinator independently retrieved official release metadata at
 <https://api.github.com/repos/opentofu/opentofu/releases/tags/v1.13.0>, downloaded
@@ -103,8 +92,8 @@ CA trust and the pinned executable. Offline tests must never call live probes.
 2. Pin the intended state container and controller identities out of band. Record
    current service status, installed executable/version, unit, configuration and
    ownership without printing credentials. Preserve protected rollback copies of
-   the current executable, configuration, unit and TLS references. Establish a
-   consistent recoverable copy of the state data before a maintenance change.
+   the current executable, configuration, unit and TLS references. Quiesce state
+   writers before a maintenance change.
 3. Stage the verified archive and protected runtime inputs. Resolve existing
    credentials without exposing them in arguments or logs. Confirm the existing
    bucket, CA and HTTPS endpoint are the intended ones. A secret-store outage or
@@ -161,6 +150,6 @@ writers only after the selected backend is verified and lock ownership is clear.
 
 ## Remaining deployment gates
 
-[STATE_BACKUP.md](STATE_BACKUP.md) describes local CT 9102 recovery.
+[STATE_BACKUP.md](STATE_BACKUP.md) records the no-backup rebuild and re-import posture for CT 9102.
 Dedicated plane credentials, template/VM provisioning, guest bootstrap and
 board acceptance are outside the scope of state-store validation.

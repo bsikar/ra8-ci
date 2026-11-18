@@ -140,8 +140,8 @@ From a trusted installed checkout, with both protected paths already exported:
 
 The `-E -s` startup flags ignore Python environment/user-site injection. Use a
 trusted system Python 3.11+ and trusted source/binaries. Do not shell-trace this
-invocation. Ambient TF_/TOFU_/AWS_/VAULT_/BAO_/PROXMOX_, loader, proxy, CA and
-shared credential selectors are refused, even empty. No extra CLI arguments,
+invocation. Ambient TF_/TOFU_/AWS_/VAULT_/BAO_/PROXMOX_/LD_/DYLD_, proxy, CA,
+RA8_TERRAFORM_CREDENTIALS and RA8_OPENBAO_ENV variables are refused, even empty. No extra CLI arguments,
 alternate resource ID/address, backend override, workspace or state path are
 accepted. The import ID is topology, not a credential, but output is discarded.
 Secrets reach fixed child processes via environment, never argv or diagnostics.
@@ -180,18 +180,15 @@ object. Preserve history; no automatic overwrite/adoption or repair is implied.
 After success, use the unchanged validate/plan wrapper for protected encrypted
 drift audit. Known boot_order/on_boot and operation-default omissions report
 `update`, never zero-change acceptance. Do not execute that plan. Startup,
-network connection, configuration management, local state recovery
-enablement remain independently unauthorized by this state-tracking contract.
+network connection and configuration management remain independently
+unauthorized by this state-tracking contract.
 
 ## Review checks
 
 Run `python3 -B infra/terraform/service_import_selftest.py --source REPO --scratch
 PRIVATE_SCRATCH` normally and with `-O`. Source is the review checkout. These are
 standard-library inert tests with POSIX metadata/process and network boundaries
-mocked, suitable on Windows. The candidate's separate prove_import.py uses the
-actual fixed CLI/provider against loopback TLS and local inert encrypted state,
-capturing every request, key refusals and honest plan drift. It changes only its
-fixture backend/provider credential wiring. No production backend or live VM is
-used. Full Linux checks and deployment-specific effective policy/read acceptance
-remain coordinator gates. Reuse established OS cleanup evidence for the
-unchanged service_runtime.run_child and TemporaryDirectory implementation.
+mocked, suitable on Windows. Run `service_runtime_selftest.py` as well. Full
+Linux checks and deployment-specific effective policy/read acceptance remain
+coordinator gates. Reuse established OS cleanup evidence for the unchanged
+service_runtime.run_child and TemporaryDirectory implementation.

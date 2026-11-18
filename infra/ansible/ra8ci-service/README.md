@@ -8,10 +8,10 @@ Tailscale, or automatic VM lifecycle operation. Run only against an exact
 SSH host key are pinned. Do not use the disposable lab inventory.
 
 No agent TLS private key or task checkout is placed on this VM. The current
-embedded task catalog still contains shell-outs to checkout-controlled
-scripts, so untrusted pull-request dispatch must stay disabled until those
-checks are absorbed or a reviewed guest sandbox prevents task code from
-reading its agent key. The control VM runs only the server and database.
+embedded task catalog invokes `zig fmt` and `zig build` on checkout-controlled
+`build.zig` files, so untrusted pull-request dispatch must stay disabled until
+tasks run inside a reviewed guest sandbox that prevents task code from reading
+its agent key. The control VM runs only the server and database.
 
 The playbook requires these out-of-band inputs:
 
@@ -21,7 +21,9 @@ The playbook requires these out-of-band inputs:
 - `ra8ci_data_device` is the exact `/dev/disk/by-id/...` path of the separate
   `RA8CIDATA` disk; `ra8ci_data_disk_serial` must be `RA8CIDATA`.
   `ra8ci_initialize_blank_disk=true` is required only on a brand-new, empty
-  disk. Existing signatures other than ext4 or any partition are rejected.
+  disk. Existing signatures other than ext4 or any partition are rejected. When
+  converging an existing ext4 data disk (`ra8ci_initialize_blank_disk=false`),
+  supply `ra8ci_expected_data_uuid` matching its `blkid` UUID.
 - `ra8ci_postgres_major` names the reviewed distribution package major.
   The playbook refuses an existing unrelated PostgreSQL cluster.
 - `ra8ci_binary_src`, `ra8ci_binary_sha256`, `ra8ci_tls_cert_src`,
@@ -35,13 +37,14 @@ The playbook requires these out-of-band inputs:
   host/firewall policy must limit 8443 (or the chosen port) to
   authorized mTLS clients.
 - `ra8ci_board_agent_keys_src` is a reviewed JSON keyring with schema version
-  1 and an `agents` array of `{ "key_id", "public_key_base64" }` entries. Each
-  public key is a 32-byte Ed25519 key from a trusted board agent; provision it
-  from the board-agent trust process, never from runner jobs. The server
-  installs it root-owned and read-only to its service identity, and refuses to
-  start if the allowlist is absent, writable by group/others, malformed, or
-  contains duplicate/invalid keys. Rotation should overlap old and new public
-  keys until outstanding board challenges have expired.
+  1 and a non-empty `agents` array of `{ "key_id", "public_key_base64" }`
+  entries. Each public key is a 32-byte Ed25519 key from a trusted board agent;
+  provision it from the board-agent trust process, never from runner jobs. This
+  playbook installs it at `/etc/ra8ci/board-agent-keys.json`
+  (`0640 root:ra8ci_service`), and the server refuses to start if the allowlist
+  is absent, writable by group/others, malformed, or contains duplicate/invalid
+  keys. Rotation should overlap old and new public keys until outstanding board
+  challenges have expired.
 - `ra8ci_terraform_state_key_b64` is the strict Base64 encoding of a dedicated
   32-byte AES-256 key. Source it from the control-plane's protected secret
   manager, not from an inventory or command-line extra-vars. The server uses
@@ -55,8 +58,10 @@ serves requests without DDL or history mutation, and `ra8ci_operator` is a
 separate local identity for reviewed principal/fixture maintenance. Neither
 the server nor any guest receives a migration or operator connection string.
 `api_principals`, `api_grants`, `agents`, `board_fixture_profiles`, and
-`schema_migrations` are runtime read-only. `audit`, `board_events`, and
-`run_events`, `local_runs`, and `local_run_steps` are runtime append-only. A new migration that adds a mutable
+`schema_migrations` are runtime read-only. `audit`, `board_events`, `run_events`,
+`local_runs`, `local_run_steps`, `hil_observations`, `agent_artifact_chunks`,
+`board_yield_samples`, and `demand_deliveries` are runtime append-only. A new
+migration that adds a mutable
 table requires an explicit review of this playbook's write allowlist before
 the server is restarted.
 
