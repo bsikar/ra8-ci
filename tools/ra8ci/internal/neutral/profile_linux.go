@@ -408,7 +408,8 @@ func (i LinuxActivityInspector) CheckIdle(ctx context.Context, processNames, dev
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			target, err := os.Readlink(filepath.Join(fdDir, fd.Name()))
+			fdPath := filepath.Join(fdDir, fd.Name())
+			target, err := os.Readlink(fdPath)
 			if err != nil {
 				if errors.Is(err, os.ErrNotExist) {
 					continue
@@ -417,10 +418,13 @@ func (i LinuxActivityInspector) CheckIdle(ctx context.Context, processNames, dev
 			}
 			resolved, err := filepath.EvalSymlinks(target)
 			if err != nil {
-				// An unresolvable descriptor is evidence only when it names a
-				// path under the protected device root; see
-				// descriptorCouldBeProtectedDevice.
-				if descriptorCouldBeProtectedDevice(devRoot, target, len(devices) > 0) {
+				// Inspect the live kernel inode behind procfs first so unlinked
+				// non-device files clear while unlinked device nodes stay fenced.
+				cleared, busy := inspectUnresolvedDescriptor(fdPath, devRoot, target, fixtures)
+				if busy {
+					return ErrHardwareBusy
+				}
+				if !cleared && descriptorCouldBeProtectedDevice(devRoot, target, len(devices) > 0) {
 					return ErrObservationAbsent
 				}
 				continue

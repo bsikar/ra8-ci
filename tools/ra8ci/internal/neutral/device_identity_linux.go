@@ -66,3 +66,24 @@ func checkHeldDescriptorIsNotTheFixture(devRoot, resolved string, fixtures map[u
 	}
 	return nil
 }
+
+// inspectUnresolvedDescriptor stats the live procfs file descriptor when
+// target resolution fails so unlinked non-device inodes (such as POSIX shared
+// memory) clear without masking unlinked or held hardware device nodes.
+func inspectUnresolvedDescriptor(fdPath, devRoot, target string, fixtures map[uint64]bool) (cleared, busy bool) {
+	if len(fixtures) == 0 || fdPath == "" {
+		return true, false
+	}
+	info, err := os.Stat(fdPath)
+	if err != nil {
+		return false, false
+	}
+	number, ok := deviceNumber(info)
+	if !ok {
+		return true, false
+	}
+	if fixtures[number] {
+		return false, true
+	}
+	return !descriptorCouldBeProtectedDevice(devRoot, target, true), false
+}
