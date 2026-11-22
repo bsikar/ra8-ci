@@ -10,7 +10,7 @@ Do not grant VM.Allocate, VM.Config.Disk or other mutation privileges.
 The management resource has no clone or pool assignment. Clone provenance is
 not returned by Read and would force replacement. Pool membership is verified
 through the independent coordinator witness. Both existing scsi0/scsi1 disks
-are explicit, distinct and raw, with backup enabled. scsi1 is at least 250 GiB
+are explicit, distinct and raw, with the Proxmox volume backup flag enabled for import parity (no scheduled backup job runs; see `infra/proxmox/plane/BACKUP_DESIGN.md`). scsi1 is at least 250 GiB
 and has serial RA8CIDATA. Bootstrap must retain `format=raw` on both live
 attachments so refresh needs no privileged storage-content query. Preserve the
 boot disk and ide2 cloud-init attachment. The VM remains stopped, onboot false,

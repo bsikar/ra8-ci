@@ -27,9 +27,6 @@ SEAWEED_VERSION = "4.50"
 SEAWEED_ARCHIVE_SHA256 = "8fc88061421a74d1cd486d1cd9dc5874d6495f9ed17fed8fa677bb16bd195b07"
 # Observed executable, independently constrained by the verified release archive.
 SEAWEED_BINARY_SHA256 = "0c6d5539b58357d8a1cceb098dc6f086e8aa2f50c1d1072c7442618e6130fb25"
-SEAWEED_DOWNLOAD_URL = (
-    f"https://github.com/seaweedfs/seaweedfs/releases/download/{SEAWEED_VERSION}/linux_amd64.tar.gz"
-)
 DEFAULT_WEED_BIN = Path("/usr/local/bin/weed")
 DEFAULT_CONFIG_PATH = Path("/etc/seaweedfs/s3.json")
 DEFAULT_DATA_DIR = Path("/var/lib/seaweedfs")

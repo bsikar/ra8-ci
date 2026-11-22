@@ -37,6 +37,7 @@ resource "proxmox_virtual_environment_vm" "control" {
     interface    = "scsi0"
     size         = var.boot_disk_gb
     file_format  = "raw"
+    # Matches live Proxmox volume backup=1 for import parity; no scheduled backup job runs.
     backup       = true
   }
 
