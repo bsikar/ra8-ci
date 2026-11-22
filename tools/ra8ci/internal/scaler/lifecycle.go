@@ -138,6 +138,10 @@ func (h *Handler) started(ctx context.Context, job github.Job) error {
 		if int64(job.RunnerID) != vm.ExternalRunnerID || job.RunnerName != vm.ExternalRunnerName {
 			return errors.New("started message disagrees with durable runner identity")
 		}
+		if vm.ClaimedAt == nil {
+			_, err = h.ledger.MarkRunnerVMClaimed(ctx, h.config.Actor, vm.ID)
+			return err
+		}
 		return nil
 	}
 	if vm.State != "running" || job.RunnerID <= 0 || job.RunnerName == "" {
@@ -152,6 +156,10 @@ func (h *Handler) started(ctx context.Context, job github.Job) error {
 		return errors.New("independent runner registration does not match the job")
 	}
 	_, err = h.ledger.MarkRunnerVMRegistered(ctx, h.config.Actor, vm.ID, vm.Generation, evidence.RunnerID, evidence.RunnerName)
+	if err != nil {
+		return err
+	}
+	_, err = h.ledger.MarkRunnerVMClaimed(ctx, h.config.Actor, vm.ID)
 	return err
 }
 

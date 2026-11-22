@@ -781,8 +781,16 @@ func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID 
 	hasRunner := false
 	if hasState {
 		stateHash = sha256.Sum256(state)
-		hasRunner, err = terraformStateHasRunner(state, vm)
-		clear(state)
+		inspectState := state
+		if isEncryptedOpenTofuState(state) {
+			clear(state)
+			inspectState, err = p.pullDecryptedState(ctx, vm.ID)
+			if err != nil {
+				return proxmox.Result{}, err
+			}
+		}
+		hasRunner, err = terraformStateHasRunner(inspectState, vm)
+		clear(inspectState)
 		if err != nil {
 			return proxmox.Result{}, err
 		}
@@ -817,4 +825,33 @@ func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID 
 		}(),
 		ObservedAt: time.Now(),
 	}}, nil
+}
+
+func isEncryptedOpenTofuState(body []byte) bool {
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(body, &raw) != nil {
+		return false
+	}
+	return len(raw["encrypted_data"]) > 0
+}
+
+func (p *TerraformRunnerProvisioner) pullDecryptedState(ctx context.Context, reservationID string) ([]byte, error) {
+	var pulled []byte
+	err := p.runtime.WithSession(ctx, reservationID, func(session *TerraformSession) error {
+		if session.workspace != "" {
+			if _, statErr := os.Stat(filepath.Join(session.workspace, "tfdata", "terraform.tfstate")); errors.Is(statErr, os.ErrNotExist) {
+				if err := session.Init(ctx); err != nil {
+					return err
+				}
+			}
+		}
+		var err error
+		pulled, err = session.StatePull(ctx)
+		return err
+	})
+	if err != nil {
+		clear(pulled)
+		return nil, err
+	}
+	return pulled, nil
 }

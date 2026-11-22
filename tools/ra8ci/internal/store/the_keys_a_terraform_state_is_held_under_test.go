@@ -213,3 +213,25 @@ func TestAStateEnvelopeIsReadStrictly(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOpenTofuEncryptedStateEnvelopeIsReadStrictly(t *testing.T) {
+	// OpenTofu mints 16 random bytes without RFC 4122 version or variant bits.
+	body := []byte(`{"serial":1,"lineage":"c6d2f891-9f84-7763-f15e-3c8dce9e25f5","encryption_version":"v0","encrypted_data":"AA==","meta":{}}`)
+	header, digest, err := parseTerraformState(body)
+	if err != nil {
+		t.Fatalf("valid encrypted OpenTofu state refused: %v", err)
+	}
+	if header.Serial != 1 || header.EncryptionVersion != "v0" || len(digest) != 64 {
+		t.Fatalf("unexpected parsed header: %+v digest=%q", header, digest)
+	}
+	for label, raw := range map[string]string{
+		"empty encrypted_data":       `{"serial":1,"lineage":"c6d2f891-9f84-7763-f15e-3c8dce9e25f5","encryption_version":"v0","encrypted_data":""}`,
+		"missing encryption_version": `{"serial":1,"lineage":"c6d2f891-9f84-7763-f15e-3c8dce9e25f5","encrypted_data":"AA=="}`,
+		"long encryption_version":    `{"serial":1,"lineage":"c6d2f891-9f84-7763-f15e-3c8dce9e25f5","encryption_version":"` + strings.Repeat("v", 65) + `","encrypted_data":"AA=="}`,
+		"mixed plaintext fields":     `{"version":4,"terraform_version":"1.13.0","serial":1,"lineage":"c6d2f891-9f84-7763-f15e-3c8dce9e25f5","encryption_version":"v0","encrypted_data":"AA=="}`,
+	} {
+		if _, _, err := parseTerraformState([]byte(raw)); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s was accepted: %v", label, err)
+		}
+	}
+}
