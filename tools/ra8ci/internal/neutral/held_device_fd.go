@@ -45,5 +45,11 @@ func descriptorCouldBeProtectedDevice(devRoot, target string, protecting bool) b
 	if path == "" || !filepath.IsAbs(path) {
 		return false
 	}
-	return withinRoot(devRoot, filepath.Clean(path))
+	cleaned := filepath.Clean(path)
+	// POSIX shared-memory objects live on tmpfs under /dev/shm rather than
+	// character or block device nodes.
+	if withinRoot(filepath.Join(devRoot, "shm"), cleaned) {
+		return false
+	}
+	return withinRoot(devRoot, cleaned)
 }
