@@ -287,7 +287,7 @@ func (s *Store) applyBoardCommand(ctx context.Context, actor BoardActor, command
 	if commandErr == nil && missingNeutralError != nil {
 		return after, events, missingNeutralError
 	}
-	if proofError != nil && commandErr == nil {
+	if proofError != nil && (commandErr == nil || board.IsCode(commandErr, board.InvalidArgument)) {
 		return after, events, proofError
 	}
 	return after, events, commandErr
