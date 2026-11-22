@@ -573,7 +573,6 @@ def _boundary_contract_errors(infra_text: str) -> list[str]:
         '  "$PYTHON" -I "$MUTATION_LOCK" -- "$PYTHON" -I "$FLEET" "$@"\n',
         '  fleet_mutation apply "$@"\n',
         '  fleet_mutation register-hil "$@"\n',
-        '  fleet_mutation scale "$1" "$2"\n',
     )
     return (
         []
