@@ -68,6 +68,7 @@ check-scripts:
     python3 -B -I infra/bench/custodian_preflight.py --selftest
     python3 -B -I infra/bench/custodian_sign_neutral.py --selftest
     python3 -B -I scripts/dev/fleet_mutation_lock.py --selftest
+    python3 -B -I infra/proxmox/plane/ra8ci_plane_firewall.py --selftest
 
 # Store integration tests against a throwaway loopback Postgres in podman (Linux)
 check-integration:

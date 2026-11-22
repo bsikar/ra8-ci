@@ -10,7 +10,7 @@ their own bridge. This tool owns exactly one nftables table and nothing else:
   port on the host's LAN address;
 * the controller may also reach the plane subnet for SSH bootstrap and the
   state store, and nothing else may;
-* the plane subnet reaches the internet for DNS, HTTP and HTTPS only, never a
+* the plane subnet reaches the internet for DNS, NTP, HTTP and HTTPS only, never a
   private range, the Proxmox API, host SSH or storage;
 * the host itself refuses everything arriving from the plane bridge.
 
@@ -130,7 +130,7 @@ table inet {TABLE} {{
         ct state established,related accept
         iifname "{bridge}" oifname "{bridge}" accept
         iifname "{bridge}" ip daddr {{ {private} }} drop
-        iifname "{bridge}" oifname "{lan_if}" udp dport 53 accept
+        iifname "{bridge}" oifname "{lan_if}" udp dport {{ 53, 123 }} accept
         iifname "{bridge}" oifname "{lan_if}" tcp dport {{ 53, 80, 443 }} accept
         iifname "{bridge}" drop
         oifname "{bridge}" {to_api} accept
@@ -182,6 +182,7 @@ def selftest() -> int:
         "ip saddr { 192.0.2.20, 192.0.2.30 } tcp dport 8443",
         'oifname "vmbr20" drop',
         "tcp dport { 22, 9000 } accept",
+        "udp dport { 53, 123 } accept",
         "masquerade",
     ]
     failures += [f"missing rule: {item}" for item in expect if item not in rules]
