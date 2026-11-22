@@ -29,12 +29,95 @@ func (failClosedUnclaimedGuestDestroyer) DestroyUnclaimedGuest(_ context.Context
 	return fmt.Errorf("cannot destroy unclaimed guest VM %d (%s) without an active provisioner controller session", vm.VMID, vm.ID)
 }
 
+type refusingUnclaimedBootstrapper struct{}
+
+func (refusingUnclaimedBootstrapper) Prepare(context.Context, store.RunnerVM) (scaler.BootstrapReceipt, error) {
+	return scaler.BootstrapReceipt{}, errors.New("unclaimed reaper never bootstraps guests")
+}
+
 func validateReapSessionConfig(config github.SessionConfig, lookup func(string) string) error {
 	if config.MaxRunners > pveSingleRunnerCap && environmentValue(lookup, envAllowMultiRunner) != "1" {
 		return fmt.Errorf("refusing %s=%d on single-host Proxmox node; set %s=1 or set %s=1 to override",
 			github.EnvMaxRunners, config.MaxRunners, github.EnvMaxRunners, envAllowMultiRunner)
 	}
 	return nil
+}
+
+func openReapStore(ctx context.Context, dsn, controllerCfgPath string) (*store.Store, *controllerConfig, error) {
+	if controllerCfgPath == "" {
+		st, err := store.Open(ctx, dsn)
+		if err != nil {
+			return nil, nil, fmt.Errorf("open store for unclaimed reaper: %w", err)
+		}
+		return st, nil, nil
+	}
+	ctrlCfg, err := loadControllerConfig(controllerCfgPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	stateKey, err := loadTerraformStateKey(os.Getenv(envTerraformStateKeyFile))
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err := store.OpenWithTerraformStateKey(ctx, dsn, stateKey)
+	clear(stateKey)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open store for unclaimed reaper: %w", err)
+	}
+	return st, &ctrlCfg, nil
+}
+
+func buildReapGuestDestroyer(ctx context.Context, config github.SessionConfig, st *store.Store,
+	session *github.Session, revoker *github.RegistrationRevoker, ctrlCfg *controllerConfig) (scaler.GuestDestroyer, func(), error) {
+	if ctrlCfg == nil {
+		return failClosedUnclaimedGuestDestroyer{}, func() {}, nil
+	}
+	policy, err := github.NewPolicy(config.Owner, ctrlCfg.Policy.Repository,
+		ctrlCfg.Policy.WorkflowRefs, ctrlCfg.Policy.Events, ctrlCfg.Policy.JobNames, ctrlCfg.Policy.Labels)
+	if err != nil {
+		return nil, nil, err
+	}
+	metadata, err := github.NewMetadataResolver(github.MetadataConfig{
+		AppClientID:    config.AppClientID,
+		InstallationID: config.InstallationID,
+		PrivateKeyFile: config.PrivateKeyFile,
+		Owner:          config.Owner,
+		Repository:     ctrlCfg.Policy.Repository,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(config.ScaleSetID), session)
+	if err != nil {
+		return nil, nil, err
+	}
+	stack, err := openControllerStack(ctx, config, st, *ctrlCfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	handler, err := scaler.NewHandler(scaler.Options{
+		Actor:             ctrlCfg.Actor,
+		ScaleSetID:        int64(config.ScaleSetID),
+		VMIDs:             ctrlCfg.VMIDs,
+		Node:              ctrlCfg.Node,
+		Pool:              ctrlCfg.Pool,
+		Storage:           ctrlCfg.Storage,
+		TemplateVMID:      ctrlCfg.TemplateVMID,
+		TemplateName:      ctrlCfg.TemplateName,
+		TemplateDigest:    stack.templateDigest,
+		CleanupApprovalID: ctrlCfg.CleanupApprovalID,
+		UnclaimedLease:    time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,
+	}, st, stack.provisioner, metadata, refusingUnclaimedBootstrapper{}, runnerObserver, policy)
+	if err != nil {
+		stack.Close()
+		return nil, nil, err
+	}
+	destroyer, err := scaler.NewUnclaimedDestroyer(handler, revoker)
+	if err != nil {
+		stack.Close()
+		return nil, nil, err
+	}
+	return destroyer, stack.Close, nil
 }
 
 func githubReapUnclaimed(ctx context.Context, out io.Writer) error {
@@ -55,9 +138,10 @@ func githubReapUnclaimed(ctx context.Context, out io.Writer) error {
 	if strings.TrimSpace(dsn) == "" {
 		return errors.New("ra8ci github reap-unclaimed requires RA8CI_DATABASE_URL")
 	}
-	st, err := store.Open(ctx, dsn)
+	ctrlCfgPath := strings.TrimSpace(os.Getenv(envControllerConfigFile))
+	st, ctrlCfg, err := openReapStore(ctx, dsn, ctrlCfgPath)
 	if err != nil {
-		return fmt.Errorf("open store for unclaimed reaper: %w", err)
+		return err
 	}
 	defer st.Close()
 	session, err := github.OpenSession(ctx, config)
@@ -73,12 +157,17 @@ func githubReapUnclaimed(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	destroyer, closeStack, err := buildReapGuestDestroyer(ctx, config, st, session, revoker, ctrlCfg)
+	if err != nil {
+		return err
+	}
+	defer closeStack()
 	leaseGuard, err := scaler.NewUnclaimedLeaseGuard(st)
 	if err != nil {
 		return err
 	}
 	revocation, err := scaler.NewUnclaimedRevocation(
-		"github-unclaimed-reaper", revoker, failClosedUnclaimedGuestDestroyer{}, leaseGuard, st,
+		"github-unclaimed-reaper", revoker, destroyer, leaseGuard, st,
 	)
 	if err != nil {
 		return err

@@ -29,7 +29,8 @@ func withoutTheGitHubEnvironment(t *testing.T) {
 		github.EnvShadowCorrespondenceFile, github.EnvCheckRunMode,
 		github.EnvCheckRunRepository, github.EnvConfigURL, github.EnvAppClientID,
 		github.EnvInstallationID, github.EnvPrivateKeyFile, github.EnvOwner,
-		github.EnvScaleSetID, github.EnvMaxRunners,
+		github.EnvScaleSetID, github.EnvMaxRunners, github.EnvScaleSetName,
+		envControllerConfigFile, envTerraformStateKeyFile,
 	} {
 		t.Setenv(name, "placeholder")
 		if err := os.Unsetenv(name); err != nil {

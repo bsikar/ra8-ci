@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -49,8 +50,13 @@ func (r RunnerRef) Registered() bool {
 // removed from the scale set without it: the name is derived from demand
 // identity and carries the prefix, so a runner without it belongs to someone
 // else, whatever a stale reservation row says.
+var scalerVMRunnerName = regexp.MustCompile("^runner-90[0-9]{2}$")
+
 func Minted(name string) bool {
-	return strings.HasPrefix(name, demandRunnerPrefix) && runnerIdentityName.MatchString(name)
+	if !runnerIdentityName.MatchString(name) {
+		return false
+	}
+	return strings.HasPrefix(name, demandRunnerPrefix) || scalerVMRunnerName.MatchString(name)
 }
 
 // RunnerRegistry is the slice of a session revocation needs. *Session

@@ -45,6 +45,15 @@ type githubSubcommand struct {
 // drifted.
 func githubSubcommands() []githubSubcommand {
 	return []githubSubcommand{
+		{"ensure-scale-set", func(ctx context.Context, _ io.Reader, out io.Writer) error {
+			return githubEnsureScaleSet(ctx, out)
+		}},
+		{"delete-scale-set", func(ctx context.Context, _ io.Reader, out io.Writer) error {
+			return githubDeleteScaleSet(ctx, out)
+		}},
+		{"listen", func(ctx context.Context, _ io.Reader, out io.Writer) error {
+			return githubListenController(ctx, out)
+		}},
 		{"check", func(ctx context.Context, _ io.Reader, _ io.Writer) error {
 			return githubSessionCheck(ctx)
 		}},
