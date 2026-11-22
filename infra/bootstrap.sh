@@ -83,7 +83,7 @@ if [[ "$-" == *p* ]]; then
 
   say() { printf '\n== %s ==\n' "$1"; }
 
-  say "ra8-firmware rig bootstrap"
+  say "ra8ci rig bootstrap"
 
   # 1. Prerequisites -----------------------------------------------------------
   command -v python3 >/dev/null 2>&1 || {
@@ -95,9 +95,13 @@ if [[ "$-" == *p* ]]; then
     exit 1
   }
   echo "  synchronizing uv-locked control-host dependencies..."
-  /bin/bash -p "${ROOT}/scripts/dev/setup_python.sh" setup
+  UV_PROJECT_ENVIRONMENT="${ROOT}/.venv" UV_PYTHON_DOWNLOADS=never \
+    UV_CACHE_DIR="${ROOT}/.tools/uv" \
+    python3 -I -S "${ROOT}/scripts/dev/bootstrap_uv.py" \
+    --ensure-and-run --no-config sync --locked --no-install-project \
+    --python /usr/bin/python3
+  PATH="${ROOT}/.venv/bin:${PATH}"
   export PATH
-  PATH="$(/bin/bash -p "${ROOT}/scripts/dev/setup_python.sh" --print-path)"
   for cmd in ansible ansible-playbook ansible-galaxy; do
     command -v "${cmd}" >/dev/null 2>&1 || {
       echo "  Locked environment is missing ${cmd}; uv synchronization is incomplete." >&2

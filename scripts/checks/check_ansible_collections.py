@@ -22,7 +22,9 @@ import fleet_path_authority as fpa
 ROOT = Path(__file__).resolve().parents[2]
 REQUIREMENTS = ROOT / "infra" / "ansible" / "requirements.yml"
 ANSIBLE_ROOT = ROOT / "infra" / "ansible"
-ESSENTIAL_COLLECTIONS = frozenset({"ansible.posix", "community.hashi_vault", "kubernetes.core"})
+ESSENTIAL_COLLECTIONS = frozenset(
+    {"ansible.posix", "community.general", "community.postgresql", "kubernetes.core"}
+)
 BUILTIN_COLLECTIONS = frozenset({"ansible.builtin", "ansible.legacy"})
 MODULE_RE = re.compile(r"^\s*([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*):\s*(?:#.*)?$")
 LOOKUP_RE = re.compile(r"\b(?:lookup|query)\(\s*['\"]([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)\.")
@@ -121,11 +123,12 @@ def manifest_selftest() -> None:
         scripts = root / "scripts" / "dev"
         scripts.mkdir(parents=True)
         consumers = """---
+- name: General consumer
+  community.general.filesystem:
+- name: Postgresql consumer
+  community.postgresql.postgresql_query:
 - name: Kubernetes consumer
   kubernetes.core.k8s:
-- name: Vault consumer
-  ansible.builtin.debug:
-    msg: "{{ lookup('community.hashi_vault.vault_kv2_get', 'secret') }}"
 """
         (tasks / "main.yml").write_text(consumers, encoding="utf-8")
         callback = """environment = {
@@ -138,8 +141,10 @@ def manifest_selftest() -> None:
 collections:
   - name: ansible.posix
     version: 2.2.0
-  - name: community.hashi_vault
-    version: 7.1.0
+  - name: community.general
+    version: 6.6.2
+  - name: community.postgresql
+    version: 2.4.2
   - name: kubernetes.core
     version: 6.5.0
 """

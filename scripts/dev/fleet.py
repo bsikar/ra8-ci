@@ -605,6 +605,15 @@ def cmd_reach(data: dict[str, Any], _args: argparse.Namespace) -> int:
     return rc
 
 
+def _remote_shell_selftest(data: dict[str, Any]) -> list[str]:
+    """Prove every declared fleet host resolves a remote stdin shell command."""
+    failures: list[str] = []
+    for name, host in data["hosts"].items():
+        if fm.remote_shell(host) != "/bin/bash -s":
+            failures.append(f"{name}: unexpected remote shell")
+    return failures
+
+
 def cmd_selftest(data: dict[str, Any], _args: argparse.Namespace) -> int:
     """Run transport and typed-operation tests without contacting any host."""
     failures = (
@@ -614,6 +623,7 @@ def cmd_selftest(data: dict[str, Any], _args: argparse.Namespace) -> int:
         + fml.run_selftest()
         + _bench_guard_inheritance_selftest()
         + _inventory_publication_selftest()
+        + _remote_shell_selftest(data)
         + fm.controller_inventory_selftest(data)
         + fb.parser_selftest(_parser)
     )
