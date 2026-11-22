@@ -245,10 +245,32 @@ func containsID(ids []int, id int) bool {
 	return false
 }
 
+// compatibleRunnerRequestID checks that neither ID is negative and, when both
+// sides hold a positive pool request ID, they match identically. Direct
+// scale-set assignments carry 0 and correlate by job_id and workflow_run_id.
+func compatibleRunnerRequestID(durable, observed int64) bool {
+	if durable < 0 || observed < 0 {
+		return false
+	}
+	if durable == 0 || observed == 0 {
+		return true
+	}
+	return durable == observed
+}
+
+// jobFullRepository formats the owner/repository pair carried on a scale-set
+// message, returning empty if either side is missing.
+func jobFullRepository(job github.Job) string {
+	if job.Owner == "" || job.Repository == "" {
+		return ""
+	}
+	return job.Owner + "/" + job.Repository
+}
+
 func (h *Handler) matchesMessage(vm store.RunnerVM, job github.Job) bool {
 	return vm.ScaleSetID == h.config.ScaleSetID && vm.JobID == job.JobID &&
-		vm.RunnerRequestID == job.RunnerRequestID && vm.WorkflowRunID == job.WorkflowRunID &&
-		vm.Repository == job.Owner+"/"+job.Repository && vm.WorkflowRef == job.WorkflowRef
+		compatibleRunnerRequestID(vm.RunnerRequestID, job.RunnerRequestID) && vm.WorkflowRunID == job.WorkflowRunID &&
+		vm.Repository == jobFullRepository(job) && vm.WorkflowRef == job.WorkflowRef
 }
 
 func (h *Handler) jobInput(ctx context.Context, job github.Job, vmid int) (store.RunnerVMInput, error) {
@@ -256,8 +278,8 @@ func (h *Handler) jobInput(ctx context.Context, job github.Job, vmid int) (store
 	if err != nil {
 		return store.RunnerVMInput{}, err
 	}
-	if job.JobID == "" || job.RunnerRequestID <= 0 || job.WorkflowRunID <= 0 ||
-		metadata.JobID != job.JobID || metadata.WorkflowRunID != job.WorkflowRunID || metadata.Repository != job.Owner+"/"+job.Repository || metadata.WorkflowAttempt <= 0 || !digestPattern.MatchString(metadata.CommitSHA) {
+	if job.JobID == "" || job.RunnerRequestID < 0 || job.WorkflowRunID <= 0 ||
+		metadata.JobID != job.JobID || metadata.WorkflowRunID != job.WorkflowRunID || metadata.Repository != jobFullRepository(job) || metadata.WorkflowAttempt <= 0 || !digestPattern.MatchString(metadata.CommitSHA) {
 		return store.RunnerVMInput{}, errors.New("trusted GitHub metadata does not match scale-set job")
 	}
 	return store.RunnerVMInput{ScaleSetID: h.config.ScaleSetID, JobID: job.JobID, RunnerRequestID: job.RunnerRequestID,

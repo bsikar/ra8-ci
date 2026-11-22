@@ -164,7 +164,7 @@ func (h *Handler) started(ctx context.Context, job github.Job) error {
 }
 
 func (h *Handler) completed(ctx context.Context, job github.Job) error {
-	if !provesJobCompleted(job) || job.Result == "" || job.FinishTime.IsZero() || job.FinishTime.After(time.Now().Add(time.Second)) {
+	if !provesJobCompleted(job) || job.Result == "" || job.FinishTime.IsZero() || job.FinishTime.After(time.Now().Add(time.Minute)) {
 		return errors.New("completed event lacks terminal result or finish time")
 	}
 	vm, err := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID)

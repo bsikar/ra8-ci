@@ -65,7 +65,7 @@ func observerFixture(t *testing.T) (*GitHubRunnerObserver, *observerAdminFake, s
 		ScaleSetID: 42, JobID: "job-1", RunnerRequestID: 4, WorkflowRunID: 12,
 		Repository: "bsikar/ra8-firmware", WorkflowRef: "refs/heads/test", VMID: 9000, Name: "ra8-lab-ci-9000",
 	}, State: "running", Generation: 1, ExternalRunnerID: 77, ExternalRunnerName: "runner-9000"}
-	job := github.Job{Kind: scaleset.MessageTypeJobStarted, JobID: "job-1", RunnerRequestID: 4, WorkflowRunID: 12, Repository: "bsikar/ra8-firmware", WorkflowRef: "refs/heads/test", RunnerID: 77, RunnerName: "runner-9000"}
+	job := github.Job{Kind: scaleset.MessageTypeJobStarted, Owner: "bsikar", Repository: "ra8-firmware", JobID: "job-1", RunnerRequestID: 4, WorkflowRunID: 12, WorkflowRef: "refs/heads/test", RunnerID: 77, RunnerName: "runner-9000"}
 	return observer, admin, vm, job
 }
 
@@ -189,5 +189,54 @@ func TestGitHubRunnerObserverRegistrationFailsClosedOnAPIError(t *testing.T) {
 	admin.err = errors.New("GitHub API unavailable")
 	if _, err := o.Registered(context.Background(), vm, job); err == nil {
 		t.Fatal("GitHub API failure was accepted")
+	}
+}
+
+func TestGitHubRunnerObserverDirectAssignmentZeroRequestIDAndRepositoryMatching(t *testing.T) {
+	o, admin, vm, job := observerFixture(t)
+	vm.RunnerRequestID = 0
+	job.RunnerRequestID = 0
+	if evidence, err := o.Registered(context.Background(), vm, job); err != nil || !store.ValidID(evidence.EvidenceID) {
+		t.Fatalf("Registered zero request ID failed: evidence=%+v err=%v", evidence, err)
+	}
+	vm.State = "draining"
+	vm.CleanupRequested = true
+	job.Kind = scaleset.MessageTypeJobCompleted
+	job.Result = "succeeded"
+	job.FinishTime = time.Now().UTC()
+	if evidence, err := o.DrainAndDeregister(context.Background(), vm, job); err != nil || !evidence.RunnerDeregistered {
+		t.Fatalf("DrainAndDeregister zero request ID failed: evidence=%+v err=%v", evidence, err)
+	}
+	if admin.removeCalls != 1 || admin.exists {
+		t.Fatalf("removeCalls=%d exists=%v", admin.removeCalls, admin.exists)
+	}
+}
+
+func TestGitHubRunnerObserverRejectsMismatchedOwnerOrRequestID(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*store.RunnerVM, *github.Job)
+	}{
+		{"missing owner", func(_ *store.RunnerVM, j *github.Job) { j.Owner = "" }},
+		{"foreign owner", func(_ *store.RunnerVM, j *github.Job) { j.Owner = "attacker" }},
+		{"negative request ID", func(_ *store.RunnerVM, j *github.Job) { j.RunnerRequestID = -1 }},
+		{"mismatched positive request ID", func(_ *store.RunnerVM, j *github.Job) { j.RunnerRequestID = 5 }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			o, _, vm, job := observerFixture(t)
+			tc.mutate(&vm, &job)
+			if _, err := o.Registered(context.Background(), vm, job); err == nil {
+				t.Fatalf("%s accepted by Registered", tc.name)
+			}
+			vm.State = "draining"
+			vm.CleanupRequested = true
+			job.Kind = scaleset.MessageTypeJobCompleted
+			job.Result = "succeeded"
+			job.FinishTime = time.Now().UTC()
+			if _, err := o.DrainAndDeregister(context.Background(), vm, job); err == nil {
+				t.Fatalf("%s accepted by DrainAndDeregister", tc.name)
+			}
+		})
 	}
 }

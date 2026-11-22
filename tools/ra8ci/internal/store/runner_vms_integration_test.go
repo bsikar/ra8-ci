@@ -566,3 +566,25 @@ func TestIntegrationListExpiredUnclaimedRunnerVMs(t *testing.T) {
 		t.Fatalf("zero limit accepted: %v", err)
 	}
 }
+
+func TestIntegrationReserveRunnerVMDirectAssignmentZeroRequestID(t *testing.T) {
+	s, _ := integrationStore(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	in := runnerVMTestInput(t)
+	in.RunnerRequestID = 0
+	vm, created, err := s.ReserveRunnerVM(ctx, "scaler", in, testUnclaimedDeadline())
+	if err != nil || !created {
+		t.Fatalf("reserve direct assignment: created=%v err=%v", created, err)
+	}
+	if vm.RunnerRequestID != 0 {
+		t.Fatalf("RunnerRequestID = %d, want 0", vm.RunnerRequestID)
+	}
+	got, err := s.GetRunnerVMByJob(ctx, in.ScaleSetID, in.JobID)
+	if err != nil {
+		t.Fatalf("read back reservation: %v", err)
+	}
+	if got.RunnerRequestID != 0 || got.ID != vm.ID {
+		t.Fatalf("got %+v, want reservation %s with RunnerRequestID=0", got, vm.ID)
+	}
+}
