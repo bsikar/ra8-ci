@@ -711,6 +711,13 @@
   notify: Restart the bench reaper timer
   tags: [bench_lock]
 
+- name: Enforce local-subnet policy routing ahead of Tailscale
+  ansible.builtin.include_tasks:
+    file: tailscale_route_guard.yml
+    apply:
+      tags: [tailscale-route-guard]
+  tags: [tailscale-route-guard]
+
 - name: Make the custodian the only account that can open the RA8 probe
   when: hil_bench_custodian_enabled | bool
   ansible.builtin.include_tasks:

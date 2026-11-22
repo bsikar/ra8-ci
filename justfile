@@ -57,6 +57,8 @@ check-scripts:
     python3 -B infra/terraform/service_runtime_selftest.py --source . --scratch "$(mktemp -d)"
     python3 -B infra/terraform/service_import_selftest.py --source . --scratch "$(mktemp -d)"
     python3 -B -O infra/terraform/service_import_selftest.py --source . --scratch "$(mktemp -d)"
+    python3 -B -I infra/terraform/proxmox_token_expiry.py --selftest
+    python3 -B -I infra/network/tailscale_route_guard.py --selftest
 
 # Store integration tests against a throwaway loopback Postgres in podman (Linux)
 check-integration:

@@ -73,6 +73,7 @@ source "$REPO_ROOT/scripts/dev/lib/lab_ci_network.sh"
 
 TF_WRAPPER="$REPO_ROOT/infra/terraform/run-with-openbao.sh"
 POLICY="$REPO_ROOT/infra/terraform/lab-guest-policy.py"
+TOKEN_CHECK="$REPO_ROOT/infra/terraform/proxmox_token_expiry.py"
 PROFILE="${RA8_TOFU_GUEST_PROFILE:-linux}"
 STATE_DIR="${RA8_TOFU_GUEST_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/ra8-tofu-guest-${PROFILE}}"
 VM_ID="${RA8_TOFU_GUEST_VM_ID:-}"
@@ -501,6 +502,7 @@ check_read_only() {
   controller_os_supported || say_error "run this OpenTofu lifecycle only from the controller Mac or a Linux controller"
   [[ "${RA8_LAB_NODE:-pve1}" == "$NODE" ]] || say_error "this entrypoint is allowlisted only for pve1"
   policy check-template
+  python3 "$TOKEN_CHECK" check
   printf 'VMID %s is reserved; pool/datastore %s; target bridge %s is created only by the lab recipe.\n' "$VM_ID" "$POOL" "$BRIDGE"
 }
 

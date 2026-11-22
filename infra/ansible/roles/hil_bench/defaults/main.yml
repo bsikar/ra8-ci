@@ -139,3 +139,11 @@ hil_bench_maintenance_lock_id: ""
 hil_bench_maintenance_holder_pid: 0
 hil_bench_maintenance_holder_start_ticks: 0
 hil_bench_maintenance_holder_target: ""
+
+# Accept remote plane subnet routes over Tailscale while keeping the
+# local bench Wi-Fi LAN and dedicated board Ethernet link in table main
+# ahead of Tailscale rule 5270.
+hil_bench_tailscale_protected_cidrs:
+  - "192.168.1.0/24"
+  - "10.42.0.0/24"
+hil_bench_tailscale_accept_routes: true

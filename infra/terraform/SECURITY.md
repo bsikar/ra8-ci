@@ -120,6 +120,22 @@ Proxmox documents that API-token privileges are a subset of the backing user's
 privileges and supports privilege-separated tokens; see the [Proxmox API token
 documentation](https://pve.proxmox.com/pve-docs/pve-admin-guide.pdf).
 
+### Token and AppRole rotation
+
+1. Confirm no disposable guest reservation is active on the virtualization host.
+2. Replace the privilege-separated lab API token (`--privsep 1`) with a new
+   90-day bounded `--expire` epoch (never unbounded `0`). Removing the token
+   purges token-level ACL entries, so immediately re-apply the four `-token`
+   ACLs (`/nodes/<node>` `PVEAuditor`, `/pool/ra8-tf-lab`, `/storage/ra8-tf-lab`,
+   and `/sdn/zones/localnetwork/vmbr19` with `RA8TerraformLab`, never root `/`).
+3. Write the single `api_token` KV v2 value (`<user>!<token-id>=<value>`) into
+   both the production and controller OpenBao stores, then compare SHA-256
+   digests across both stores.
+4. Rotate the OpenBao AppRole `secret-id` before its 30-day TTL lapses, update
+   the owner-only `0600` runtime credential file, destroy the superseded
+   `secret-id`, and run `infra/terraform/lab-guest.sh linux check` (which warns
+   within 14 days of Proxmox token expiry).
+
 ## Template gate
 
 - Use a newly reviewed, minimal QEMU template; do not clone a production VM or
