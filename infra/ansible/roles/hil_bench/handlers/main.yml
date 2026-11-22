@@ -32,12 +32,26 @@
 - name: Reload udev for the RA8 probe
   become: true
   # In check mode the template diff is the evidence; the rule only exists
-  # after a real apply.
+  # after a real apply. Property match reaches both the USB parent and its
+  # child ttyACM interface kobjects.
   when: not ansible_check_mode
   ansible.builtin.shell:
     cmd: >-
       udevadm control --reload &&
       udevadm trigger --action=change --subsystem-match=usb --subsystem-match=tty
-      --attr-match=idVendor=1366 &&
+      --property-match=ID_VENDOR_ID=1366 &&
+      udevadm trigger --action=change --subsystem-match=usb --subsystem-match=tty
+      --property-match=ID_VENDOR_ID=045b &&
       udevadm settle --timeout=30
   changed_when: true
+
+- name: Restart ra8ci board agent
+  become: true
+  when:
+    - not ansible_check_mode
+    - hil_bench_board_agent_enabled | bool
+  ansible.builtin.systemd_service:
+    name: ra8ci-board-agent.service
+    enabled: true
+    state: restarted
+    daemon_reload: true

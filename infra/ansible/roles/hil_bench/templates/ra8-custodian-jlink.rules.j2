@@ -1,6 +1,10 @@
-# Managed by the ra8ci hil_bench role (RA8FW-992). Do not edit by hand.
-# Only {{ hil_bench_custodian_group }} may open the RA8 J-Link and its virtual
-# COM port. Matched by vendor, product and serial, so other probes on this
-# host keep their own rules.
-SUBSYSTEM=="usb", ATTR{idVendor}=="1366", ATTR{idProduct}=="1024", ATTR{serial}=="{{ hil_bench_custodian_jlink_serial }}", MODE:="0660", GROUP:="{{ hil_bench_custodian_group }}"
-SUBSYSTEM=="tty", ATTRS{idVendor}=="1366", ATTRS{idProduct}=="1024", ATTRS{serial}=="{{ hil_bench_custodian_jlink_serial }}", MODE:="0660", GROUP:="{{ hil_bench_custodian_group }}"
+# Managed by the ra8ci hil_bench role. Do not edit by hand.
+# Only {{ hil_bench_custodian_group }} may open the RA8 J-Link, its virtual COM
+# port, and Renesas RA USB boot-mode interfaces. Matched by vendor, product,
+# and serial where present so unrelated debuggers on this host keep their rules.
+SUBSYSTEM=="usb", ATTR{idVendor}=="1366", ATTR{idProduct}=="1024", ATTR{serial}=="{{ hil_bench_custodian_jlink_serial }}", MODE:="0660", GROUP:="{{ hil_bench_custodian_group }}", TAG-="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1366", ATTRS{idProduct}=="1024", ATTRS{serial}=="{{ hil_bench_custodian_jlink_serial }}", MODE:="0660", GROUP:="{{ hil_bench_custodian_group }}", TAG-="uaccess"
+{% for pid in hil_bench_custodian_renesas_boot_pids %}
+SUBSYSTEM=="usb", ATTR{idVendor}=="045b", ATTR{idProduct}=="{{ pid }}", MODE:="0660", GROUP:="{{ hil_bench_custodian_group }}", TAG-="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="045b", ATTRS{idProduct}=="{{ pid }}", MODE:="0660", GROUP:="{{ hil_bench_custodian_group }}", TAG-="uaccess"
+{% endfor %}
