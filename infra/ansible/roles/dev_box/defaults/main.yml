@@ -352,3 +352,7 @@ dev_box_workspace_root: "{{ dev_box_home }}/ra8-ws"
 # generated from those scripts and a copy would drift from them.
 dev_box_install_services: true
 
+# Keep the local host subnet in table main ahead of Tailscale rule 5270.
+dev_box_tailscale_protected_cidrs:
+  - "10.0.10.0/24"
+dev_box_tailscale_accept_routes: false

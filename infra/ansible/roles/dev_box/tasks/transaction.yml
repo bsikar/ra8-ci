@@ -689,6 +689,13 @@
     chdir: "{{ dev_box_context_dir }}"
   changed_when: true
 
+- name: Enforce local-subnet policy routing ahead of Tailscale
+  ansible.builtin.include_tasks:
+    file: tailscale_route_guard.yml
+    apply:
+      tags: [tailscale-route-guard]
+  tags: [tailscale-route-guard]
+
 # --- Acceptance -------------------------------------------------------------
 
 - name: Verify toolchain parity (the assertion the gate itself makes)

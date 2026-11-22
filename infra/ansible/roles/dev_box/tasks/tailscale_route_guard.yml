@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+---
+# Keep local-subnet IPv4 routes ahead of Tailscale policy rule 5270 and
+# converge the host's --accept-routes mode without dropping local LAN traffic.
+
+- name: Ensure /etc/ra8 exists for the Tailscale route guard configuration
+  become: true
+  ansible.builtin.file:
+    path: /etc/ra8
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the local-subnet Tailscale route guard helper
+  become: true
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../../../network/tailscale_route_guard.py"
+    dest: /usr/local/sbin/ra8-tailscale-route-guard.py
+    owner: root
+    group: root
+    mode: "0755"
+  register: dev_box_tailscale_guard_script
+
+- name: Configure protected local CIDRs and Tailscale route acceptance
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/ra8/tailscale-route-guard.env
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      PROTECTED_CIDRS="{{ dev_box_tailscale_protected_cidrs | join(' ') }}"
+      ACCEPT_ROUTES={{ 'true' if (dev_box_tailscale_accept_routes | bool) else 'false' }}
+  register: dev_box_tailscale_guard_env
+
+- name: Validate the Tailscale route guard environment file
+  when: not ansible_check_mode
+  become: true
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -I
+      - /usr/local/sbin/ra8-tailscale-route-guard.py
+      - check
+  changed_when: false
+
+- name: Install the Tailscale route guard systemd service
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ra8-tailscale-route-guard.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # SPDX-License-Identifier: MIT
+      # Copyright (c) 2026 Brighton Sikarskie
+      [Unit]
+      Description=Keep local subnets ahead of Tailscale policy routing (RA8CI-3)
+      After=network-online.target tailscaled.service
+      Wants=network-online.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/bin/python3 -I /usr/local/sbin/ra8-tailscale-route-guard.py apply
+      ExecStop=/usr/bin/python3 -I /usr/local/sbin/ra8-tailscale-route-guard.py remove
+
+      [Install]
+      WantedBy=multi-user.target
+  register: dev_box_tailscale_guard_unit
+
+- name: Enable and enforce the local-subnet Tailscale route guard
+  when: not ansible_check_mode
+  become: true
+  ansible.builtin.systemd_service:
+    name: ra8-tailscale-route-guard.service
+    enabled: true
+    state: >-
+      {{ 'restarted'
+         if (dev_box_tailscale_guard_script.changed or
+             dev_box_tailscale_guard_env.changed or
+             dev_box_tailscale_guard_unit.changed)
+         else 'started' }}
+    daemon_reload: true
+
+- name: Verify live local-subnet policy rules and Tailscale AcceptRoutes state
+  when: not ansible_check_mode
+  become: true
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -I
+      - /usr/local/sbin/ra8-tailscale-route-guard.py
+      - verify
+  changed_when: false
