@@ -47,6 +47,7 @@ HIL_POLICY_ROWS: tuple[ShellPolicyRow, ...] = (
     ("scripts/hil/lib/python_env.sh", "privileged", "dual-use", "bash", True, True),
     ("scripts/hil/lib/rig_contract.sh", "privileged", "dual-use", "bash", True, True),
     ("scripts/hil/lib/rig_env.sh", "privileged", "sourced-only", "bash", False, True),
+    ("scripts/hil/lib/tty_resolve.sh", "privileged", "sourced-only", "bash", False, True),
     ("scripts/hil/msc_test.sh", "privileged", "entry", "bash", True, False),
     ("scripts/hil/ppps.sh", "privileged", "entry", "bash", True, False),
     ("scripts/hil/probe.sh", "privileged", "entry", "bash", True, False),

@@ -46,6 +46,7 @@ k3s_node_helm_url: "https://get.helm.sh/\
   helm-{{ k3s_node_helm_version }}-linux-amd64.tar.gz"
 k3s_node_helm_bin: /usr/local/bin/helm
 
+k3s_node_apt_packages:
   - python3-venv
 
 # The Python client kubernetes.core needs on the target for its k8s modules.

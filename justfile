@@ -14,6 +14,7 @@ default:
     @echo "  just check          Run every repository check (Go and Python)"
     @echo "  just check-integration  Run the store integration tests (needs podman)"
     @echo "  just setup-python   Create .venv from uv.lock"
+    @echo "  just setup-ansible  Install pinned Ansible Galaxy collections"
     @echo ""
     @echo "Run 'just --list' or 'just infra' for available commands."
 
@@ -24,6 +25,10 @@ staleness *args:
 # Create or update .venv from uv.lock (the dev and infra dependency groups)
 setup-python:
     uv sync --locked
+
+# Install exact Ansible Galaxy collections into .ansible/collections (Linux/macOS)
+setup-ansible:
+    /bin/bash -p scripts/dev/setup_ansible.sh
 
 # Run every repository check: Go format, vet and tests, then the Python checks (Linux)
 check: setup-python check-go check-scripts
@@ -69,6 +74,11 @@ check-scripts:
     python3 -B -I infra/bench/custodian_sign_neutral.py --selftest
     python3 -B -I scripts/dev/fleet_mutation_lock.py --selftest
     python3 -B -I infra/proxmox/plane/ra8ci_plane_firewall.py --selftest
+    python3 -B -I scripts/dev/bootstrap_uv.py --selftest
+    python3 -B -I scripts/dev/verify_locked_environment.py --selftest
+    .venv/bin/python3 -B scripts/checks/check_ansible_collections.py --selftest
+    /bin/bash -p scripts/dev/setup_ansible.sh --selftest
+    .venv/bin/python3 -B scripts/dev/fleet.py selftest
 
 # Store integration tests against a throwaway loopback Postgres in podman (Linux)
 check-integration:

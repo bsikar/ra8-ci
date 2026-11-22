@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -36,3 +37,12 @@ CLASSES: dict[str, HostClass] = {
         summary="the hardware-in-the-loop bench",
     ),
 }
+
+
+def remote_shell(host: dict[str, Any]) -> str:
+    """Return the fixed remote command that executes a stdin shell script."""
+    transport = CLASSES[str(host["class"])].transport
+    if transport != "ssh":
+        message = f"unsupported fleet transport: {transport}"
+        raise ValueError(message)
+    return "/bin/bash -s"

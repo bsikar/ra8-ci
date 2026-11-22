@@ -6,8 +6,10 @@
 collections:
   - name: ansible.posix
     version: 2.2.0
-  - name: community.hashi_vault
-    version: 7.1.0
+  - name: community.general
+    version: 6.6.2
+  - name: community.postgresql
+    version: 2.4.2
   - name: kubernetes.core
     version: 6.5.0
   - name: ansible.windows
