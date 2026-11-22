@@ -225,10 +225,10 @@ func TestAFreshJobTakesTheFirstApprovedVMID(t *testing.T) {
 // from the job itself, so the two can never disagree.
 func TestAJobThatDisagreesWithItsMetadataIsRefused(t *testing.T) {
 	for name, damage := range map[string]func(*github.Job){
-		"no job ID":          func(job *github.Job) { job.JobID = "" },
-		"no runner request":  func(job *github.Job) { job.RunnerRequestID = 0 },
-		"negative run ID":    func(job *github.Job) { job.WorkflowRunID = -1 },
-		"no workflow run ID": func(job *github.Job) { job.WorkflowRunID = 0 },
+		"no job ID":               func(job *github.Job) { job.JobID = "" },
+		"negative runner request": func(job *github.Job) { job.RunnerRequestID = -1 },
+		"negative run ID":         func(job *github.Job) { job.WorkflowRunID = -1 },
+		"no workflow run ID":      func(job *github.Job) { job.WorkflowRunID = 0 },
 	} {
 		handler, ledger, job := scripted(t, lookupAnswer{err: store.ErrNotFound})
 		damage(&job)
@@ -239,5 +239,19 @@ func TestAJobThatDisagreesWithItsMetadataIsRefused(t *testing.T) {
 		if ledger.reserves != 0 {
 			t.Fatalf("%s reserved %d VM(s)", name, ledger.reserves)
 		}
+	}
+}
+
+// Direct scale-set assignments carry a zero request ID and still reserve the
+// first approved VMID cleanly.
+func TestADirectAssignmentZeroRunnerRequestReservesTheFirstApprovedVMID(t *testing.T) {
+	handler, ledger, job := scripted(t, lookupAnswer{err: store.ErrNotFound})
+	job.RunnerRequestID = 0
+	got, err := handler.reservation(context.Background(), job)
+	if err != nil {
+		t.Fatalf("reservation = %v", err)
+	}
+	if got.VMID != handler.config.VMIDs[0] || got.RunnerRequestID != 0 || ledger.reserves != 1 {
+		t.Fatalf("reservation = %+v over %d attempt(s)", got, ledger.reserves)
 	}
 }

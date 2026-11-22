@@ -44,10 +44,10 @@ func (o *GitHubRunnerObserver) Registered(ctx context.Context, vm store.RunnerVM
 	if !provesRunnerStarted(job) {
 		return RunnerObservation{}, errors.New("registration evidence requires a job-started event")
 	}
-	if job.JobID == "" || job.JobID != vm.JobID || job.RunnerRequestID <= 0 ||
-		job.RunnerRequestID != vm.RunnerRequestID || job.WorkflowRunID <= 0 ||
-		job.WorkflowRunID != vm.WorkflowRunID || job.Repository == "" ||
-		job.Repository != vm.Repository || job.WorkflowRef == "" || job.WorkflowRef != vm.WorkflowRef {
+	fullRepo := jobFullRepository(job)
+	if job.JobID == "" || job.JobID != vm.JobID || !compatibleRunnerRequestID(vm.RunnerRequestID, job.RunnerRequestID) ||
+		job.WorkflowRunID <= 0 || job.WorkflowRunID != vm.WorkflowRunID || fullRepo == "" ||
+		fullRepo != vm.Repository || job.WorkflowRef == "" || job.WorkflowRef != vm.WorkflowRef {
 		return RunnerObservation{}, errors.New("GitHub job does not match the durable VM reservation")
 	}
 	expectedName := "runner-" + strconv.Itoa(vm.VMID)
@@ -80,10 +80,10 @@ func (o *GitHubRunnerObserver) DrainAndDeregister(ctx context.Context, vm store.
 		vm.ExternalRunnerID <= 0 || vm.ExternalRunnerName != "runner-"+strconv.Itoa(vm.VMID) {
 		return RunnerObservation{}, errors.New("invalid durable runner identity for drain")
 	}
-	if !provesJobCompleted(job) || job.JobID != vm.JobID || job.RunnerRequestID != vm.RunnerRequestID ||
-		job.WorkflowRunID != vm.WorkflowRunID || job.Repository != vm.Repository || job.WorkflowRef != vm.WorkflowRef ||
+	if !provesJobCompleted(job) || job.JobID != vm.JobID || !compatibleRunnerRequestID(vm.RunnerRequestID, job.RunnerRequestID) ||
+		job.WorkflowRunID != vm.WorkflowRunID || jobFullRepository(job) != vm.Repository || job.WorkflowRef != vm.WorkflowRef ||
 		job.RunnerID != int(vm.ExternalRunnerID) || job.RunnerName != vm.ExternalRunnerName || job.Result == "" ||
-		job.FinishTime.IsZero() || job.FinishTime.After(time.Now().Add(time.Second)) {
+		job.FinishTime.IsZero() || job.FinishTime.After(time.Now().Add(time.Minute)) {
 		return RunnerObservation{}, errors.New("terminal job event does not prove completion for this runner")
 	}
 	identity, exists, err := o.admin.RunnerByID(ctx, job.RunnerID)
