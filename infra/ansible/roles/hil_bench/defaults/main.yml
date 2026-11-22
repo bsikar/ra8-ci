@@ -114,14 +114,32 @@ hil_bench_serial_group: dialout
 # directly from scripts/hil/lib/rig_contract.sh; this role owns no duplicate.
 hil_bench_jlink_speed: 1000
 
-# RA8FW-992: make a dedicated custodian account the only local account that
-# can open the RA8 J-Link and its VCOM. Off by default: enable it only in the
-# planned bench window, after the board agent runs as the custodian, and name
-# the probe by its USB serial attribute in host_vars.
+# Make a dedicated custodian account the only local account that can open the
+# RA8 J-Link, its VCOM, and Renesas RA USB boot-mode interfaces. Off by
+# default: enable per host in host_vars alongside the probe's USB serial.
 hil_bench_custodian_enabled: false
 hil_bench_custodian_user: ra8-custodian
 hil_bench_custodian_group: ra8-probe
 hil_bench_custodian_jlink_serial: ""
+hil_bench_custodian_renesas_boot_pids:
+  - "0261"
+
+# Legacy bench access paths retired when custodian authority is enabled.
+hil_bench_legacy_ssh_user: ra8-hil
+hil_bench_legacy_ssh_home: /var/lib/ra8-hil-client
+hil_bench_legacy_runner_units:
+  - "actions.runner.bsikar-ra8d2-firmware.pi5-star-hil.service"
+
+# Persistent board-agent service running as the bench custodian over mTLS.
+hil_bench_board_agent_enabled: false
+hil_bench_board_id: "ek-ra8d2"
+hil_bench_server_url: "https://10.0.10.2:8443"
+hil_bench_board_agent_poll_interval: "1s"
+hil_bench_ra8ci_binary_src: ""
+hil_bench_ra8ci_binary_sha256: ""
+hil_bench_server_ca_src: ""
+hil_bench_board_agent_cert_src: ""
+hil_bench_board_agent_key_src: ""
 
 # Whether to pull LFS content (book fixtures some HIL apps bake in).
 hil_bench_lfs_pull: true
