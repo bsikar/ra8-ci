@@ -4,11 +4,13 @@ Every machine this project's CI and HIL tooling touches is declared in **one
 file**, [`infra/fleet.yml`](../infra/fleet.yml). The inventory, the playbook
 selection, the transport and every role variable are derived from it.
 
-The fleet is small and has no runner pool. `k3s-pve` is the single-node k3s
-cluster that hosts the OpenBao vault (tools/ra8ci logs in to it with an AppRole
-for its Terraform runs). The `dev` box carries the one native HIL listener, and
-`star` is the bench Pi it drives. CI itself is `tools/ra8ci`; there are no
-Actions workflows and no autoscaling runners.
+The declared fleet is small and has no general-purpose runner pool. `k3s-pve` is
+the single-node k3s cluster that hosts the OpenBao vault (`tools/ra8ci` logs in
+to it via AppRole for disposable lab provisioning). The `dev` box carries the
+`ra8-firmware`-scoped native HIL listener (`dev-hil`) metadata, while `star` is
+the bench Pi hosting the physical hardware and `ra8ci-board-agent.service`. CI
+dispatch, disposable Proxmox runner scaling, and authoritative board leases are
+owned by `tools/ra8ci` (`VM 9100`).
 
 ```sh
 just infra::ssh_config              turn THIS machine into a control node
@@ -83,8 +85,8 @@ mode-0600 procedure in [`infra/README.md`](../infra/README.md#the-dev-box).
 
 ### What is NOT in the declaration
 
-Structural facts about a machine live in
-`infra/ansible/inventory/host_vars/<host>.yml`. Those are properties of the
+Optional per-host structural facts belong under
+`infra/ansible/inventory/host_vars/<host>.yml` (empty by default). Those are properties of the
 machine, not knobs. `check_fleet_declaration.py` fails a `host_vars` file that
 re-declares any variable the declaration owns: extra-vars beat `host_vars`, so
 a duplicate would look authoritative and do nothing.
@@ -103,9 +105,12 @@ a duplicate would look authoritative and do nothing.
 
 - **Vault initialisation and unsealing.** Manual by design: both produce
   secrets, and a playbook that handles a root token can log one. See
-  `scripts/secrets/README.md`.
-- **The Proxmox guest topology.** VM 300 and CT 107 exist only as live guest
-  config; recorded with the infra codification work.
+  `scripts/secrets/openbao_unseal.sh` and [`docs/INFRASTRUCTURE.md`](INFRASTRUCTURE.md).
+- **The Proxmox utility-guest topology.** The `ra8ci` control plane (`VM 9100`,
+  `CT 9102`, `vmbr20`) and lab runner templates (`9001` / `9012`) are codified
+  under `infra/terraform/`, `infra/proxmox/plane/`, and
+  `infra/ansible/ra8ci-service/`, while `VM 300` and `CT 107` remain live
+  guest config.
 - **The HIL listener's registration token.** Minted once for first
   registration and passed in a mode-0600 vars file, never stored.
 - **Which keys a host authorises.** The declaration says where a machine is and
