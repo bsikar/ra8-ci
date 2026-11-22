@@ -85,7 +85,7 @@ if [[ -n "$MANAGED_VENV" ]]; then
   MANAGED_BIN="$MANAGED_VENV/bin"
   MANAGED_PATH="$MANAGED_BIN:/usr/local/bin:/usr/bin:/bin"
   [[ -x "$MANAGED_BIN/python3" && -x "$MANAGED_BIN/ansible-playbook" ]] || {
-    echo "error: locked Python/Ansible environment is absent; run 'just setup'" >&2
+    echo "error: locked Python/Ansible environment is absent; run 'just setup-python'" >&2
     exit 1
   }
   [[ ! -L "$MANAGED_VENV" ]] || {
@@ -97,7 +97,7 @@ else
   MANAGED_BIN="/usr/bin"
   MANAGED_PATH="/usr/local/bin:/usr/bin:/bin"
   [[ -x "$MANAGED_BIN/python3" && -x "$MANAGED_BIN/ansible-playbook" ]] || {
-    echo "error: locked Python/Ansible environment is absent; run 'just setup'" >&2
+    echo "error: locked Python/Ansible environment is absent; run 'just setup-python'" >&2
     exit 1
   }
   PYTHON_TARGET="$(readlink -f "$MANAGED_BIN/python3")"
@@ -134,13 +134,13 @@ esac
 readonly PYTHON_TARGET VERIFY_PYTHON
 
 verify_managed_python_environment() {
-  [[ -f "$ROOT/pyproject.toml" && -f "$ROOT/uv.lock" && -f "$ROOT/scripts/dev/bootstrap_uv.py" ]] || return 0
+  [[ -f "$ROOT/pyproject.toml" && -f "$ROOT/uv.lock" && -f "$ROOT/scripts/dev/bootstrap_uv.py" && -d "$ROOT/.tools/uv" ]] || return 0
   (
     cd "$ROOT"
     UV_PROJECT_ENVIRONMENT="$MANAGED_VENV" UV_PYTHON_DOWNLOADS=never \
       UV_CACHE_DIR="$ROOT/.tools/uv" \
       "$VERIFY_PYTHON" -I -S "$ROOT/scripts/dev/bootstrap_uv.py" \
-      --run --no-config sync --locked --all-groups --no-install-project \
+      --run --no-config sync --locked --no-install-project \
       --python "$VERIFY_PYTHON" --check
   ) >/dev/null
 }
@@ -278,7 +278,7 @@ A control node needs two things, and neither is a hand-copied ~/.ssh/config any
 more -- every address is declared in infra/fleet.yml and every command here is
 built from it:
 
-  1. ansible        `just setup_ansible` (uv-locked Python plus exact Galaxy collections)
+  1. ansible        `just setup-ansible` (uv-locked Python plus exact Galaxy collections)
   2. a key each declared host accepts for its declared login user
 
 Then `just infra::setup` writes the git-ignored inventory, and
@@ -300,7 +300,7 @@ EOF
 
 require_playbook_env() {
   [[ -x "$MANAGED_BIN/ansible-playbook" ]] ||
-    die "locked ansible-playbook is absent. Run 'just setup' for the fix."
+    die "locked ansible-playbook is absent. Run 'just setup-python' for the fix."
 }
 
 cmd_check() {
@@ -379,12 +379,6 @@ cmd_status() {
     'sudo k3s kubectl exec -n openbao openbao-0 -- bao status -format=json 2>/dev/null | python3 -c "import json,sys;d=json.load(sys.stdin);print(\"initialized=%s sealed=%s\"%(d[\"initialized\"],d[\"sealed\"]))" 2>/dev/null || echo "could not read status"' || true
   echo
   status_runners
-  echo
-  # Per-instance, from each host itself: which instances are up, which are
-  # parked, and how long the busy ones have been on their current job. The
-  # REST call above cannot tell a parked instance from a dead one.
-  echo "declared capacity, per host:"
-  fleet status || true
   echo
   echo "toolchain parity on the dev box:"
   # Probe the context Ansible last staged and the venv it owns. The base

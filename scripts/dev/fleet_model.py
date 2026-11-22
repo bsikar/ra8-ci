@@ -27,6 +27,7 @@ import fleet_reach as fr
 import fleet_runner_model as frm
 
 CLASSES = frm.CLASSES
+remote_shell = frm.remote_shell
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FLEET_FILE = REPO_ROOT / "infra" / "fleet.yml"

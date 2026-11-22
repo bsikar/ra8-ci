@@ -8,6 +8,14 @@
 # This role is AUTHORITATIVE for how k3s and helm reach the node. It does NOT
 # deploy any workload -- the vault is roles/openbao.
 
+- name: Install the node Python venv package
+  become: true
+  ansible.builtin.apt:
+    name: "{{ k3s_node_apt_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
 - name: Stage the uv-locked Kubernetes client export
   become: true
   ansible.builtin.copy:
