@@ -96,6 +96,7 @@ def _ssh_capture(ssh_alias: str, remote_cmd: str) -> subprocess.CompletedProcess
     """Run one non-interactive SSH command on Proxmox and capture stdout/stderr."""
     return subprocess.run(  # noqa: S603 -- fixed ssh argv, non-interactive
         ["ssh", *SSH_FLAGS, ssh_alias, remote_cmd],  # noqa: S607 -- ssh resolved from PATH
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         check=True,
