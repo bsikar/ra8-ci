@@ -537,6 +537,40 @@ func TestFullLifecycleUsesOneVMAndDeletesOnlyOwnedGuest(t *testing.T) {
 	}
 }
 
+func TestFullLifecycleDirectAssignmentZeroRequestID(t *testing.T) {
+	h, ledger, fake, bootstrap, job := testHarness(t)
+	job.RunnerRequestID = 0
+	ctx := context.Background()
+	if err := h.Process(ctx, github.Message{ScaleSetID: 42, Assigned: []github.Job{assignedJob(job)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Process(ctx, github.Message{ScaleSetID: 42, Started: []github.Job{job}}); err != nil {
+		t.Fatal(err)
+	}
+	vm, err := ledger.GetRunnerVMByJob(ctx, 42, job.JobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vm.RunnerRequestID != 0 || vm.ClaimedAt == nil || bootstrap.calls != 1 {
+		t.Fatalf("unexpected direct-assignment state=%+v bootstrap=%d", vm, bootstrap.calls)
+	}
+	if err := h.Process(ctx, github.Message{ScaleSetID: 42, Completed: []github.Job{completedJob(job)}}); err != nil {
+		t.Fatal(err)
+	}
+	vm, err = ledger.GetRunnerVMByJob(ctx, 42, job.JobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vm.State != "released" || !vm.CleanupRequested {
+		t.Fatalf("not released: %+v", vm)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if fake.cloneCalls != 1 || fake.startCalls != 1 || fake.stopCalls != 1 || fake.deleteCalls != 1 || fake.exists {
+		t.Fatalf("VM calls clone=%d start=%d stop=%d delete=%d exists=%v", fake.cloneCalls, fake.startCalls, fake.stopCalls, fake.deleteCalls, fake.exists)
+	}
+}
+
 func TestCrashAfterCloneReplaysMarkerWithoutSecondClone(t *testing.T) {
 	h, ledger, fake, _, job := testHarness(t)
 	ledger.loseUPIDOnce = true

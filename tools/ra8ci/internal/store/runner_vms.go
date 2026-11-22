@@ -242,7 +242,7 @@ func scanRunnerVM(row pgx.Row) (RunnerVM, error) {
 
 func validRunnerVMInput(in RunnerVMInput) bool {
 	return in.ScaleSetID > 0 && len(in.JobID) > 0 && len(in.JobID) <= 128 &&
-		in.RunnerRequestID > 0 && in.WorkflowRunID > 0 && in.WorkflowAttempt > 0 &&
+		in.RunnerRequestID >= 0 && in.WorkflowRunID > 0 && in.WorkflowAttempt > 0 &&
 		len(in.Repository) > 0 && len(in.Repository) <= 512 &&
 		len(in.WorkflowRef) > 0 && len(in.WorkflowRef) <= 1024 &&
 		commitSHA.MatchString(in.CommitSHA) && in.VMID >= 9000 &&

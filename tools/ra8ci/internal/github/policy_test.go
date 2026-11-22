@@ -57,3 +57,45 @@ func TestPolicyRequiresJobNameAllowlist(t *testing.T) {
 		}
 	}
 }
+
+func TestPolicyAdmitsDirectAssignmentZeroRunnerRequestIDExceptAvailable(t *testing.T) {
+	ref := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"
+	policy, err := NewPolicy("bsikar", "ra8-firmware", []string{ref}, []string{"push"}, []string{"CI / test-go"}, []string{"ra8ci-linux"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := Job{
+		Owner: "bsikar", Repository: "ra8-firmware", RunnerRequestID: 0,
+		JobID: "job-1", WorkflowRunID: 10, WorkflowRef: ref,
+		EventName: "push", DisplayName: "CI / test-go", Labels: []string{"ra8ci-linux"},
+	}
+	for _, kind := range []scaleset.MessageType{
+		scaleset.MessageTypeJobAssigned,
+		scaleset.MessageTypeJobStarted,
+		scaleset.MessageTypeJobCompleted,
+	} {
+		job := base
+		job.Kind = kind
+		if err := policy.Allow(context.Background(), job); err != nil {
+			t.Fatalf("%s with RunnerRequestID=0 was refused: %v", kind, err)
+		}
+	}
+	avail := base
+	avail.Kind = scaleset.MessageTypeJobAvailable
+	if err := policy.Allow(context.Background(), avail); err == nil {
+		t.Fatal("JobAvailable with RunnerRequestID=0 was admitted")
+	}
+	for _, kind := range []scaleset.MessageType{
+		scaleset.MessageTypeJobAvailable,
+		scaleset.MessageTypeJobAssigned,
+		scaleset.MessageTypeJobStarted,
+		scaleset.MessageTypeJobCompleted,
+	} {
+		bad := base
+		bad.Kind = kind
+		bad.RunnerRequestID = -1
+		if err := policy.Allow(context.Background(), bad); err == nil {
+			t.Fatalf("%s with RunnerRequestID=-1 was admitted", kind)
+		}
+	}
+}

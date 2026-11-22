@@ -45,7 +45,7 @@ func TestAReservationStatesAWholeMachine(t *testing.T) {
 		"a negative scale set":      func(in *RunnerVMInput) { in.ScaleSetID = -1 },
 		"no job":                    func(in *RunnerVMInput) { in.JobID = "" },
 		"a job past its bound":      func(in *RunnerVMInput) { in.JobID = strings.Repeat("j", 129) },
-		"no runner request":         func(in *RunnerVMInput) { in.RunnerRequestID = 0 },
+		"a negative runner request": func(in *RunnerVMInput) { in.RunnerRequestID = -1 },
 		"no workflow run":           func(in *RunnerVMInput) { in.WorkflowRunID = 0 },
 		"no workflow attempt":       func(in *RunnerVMInput) { in.WorkflowAttempt = 0 },
 		"no repository":             func(in *RunnerVMInput) { in.Repository = "" },
@@ -79,15 +79,16 @@ func TestAReservationStatesAWholeMachine(t *testing.T) {
 // after its prefix.
 func TestAReservationAcceptsItsFloorsExactly(t *testing.T) {
 	for name, bend := range map[string]func(*RunnerVMInput){
-		"the first guest VMID":      func(in *RunnerVMInput) { in.VMID = 9000 },
-		"the first template VMID":   func(in *RunnerVMInput) { in.TemplateVMID = 100 },
-		"a job at its bound":        func(in *RunnerVMInput) { in.JobID = strings.Repeat("j", 128) },
-		"a repository at 512":       func(in *RunnerVMInput) { in.Repository = strings.Repeat("r", 512) },
-		"a ref at 1024":             func(in *RunnerVMInput) { in.WorkflowRef = strings.Repeat("f", 1024) },
-		"the shortest lab name":     func(in *RunnerVMInput) { in.Name = "ra8-lab-a" },
-		"the longest lab name":      func(in *RunnerVMInput) { in.Name = "ra8-lab-a" + strings.Repeat("b", 54) },
-		"a name one past its cap":   func(in *RunnerVMInput) { in.Name = "ra8-lab-a" + strings.Repeat("b", 55) },
-		"a name starting on a dash": func(in *RunnerVMInput) { in.Name = "ra8-lab--a" },
+		"the first guest VMID":        func(in *RunnerVMInput) { in.VMID = 9000 },
+		"a direct assignment request": func(in *RunnerVMInput) { in.RunnerRequestID = 0 },
+		"the first template VMID":     func(in *RunnerVMInput) { in.TemplateVMID = 100 },
+		"a job at its bound":          func(in *RunnerVMInput) { in.JobID = strings.Repeat("j", 128) },
+		"a repository at 512":         func(in *RunnerVMInput) { in.Repository = strings.Repeat("r", 512) },
+		"a ref at 1024":               func(in *RunnerVMInput) { in.WorkflowRef = strings.Repeat("f", 1024) },
+		"the shortest lab name":       func(in *RunnerVMInput) { in.Name = "ra8-lab-a" },
+		"the longest lab name":        func(in *RunnerVMInput) { in.Name = "ra8-lab-a" + strings.Repeat("b", 54) },
+		"a name one past its cap":     func(in *RunnerVMInput) { in.Name = "ra8-lab-a" + strings.Repeat("b", 55) },
+		"a name starting on a dash":   func(in *RunnerVMInput) { in.Name = "ra8-lab--a" },
 	} {
 		in := aRunnerVMInput()
 		bend(&in)

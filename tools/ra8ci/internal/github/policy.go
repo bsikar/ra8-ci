@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/actions/scaleset"
 )
 
 // Policy limits scale-set jobs to a repository, trusted workflow references,
@@ -65,7 +67,7 @@ func (p *Policy) Allow(_ context.Context, job Job) error {
 	if p == nil {
 		return errors.New("missing github policy")
 	}
-	if job.Owner != p.owner || job.Repository != p.repository || job.RunnerRequestID <= 0 || job.JobID == "" || job.WorkflowRunID <= 0 {
+	if job.Owner != p.owner || job.Repository != p.repository || !validRunnerRequestID(job) || job.JobID == "" || job.WorkflowRunID <= 0 {
 		return errors.New("github job identity does not match trusted repository")
 	}
 	if _, ok := p.workflowRefs[job.WorkflowRef]; !ok {
@@ -86,4 +88,14 @@ func (p *Policy) Allow(_ context.Context, job Job) error {
 		}
 	}
 	return nil
+}
+
+// validRunnerRequestID requires a positive pool request identifier on
+// JobAvailable messages before calling AcquireJobs, while permitting 0 on
+// direct assignments and subsequent lifecycle transitions.
+func validRunnerRequestID(job Job) bool {
+	if job.Kind == scaleset.MessageTypeJobAvailable {
+		return job.RunnerRequestID > 0
+	}
+	return job.RunnerRequestID >= 0
 }
