@@ -57,8 +57,13 @@ total vCPU commitment on the physical host -- not any single guest's setting.
 The hypervisor and guest definitions are deployment-specific. Consult the
 private operator inventory for addresses, accounts, bridges, and storage.
 
-**Not codified.** The guest definitions exist only as live config. This is the
-one remaining hole in the rebuild story -- see section 5.
+**Partially codified.** The `ra8ci` control plane (`VM 9100`), SeaweedFS state
+store (`CT 9102`), `vmbr20` plane firewall, and disposable lab runner
+infrastructure (Linux template `9001` and Windows Server 2025 template `9012`)
+are codified under `infra/proxmox/plane/`, `infra/terraform/`, and
+`infra/ansible/ra8ci-service/`. Persistent utility guests `VM 300` (`k3s-pve`)
+and `CT 107` (`dev`) remain live-only Proxmox guest definitions -- see
+section 5.
 
 ### VM 300 `k3s` -- the vault node
 
@@ -76,21 +81,19 @@ Runs:
 This Linux host runs the pinned verification toolchain and supports nested
 containers so `just ci` can run podman inside it.
 
-This is where every agent runs gates. Its whole toolchain is now codified
-(`just infra::apply dev`), including two tools built from source because no
-Debian suite carries them at the pinned version:
+This is where firmware verification gates and the dedicated native HIL listener
+run. Its host toolchain is codified (`just infra::apply dev`), including
+`gcc-14` / `g++-14` compiled from source because Debian 12 does not package that
+release.
 
-- **cppcheck** -- the parity gate compares its version *exactly*, because
-  neighbouring releases emit version-specific false positives against this tree.
-- **gcc** -- the second host-tool compiler arm, alongside clang.
+Also: the pinned Arm GNU Toolchain and Unicorn, the pinned LLVM/clang tools and
+isolated Python tool venv, `/etc/profile.d/ra8-ci.sh`, the shared ccache at
+`/var/cache/ccache-ra8`, `~/ra8-ws` agent workspaces, and the workspace reaper
+unit.
 
-Also: the pinned Arm GNU Toolchain and Unicorn, the pinned lint set,
-`/etc/profile.d/ra8-ci.sh`, the shared ccache at `/var/cache/ccache-ra8`,
-`~/ra8-ws` agent workspaces, and two systemd user units -- the shared CI status
-poller and the workspace reaper.
-
-**Never work directly in `~/ra8-firmware` on this box.** Use
-`just workspace::new <name>`; improvised checkouts have clobbered other work.
+**Never work directly in `~/ra8-firmware` on this box.** Use linked agent
+worktrees under `~/ra8-ws`; improvised checkouts in the base object store can
+clobber linked branches.
 
 ### HIL bench controller
 
@@ -113,21 +116,20 @@ That account has no access to `star`'s mode-0600 TAPO/OpenBao configuration and
 receives only the narrow privileged `ip`, `uhubctl`, and USB-authorisation
 operations required by the existing HIL scripts.
 
-The bench lock is also provisioned by that role. Its SSH liveness bound is
-`ClientAliveInterval 15` with `ClientAliveCountMax 4` (about 60 seconds after a
-client disappears without closing its socket), and the advisory overrun reaper
-runs every five minutes. Verify the live deployment without touching firmware:
+Authoritative board lease ownership and neutral hardware custody live with
+`ra8ci` (`tools/ra8ci`, `ra8ci-board-agent.service` on `star`, and forced-SSH
+custodian helpers under `infra/bench/`). Verify deployment readiness and live
+board state without touching firmware:
 
 ```sh
-just hil::doctor
-just hil::selftest
-just hil::status
+just infra::check star
+ra8ci board status --board ek-ra8d2
 ```
 
-Provisioning must preserve the same lock contract as every HIL recipe: run
-`just infra::check star` first, confirm `just hil::status` reports `FREE`, then
-apply the role. The health-check path resets and halts the board; do not run a
-full apply while another actor holds the rig.
+Provisioning must preserve exclusive bench custody: run `just infra::check star`
+first, confirm `ra8ci board status` reports `ready` with no active holder, and
+drive mutations through `just infra::apply star` (which acquires the fleet
+mutation lock).
 
 ### The bench LAN
 
@@ -161,7 +163,8 @@ means, and no backup of the vault's data substitutes for it.
 Deployment is codified; initialising and unsealing are deliberately not, because
 both produce secrets and a playbook that handles a root token can log one. The
 `openbao` role deploys the vault, reports its seal state, and stops. The operator
-steps are `scripts/secrets/README.md`.
+steps are manual `bao operator init` and `bao operator unseal` using
+`scripts/secrets/openbao_unseal.sh`.
 
 A Shamir-sealed OpenBao comes up **sealed after every restart, by design**. If
 something that reads a credential suddenly cannot, check
@@ -187,8 +190,9 @@ just infra::apply <host>
 | 1 | the Proxmox host | -- | **manual, not codified** (section 5) |
 | 2 | VM 300 + CT 107 | -- | **manual, not codified** (section 5) |
 | 3 | k3s + helm + vault | `just infra::apply k3s-pve k3s-node` | then init + unseal by hand |
-| 5 | the dev box | `just infra::apply dev` | slow: two source builds |
-| 7 | the HIL bench | `just infra::apply star` | needs the board attached |
+| 4 | the `ra8ci` plane | `infra/proxmox/plane/`, `infra/terraform/`, `infra/ansible/ra8ci-service/` | `vmbr20`, `CT 9102`, `VM 9100`, lab templates |
+| 5 | the dev box | `just infra::apply dev` | slow: gcc-14 source build |
+| 6 | the HIL bench | `just infra::apply star` | needs the board attached |
 
 **Where do you run these from?** Any machine with ansible and a key the hosts
 accept. It used to be *nowhere*: every host was addressed by an `~/.ssh/config`
@@ -196,13 +200,13 @@ alias that existed on the Mac, which had no ansible, while the dev box had
 ansible and could resolve none of them. `infra/fleet.yml` now carries
 each machine's real address, `fleet.py` builds every command from it, and
 `just infra::ssh_config` generates the friendly aliases -- so becoming a control
-node is `just setup_ansible`; Ansible core comes from `uv.lock` and
+node is `just setup-python` followed by `just setup-ansible`; Ansible core comes from `uv.lock` and
 Galaxy collections come from `infra/ansible/requirements.yml`.
 `just infra::doctor` says
 which half you are missing.
 
 The first run against a host takes far longer than later ones. `just infra::apply
-dev` compiles gcc and cppcheck from source; re-runs skip both once the
+dev` compiles gcc-14 from source; re-runs skip the build once the
 pinned versions are present and cost a handful of version probes.
 
 ---
@@ -211,10 +215,10 @@ pinned versions are present and cost a handful of version probes.
 
 Being honest about this is the point of the section.
 
-- **The Proxmox guest topology.** VM 300 and CT 107 exist only as live config.
-  If pve1 died tonight, both would be recreated from memory. The exact live
-  configuration is recorded with the infra codification work so a rebuild does not depend on
-  anyone's recollection, and the intended shape of the role is described there.
+- **The Proxmox utility-guest topology.** While the `ra8ci` control plane
+  (`VM 9100`, `CT 9102`, `vmbr20`) and disposable runner templates (`9001` /
+  `9012`) are codified, `VM 300` (`k3s-pve`) and `CT 107` (`dev`) guest
+  definitions still exist only as live config.
 - **Vault init and unseal.** Manual *by design*, not by omission -- see
   section 3.
 - **`k3s-runner-maintenance.sh`** on the k3s node (weekly image / journal /
@@ -253,8 +257,8 @@ reclaimed from disk. The per-workflow dependency evidence is in
 
 ## See also
 
-- `infra/README.md` -- per-role index, and the runner-pool topology in detail
-- `infra/network/README.md` -- network tooling and the private declaration boundary
-- `scripts/secrets/README.md` -- vault init, unseal, and secret configuration
-- `docs/TOOLCHAIN.md` -- what the pinned versions are and why
+- [`infra/README.md`](../infra/README.md) -- per-role index and `dev_box` HIL cache boundary
+- [`infra/ansible/ra8ci-service/README.md`](../infra/ansible/ra8ci-service/README.md) -- control VM and PostgreSQL deployment
+- [`infra/network/README.md`](../infra/network/README.md) -- network tooling and the private declaration boundary
+- `scripts/secrets/openbao_unseal.sh` -- operator OpenBao unseal helper
 - `just infra` -- the command surface
