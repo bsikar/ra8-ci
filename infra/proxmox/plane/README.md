@@ -27,7 +27,7 @@ CONTROLLER_PORTS=22 9000
 What the table allows: the listed clients reach the plane API through
 `LAN_IP:PUBLIC_PORT`; the controller reaches the plane subnet on
 `CONTROLLER_PORTS` (SSH bootstrap, the state store); the plane subnet reaches the
-internet for DNS, HTTP and HTTPS only. Everything else from or to the bridge,
+internet for DNS, NTP, HTTP and HTTPS only. Everything else from or to the bridge,
 including any private range and the host itself, is dropped.
 
 ```sh
