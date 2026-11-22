@@ -22,7 +22,7 @@ from urllib.parse import quote, urlsplit
 from ra8ci_plane_state import Credentials, ProbeAssertionError, verify_file_sha256
 
 PINNED_TOFU_VERSION = "1.13.0"
-# Observed installed binary digest; release archive provenance is recorded in README.
+# Observed installed binary digest; release archive provenance is recorded in STATE_STORE.md.
 PINNED_TOFU_SHA256_LINUX_AMD64 = "1d57b45894d3b646811dccd9837eb8f4cd22b37186c5a241aad0263660582770"
 COMMAND_TIMEOUT = 120
 HOLDER_TIMEOUT = 60
