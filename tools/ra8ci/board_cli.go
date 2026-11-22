@@ -40,10 +40,12 @@ func boardSubcommands() []boardSubcommand {
 		{Name: "status", Usage: "status <board-id>", Run: boardStatusCommand},
 		{Name: "take", Usage: "take <board-id> --class human|ci|agent --why <reason> --duration <duration>", Run: boardTakeCommand},
 		{Name: "checkpoint", Usage: "checkpoint <board-id>", Run: boardCheckpointCommand},
+		{Name: "free", Usage: "free <board-id>", Run: boardFreeCommand},
 		{Name: "extend", Usage: "extend <board-id> --why <reason> --duration <duration>", Run: boardExtendCommand},
 		{Name: "heartbeat", Usage: "heartbeat <board-id>", Run: boardHeartbeatCommand},
 		{Name: "liveness", Usage: "liveness <board-id>", Run: boardLivenessCommand},
 		{Name: "recover", Usage: "recover <board-id> --plan <plan-id> --why <reason>", Run: boardRecoverCommand},
+		{Name: "finish-recovery", Usage: "finish-recovery <board-id>", Run: boardFinishRecoveryCommand},
 		{Name: "cancel", Usage: "cancel <board-id> <request-id> <lease-id>", Run: boardCancelCommand},
 	}
 }

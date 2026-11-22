@@ -36,6 +36,7 @@ func hilSubcommands() []hilSubcommand {
 	return []hilSubcommand{
 		{Name: "budget", Usage: "budget --board-id ID --manifest examples/.../hil.conf --board-model MODEL --program-family NAME --flash-restore-bound DURATION [--safety-maximum DURATION]", Run: hilBudgetCommand},
 		{Name: "verify-capture", Usage: "verify-capture --manifest examples/.../hil.conf --capture FILE", Run: hilVerifyCaptureCommand},
+		{Name: "sign-neutral", Usage: "sign-neutral --profile FILE --key-id ID --key-file FILE", Run: hilSignNeutralCommand},
 	}
 }
 
