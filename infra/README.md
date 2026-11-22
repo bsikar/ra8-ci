@@ -10,27 +10,24 @@ environment is recreated instead of hand-assembled.
 just infra::setup          # or: /bin/bash -p infra/bootstrap.sh
 ```
 
-The bootstrap checks prerequisites, writes your **git-ignored** inventory, names
-the fleet's machines in your `~/.ssh/config` (generated from `fleet.yml`, so
-this machine can drive the estate without anyone hand-copying aliases -- see
-`docs/CI_FLEET.md`), stores your GitHub token, and offers to run the deploy.
-Nothing secret is ever committed -- your token lands in
-`infra/ansible/private/` (git-ignored) or, if you run one, in OpenBao. That's
-it: your machine joins as a CI runner pool.
+The bootstrap checks prerequisites, syncs `.venv` and the pinned Ansible Galaxy
+collections, writes your **git-ignored** inventory (`infra/ansible/inventory/hosts.ini`),
+and installs `~/.ssh/ra8-fleet.config` (generated from `fleet.yml` -- see
+[`docs/CI_FLEET.md`](../docs/CI_FLEET.md)). Private vars and tokens remain in
+git-ignored `infra/ansible/private/` or OpenBao; there is no runner pool to join.
 
 ## What it does
 
-- **Dev box** -- one playbook installs the exact pinned toolchain, so `just ci`
-  locally matches CI.
-- **CI runner** -- point a spare machine (or a friend's server) at the repo and
-  it joins the runner pool: more hardware, more parallel CI. Two shapes are
-  supported and can run side by side -- an autoscaling ARC pool on a k8s
-  cluster, and long-lived containers on any plain Docker host.
-- **HIL bench** -- configures the bench Pi's J-Link, `rfp-cli`, serial console,
-  smart-plug control, the ESP32-C6 build toolchain, and the Digilent Analog
-  Discovery 2 logic analyzer used to probe the RA8 <-> C6 SPI lines.
-- **Throwaway environments** -- create and configure new LXCs, including
-  per-agent isolated dev containers.
+- **Control plane & lab (`ra8ci-service/`, `proxmox/plane/`, `terraform/`)** --
+  provisions and tracks `VM 9100`, `CT 9102` SeaweedFS state storage, the
+  `vmbr20` firewall, and disposable Proxmox runner VMs from templates `9001` and `9012`.
+- **Dev box (`dev_box`)** -- configures the shared verification host and the
+  `ra8-firmware`-scoped native HIL listener (`dev-hil`).
+- **Vault cluster (`k3s_node`, `openbao`)** -- configures single-node k3s and
+  OpenBao on `k3s-pve`.
+- **HIL bench (`hil_bench`, `c6_toolchain`, `ad2_tools`, `bench/`)** -- configures
+  the bench Pi's J-Link, `rfp-cli`, serial console, smart-plug control, ESP32-C6
+  toolchain, Analog Discovery 2 SDK, and neutral custodian signing helpers.
 
 ## Layout
 
@@ -40,13 +37,16 @@ fleet.yml    THE declaration: one block per machine -- its ADDRESS (an IP or a
              which plays it runs. Everything below is derived from it, as is
              the ~/.ssh fragment `just infra::ssh_config` installs.
 ansible/     configures machines (dev_box, k3s_node, openbao, hil_bench,
-             c6_toolchain, ad2_tools)
+             c6_toolchain, ad2_tools) and the ra8ci control VM (ra8ci-service/)
+bench/       neutral-profile fixtures and forced-SSH custodian helpers
 network/     the FortiGate-managed trusted, DMZ, WiFi-IoT, and Star-IoT zones
+proxmox/     ra8ci plane bridge firewall, state store, and lock hardening
+terraform/   OpenTofu modules for disposable lab runners and VM 9100 tracking
 ```
 
 `ansible/inventory/hosts.ini` is **generated** from `fleet.yml` on every
-`just infra::*` run and is git-ignored; the committed half is
-`ansible/inventory/host_vars/`, which holds structural facts about a machine
+`just infra::*` run and is git-ignored; optional static per-host variables may
+live under `ansible/inventory/host_vars/` (empty by default), holding structural facts about a machine
 and never a knob the declaration owns. `scripts/checks/check_fleet_declaration.py` fails a `host_vars` file that
 re-declares anything `fleet.yml` owns.
 
@@ -68,14 +68,16 @@ the documentation, not a footnote:
 | `k3s_node` (cluster + `helm`) | codified |
 | `openbao` (vault deployment) | codified |
 | `hil_bench`, `c6_toolchain`, `ad2_tools` (bench Pi) | codified |
+| `ra8ci-service/`, `proxmox/plane/`, `terraform/` (`VM 9100`, `CT 9102`, lab templates) | codified |
 | `network/` (FortiGate + AP) | partially codified; replay blocked pending topology reconciliation |
-| vault init / unseal / secrets (`scripts/secrets/`) | manual **by design** |
-| Proxmox guest topology | **hand-built** |
+| vault init / unseal (`scripts/secrets/openbao_unseal.sh`) | manual **by design** |
+| Utility guests (`VM 300`, `CT 107`) | **live guest config** |
 
 Two rows deserve their exact wording. Vault initialisation and unsealing are
 manual *by design*, not by omission: both produce secrets, and a playbook that
-handles a root token can log one. The Proxmox row is a genuine open gap -- the
-VM and LXC definitions the whole rig sits on exist only as live guest config.
+handles a root token can log one. While `VM 9100`, `CT 9102`, `vmbr20`, and the
+lab templates (`9001` / `9012`) are codified, the persistent utility guests
+`VM 300` (`k3s-pve`) and `CT 107` (`dev`) still exist as live Proxmox config.
 
 ### Order of operations on a bare cluster
 
@@ -97,8 +99,8 @@ When upstream re-cuts `get.k3s.io` the checksum stops matching and the role
 fails with the new digest, which is what a pin is for.
 
 The vault is deployed but never initialised or unsealed. The role reports which
-of the two the operator still owes it; the steps are in
-`scripts/secrets/README.md`.
+of the two the operator still owes it; unseal with
+`scripts/secrets/openbao_unseal.sh` after manual `bao operator init`.
 
 ## The dev box
 
@@ -300,8 +302,8 @@ The same holds for `JLinkExe` and `rfp-cli` on the HIL bench, which the
 
 ## Toolchain source of truth
 
-`.devcontainer/Dockerfile` pins every host tool. `just ci` and the `dev_box`
-role both consume those pins; the
+In the firmware checkout, `.devcontainer/Dockerfile` pins every host tool;
+`just ci` and the `dev_box` role consume those firmware-checkout pins, and the
 `toolchain-parity` gate fails if any execution environment drifts from them.
 
 The Debian dev box has two non-overlapping provisioning layers. Its Ansible
