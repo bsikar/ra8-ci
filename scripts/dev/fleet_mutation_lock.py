@@ -205,7 +205,10 @@ def _finish_holder_handshake(process: subprocess.Popen[bytes]) -> None:
 def _open_remote_holder(data: dict[str, Any]) -> subprocess.Popen[bytes]:
     """Acquire the remote flock through a bounded token handshake."""
     process = subprocess.Popen(  # noqa: S603 -- fixed SSH executable and remote program
-        _holder_argv(data), stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        _holder_argv(data),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
     )
     try:
         _finish_holder_handshake(process)
@@ -570,7 +573,6 @@ def _boundary_contract_errors(infra_text: str) -> list[str]:
         '  "$PYTHON" -I "$MUTATION_LOCK" -- "$PYTHON" -I "$FLEET" "$@"\n',
         '  fleet_mutation apply "$@"\n',
         '  fleet_mutation register-hil "$@"\n',
-        '  fleet_mutation scale "$1" "$2"\n',
     )
     return (
         []

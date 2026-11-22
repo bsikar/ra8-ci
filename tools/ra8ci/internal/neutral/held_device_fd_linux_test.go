@@ -6,6 +6,7 @@ package neutral
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -98,6 +99,8 @@ func TestDescriptorTargetsAreJudgedAgainstTheDeviceRoot(t *testing.T) {
 		{"an uncleaned device path", "/dev/serial/../ttyUSB0", true, true},
 		{"the device root itself", "/dev", true, false},
 		{"a path outside the device root", "/var/tmp/scratch", true, false},
+		{"a shared memory path", "/dev/shm/shm-segment", true, false},
+		{"an unlinked shared memory path", "/dev/shm/shm-event-notifier" + deletedDescriptorSuffix, true, false},
 		{"a device-root prefix that is not the root", "/devices/ttyUSB0", true, false},
 		{"a socket", "socket:[12345]", true, false},
 		{"a pipe", "pipe:[67890]", true, false},
@@ -111,5 +114,32 @@ func TestDescriptorTargetsAreJudgedAgainstTheDeviceRoot(t *testing.T) {
 				t.Fatalf("descriptorCouldBeProtectedDevice(%q) = %v, want %v", testCase.target, got, testCase.want)
 			}
 		})
+	}
+}
+
+func TestAnUnlinkedSharedMemoryDescriptorIsCleared(t *testing.T) {
+	inspector := inspectorHolding(t, "/dev/shm/shm-event-notifier-1602"+deletedDescriptorSuffix)
+	if err := inspector.CheckIdle(context.Background(), nil, []string{"/dev/null"}); err != nil {
+		t.Fatalf("unlinked shared memory descriptor refused the pass: %v", err)
+	}
+}
+
+func TestALiveNonDeviceInodeWhosePathWasUnlinkedIsCleared(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "unlinked-regular-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := os.Remove(f.Name()); err != nil {
+		t.Fatal(err)
+	}
+	cleared, busy := inspectUnresolvedDescriptor(
+		fmt.Sprintf("/proc/self/fd/%d", f.Fd()),
+		"/dev",
+		"/dev/ttyUSB0"+deletedDescriptorSuffix,
+		map[uint64]bool{1: true},
+	)
+	if !cleared || busy {
+		t.Fatalf("inspectUnresolvedDescriptor(regular file) = (cleared=%v, busy=%v), want (true, false)", cleared, busy)
 	}
 }

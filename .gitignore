@@ -29,3 +29,7 @@ coverage.out
 
 # Workspace indexes
 /.codegraph/
+
+# Local Ansible collections cache and generated fleet inventory
+/.ansible/
+/infra/ansible/inventory/hosts.ini
