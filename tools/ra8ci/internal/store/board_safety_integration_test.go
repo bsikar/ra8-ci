@@ -147,6 +147,48 @@ func TestIntegrationNeutralRecoveryBindsPlanAndClosesSession(t *testing.T) {
 	}
 }
 
+func TestIntegrationNeutralRecoveryRejectsBadReceiptWithErrDenied(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	s, pool, human, _, active, w, now := activeTestBoard(t, ctx)
+	operator := boardTestActor(t, ctx, s, pool, active.BoardID, "human", "operator")
+	required, _, err := s.ApplyBoardCommand(ctx, human, board.Release{
+		LeaseID: w.LeaseID, Generation: active.Generation,
+	}, active.Version, nil, nil, now.Add(2*time.Second))
+	if !board.IsCode(err, board.RecoveryNecessary) || required.Phase != board.RecoveryRequired {
+		t.Fatalf("enter recovery: %+v %v", required, err)
+	}
+	planID := "restore-" + mustID(t)
+	recovering, _, err := s.ApplyBoardCommand(ctx, operator, board.BeginRecovery{
+		PlanID: planID, Reason: "restore approved image",
+	}, required.Version, nil, nil, now.Add(3*time.Second))
+	if err != nil || recovering.Phase != board.Recovering {
+		t.Fatalf("begin recovery: %+v %v", recovering, err)
+	}
+	c, err := s.IssueBoardNeutralChallenge(ctx, operator, recovering.Version, "recovery")
+	if err != nil {
+		t.Fatalf("issue recovery challenge: %v", err)
+	}
+	after, _, err := s.ApplyBoardCommand(ctx, operator, board.CompleteRecovery{}, recovering.Version,
+		&NeutralSubmission{ChallengeID: c.ID, Receipt: []byte("tampered-receipt")},
+		exactNeutralVerifier{challenge: c, receipt: "expected-receipt"}, now.Add(4*time.Second))
+	if !errors.Is(err, ErrDenied) || board.IsCode(err, board.InvalidArgument) {
+		t.Fatalf("expected ErrDenied without InvalidArgument masking, got %+v %v", after, err)
+	}
+	current, err := s.GetBoard(ctx, active.BoardID)
+	if err != nil || current.Phase != board.Recovering {
+		t.Fatalf("board did not stay in Recovering: %+v %v", current, err)
+	}
+	var outcome string
+	if err := pool.QueryRow(ctx, "SELECT outcome FROM board_neutral_challenges WHERE id=$1", c.ID).Scan(&outcome); err != nil || outcome != "rejected" {
+		t.Fatalf("recovery challenge outcome=%q err=%v", outcome, err)
+	}
+	var openPlans int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM board_recovery_context WHERE board_id=$1 AND ended_at IS NULL", active.BoardID).Scan(&openPlans); err != nil || openPlans != 1 {
+		t.Fatalf("expected 1 open recovery plan, got %d err=%v", openPlans, err)
+	}
+}
+
 func TestIntegrationCrossBoardProjectionIDsCannotOverwrite(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
