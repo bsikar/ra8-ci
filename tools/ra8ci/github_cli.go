@@ -48,6 +48,9 @@ func githubSubcommands() []githubSubcommand {
 		{"check", func(ctx context.Context, _ io.Reader, _ io.Writer) error {
 			return githubSessionCheck(ctx)
 		}},
+		{"reap-unclaimed", func(ctx context.Context, _ io.Reader, out io.Writer) error {
+			return githubReapUnclaimed(ctx, out)
+		}},
 		{"shadow", func(_ context.Context, _ io.Reader, out io.Writer) error {
 			return githubShadowConfig(out)
 		}},

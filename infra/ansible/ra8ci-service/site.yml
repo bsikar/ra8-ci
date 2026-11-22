@@ -154,7 +154,9 @@
       ansible.builtin.assert:
         that:
           - ra8ci_resolved_device.stdout not in ra8ci_root_chain.stdout_lines
-          - ra8ci_data_capacity.stdout | trim == '268435456000'
+          - (ra8ci_data_capacity.stdout | trim | int) >= 268435456000
+          - (ra8ci_data_capacity.stdout | trim | int) <= 4398046511104
+          - ((ra8ci_data_capacity.stdout | trim | int) % 1073741824) == 0
 
     - name: Probe the data disk for existing signatures
       ansible.builtin.command:

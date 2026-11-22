@@ -290,6 +290,50 @@
         mode: "0755"
       notify: Restart ra8ci board agent
 
+    - name: Custodian -- install the ek-ra8d2 neutral fixture profile
+      become: true
+      ansible.builtin.copy:
+        src: "{{ hil_bench_neutral_profile_src | default(role_path ~ '/../../../bench/ek-ra8d2-neutral-profile.json', true) }}"
+        dest: /etc/ra8ci/ek-ra8d2-neutral-profile.json
+        owner: root
+        group: root
+        mode: "0644"
+        validate: /usr/bin/python3 -m json.tool %s
+
+    - name: Custodian -- install the private neutral signing key when provided
+      when: hil_bench_neutral_signing_key_src | length > 0
+      become: true
+      ansible.builtin.copy:
+        src: "{{ hil_bench_neutral_signing_key_src }}"
+        dest: /etc/ra8ci/neutral-signing.key
+        owner: root
+        group: root
+        mode: "0400"
+      no_log: true
+
+    - name: Custodian -- install the fail-closed neutral signing helper
+      become: true
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../../../bench/custodian_sign_neutral.py"
+        dest: /usr/local/libexec/ra8-custodian-sign-neutral
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Custodian -- grant fixed sudoers access to the neutral signing helper
+      become: true
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/ra8-hil-sign-neutral
+        owner: root
+        group: root
+        mode: "0440"
+        content: |
+          {{ hil_bench_custodian_user }} ALL=(root) NOPASSWD: /usr/local/libexec/ra8-custodian-sign-neutral
+          {% if hil_bench_neutral_operator_user != hil_bench_custodian_user %}
+          {{ hil_bench_neutral_operator_user }} ALL=(root) NOPASSWD: /usr/local/libexec/ra8-custodian-sign-neutral
+          {% endif %}
+        validate: /usr/sbin/visudo -cf %s
+
 
     - name: Custodian -- run fail-closed preflight verification as the custodian
       when: not ansible_check_mode
