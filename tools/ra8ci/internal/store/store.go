@@ -66,7 +66,7 @@ type privilegeRule struct {
 // it may only read, and the runner VM ledger it may update but never erase.
 var runtimePrivilegeRules = []privilegeRule{
 	{
-		relations:  []string{"audit", "board_events", "run_events", "local_runs", "local_run_steps"},
+		relations:  []string{"audit", "board_events", "run_events", "local_runs", "local_run_steps", "hil_observations"},
 		privileges: []string{"UPDATE", "DELETE", "TRUNCATE"},
 		violation:  "runtime role can mutate append-only %s",
 	},

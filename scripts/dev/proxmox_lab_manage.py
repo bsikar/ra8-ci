@@ -19,8 +19,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+import proxmox_lab_orphans
 
 SSH_ALIAS = "pve"
 
@@ -49,6 +52,17 @@ DEV_VM_ID = 9000
 WINDOWS_VM_ID = 9021
 PROTECTED_TEMPLATE_IDS = {9001, 9011, 9012}
 LINUX_RESERVED_IDS = {DEV_VM_ID, 9001, 9011, 9012, WINDOWS_VM_ID}
+
+
+def _ssh_bash_script(script: str) -> int:
+    """Execute one bash script over SSH on Proxmox and return its exit code."""
+    proc = subprocess.run(  # noqa: S603 -- fixed ssh argv, no shell
+        ["ssh", "-o", "BatchMode=yes", "-o", "RequestTTY=no", SSH_ALIAS, "sudo -n /bin/bash -s"],  # noqa: S607 -- ssh from PATH
+        input=script,
+        text=True,
+        check=False,
+    )
+    return proc.returncode
 
 
 def _require(cond: bool, message: str) -> None:
@@ -486,12 +500,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         '"$log_file")"\n        fi\n      done\n      [[ "$found" == 1 ]] || echo "${profile^^}: '
         'IDLE (no run records)"\n    done\n    '
     )
-    subprocess.run(  # noqa: S603 -- fixed ssh argv, no shell
-        ["ssh", "-o", "BatchMode=yes", "-o", "RequestTTY=no", SSH_ALIAS, "sudo -n /bin/bash -s"],  # noqa: S607 -- ssh from PATH
-        input=status_script,
-        text=True,
-        check=False,
-    )
+    _ssh_bash_script(status_script)
     print()
     cmd_list(args)
     return 0
@@ -516,12 +525,7 @@ def _stop_profile(profile: str, run_id: str | None) -> None:
         '[[ "$(cat "$status_file" 2>/dev/null)" == "RUNNING" ]]; then\n'
         "            printf 'FAILED\\n' > \"$status_file\"\n          fi\n        done\n        "
     )
-    subprocess.run(  # noqa: S603 -- fixed ssh argv, no shell
-        ["ssh", "-o", "BatchMode=yes", "-o", "RequestTTY=no", SSH_ALIAS, "sudo -n /bin/bash -s"],  # noqa: S607 -- ssh from PATH
-        input=stop_script,
-        text=True,
-        check=False,
-    )
+    _ssh_bash_script(stop_script)
 
 
 def cmd_stop(args: argparse.Namespace) -> int:
@@ -739,27 +743,16 @@ def _destroy_single_vm(vm: dict[str, Any]) -> int:
         "                    echo 'VM still exists after destroy' >&2\n"
         "                    exit 1\n                fi\n            fi\n            "
     )
-    destroy_result = subprocess.run(  # noqa: S603 -- fixed ssh argv, no shell
-        ["ssh", "-o", "BatchMode=yes", "-o", "RequestTTY=no", SSH_ALIAS, "sudo -n /bin/bash -s"],  # noqa: S607 -- ssh from PATH
-        input=remote_cmd,
-        text=True,
-        check=False,
-    )
-    if destroy_result.returncode != 0:
+    destroy_rc = _ssh_bash_script(remote_cmd)
+    if destroy_rc != 0:
         sys.stderr.write(f"error: failed to destroy lab VM {vmid}\n")
-        return destroy_result.returncode
+        return destroy_rc
     if vm["type"] != "linux":
         return 0
-    network_cmd = linux_run_cleanup_script(vmid, run_id)
-    network_result = subprocess.run(  # noqa: S603 -- fixed ssh argv, no shell
-        ["ssh", "-o", "BatchMode=yes", "-o", "RequestTTY=no", SSH_ALIAS, "sudo -n /bin/bash -s"],  # noqa: S607 -- ssh from PATH
-        input=network_cmd,
-        text=True,
-        check=False,
-    )
-    if network_result.returncode != 0:
+    network_rc = _ssh_bash_script(linux_run_cleanup_script(vmid, run_id))
+    if network_rc != 0:
         sys.stderr.write(f"error: failed to clean up network for lab VM {vmid}\n")
-        return network_result.returncode
+        return network_rc
     return 0
 
 
@@ -798,17 +791,10 @@ def _cleanup_lab_network() -> int:
         '"$restore_forward" ]]; then\n            sysctl -w "net.ipv4.ip_forward=$restore_forward" '
         '>/dev/null\n            rm -f -- "$state"\n        fi\n        '
     )
-    cleanup_result = subprocess.run(  # noqa: S603 -- fixed ssh argv, no shell
-        ["ssh", "-o", "BatchMode=yes", "-o", "RequestTTY=no", SSH_ALIAS, "sudo -n /bin/bash -s"],  # noqa: S607 -- ssh from PATH
-        input=net_cleanup,
-        text=True,
-        check=False,
-    )
-    if cleanup_result.returncode != 0:
-        sys.stderr.write(
-            f"error: Proxmox lab network cleanup failed (exit {cleanup_result.returncode})\n"
-        )
-        return cleanup_result.returncode
+    cleanup_rc = _ssh_bash_script(net_cleanup)
+    if cleanup_rc != 0:
+        sys.stderr.write(f"error: Proxmox lab network cleanup failed (exit {cleanup_rc})\n")
+        return cleanup_rc
     return 0
 
 
@@ -854,6 +840,15 @@ def cmd_destroy(args: argparse.Namespace) -> int:
     return 0
 
 
+def _expect_value_error(fn: Callable[[int | str], object], arg: int | str, label: str) -> None:
+    """Assert fn(arg) raises ValueError in selftest."""
+    try:
+        fn(arg)
+    except ValueError:
+        return
+    raise AssertionError(label)
+
+
 def _run_selftest() -> None:
     """Run internal unit checks for VM identity, path layout, and cleanup guards."""
     for vmid, exp in ((9002, "12"), (9099, "109"), (9021, "31"), (9010, "20")):
@@ -878,20 +873,12 @@ def _run_selftest() -> None:
     sp.add_argument("profile", nargs="?", default="all")
     sp.add_argument("run_id", nargs="?")
     _require(parser.parse_args(["stop", "linux", rid]).run_id == rid, "explicit stop run_id")
-    for protected in ("9000", "9001", "9011", "9012", "9021", "9100", "09002"):
-        try:
-            linux_vm_identity(protected)
-        except ValueError:
-            continue
-        msg = f"accepted protected/out-of-range Linux VMID {protected}"
-        raise AssertionError(msg)
-    for protected_or_invalid in (9000, 9001, 9011, 9012, 9100):
-        try:
-            vm_ip(protected_or_invalid)
-        except ValueError:
-            continue
-        msg = f"accepted protected/out-of-range VMID {protected_or_invalid}"
-        raise AssertionError(msg)
+    for bad_str in ("9000", "9001", "9011", "9012", "9021", "9100", "09002"):
+        _expect_value_error(
+            linux_vm_identity, bad_str, f"accepted protected/out-of-range VMID {bad_str}"
+        )
+    for bad_int in (9000, 9001, 9011, 9012, 9100):
+        _expect_value_error(vm_ip, bad_int, f"accepted protected/out-of-range VMID {bad_int}")
     act = linux_network_cleanup_action
     _require(act(other_run_tables=True, bridge_ports=True) == "preserve", "preserve tables+ports")
     _require(act(other_run_tables=False, bridge_ports=True) == "preserve", "preserve ports")
@@ -901,66 +888,63 @@ def _run_selftest() -> None:
     _require('nft delete table ip "$table"' in cs, "cleanup table")
     _require("other_tables=$(nft list tables" in cs, "cleanup other tables")
     _require('ip link delete "$bridge" type bridge' in cs, "cleanup bridge")
-    for invalid_vmid in (9000, 9001, 9011, 9012, 9021, 9100):
-        try:
-            linux_run_cleanup_script(invalid_vmid, "0123456789abcdef")
-        except ValueError:
-            continue
-        msg = f"generated Linux cleanup for protected/out-of-range VMID {invalid_vmid}"
-        raise AssertionError(msg)
+    for bad_int in (9000, 9001, 9011, 9012, 9021, 9100):
+        _expect_value_error(
+            lambda v: linux_run_cleanup_script(int(v), "0123456789abcdef"),
+            bad_int,
+            f"generated Linux cleanup for protected/out-of-range VMID {bad_int}",
+        )
     print("proxmox_lab_manage.py --selftest: PASS")
+
+
+def _add_profile_keep_parser(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser], name: str, help_text: str
+) -> None:
+    """Register one runner command taking optional profile and --keep flag."""
+    sub = subparsers.add_parser(name, help=help_text)
+    sub.add_argument(
+        "profile", nargs="?", default="linux", choices=["linux", "windows"], help="CI profile"
+    )
+    sub.add_argument("--keep", action="store_true", help="Keep VM after run finishes")
 
 
 def _build_parser() -> argparse.ArgumentParser:
     """Construct the CLI argument parser for Proxmox lab subcommands."""
     parser = argparse.ArgumentParser(description="Proxmox Lab CI & VM Management")
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
-
-    # list
     subparsers.add_parser("list", help="List active or preserved lab VMs")
-
-    # ci
-    ci_parser = subparsers.add_parser(
-        "ci", help="Run CI on Proxmox and stream live logs (Ctrl+C detaches)"
-    )
-    ci_parser.add_argument(
+    _add_profile_keep_parser(subparsers, "ci", "Run CI on Proxmox and stream live logs")
+    _add_profile_keep_parser(subparsers, "start", "Start CI in background on Proxmox")
+    logs_p = subparsers.add_parser("logs", help="Stream live CI logs from Proxmox")
+    logs_p.add_argument(
         "profile", nargs="?", default="linux", choices=["linux", "windows"], help="CI profile"
     )
-    ci_parser.add_argument("--keep", action="store_true", help="Keep VM after run finishes")
-
-    # start
-    start_parser = subparsers.add_parser(
-        "start", help="Start CI in background on Proxmox and return immediately"
-    )
-    start_parser.add_argument(
-        "profile", nargs="?", default="linux", choices=["linux", "windows"], help="CI profile"
-    )
-    start_parser.add_argument("--keep", action="store_true", help="Keep VM after run finishes")
-
-    # logs
-    logs_parser = subparsers.add_parser("logs", help="Stream live CI logs from Proxmox")
-    logs_parser.add_argument(
-        "profile", nargs="?", default="linux", choices=["linux", "windows"], help="CI profile"
-    )
-    logs_parser.add_argument("run_id", nargs="?", help="specific run ID")
-
-    # status
+    logs_p.add_argument("run_id", nargs="?", help="specific run ID")
     subparsers.add_parser("status", help="Show status of running background CI jobs on Proxmox")
-
-    # stop
-    stop_parser = subparsers.add_parser("stop", help="Stop and cancel active CI run(s) on Proxmox")
-    stop_parser.add_argument(
-        "profile", nargs="?", default="all", help="Profile to stop (linux, windows, or all)"
+    stop_p = subparsers.add_parser("stop", help="Stop and cancel active CI run(s) on Proxmox")
+    stop_p.add_argument("profile", nargs="?", default="all", help="linux, windows, or all")
+    stop_p.add_argument("run_id", nargs="?", help="specific run ID to stop")
+    destroy_p = subparsers.add_parser("destroy", help="Tear down preserved lab VMs and network")
+    destroy_p.add_argument("target", nargs="?", default="all", help="VM ID, type, or 'all'")
+    sweep_p = subparsers.add_parser(
+        "sweep-orphans", help="Sweep .tfstate-free runner guests in pool ra8-tf-lab"
     )
-    stop_parser.add_argument("run_id", nargs="?", help="specific run ID to stop")
-
-    # destroy
-    destroy_parser = subparsers.add_parser(
-        "destroy", help="Tear down preserved lab VMs and network"
-    )
-    destroy_parser.add_argument("target", nargs="?", default="all", help="VM ID, type, or 'all'")
-
+    sweep_p.add_argument("--dry-run", action="store_true", help="Report matches only")
+    sweep_p.add_argument("target", nargs="?", default="all", help="VMID or ID prefix")
     return parser
+
+
+def cmd_sweep_orphans(args: argparse.Namespace) -> int:
+    """Sweep stranded .tfstate-free runner VMs using marker validation."""
+    return proxmox_lab_orphans.sweep_orphans(
+        SSH_ALIAS,
+        getattr(args, "target", "all"),
+        dry_run=bool(getattr(args, "dry_run", False)),
+        cleanup_network_fn=_cleanup_lab_network,
+        has_remaining_guests_fn=lambda: any(
+            v["type"] != "template" for v in get_active_vms(strict=True)
+        ),
+    )
 
 
 def _dispatch(args: argparse.Namespace) -> int:
@@ -974,6 +958,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         "stop": cmd_stop,
         "ssh": cmd_ssh,
         "destroy": cmd_destroy,
+        "sweep-orphans": cmd_sweep_orphans,
     }
     return handlers[args.subcommand](args)
 

@@ -52,6 +52,12 @@ check-scripts:
         python3 "scripts/checks/${check}.py"
     done
     .venv/bin/python3 -B -I infra/network/fg_bringup.py --selftest
+    .venv/bin/python3 -B scripts/checks/check_fleet_declaration.py --selftest
+    .venv/bin/python3 -B scripts/checks/check_fleet_declaration.py
+    .venv/bin/python3 -B scripts/checks/check_hil_privilege_boundary.py --selftest
+    .venv/bin/python3 -B scripts/checks/check_hil_privilege_boundary.py
+    python3 -B scripts/dev/proxmox_lab_manage.py --selftest
+    python3 -B scripts/dev/proxmox_lab_orphans.py --selftest
     python3 -B infra/proxmox/plane/ra8ci_plane_state_selftest.py
     python3 -B infra/proxmox/plane/ra8ci_plane_locking_selftest.py
     python3 -B infra/terraform/service_runtime_selftest.py --source . --scratch "$(mktemp -d)"
@@ -60,6 +66,7 @@ check-scripts:
     python3 -B -I infra/terraform/proxmox_token_expiry.py --selftest
     python3 -B -I infra/network/tailscale_route_guard.py --selftest
     python3 -B -I infra/bench/custodian_preflight.py --selftest
+    python3 -B -I infra/bench/custodian_sign_neutral.py --selftest
 
 # Store integration tests against a throwaway loopback Postgres in podman (Linux)
 check-integration:
