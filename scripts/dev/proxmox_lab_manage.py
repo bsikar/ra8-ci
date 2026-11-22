@@ -124,7 +124,13 @@ def get_active_vms(*, strict: bool = False) -> list[dict[str, Any]]:
     """Query Proxmox for all lab VMs in the 9000-9099 range."""
     cmd = ["ssh", "-o", "BatchMode=yes", "-o", "RequestTTY=no", SSH_ALIAS, "sudo -n qm list"]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=True)  # noqa: S603 -- fixed ssh argv, no shell
+        proc = subprocess.run(  # noqa: S603 -- fixed ssh argv, no shell
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
     except subprocess.CalledProcessError as err:
         sys.stderr.write(f"error: failed to query Proxmox VMs: {err.stderr}\n")
         if strict:
@@ -145,7 +151,7 @@ def get_active_vms(*, strict: bool = False) -> list[dict[str, Any]]:
         except ValueError:
             continue
 
-        if LAB_VM_ID_MIN <= vmid < LAB_VM_ID_UPPER_BOUND:
+        if LAB_VM_ID_MIN <= vmid < LAB_VM_ID_UPPER_BOUND and vmid != DEV_VM_ID:
             name = parts[1]
             status = parts[2]
             run_match = re.search(r"-([0-9a-f]{16})$", name)
