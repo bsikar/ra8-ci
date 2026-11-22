@@ -232,6 +232,22 @@ func (m *memoryLedger) MarkRunnerVMRegistered(_ context.Context, _, id string, g
 	return m.vm, nil
 }
 
+func (m *memoryLedger) MarkRunnerVMClaimed(_ context.Context, _, id string) (store.RunnerVM, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.vm.ID != id {
+		return store.RunnerVM{}, store.ErrNotFound
+	}
+	if m.vm.State == "released" {
+		return store.RunnerVM{}, store.ErrConflict
+	}
+	if m.vm.ClaimedAt == nil {
+		now := time.Now().UTC()
+		m.vm.ClaimedAt = &now
+	}
+	return m.vm, nil
+}
+
 func (m *memoryLedger) MarkRunnerVMDraining(_ context.Context, _, id string, generation int64) (store.RunnerVM, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -502,6 +518,10 @@ func TestFullLifecycleUsesOneVMAndDeletesOnlyOwnedGuest(t *testing.T) {
 	}
 	if err := h.Process(ctx, github.Message{ScaleSetID: 42, Started: []github.Job{job}}); err != nil {
 		t.Fatal(err)
+	}
+	vm, _ = ledger.GetRunnerVMByJob(ctx, 42, job.JobID)
+	if vm.ClaimedAt == nil || store.UnclaimedReservation(vm) {
+		t.Fatalf("started job did not mark reservation claimed: %+v", vm)
 	}
 	if err := h.Process(ctx, github.Message{ScaleSetID: 42, Completed: []github.Job{completedJob(job)}}); err != nil {
 		t.Fatal(err)

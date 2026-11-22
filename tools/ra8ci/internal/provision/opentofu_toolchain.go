@@ -12,9 +12,9 @@ import (
 // pinnedOpenTofuVersion is the CLI release used by the provisioning runtime.
 const pinnedOpenTofuVersion = "1.13.0"
 
-// Binary SHA-256 values are for executable bytes from the official v1.13.0
-// archives after their published SHA256SUMS entries have been verified.
-func pinnedOpenTofuBinarySHA256(goos, goarch string) (string, bool) {
+// PinnedOpenTofuBinarySHA256 returns the expected executable SHA-256 digest
+// for the official OpenTofu v1.13.0 binary on the named OS and architecture.
+func PinnedOpenTofuBinarySHA256(goos, goarch string) (string, bool) {
 	switch goos + "/" + goarch {
 	case "darwin/arm64":
 		return "632f95ef06da253a12bbaf4e1ae88718f1fb1882f407915435492b93461a6bc1", true
@@ -33,9 +33,14 @@ func OpenPinnedTerraformRuntime(ctx context.Context, config TerraformConfig) (*T
 	if config.Version != pinnedOpenTofuVersion {
 		return nil, errors.New("OpenTofu version differs from the pinned provisioner release")
 	}
-	digest, ok := pinnedOpenTofuBinarySHA256(runtime.GOOS, runtime.GOARCH)
+	digest, ok := PinnedOpenTofuBinarySHA256(runtime.GOOS, runtime.GOARCH)
+
 	if !ok || config.BinarySHA256 != digest {
 		return nil, errors.New("OpenTofu executable digest differs from the pinned platform binary")
 	}
 	return OpenTerraformRuntime(ctx, config)
+}
+
+func pinnedOpenTofuBinarySHA256(goos, goarch string) (string, bool) {
+	return PinnedOpenTofuBinarySHA256(goos, goarch)
 }

@@ -103,30 +103,28 @@ type Session struct {
 // OpenSession verifies the configured scale-set identity before creating its
 // message session. It performs network requests; callers must invoke it only
 // after the server's production scaler and admission policy are constructed.
-func OpenSession(ctx context.Context, config SessionConfig) (*Session, error) {
-	if ctx == nil || strings.TrimSpace(config.GitHubConfigURL) != config.GitHubConfigURL ||
-		config.GitHubConfigURL == "" || config.AppClientID == "" || config.InstallationID <= 0 ||
-		config.PrivateKeyFile == "" || !ownerName.MatchString(config.Owner) ||
-		config.ScaleSetID <= 0 || config.MaxRunners < 0 || config.MaxRunners > 10000 {
-		return nil, errors.New("invalid GitHub scale-set session configuration")
+func newScaleSetAppClient(configURL, owner, appClientID string, installationID int64, privateKeyFile string, scaleSetID int, subsystem string) (*scaleset.Client, error) {
+	if strings.TrimSpace(configURL) != configURL || configURL == "" || appClientID == "" ||
+		installationID <= 0 || privateKeyFile == "" || !ownerName.MatchString(owner) || subsystem == "" {
+		return nil, errors.New("invalid GitHub App scale-set client configuration")
 	}
-	if err := validateGitHubConfigURL(config.GitHubConfigURL, config.Owner); err != nil {
+	if err := validateGitHubConfigURL(configURL, owner); err != nil {
 		return nil, err
 	}
 	if err := rejectGitHubEnterpriseOverride(); err != nil {
 		return nil, err
 	}
-	keyInfo, err := os.Lstat(config.PrivateKeyFile)
+	keyInfo, err := os.Lstat(privateKeyFile)
 	if err != nil {
 		return nil, fmt.Errorf("stat GitHub App private key: %w", err)
 	}
 	if !keyInfo.Mode().IsRegular() || keyInfo.Size() < 1 || keyInfo.Size() > maxGitHubPrivateKeyBytes {
 		return nil, errors.New("GitHub App private key must be a bounded regular file")
 	}
-	if privatefile.Check(config.PrivateKeyFile) != nil {
+	if privatefile.Check(privateKeyFile) != nil {
 		return nil, errors.New("GitHub App private key file must not be accessible by group or others")
 	}
-	keyFile, err := os.Open(config.PrivateKeyFile)
+	keyFile, err := os.Open(privateKeyFile)
 	if err != nil {
 		return nil, fmt.Errorf("read GitHub App private key: %w", err)
 	}
@@ -141,19 +139,35 @@ func OpenSession(ctx context.Context, config SessionConfig) (*Session, error) {
 	if err != nil || len(privateKey) < 1 || len(privateKey) > maxGitHubPrivateKeyBytes {
 		return nil, errors.New("GitHub App private key exceeds the bounded file size")
 	}
-	auth := scaleset.GitHubAppAuth{ClientID: config.AppClientID,
-		InstallationID: config.InstallationID, PrivateKey: string(privateKey)}
+	auth := scaleset.GitHubAppAuth{ClientID: appClientID,
+		InstallationID: installationID, PrivateKey: string(privateKey)}
+	clear(privateKey)
 	if err := auth.Validate(); err != nil {
 		return nil, fmt.Errorf("GitHub App credentials: %w", err)
 	}
 	api, err := scaleset.NewClientWithGitHubApp(scaleset.ClientWithGitHubAppConfig{
-		GitHubConfigURL: config.GitHubConfigURL,
+		GitHubConfigURL: configURL,
 		GitHubAppAuth:   auth,
-		SystemInfo: scaleset.SystemInfo{System: "ra8ci", ScaleSetID: config.ScaleSetID,
-			Subsystem: "controller"},
+		SystemInfo: scaleset.SystemInfo{System: "ra8ci", ScaleSetID: scaleSetID,
+			Subsystem: subsystem},
 	}, scaleset.WithRetryMax(3), scaleset.WithProxy(noGitHubProxy))
 	if err != nil {
 		return nil, fmt.Errorf("create GitHub scale-set API client: %w", err)
+	}
+	return api, nil
+}
+
+func OpenSession(ctx context.Context, config SessionConfig) (*Session, error) {
+	if ctx == nil || strings.TrimSpace(config.GitHubConfigURL) != config.GitHubConfigURL ||
+		config.GitHubConfigURL == "" || config.AppClientID == "" || config.InstallationID <= 0 ||
+		config.PrivateKeyFile == "" || !ownerName.MatchString(config.Owner) ||
+		config.ScaleSetID <= 0 || config.MaxRunners < 0 || config.MaxRunners > 10000 {
+		return nil, errors.New("invalid GitHub scale-set session configuration")
+	}
+	api, err := newScaleSetAppClient(config.GitHubConfigURL, config.Owner, config.AppClientID,
+		config.InstallationID, config.PrivateKeyFile, config.ScaleSetID, "controller")
+	if err != nil {
+		return nil, err
 	}
 	set, err := api.GetRunnerScaleSetByID(ctx, config.ScaleSetID)
 	if err != nil {

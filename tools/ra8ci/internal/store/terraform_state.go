@@ -17,7 +17,7 @@ import (
 
 const maxTerraformStateBytes = 16 << 20
 
-var terraformLineagePattern = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+var terraformLineagePattern = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 type TerraformStateLock struct {
 	ID        string `json:"ID"`
@@ -30,10 +30,12 @@ type TerraformStateLock struct {
 }
 
 type terraformStateHeader struct {
-	Version          int    `json:"version"`
-	TerraformVersion string `json:"terraform_version"`
-	Serial           int64  `json:"serial"`
-	Lineage          string `json:"lineage"`
+	Version           int    `json:"version"`
+	TerraformVersion  string `json:"terraform_version"`
+	Serial            int64  `json:"serial"`
+	Lineage           string `json:"lineage"`
+	EncryptedData     string `json:"encrypted_data"`
+	EncryptionVersion string `json:"encryption_version"`
 }
 
 func (s *Store) stateAEAD() (cipher.AEAD, error) {
@@ -52,8 +54,15 @@ func parseTerraformState(body []byte) (terraformStateHeader, string, error) {
 		return terraformStateHeader{}, "", ErrInvalid
 	}
 	var header terraformStateHeader
-	if err := json.Unmarshal(body, &header); err != nil || header.Version != 4 ||
-		header.Serial < 0 || !terraformLineagePattern.MatchString(header.Lineage) || len(header.TerraformVersion) == 0 || len(header.TerraformVersion) > 64 {
+	if err := json.Unmarshal(body, &header); err != nil || header.Serial < 0 ||
+		!terraformLineagePattern.MatchString(header.Lineage) {
+		return terraformStateHeader{}, "", fmt.Errorf("%w: invalid Terraform state envelope", ErrInvalid)
+	}
+	plaintext := header.Version == 4 && len(header.TerraformVersion) > 0 &&
+		len(header.TerraformVersion) <= 64 && header.EncryptedData == "" && header.EncryptionVersion == ""
+	encrypted := header.Version == 0 && header.TerraformVersion == "" &&
+		len(header.EncryptedData) > 0 && len(header.EncryptionVersion) > 0 && len(header.EncryptionVersion) <= 64
+	if !plaintext && !encrypted {
 		return terraformStateHeader{}, "", fmt.Errorf("%w: invalid Terraform state envelope", ErrInvalid)
 	}
 	sum := sha256.Sum256(body)

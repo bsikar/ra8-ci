@@ -126,6 +126,7 @@ type Ledger interface {
 	RecordRunnerVMUPID(context.Context, string, string, int64, string, string) error
 	ResolveRunnerVMOperation(context.Context, string, string, int64, string, store.RunnerVMResolution) (store.RunnerVM, error)
 	MarkRunnerVMRegistered(context.Context, string, string, int64, int64, string) (store.RunnerVM, error)
+	MarkRunnerVMClaimed(context.Context, string, string) (store.RunnerVM, error)
 	MarkRunnerVMDraining(context.Context, string, string, int64) (store.RunnerVM, error)
 	ListUnresolvedRunnerVMs(context.Context, int64, int) ([]store.RunnerVM, error)
 	ListExpiredUnclaimedRunnerVMs(context.Context, int64, time.Time, int) ([]store.RunnerVM, error)

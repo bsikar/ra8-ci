@@ -171,12 +171,18 @@ func TestRevokeReportsLookupAndRemovalFailures(t *testing.T) {
 
 func TestMintedAndRegisteredPredicates(t *testing.T) {
 	for name, want := range map[string]bool{
-		"ra8ci-9001-1":     true,
-		"ra8ci-1":          true,
-		"shared-builder-3": false,
-		"":                 false,
-		"ra8ci-9001 1":     false,
-		"-ra8ci-9001-1":    false,
+		"ra8ci-9001-1":      true,
+		"ra8ci-1":           true,
+		"runner-9000":       true,
+		"runner-9020":       true,
+		"runner-9099":       true,
+		"runner-8999":       false,
+		"runner-9100":       false,
+		"runner-9020-extra": false,
+		"shared-builder-3":  false,
+		"":                  false,
+		"ra8ci-9001 1":      false,
+		"-ra8ci-9001-1":     false,
 	} {
 		if got := Minted(name); got != want {
 			t.Fatalf("Minted(%q)=%v want %v", name, got, want)
@@ -208,5 +214,21 @@ func TestMintedAcceptsEveryDemandRunnerName(t *testing.T) {
 		if !Minted(name) {
 			t.Fatalf("the revoker refuses a name registration minted: %q", name)
 		}
+	}
+}
+
+func TestRevokeRemovesScalerNamedVMRunner(t *testing.T) {
+	runner := RunnerIdentity{ID: 55, Name: "runner-9020"}
+	registry := &fakeRegistry{
+		byName: map[string]RunnerIdentity{runner.Name: runner},
+		byID:   map[int]RunnerIdentity{runner.ID: runner},
+	}
+	revoker := testRevoker(t, registry)
+	revoked, err := revoker.Revoke(t.Context(), RunnerRef{ID: runner.ID, Name: runner.Name})
+	if err != nil || !revoked {
+		t.Fatalf("revoke vm runner: revoked=%v err=%v", revoked, err)
+	}
+	if len(registry.removed) != 1 || registry.removed[0] != runner.ID {
+		t.Fatalf("removed %v, want [%d]", registry.removed, runner.ID)
 	}
 }
