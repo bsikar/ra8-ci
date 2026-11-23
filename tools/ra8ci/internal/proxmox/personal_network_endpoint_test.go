@@ -86,7 +86,7 @@ func TestLookalikeNameIsNotPersonal(t *testing.T) {
 // An unparseable host is judged by name alone and otherwise left to the URL
 // rules in New, which already require an explicit HTTPS origin with a port.
 func TestUnparseableHostIsNotPersonal(t *testing.T) {
-	for _, host := range []string{"", "not an address", "100.64.0.1.5"} {
+	for _, host := range []string{"", "not an address", "198.51.100.23.5"} {
 		if isPersonalNetworkHost(host) {
 			t.Fatalf("unparseable host %q refused as personal", host)
 		}

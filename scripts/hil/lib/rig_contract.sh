@@ -250,9 +250,9 @@ if [[ "$-" == *p* ]]; then
     done <<'VALID'
 PI_HOST	star
 PI_HOST	star.local
-PI_HOST	bench@198.51.100.103
+PI_HOST	operator@198.51.100.22
 PI_HOST	bench-user@bench-star
-PI_HOST	192.168.1.20
+PI_HOST	192.0.2.20
 JLINK_SN	123456789
 JLINK_SN	J-Link_1.2
 JLINK_DEVICE	R7KA8D2KF_CPU0

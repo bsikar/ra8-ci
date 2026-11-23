@@ -438,7 +438,7 @@ func TestTheProxmoxOriginIsAReviewedHTTPSOrigin(t *testing.T) {
 		"https://pve-lab-1.example.test:8006?node=pve",
 		"https://pve-lab-1.example.test:8006#fragment",
 		"https://pve-lab-1.tailnet.ts.net:8006",
-		"https://100.64.0.1:8006",
+		"https://198.51.100.23:8006",
 	} {
 		if _, err := validateTerraformOrigin(raw); err == nil {
 			t.Fatalf("unreviewed Proxmox origin %q accepted", raw)
@@ -450,7 +450,7 @@ func TestTheProxmoxOriginIsAReviewedHTTPSOrigin(t *testing.T) {
 // provisioner can never be built pointing somewhere review did not see.
 func TestTheProvisionerRefusesAnUnreviewedOrigin(t *testing.T) {
 	for _, raw := range []string{"", "http://pve-lab-1.example.test:8006",
-		"https://pve-lab-1.example.test:8006/api2/json", "https://100.64.0.1:8006"} {
+		"https://pve-lab-1.example.test:8006/api2/json", "https://198.51.100.23:8006"} {
 		config := reviewedConfig(t)
 		config.ProxmoxEndpoint = raw
 		if _, err := openProvisioner(t, config); err == nil {
