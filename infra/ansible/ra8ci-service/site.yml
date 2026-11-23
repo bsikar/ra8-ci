@@ -68,6 +68,11 @@
           - ra8ci_binary_src | default('') is file
           - ra8ci_agent_trusted_commit | default('') is match('^[0-9a-f]{40}$')
           - ra8ci_binary_sha256 | default('') is match('^[0-9a-f]{64}$')
+          - (ra8ci_catalog_src | default('') | length > 0) ==
+            (ra8ci_catalog_sha256 | default('') | length > 0)
+          - ra8ci_catalog_src | default('') | length == 0 or
+            (ra8ci_catalog_src is match('^/') and ra8ci_catalog_src is file and
+            ra8ci_catalog_sha256 is match('^[0-9a-f]{64}$'))
           - ra8ci_tls_cert_src | default('') is file
           - ra8ci_tls_key_src | default('') is file
           - ra8ci_client_ca_src | default('') is file
@@ -99,6 +104,17 @@
           - ra8ci_controller_binary.stat.isreg
           - ra8ci_controller_binary.stat.checksum == ra8ci_binary_sha256
       become: false
+
+    - name: Check that the reviewed binary accepts its task catalog
+      ansible.builtin.command:
+        argv: ["{{ ra8ci_binary_src }}", tasks, --digest]
+      environment:
+        RA8CI_CATALOG_FILE: "{{ ra8ci_catalog_src | default('') }}"
+        RA8CI_CATALOG_SHA256: "{{ ra8ci_catalog_sha256 | default('') }}"
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
 
     - name: Resolve the explicitly approved separate data device
       ansible.builtin.command:
@@ -727,6 +743,17 @@
         mode: '0640'
       when: ra8ci_deployment_src | default('') | length > 0
       no_log: true
+      notify: Restart ra8ci server
+
+    - name: Install the pinned task catalog
+      ansible.builtin.copy:
+        src: "{{ ra8ci_catalog_src }}"
+        dest: /etc/ra8ci/tasks.json
+        owner: root
+        group: ra8ci_service
+        mode: '0640'
+      when: ra8ci_catalog_src | default('') | length > 0
+      diff: false
       notify: Restart ra8ci server
 
     - name: Install the encrypted Terraform state key
