@@ -19,7 +19,6 @@ default:
     @echo "  just quality::local::vela_check                   Verify the generated Vela model header"
     @echo "  just quality::local::vela_regen                   Regenerate the fake Vela model header"
     @echo "  just quality::local::vela_compile <tflite> [out]  Compile a TFLite model with Vela"
-    @echo "  just quality::local::bench                        Run host microbenchmarks"
     @echo "  just quality::local::ascii                        Check ASCII encoding across files"
     @echo "  just quality::local::version                      Verify @since version annotations"
     @echo "  just quality::local::test_go                      Run Go tests through the CI gate"
@@ -142,35 +141,6 @@ vela_regen:
 
 vela_compile tflite out="build/vela":
     python3 tools/vela/src/vela_gen.py compile "{{ tflite }}" -o "{{ out }}"
-
-# Run host microbenchmarks. RA8_BENCH_TARGETS in tests/bench/CMakeLists.txt is
-# the harness registry, so read it rather than restating it here: a harness
-
-# added to the registry must RUN, not just build.
-bench:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    registry=tests/bench/CMakeLists.txt
-    mapfile -t benchmarks < <(
-        sed -n '/^set(RA8_BENCH_TARGETS/,/)/p' "${registry}" | grep -o 'bench_[a-z0-9_]*'
-    )
-    if [ "${#benchmarks[@]}" -eq 0 ]; then
-        echo "bench: parsed no RA8_BENCH_TARGETS out of ${registry}" >&2
-        exit 1
-    fi
-    # And the inverse, so an unregistered harness fails loudly instead of being
-    # silently skipped -- the same contract scripts/checks/run_fuzz.sh keeps.
-    for source in tests/bench/src/bench_*.c; do
-        name="$(basename "${source}" .c)"
-        if ! printf '%s\n' "${benchmarks[@]}" | grep -qx "${name}"; then
-            echo "bench: ${source} is missing from RA8_BENCH_TARGETS in ${registry}" >&2
-            exit 1
-        fi
-    done
-    bash scripts/builders/host_cmake.sh --target ra8_bench_all tests tests/build-bench -DRA8_BENCH=ON
-    for benchmark in "${benchmarks[@]}"; do
-        "tests/build-bench/${benchmark}"
-    done
 
 # Run a specific CI gate natively by name
 gate name:
