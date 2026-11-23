@@ -119,7 +119,10 @@ _pcc_migration_contracts() (
   # prevents a Debian `cc` (gcc-12) configure and a newly added tool silently
   # falling outside `just tools::build`/clean. ARM toolchain configures remain
   # explicit and outside the host wrapper.
-  bash scripts/builders/host_cmake.sh --selftest
+  (
+    cd "${RA8CI_FIRMWARE_ROOT:?set RA8CI_FIRMWARE_ROOT to the firmware checkout}"
+    bash scripts/builders/host_cmake.sh --selftest
+  )
   bash scripts/builders/check_host_build_entrypoints.sh --selftest
   bash scripts/builders/check_host_build_entrypoints.sh
 
