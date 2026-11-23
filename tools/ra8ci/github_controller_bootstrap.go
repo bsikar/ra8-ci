@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bsikar/ra8ci/internal/catalog"
 	"github.com/bsikar/ra8ci/internal/github"
 	"github.com/bsikar/ra8ci/internal/provision"
 	"github.com/bsikar/ra8ci/internal/scaler"
@@ -51,6 +52,11 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 	if agentSHA != b.cfg.RunnerPackage.AgentBinarySHA {
 		return scaler.BootstrapReceipt{}, errors.New("local ra8ci binary SHA-256 differs from controller configuration")
 	}
+	manifest, taskCatalog, err := catalog.LoadExternal()
+	if err != nil {
+		return scaler.BootstrapReceipt{}, fmt.Errorf("load guest task catalog: %w", err)
+	}
+	catalogDigest := taskCatalog.Digest()
 
 	port, err := reserveLoopbackPort()
 	if err != nil {
@@ -111,12 +117,23 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 			b.cfg.RunnerPackage.ArchivePath, "/var/tmp/actions-runner.tar.gz"); err != nil {
 			return scaler.BootstrapReceipt{}, fmt.Errorf("upload actions-runner archive to VM %d: %w", vm.VMID, err)
 		}
-		setupScript := guestSetupScript(b.cfg.RunnerPackage.ListenerVersion)
+		if manifest != nil {
+			if _, err := guestSSHRun(ctx, port, identityFile, knownHosts, bytes.NewReader(manifest),
+				"sudo -n /bin/sh -c 'install -d -m 0755 /etc/ra8ci && install -m 0644 /dev/stdin /etc/ra8ci/tasks.json'"); err != nil {
+				return scaler.BootstrapReceipt{}, fmt.Errorf("install guest task catalog: %w", err)
+			}
+		}
+		setupScript := guestSetupScript(b.cfg.RunnerPackage.ListenerVersion, catalogDigest)
 		if out, err := guestSSHRun(ctx, port, identityFile, knownHosts, strings.NewReader(setupScript),
 			"sudo -n /bin/bash -s"); err != nil {
 			return scaler.BootstrapReceipt{}, fmt.Errorf("provision VM %d guest runner: %w: %s", vm.VMID, err, out)
 		}
+	}
 
+	if err := verifyGuestCatalog(ctx, port, identityFile, knownHosts, catalogDigest, manifest); err != nil {
+		return scaler.BootstrapReceipt{}, err
+	}
+	if jitSHA == "" {
 		runnerName := fmt.Sprintf("runner-%d", vm.VMID)
 		if err := b.store.RecordRunnerVMRegistrationIntent(ctx, b.cfg.Actor, vm.ID, vm.Generation, runnerName); err != nil {
 			return scaler.BootstrapReceipt{}, fmt.Errorf("record runner registration intent: %w", err)
@@ -267,7 +284,42 @@ func readGuestBootstrapDigests(ctx context.Context, port int, keyFile, knownHost
 	return digests[0], digests[1], digests[2], nil
 }
 
-func guestSetupScript(expectedVersion string) string {
+func verifyGuestCatalog(ctx context.Context, port int, identityFile, knownHosts, digest string, manifest []byte) error {
+	command := "sudo -n systemctl show --property=Environment --value ra8ci-jit-runner.service"
+	if manifest != nil {
+		command += " && sudo -n sha256sum /etc/ra8ci/tasks.json | cut -d ' ' -f 1"
+	}
+	out, err := guestSSHRun(ctx, port, identityFile, knownHosts, nil, command)
+	if err != nil {
+		return fmt.Errorf("verify persisted guest task catalog: %w", err)
+	}
+	var fileSetting, digestSetting, fileSHA string
+	environment, checksum, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	for _, field := range strings.Fields(environment) {
+		switch {
+		case strings.HasPrefix(field, "RA8CI_CATALOG_FILE="):
+			fileSetting = field
+		case strings.HasPrefix(field, "RA8CI_CATALOG_SHA256="):
+			digestSetting = field
+		}
+	}
+	if manifest != nil {
+		fileSHA = fmt.Sprintf("%x", sha256.Sum256(manifest))
+	}
+	if (manifest == nil && (fileSetting != "" || digestSetting != "")) ||
+		(manifest != nil && (fileSetting != "RA8CI_CATALOG_FILE=/etc/ra8ci/tasks.json" ||
+			digestSetting != "RA8CI_CATALOG_SHA256="+digest || checksum != fileSHA)) {
+		return errors.New("on-guest task catalog does not match controller configuration")
+	}
+	return nil
+}
+
+func guestSetupScript(expectedVersion, catalogDigest string) string {
+	var catalogEnvironment string
+	if catalogDigest != "" {
+		catalogEnvironment = "Environment=RA8CI_CATALOG_FILE=/etc/ra8ci/tasks.json\n" +
+			"Environment=RA8CI_CATALOG_SHA256=" + catalogDigest + "\n"
+	}
 	return `set -euo pipefail
 mkdir -p /etc/systemd/resolved.conf.d
 cat > /etc/systemd/resolved.conf.d/lab-dns.conf <<'DNSCONF'
@@ -304,7 +356,7 @@ WorkingDirectory=/opt/ra8ci-runner
 EnvironmentFile=/run/ra8ci-jit/jit.env
 Environment=HOME=/home/ra8ci
 Environment=RUNNER_MANUALLY_TRAP_SIG=1
-ExecStart=/opt/ra8ci-runner/run.sh
+` + catalogEnvironment + `ExecStart=/opt/ra8ci-runner/run.sh
 ExecStopPost=+/bin/rm -f /run/ra8ci-jit/jit.env
 Restart=no
 KillSignal=SIGINT

@@ -132,32 +132,46 @@ type Catalog struct {
 
 // Load validates the operator-pinned catalog or the embedded default.
 func Load() (*Catalog, error) {
+	_, configured, err := LoadExternal()
+	if err != nil || configured != nil {
+		return configured, err
+	}
+	return Parse(embedded.Manifest(), string(embedded.Digest()))
+}
+
+// LoadExternal returns the validated manifest bytes for provisioning workers.
+// With no external configuration it returns nil bytes and a nil catalog.
+func LoadExternal() ([]byte, *Catalog, error) {
 	filename := os.Getenv("RA8CI_CATALOG_FILE")
 	digest := os.Getenv("RA8CI_CATALOG_SHA256")
 	if filename == "" && digest == "" {
-		return Parse(embedded.Manifest(), string(embedded.Digest()))
+		return nil, nil, nil
 	}
 	if !filepath.IsAbs(filename) || digest == "" {
-		return nil, fmt.Errorf("%w: configure an absolute RA8CI_CATALOG_FILE and RA8CI_CATALOG_SHA256 together", ErrInvalidCatalog)
+		return nil, nil, fmt.Errorf("%w: configure an absolute RA8CI_CATALOG_FILE and RA8CI_CATALOG_SHA256 together", ErrInvalidCatalog)
 	}
 	if _, err := parseDigest(digest); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	const maxBytes = 1 << 20
 	info, err := os.Stat(filename)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxBytes {
-		return nil, fmt.Errorf("%w: configured catalog must be a readable regular file of at most 1 MiB", ErrInvalidCatalog)
+		return nil, nil, fmt.Errorf("%w: configured catalog must be a readable regular file of at most 1 MiB", ErrInvalidCatalog)
 	}
 	file, err := os.Open(filename)
 	if err != nil {
-		return nil, fmt.Errorf("%w: cannot open configured catalog", ErrInvalidCatalog)
+		return nil, nil, fmt.Errorf("%w: cannot open configured catalog", ErrInvalidCatalog)
 	}
 	defer file.Close()
 	raw, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
 	if err != nil || len(raw) > maxBytes {
-		return nil, fmt.Errorf("%w: cannot read bounded configured catalog", ErrInvalidCatalog)
+		return nil, nil, fmt.Errorf("%w: cannot read bounded configured catalog", ErrInvalidCatalog)
 	}
-	return Parse(raw, digest)
+	configured, err := Parse(raw, digest)
+	if err != nil {
+		return nil, nil, err
+	}
+	return raw, configured, nil
 }
 
 // Parse validates a source manifest against the SHA-256 of its canonical JSON.
