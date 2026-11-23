@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+# Example only. Keep the installed bridge declaration in private configuration.
+auto vmbr3999
+iface vmbr3999 inet static
+	address 198.51.100.1/24
+	bridge-ports none
+	bridge-stp off
+	bridge-fd 0

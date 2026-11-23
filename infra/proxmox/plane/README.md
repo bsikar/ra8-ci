@@ -1,9 +1,10 @@
 # ra8ci plane network on the Proxmox host
 
-Internal bridge and firewall for the ra8ci plane (RA8FW-1063): the plane VM and
-its OpenTofu state store sit on `vmbr20` (10.250.20.0/24, host 10.250.20.1).
+The plane VM and OpenTofu state store share an internal Proxmox bridge.
+The examples below use documentation-only addresses.
 
-- `vmbr20.interfaces` goes to `/etc/network/interfaces.d/ra8ci-plane`.
+- Use `bridge.interfaces.example` to prepare a private bridge declaration
+  outside Git. Install that declaration as `/etc/network/interfaces.d/ra8ci-plane`.
 - `ra8ci_plane_firewall.py` goes to `/usr/local/sbin/` (root, 0755). It owns one
   nftables table, `inet ra8ci_plane`, and replaces it atomically.
 - `ra8ci-plane-firewall.service` goes to `/etc/systemd/system/`.
@@ -12,9 +13,9 @@ Site addresses live only in `/etc/ra8ci/plane-network.env` (root, 0600), never i
 this repository:
 
 ```sh
-PLANE_BRIDGE=vmbr20
-PLANE_SUBNET=10.250.20.0/24
-PLANE_IP=10.250.20.10
+PLANE_BRIDGE=vmbr3999
+PLANE_SUBNET=198.51.100.0/24
+PLANE_IP=198.51.100.10
 PLANE_PORT=8443
 LAN_IF=vmbr1
 LAN_IP=<host LAN address>
@@ -38,4 +39,4 @@ ra8ci_plane_firewall.py status
 ```
 
 Rollback: `systemctl disable --now ra8ci-plane-firewall.service` (removes the
-table), `ifdown vmbr20`, delete the three installed files and the env file.
+table), bring down the configured plane bridge, and remove the installed files.
