@@ -47,6 +47,7 @@ check-go:
         GOOS="$os" go vet ./...
     done
     go test -count=1 ./...
+    go build -tags externalcatalog -o /dev/null .
 
 # Python checks: each proves itself with --selftest, then scans the tree
 check-scripts:
