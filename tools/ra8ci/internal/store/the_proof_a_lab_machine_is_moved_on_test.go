@@ -26,7 +26,7 @@ const (
 func aRunnerVMInput() RunnerVMInput {
 	return RunnerVMInput{
 		ScaleSetID: 1, JobID: "job-1", RunnerRequestID: 2, WorkflowRunID: 3,
-		WorkflowAttempt: 1, Repository: "bsikar/ra8-firmware", WorkflowRef: "refs/heads/main",
+		WorkflowAttempt: 1, Repository: "fixture-owner/ra8-firmware", WorkflowRef: "refs/heads/main",
 		CommitSHA: strings.Repeat("a", 40), VMID: 9000, Node: "lab-1", Pool: "ra8",
 		Storage: "local-lvm", Name: "ra8-lab-runner-1", TemplateVMID: 100,
 		TemplateName: "ra8-lab-template", TemplateDigest: strings.Repeat("b", 40),

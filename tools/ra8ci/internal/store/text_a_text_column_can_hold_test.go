@@ -18,7 +18,7 @@ func localRun() LocalRunInput {
 	empty := strings.Repeat("a", 64)
 	return LocalRunInput{
 		PrincipalID: "principal", LocalID: strings.Repeat("a", 32),
-		PayloadSHA256: empty, CatalogSHA256: empty, Repository: "bsikar/ra8-firmware",
+		PayloadSHA256: empty, CatalogSHA256: empty, Repository: "fixture-owner/ra8-firmware",
 		Branch: "offline-test", SourceVerification: "unverified",
 		CommitSHA: strings.Repeat("b", 40), TaskName: "format-check",
 		Tier: "required", Scope: "safe-local-read-only", DeadlineSeconds: 600,

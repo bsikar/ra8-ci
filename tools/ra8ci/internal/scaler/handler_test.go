@@ -28,7 +28,7 @@ import (
 const (
 	testSHA      = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	testDigest   = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	testWorkflow = "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"
+	testWorkflow = "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"
 )
 
 type memoryLedger struct {
@@ -486,7 +486,7 @@ func testHarness(t *testing.T) (*Handler, *memoryLedger, *fakeProxmox, *testBoot
 		t.Fatal(err)
 	}
 	config := Options{Actor: "github-scaler", ScaleSetID: 42, VMIDs: []int{9000}, Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab", TemplateVMID: 9001, TemplateName: "ra8-lab-template", TemplateDigest: testDigest, CleanupApprovalID: approval}
-	policy, err := github.NewPolicy("bsikar", "ra8-firmware", []string{testWorkflow}, []string{"push"}, []string{"CI / test-go"}, []string{"ra8ci"})
+	policy, err := github.NewPolicy("fixture-owner", "ra8-firmware", []string{testWorkflow}, []string{"push"}, []string{"CI / test-go"}, []string{"ra8ci"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -496,7 +496,7 @@ func testHarness(t *testing.T) (*Handler, *memoryLedger, *fakeProxmox, *testBoot
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := github.Job{Kind: scaleset.MessageTypeJobStarted, Owner: "bsikar", Repository: "ra8-firmware", JobID: "job-1", WorkflowRunID: 23, RunnerRequestID: 19, WorkflowRef: testWorkflow, EventName: "push", DisplayName: "CI / test-go", Labels: []string{"ra8ci"}, RunnerID: 77, RunnerName: "runner-9000"}
+	job := github.Job{Kind: scaleset.MessageTypeJobStarted, Owner: "fixture-owner", Repository: "ra8-firmware", JobID: "job-1", WorkflowRunID: 23, RunnerRequestID: 19, WorkflowRef: testWorkflow, EventName: "push", DisplayName: "CI / test-go", Labels: []string{"ra8ci"}, RunnerID: 77, RunnerName: "runner-9000"}
 	return handler, ledger, fake, bootstrap, job
 }
 

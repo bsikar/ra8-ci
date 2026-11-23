@@ -195,7 +195,7 @@ func TestOneJobSeenByBothAdaptersIsOneUnitOfDemand(t *testing.T) {
 	}
 	scaleSet := recorder.events[0]
 
-	const payload = `{"action":"in_progress","workflow_job":{"id":884422,"run_id":77,"run_attempt":2,"name":"build","workflow_name":"ci","head_sha":"0123456789abcdef0123456789abcdef01234567","status":"in_progress","conclusion":null,"labels":["ra8-lab"],"runner_name":"ra8-lab-01","created_at":"2026-09-24T12:00:00Z","started_at":"2026-09-24T12:02:00Z","completed_at":null},"repository":{"name":"ra8-firmware","full_name":"bsikar/ra8-firmware","owner":{"login":"bsikar"}}}`
+	const payload = `{"action":"in_progress","workflow_job":{"id":884422,"run_id":77,"run_attempt":2,"name":"build","workflow_name":"ci","head_sha":"0123456789abcdef0123456789abcdef01234567","status":"in_progress","conclusion":null,"labels":["ra8-lab"],"runner_name":"ra8-lab-01","created_at":"2026-09-24T12:00:00Z","started_at":"2026-09-24T12:02:00Z","completed_at":null},"repository":{"name":"ra8-firmware","full_name":"fixture-owner/ra8-firmware","owner":{"login":"fixture-owner"}}}`
 	webhook, err := demand.NormalizeWorkflowJob(demand.WebhookAdapter, "delivery-1", []byte(payload), scaleSetQueuedAt.Add(10*time.Minute))
 	if err != nil {
 		t.Fatalf("normalize webhook workflow_job: %v", err)

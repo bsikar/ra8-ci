@@ -78,7 +78,7 @@ func terraformBackend(t *testing.T) *backend {
 		(id,scale_set_id,job_id,runner_request_id,workflow_run_id,workflow_attempt,
 		 repository,workflow_ref,commit_sha,vmid,node,pool,storage,vm_name,
 		 template_vmid,template_name,creation_operation_id,state,unclaimed_deadline)
-		VALUES ($1,$2,$3,$4,$5,1,'bsikar/ra8-firmware','.github/workflows/ci.yml',
+		VALUES ($1,$2,$3,$4,$5,1,'fixture-owner/ra8-firmware','.github/workflows/ci.yml',
 		 $6,$7,'ra8-node-1','ra8-pool','local-lvm',$8,100,'ra8-template',$9,'reserved',
 		 clock_timestamp()+interval '1 hour')`,
 		reservation, unique%1000000+1, fmt.Sprintf("job-%d", unique), unique%1000000000+1,
@@ -101,7 +101,7 @@ func terraformBackend(t *testing.T) *backend {
 		t.Fatal(err)
 	}
 	_, err = owner.Exec(ctx, `INSERT INTO api_grants (principal_id, repository, role)
-		VALUES ($1,'bsikar/ra8-firmware','terraform_state')`, principal)
+		VALUES ($1,'fixture-owner/ra8-firmware','terraform_state')`, principal)
 	if err != nil {
 		t.Fatal(err)
 	}

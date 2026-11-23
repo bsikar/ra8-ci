@@ -71,7 +71,7 @@ func newConcurrencyFixture(t *testing.T) *concurrencyFixture {
 	}
 	return &concurrencyFixture{store: st, pool: pool, catalog: definitions,
 		definition: claimableDefinition(t, definitions),
-		repository: "bsikar/ra8ci-concurrency-test-" + mustID(t),
+		repository: "fixture-owner/ra8ci-concurrency-test-" + mustID(t),
 		commit:     strings.Repeat("a", 40),
 		facts: protocol.HostFacts{Cores: 4, RAMBytes: 8 << 30, RAMFreeBytes: 4 << 30,
 			Load1: 0.5, LoadKind: "linux_load1", OS: "linux", Arch: "amd64",

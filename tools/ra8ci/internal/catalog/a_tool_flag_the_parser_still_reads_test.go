@@ -65,9 +65,9 @@ func TestAnOptionWrittenBeforeTheTargetIsAdmitted(t *testing.T) {
 // tool with such a flag.
 func TestAFlagsValueDoesNotEndOptionParsing(t *testing.T) {
 	clock := ToolProgramPrefix + "runner-clock"
-	step := Step{Name: "clock", Program: clock, Args: []string{"--repo", "bsikar/ra8-firmware", "--runs", "5", "--hours", "24"}}
+	step := Step{Name: "clock", Program: clock, Args: []string{"--repo", "fixture-owner/ra8-firmware", "--runs", "5", "--hours", "24"}}
 	if err := checkNoToolFlagFollowsATarget(step, clock); err != nil {
-		t.Fatalf("bsikar/ra8-firmware is --repo's value, not a target: %v", err)
+		t.Fatalf("fixture-owner/ra8-firmware is --repo's value, not a target: %v", err)
 	}
 }
 
@@ -75,7 +75,7 @@ func TestAFlagsValueDoesNotEndOptionParsing(t *testing.T) {
 // target like any other.
 func TestAnEqualsSpellingDoesNotSwallowTheNextElement(t *testing.T) {
 	clock := ToolProgramPrefix + "runner-clock"
-	step := Step{Name: "clock", Program: clock, Args: []string{"--repo=bsikar/ra8-firmware", "src/a.c", "--runs"}}
+	step := Step{Name: "clock", Program: clock, Args: []string{"--repo=fixture-owner/ra8-firmware", "src/a.c", "--runs"}}
 	if err := checkNoToolFlagFollowsATarget(step, clock); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("--runs sits after a target the parser already stopped on: %v", err)
 	}

@@ -78,7 +78,7 @@ func TestNoBoardDoorActsForACallerTheStoreTurnedAway(t *testing.T) {
 			if f.action != door.action {
 				t.Fatalf("the denial was audited as %q, want %q", f.action, door.action)
 			}
-			if f.id != "ek-ra8d2" || f.repo != "bsikar/ra8-firmware" {
+			if f.id != "ek-ra8d2" || f.repo != "fixture-owner/ra8-firmware" {
 				t.Fatalf("the denial was recorded against %q in %q", f.id, f.repo)
 			}
 		})

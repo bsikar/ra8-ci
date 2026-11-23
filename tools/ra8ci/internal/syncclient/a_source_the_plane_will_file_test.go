@@ -27,14 +27,14 @@ func sourced(repository, branch string) spool.Entry {
 
 func TestASourceTheCheckoutNamedIsUploaded(t *testing.T) {
 	if err := checkUploadedSourceNamesOneThePlaneFiles(
-		sourced("git@github.com:bsikar/ra8-firmware.git", "ra8ci/dev")); err != nil {
+		sourced("git@github.com:fixture-owner/ra8-firmware.git", "ra8ci/dev")); err != nil {
 		t.Fatalf("an ordinary source was refused: %v", err)
 	}
 }
 
 func TestADetachedCheckoutNamingNoBranchIsUploaded(t *testing.T) {
 	if err := checkUploadedSourceNamesOneThePlaneFiles(
-		sourced("git@github.com:bsikar/ra8-firmware.git", "")); err != nil {
+		sourced("git@github.com:fixture-owner/ra8-firmware.git", "")); err != nil {
 		t.Fatalf("a detached checkout was refused: %v", err)
 	}
 }

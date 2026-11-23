@@ -165,18 +165,18 @@ func TestFetchSlowReportAsksOverMutualTLSAndReturnsAMatchingAnswer(t *testing.T)
 	var askedPath, askedQuery string
 	servingReport(t, material, func(w http.ResponseWriter, r *http.Request) {
 		askedPath, askedQuery = r.URL.Path, r.URL.RawQuery
-		w.Write(soundSlowBody(t, "bsikar/ra8-firmware", window,
+		w.Write(soundSlowBody(t, "fixture-owner/ra8-firmware", window,
 			[]store.SlowTask{{Name: "build-cross", Tier: "heavy", Samples: 9}}))
 	})
 
-	report, err := fetchSlowReport(context.Background(), "bsikar/ra8-firmware", window, 5)
+	report, err := fetchSlowReport(context.Background(), "fixture-owner/ra8-firmware", window, 5)
 	if err != nil {
 		t.Fatalf("a sound report was refused: %v", err)
 	}
 	if askedPath != "/v1/reports/slow" {
 		t.Fatalf("asked %q, want /v1/reports/slow", askedPath)
 	}
-	for _, want := range []string{"repository=bsikar%2Fra8-firmware", "window_seconds=172800", "limit=5"} {
+	for _, want := range []string{"repository=fixture-owner%2Fra8-firmware", "window_seconds=172800", "limit=5"} {
 		if !strings.Contains(askedQuery, want) {
 			t.Fatalf("query %q does not carry %q", askedQuery, want)
 		}
@@ -202,7 +202,7 @@ func TestFetchSlowReportRequiresAnHTTPSOrigin(t *testing.T) {
 		"not a URL at all": "://",
 	} {
 		bindReportEnvironment(t, material, endpoint)
-		_, err := fetchSlowReport(context.Background(), "bsikar/ra8-firmware", time.Hour, 5)
+		_, err := fetchSlowReport(context.Background(), "fixture-owner/ra8-firmware", time.Hour, 5)
 		if err == nil || !strings.Contains(err.Error(), "must be an HTTPS origin") {
 			t.Fatalf("%s (%q) was not refused as an origin: %v", name, endpoint, err)
 		}
@@ -213,10 +213,10 @@ func TestFetchSlowReportRequiresAnHTTPSOrigin(t *testing.T) {
 func TestFetchSlowReportAcceptsAnOriginWithATrailingSlash(t *testing.T) {
 	material := mintReportMaterial(t)
 	server := servingReport(t, material, func(w http.ResponseWriter, r *http.Request) {
-		w.Write(soundSlowBody(t, "bsikar/ra8-firmware", time.Hour, nil))
+		w.Write(soundSlowBody(t, "fixture-owner/ra8-firmware", time.Hour, nil))
 	})
 	bindReportEnvironment(t, material, server.URL+"/")
-	if _, err := fetchSlowReport(context.Background(), "bsikar/ra8-firmware", time.Hour, 5); err != nil {
+	if _, err := fetchSlowReport(context.Background(), "fixture-owner/ra8-firmware", time.Hour, 5); err != nil {
 		t.Fatalf("a trailing slash was refused: %v", err)
 	}
 }
@@ -275,7 +275,7 @@ func TestFetchSlowReportReportsTheStatusItWasAnswered(t *testing.T) {
 	servingReport(t, material, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "nope", http.StatusForbidden)
 	})
-	_, err := fetchSlowReport(context.Background(), "bsikar/ra8-firmware", time.Hour, 5)
+	_, err := fetchSlowReport(context.Background(), "fixture-owner/ra8-firmware", time.Hour, 5)
 	if err == nil || !strings.Contains(err.Error(), "HTTP 403") {
 		t.Fatalf("a 403 was not reported as one: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestFetchSlowReportDoesNotFollowARedirect(t *testing.T) {
 	servingReport(t, material, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://elsewhere.example/v1/reports/slow", http.StatusFound)
 	})
-	_, err := fetchSlowReport(context.Background(), "bsikar/ra8-firmware", time.Hour, 5)
+	_, err := fetchSlowReport(context.Background(), "fixture-owner/ra8-firmware", time.Hour, 5)
 	if err == nil || !strings.Contains(err.Error(), "HTTP 302") {
 		t.Fatalf("a redirect was followed rather than reported: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestFetchSlowReportRefusesABodyPastItsLimit(t *testing.T) {
 	servingReport(t, material, func(w http.ResponseWriter, r *http.Request) {
 		w.Write(make([]byte, (1<<20)+1))
 	})
-	_, err := fetchSlowReport(context.Background(), "bsikar/ra8-firmware", time.Hour, 5)
+	_, err := fetchSlowReport(context.Background(), "fixture-owner/ra8-firmware", time.Hour, 5)
 	if err == nil || !strings.Contains(err.Error(), "exceeds response limit") {
 		t.Fatalf("an oversized body was not refused on its size: %v", err)
 	}
@@ -317,14 +317,14 @@ func TestFetchSlowReportRefusesAnAnswerToADifferentQuestion(t *testing.T) {
 			return soundSlowBody(t, "someone/else", window, nil)
 		},
 		"another window": func(t *testing.T) []byte {
-			return soundSlowBody(t, "bsikar/ra8-firmware", 72*time.Hour, nil)
+			return soundSlowBody(t, "fixture-owner/ra8-firmware", 72*time.Hour, nil)
 		},
 		"more rows than were asked for": func(t *testing.T) []byte {
-			return soundSlowBody(t, "bsikar/ra8-firmware", window,
+			return soundSlowBody(t, "fixture-owner/ra8-firmware", window,
 				[]store.SlowTask{{Name: "a"}, {Name: "b"}, {Name: "c"}})
 		},
 		"a second document after the first": func(t *testing.T) []byte {
-			first := soundSlowBody(t, "bsikar/ra8-firmware", window, nil)
+			first := soundSlowBody(t, "fixture-owner/ra8-firmware", window, nil)
 			return append(first, first...)
 		},
 	} {
@@ -334,7 +334,7 @@ func TestFetchSlowReportRefusesAnAnswerToADifferentQuestion(t *testing.T) {
 			servingReport(t, material, func(w http.ResponseWriter, r *http.Request) {
 				w.Write(answer)
 			})
-			_, err := fetchSlowReport(context.Background(), "bsikar/ra8-firmware", window, 2)
+			_, err := fetchSlowReport(context.Background(), "fixture-owner/ra8-firmware", window, 2)
 			if err == nil || !strings.Contains(err.Error(), "does not match request") {
 				t.Fatalf("%s was accepted: %v", name, err)
 			}
@@ -347,9 +347,9 @@ func TestFetchSlowReportRefusesAnAnswerToADifferentQuestion(t *testing.T) {
 func TestFetchSlowReportRefusesAFieldItDoesNotKnow(t *testing.T) {
 	material := mintReportMaterial(t)
 	servingReport(t, material, func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"repository":"bsikar/ra8-firmware","window_seconds":3600,"tasks":[],"surprise":1}`))
+		w.Write([]byte(`{"repository":"fixture-owner/ra8-firmware","window_seconds":3600,"tasks":[],"surprise":1}`))
 	})
-	_, err := fetchSlowReport(context.Background(), "bsikar/ra8-firmware", time.Hour, 5)
+	_, err := fetchSlowReport(context.Background(), "fixture-owner/ra8-firmware", time.Hour, 5)
 	if err == nil || !strings.Contains(err.Error(), "decode slow report") {
 		t.Fatalf("an unknown field was not refused: %v", err)
 	}
@@ -360,11 +360,11 @@ func TestFetchSlowReportRefusesAFieldItDoesNotKnow(t *testing.T) {
 func TestFetchSlowReportStopsOnACancelledContext(t *testing.T) {
 	material := mintReportMaterial(t)
 	servingReport(t, material, func(w http.ResponseWriter, r *http.Request) {
-		w.Write(soundSlowBody(t, "bsikar/ra8-firmware", time.Hour, nil))
+		w.Write(soundSlowBody(t, "fixture-owner/ra8-firmware", time.Hour, nil))
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := fetchSlowReport(ctx, "bsikar/ra8-firmware", time.Hour, 5); err == nil {
+	if _, err := fetchSlowReport(ctx, "fixture-owner/ra8-firmware", time.Hour, 5); err == nil {
 		t.Fatal("a cancelled exchange still returned a report")
 	}
 }

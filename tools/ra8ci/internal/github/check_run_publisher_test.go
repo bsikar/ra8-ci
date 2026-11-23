@@ -103,7 +103,7 @@ func newCheckRunPublisher(t *testing.T, mode CheckRunMode) (*CheckRunPublisher, 
 	client := &http.Client{Transport: checkRunTestTransport{inner: transport, host: strings.TrimPrefix(server.URL, "https://")}}
 	publisher, err := NewCheckRunPublisher(CheckRunPublisherConfig{
 		AppClientID: "Iv1.test", InstallationID: 7, PrivateKeyFile: keyPath,
-		Owner: "bsikar", Repository: "ra8-firmware", Mode: mode, httpClient: client,
+		Owner: "fixture-owner", Repository: "ra8-firmware", Mode: mode, httpClient: client,
 	})
 	if err != nil {
 		t.Fatalf("new publisher: %v", err)
@@ -283,7 +283,7 @@ func TestTheInstallationTokenIsReusedAcrossRuns(t *testing.T) {
 
 // Configuration is refused before the key is read or anything is posted.
 func TestPublisherConfigurationIsRefusedBeforeUse(t *testing.T) {
-	base := CheckRunPublisherConfig{AppClientID: "Iv1.test", InstallationID: 7, PrivateKeyFile: "/nonexistent", Owner: "bsikar", Repository: "ra8-firmware"}
+	base := CheckRunPublisherConfig{AppClientID: "Iv1.test", InstallationID: 7, PrivateKeyFile: "/nonexistent", Owner: "fixture-owner", Repository: "ra8-firmware"}
 	for _, testCase := range []struct {
 		name   string
 		mutate func(*CheckRunPublisherConfig)
@@ -294,7 +294,7 @@ func TestPublisherConfigurationIsRefusedBeforeUse(t *testing.T) {
 		{name: "base url with a path", mutate: func(c *CheckRunPublisherConfig) { c.APIBaseURL = "https://api.github.com/api/v3" }},
 		{name: "no installation", mutate: func(c *CheckRunPublisherConfig) { c.InstallationID = 0 }},
 		{name: "empty owner", mutate: func(c *CheckRunPublisherConfig) { c.Owner = "" }},
-		{name: "owner with a slash", mutate: func(c *CheckRunPublisherConfig) { c.Owner = "bsikar/ra8" }},
+		{name: "owner with a slash", mutate: func(c *CheckRunPublisherConfig) { c.Owner = "fixture-owner/ra8" }},
 		{name: "empty repository", mutate: func(c *CheckRunPublisherConfig) { c.Repository = "" }},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {

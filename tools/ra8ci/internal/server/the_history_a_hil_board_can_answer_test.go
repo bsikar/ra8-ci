@@ -115,7 +115,7 @@ func (h *historyBoardStore) BoardHILObservations(_ context.Context, _ store.Boar
 func historyMux(t *testing.T, st BoardStore, cat *catalog.Catalog) *http.ServeMux {
 	t.Helper()
 	mux := http.NewServeMux()
-	if err := RegisterBoardRoutes(mux, st, nil, "bsikar/ra8-firmware", BoardPolicy{Catalog: cat}); err != nil {
+	if err := RegisterBoardRoutes(mux, st, nil, "fixture-owner/ra8-firmware", BoardPolicy{Catalog: cat}); err != nil {
 		t.Fatal(err)
 	}
 	return mux

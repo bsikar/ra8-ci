@@ -17,7 +17,7 @@ var agreeQueued = time.Date(2026, 9, 24, 16, 57, 0, 0, time.UTC)
 // with itself.
 func ran(start, end time.Time) Event {
 	return Event{Adapter: WebhookAdapter, DeliveryID: "d1", Phase: PhaseCompleted,
-		JobID: 44021, RunID: 9001, RunAttempt: 1, Owner: "bsikar",
+		JobID: 44021, RunID: 9001, RunAttempt: 1, Owner: "fixture-owner",
 		Repository: "ra8-firmware", Workflow: "ci", JobName: "gates",
 		CommitSHA: strings.Repeat("a", 40), Labels: []string{"self-hosted"},
 		Conclusion: "success", QueuedAt: agreeQueued, StartedAt: start,

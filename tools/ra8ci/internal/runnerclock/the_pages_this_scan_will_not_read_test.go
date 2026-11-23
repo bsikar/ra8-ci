@@ -160,16 +160,16 @@ func TestAGetSendsTheQueryItWasGiven(t *testing.T) {
 // "o/.." under an origin is a request for something else entirely.
 func TestARepositoryIsTwoSegmentsAndNeitherIsRelative(t *testing.T) {
 	for _, repo := range []string{
-		"bsikar/ra8-firmware", "o/r", "a-b.c/d_e.f",
+		"fixture-owner/ra8-firmware", "o/r", "a-b.c/d_e.f",
 	} {
 		if !validRepo(repo) {
 			t.Fatalf("%q was refused, want it taken", repo)
 		}
 	}
 	for _, repo := range []string{
-		"", "bsikar", "bsikar/ra8-firmware/extra", "/ra8-firmware", "bsikar/",
-		"../ra8-firmware", "bsikar/..", "./r", "o/.", "bsikar/ra8 firmware",
-		"bsikar/ra8-firmware?", "https://github.com/bsikar/ra8-firmware",
+		"", "fixture-owner", "fixture-owner/ra8-firmware/extra", "/ra8-firmware", "fixture-owner/",
+		"../ra8-firmware", "fixture-owner/..", "./r", "o/.", "fixture-owner/ra8 firmware",
+		"fixture-owner/ra8-firmware?", "https://github.com/fixture-owner/ra8-firmware",
 	} {
 		if validRepo(repo) {
 			t.Fatalf("%q was taken, want it refused", repo)

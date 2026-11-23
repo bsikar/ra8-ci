@@ -16,8 +16,8 @@ import (
 // Only an exact branch reference to a workflow file inside this repository
 // is read, and each half is refused on its own terms.
 func TestOnlyAnExactBranchWorkflowReferenceIsRead(t *testing.T) {
-	const owner, repository = "bsikar", "ra8-firmware"
-	sound := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"
+	const owner, repository = "fixture-owner", "ra8-firmware"
+	sound := "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"
 
 	workflowPath, branch, ok := parseWorkflowRef(sound, owner, repository)
 	if !ok || workflowPath != ".github/workflows/ci.yml" || branch != "dev" {
@@ -26,7 +26,7 @@ func TestOnlyAnExactBranchWorkflowReferenceIsRead(t *testing.T) {
 
 	// A branch carrying slashes is ordinary and is kept whole.
 	if _, branch, ok = parseWorkflowRef(
-		"bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/ra8ci/dev", owner, repository); !ok || branch != "ra8ci/dev" {
+		"fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/ra8ci/dev", owner, repository); !ok || branch != "ra8ci/dev" {
 		t.Fatalf("a nested branch answered %q, %v", branch, ok)
 	}
 
@@ -35,23 +35,23 @@ func TestOnlyAnExactBranchWorkflowReferenceIsRead(t *testing.T) {
 		ref  string
 	}{
 		{"another repository", "attacker/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"},
-		{"another owner's lookalike", "bsikar-evil/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"},
+		{"another owner's lookalike", "fixture-owner-evil/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"},
 		{"no reference at all", ""},
-		{"no ref half", "bsikar/ra8-firmware/.github/workflows/ci.yml"},
-		{"outside the workflows directory", "bsikar/ra8-firmware/scripts/ci.yml@refs/heads/dev"},
-		{"a tag", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/tags/v1"},
-		{"a pull request merge ref", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/pull/12/merge"},
-		{"a bare sha", "bsikar/ra8-firmware/.github/workflows/ci.yml@0123456789abcdef0123456789abcdef01234567"},
-		{"a traversal", "bsikar/ra8-firmware/.github/workflows/../../etc/passwd@refs/heads/dev"},
-		{"a traversal inside the directory", "bsikar/ra8-firmware/.github/workflows/../workflows/ci.yml@refs/heads/dev"},
-		{"an unclean path", "bsikar/ra8-firmware/.github/workflows/./ci.yml@refs/heads/dev"},
-		{"a doubled separator", "bsikar/ra8-firmware/.github/workflows//ci.yml@refs/heads/dev"},
-		{"a trailing separator", "bsikar/ra8-firmware/.github/workflows/ci.yml/@refs/heads/dev"},
-		{"no branch", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/"},
-		{"a spaced branch", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev branch"},
-		{"a tabbed branch", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev\tbranch"},
-		{"a branch carrying a return", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev\r"},
-		{"a branch carrying a newline", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev\n"},
+		{"no ref half", "fixture-owner/ra8-firmware/.github/workflows/ci.yml"},
+		{"outside the workflows directory", "fixture-owner/ra8-firmware/scripts/ci.yml@refs/heads/dev"},
+		{"a tag", "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/tags/v1"},
+		{"a pull request merge ref", "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/pull/12/merge"},
+		{"a bare sha", "fixture-owner/ra8-firmware/.github/workflows/ci.yml@0123456789abcdef0123456789abcdef01234567"},
+		{"a traversal", "fixture-owner/ra8-firmware/.github/workflows/../../etc/passwd@refs/heads/dev"},
+		{"a traversal inside the directory", "fixture-owner/ra8-firmware/.github/workflows/../workflows/ci.yml@refs/heads/dev"},
+		{"an unclean path", "fixture-owner/ra8-firmware/.github/workflows/./ci.yml@refs/heads/dev"},
+		{"a doubled separator", "fixture-owner/ra8-firmware/.github/workflows//ci.yml@refs/heads/dev"},
+		{"a trailing separator", "fixture-owner/ra8-firmware/.github/workflows/ci.yml/@refs/heads/dev"},
+		{"no branch", "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/"},
+		{"a spaced branch", "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev branch"},
+		{"a tabbed branch", "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev\tbranch"},
+		{"a branch carrying a return", "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev\r"},
+		{"a branch carrying a newline", "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev\n"},
 	} {
 		if workflowPath, branch, ok := parseWorkflowRef(bad.ref, owner, repository); ok {
 			t.Fatalf("%s was read as %q on %q", bad.name, workflowPath, branch)
@@ -67,7 +67,7 @@ func TestAnUnusableMetadataConfigurationIsRefusedAtTheBuild(t *testing.T) {
 	keyPath := soundKeyFile(t)
 	sound := MetadataConfig{
 		APIBaseURL: "https://api.github.com", AppClientID: "client-id", InstallationID: 42,
-		PrivateKeyFile: keyPath, Owner: "bsikar", Repository: "ra8-firmware",
+		PrivateKeyFile: keyPath, Owner: "fixture-owner", Repository: "ra8-firmware",
 	}
 	if _, err := NewMetadataResolver(sound); err != nil {
 		t.Fatalf("a sound configuration was refused: %v", err)
@@ -83,8 +83,8 @@ func TestAnUnusableMetadataConfigurationIsRefusedAtTheBuild(t *testing.T) {
 		{"a negative installation", func(c *MetadataConfig) { c.InstallationID = -1 }},
 		{"no key file", func(c *MetadataConfig) { c.PrivateKeyFile = "" }},
 		{"no owner", func(c *MetadataConfig) { c.Owner = "" }},
-		{"an owner holding a path", func(c *MetadataConfig) { c.Owner = "bsikar/evil" }},
-		{"an owner holding a space", func(c *MetadataConfig) { c.Owner = "bsikar evil" }},
+		{"an owner holding a path", func(c *MetadataConfig) { c.Owner = "fixture-owner/evil" }},
+		{"an owner holding a space", func(c *MetadataConfig) { c.Owner = "fixture-owner evil" }},
 		{"no repository", func(c *MetadataConfig) { c.Repository = "" }},
 		{"a repository holding a path", func(c *MetadataConfig) { c.Repository = "ra8-firmware/evil" }},
 		{"a repository holding a newline", func(c *MetadataConfig) { c.Repository = "ra8-firmware\n" }},

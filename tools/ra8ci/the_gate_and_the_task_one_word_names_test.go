@@ -217,13 +217,13 @@ func TestLocalSourceIdentityWillNotCallADirtyTreeVerified(t *testing.T) {
 
 func TestLocalSourceIdentityCarriesTheRepositoryTheEnvironmentNames(t *testing.T) {
 	root := submittableCheckout(t)
-	t.Setenv("RA8CI_REPOSITORY", "bsikar/ra8-emulator")
+	t.Setenv("RA8CI_REPOSITORY", "fixture-owner/ra8-emulator")
 
 	identity, err := localSourceIdentity(context.Background(), root)
 	if err != nil {
 		t.Fatalf("a committed checkout had no source identity: %v", err)
 	}
-	if identity.Repository != "bsikar/ra8-emulator" {
+	if identity.Repository != "fixture-owner/ra8-emulator" {
 		t.Fatalf("repository=%q; want the one the environment named", identity.Repository)
 	}
 }

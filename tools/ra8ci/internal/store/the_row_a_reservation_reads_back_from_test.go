@@ -66,7 +66,7 @@ func reservationColumns(digest, operation, runnerName sql.NullString, runnerID s
 		int64(11),                              // runner_request_id
 		int64(12),                              // workflow_run_id
 		3,                                      // workflow_attempt
-		"bsikar/ra8-firmware",                  // repository
+		"fixture-owner/ra8-firmware",           // repository
 		"refs/heads/ra8ci/dev",                 // workflow_ref
 		"0123456789abcdef0123456789abcdef01234567", // commit_sha
 		9001,                                   // vmid

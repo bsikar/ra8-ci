@@ -22,7 +22,7 @@ func verifiedEntry() spool.Entry {
 		ID:            "00112233445566778899aabbccddeeff",
 		Task:          "clang-format",
 		Source: spool.SourceIdentity{
-			Repository:     "bsikar/ra8-firmware",
+			Repository:     "fixture-owner/ra8-firmware",
 			Branch:         "dev",
 			CommitSHA:      aCommit,
 			SnapshotSHA256: aSnapshot,

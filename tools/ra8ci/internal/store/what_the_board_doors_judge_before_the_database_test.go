@@ -40,7 +40,7 @@ func TestThePeerAuthorizerFailsShutRatherThanReportingAnOutage(t *testing.T) {
 	unopened := &Store{}
 
 	err := func() (err error) {
-		_, err = unopened.AuthorizeBoardPeer(context.Background(), nil, "bsikar/ra8-firmware", doorBoard)
+		_, err = unopened.AuthorizeBoardPeer(context.Background(), nil, "fixture-owner/ra8-firmware", doorBoard)
 		return
 	}()
 	if !errors.Is(err, ErrDenied) {
@@ -52,7 +52,7 @@ func TestThePeerAuthorizerFailsShutRatherThanReportingAnOutage(t *testing.T) {
 
 	// With a pool, a peer that presented no verified leaf is still denied at
 	// the gate, so the database is never asked about it.
-	if _, err := unreachablePlane(t).AuthorizeBoardPeer(context.Background(), nil, "bsikar/ra8-firmware", doorBoard); errors.Is(err, ErrUnavailable) {
+	if _, err := unreachablePlane(t).AuthorizeBoardPeer(context.Background(), nil, "fixture-owner/ra8-firmware", doorBoard); errors.Is(err, ErrUnavailable) {
 		t.Fatalf("a peer with no verified leaf reached the database: %v", err)
 	}
 }

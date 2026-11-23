@@ -29,7 +29,7 @@ type deliveryOptions struct {
 
 func baseDelivery() deliveryOptions {
 	return deliveryOptions{action: "queued", status: "queued", jobID: 44021, runID: 9001,
-		runAttempt: 1, fullName: "bsikar/ra8-firmware", labels: []string{"self-hosted", "ra8-lab"},
+		runAttempt: 1, fullName: "fixture-owner/ra8-firmware", labels: []string{"self-hosted", "ra8-lab"},
 		startedAt: "2026-09-24T16:58:00Z", headSHA: strings.Repeat("a", 40)}
 }
 
@@ -43,7 +43,7 @@ func payloadFor(t *testing.T, options deliveryOptions) []byte {
 		"completed_at": options.completedAt}
 	body := map[string]any{"action": options.action, "workflow_job": job,
 		"repository": map[string]any{"name": "ra8-firmware", "full_name": options.fullName,
-			"owner": map[string]any{"login": "bsikar"}}}
+			"owner": map[string]any{"login": "fixture-owner"}}}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestNormalizeQueuedDelivery(t *testing.T) {
 	if event.Key() != "44021/1" {
 		t.Fatalf("key is %q", event.Key())
 	}
-	if event.FullRepository() != "bsikar/ra8-firmware" || event.Phase != PhaseQueued {
+	if event.FullRepository() != "fixture-owner/ra8-firmware" || event.Phase != PhaseQueued {
 		t.Fatalf("unexpected event: %+v", event)
 	}
 	if !event.ObservedAt.Equal(observedAt) {

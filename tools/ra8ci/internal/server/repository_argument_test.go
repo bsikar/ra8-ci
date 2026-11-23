@@ -38,10 +38,10 @@ func ingestRequest(t *testing.T, repository string) *http.Request {
 
 func TestUsableRepositoryAcceptsARepositoryName(t *testing.T) {
 	for _, repository := range []string{
-		"bsikar/ra8-firmware",
+		"fixture-owner/ra8-firmware",
 		"a",
 		strings.Repeat("r", maxRepositoryLength),
-		"bsikar/ra8-firmware.git",
+		"fixture-owner/ra8-firmware.git",
 	} {
 		if !usableRepository(repository) {
 			t.Fatalf("usable repository %q was refused", repository)
@@ -54,11 +54,11 @@ func TestUsableRepositoryRefusesTextARepositoryCannotBe(t *testing.T) {
 		"none stated":               "",
 		"over the bound":            strings.Repeat("r", maxRepositoryLength+1),
 		"a whole payload":           strings.Repeat("r", 256<<10),
-		"carries a line break":      "bsikar/ra8-firmware\ncertificate-sha256:0000 run.create everything",
-		"carries a carriage return": "bsikar/ra8-firmware\rdenied",
-		"carries a null":            "bsikar/ra8-firmware\x00",
-		"carries an escape":         "bsikar/\x1b[2Kra8-firmware",
-		"is not text at all":        "bsikar/\xff\xfe",
+		"carries a line break":      "fixture-owner/ra8-firmware\ncertificate-sha256:0000 run.create everything",
+		"carries a carriage return": "fixture-owner/ra8-firmware\rdenied",
+		"carries a null":            "fixture-owner/ra8-firmware\x00",
+		"carries an escape":         "fixture-owner/\x1b[2Kra8-firmware",
+		"is not text at all":        "fixture-owner/\xff\xfe",
 	} {
 		if usableRepository(repository) {
 			t.Fatalf("repository that %s was accepted", name)
@@ -99,7 +99,7 @@ func TestOfflineIngestKeepsALineBreakOutOfTheDenialAudit(t *testing.T) {
 	api := &Server{auth: authorizer, audit: auditor}
 	response := httptest.NewRecorder()
 
-	api.ingestOffline(response, ingestRequest(t, "bsikar/ra8-firmware\nunverified-peer local_run.ingest someone-elses-repo"))
+	api.ingestOffline(response, ingestRequest(t, "fixture-owner/ra8-firmware\nunverified-peer local_run.ingest someone-elses-repo"))
 
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("repository carrying a line break answered %d, want 400", response.Code)
@@ -118,13 +118,13 @@ func TestOfflineIngestStillAuditsADeniedStatedRepository(t *testing.T) {
 	api := &Server{auth: authorizer, audit: auditor}
 	response := httptest.NewRecorder()
 
-	api.ingestOffline(response, ingestRequest(t, "bsikar/ra8-firmware"))
+	api.ingestOffline(response, ingestRequest(t, "fixture-owner/ra8-firmware"))
 
 	if response.Code != http.StatusNotFound {
 		t.Fatalf("denied ingest answered %d, want 404", response.Code)
 	}
 	if len(auditor.records) != 1 || auditor.records[0].action != "local_run.ingest" ||
-		auditor.records[0].target != "bsikar/ra8-firmware" {
+		auditor.records[0].target != "fixture-owner/ra8-firmware" {
 		t.Fatalf("unexpected audit for a denied ingest: %+v", auditor.records)
 	}
 }

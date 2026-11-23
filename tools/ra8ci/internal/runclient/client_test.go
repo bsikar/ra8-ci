@@ -35,7 +35,7 @@ func TestSubmitSendsIdempotencyAndStrictPayload(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			t.Fatal(err)
 		}
-		if input.Trigger != "cli" || input.Source.Repository != "bsikar/ra8-firmware" ||
+		if input.Trigger != "cli" || input.Source.Repository != "fixture-owner/ra8-firmware" ||
 			input.Source.CommitSHA == "" || input.CatalogDigest == "" || len(input.Tasks) != 1 || input.Tasks[0].Name != "test-go" {
 			t.Fatalf("unexpected payload: %+v", input)
 		}
@@ -47,7 +47,7 @@ func TestSubmitSendsIdempotencyAndStrictPayload(t *testing.T) {
 
 	client := testClient(server)
 	receipt, err := client.Submit(context.Background(), "retry-7", SubmitRequest{
-		Trigger: "cli", Source: Source{Repository: "bsikar/ra8-firmware", CommitSHA: strings.Repeat("a", 40)},
+		Trigger: "cli", Source: Source{Repository: "fixture-owner/ra8-firmware", CommitSHA: strings.Repeat("a", 40)},
 		CatalogDigest: strings.Repeat("b", 64), Tasks: []Task{{Key: "task-001", Name: "test-go", Args: []string{}}},
 	})
 	if err != nil {

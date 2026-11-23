@@ -86,7 +86,7 @@ func claimingPlane(t *testing.T, withWork bool) agentWork {
 	certificate := testClientCertificate(t)
 	fingerprint := sha256.Sum256(certificate.Raw)
 	principal := "claim-agent-" + mustAgentID(t)
-	repository := "bsikar/ra8ci-claim-test-" + mustAgentID(t)
+	repository := "fixture-owner/ra8ci-claim-test-" + mustAgentID(t)
 	commit := strings.Repeat("a", 40)
 
 	if _, err := pool.Exec(ctx, `INSERT INTO api_principals

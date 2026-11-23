@@ -21,7 +21,7 @@ func TestAValueFlagNamedTwiceIsRefused(t *testing.T) {
 		{"--runs=250", "--runs=5"},
 		{"--runs", "250", "--runs=5"},
 		{"-runs=250", "--runs", "5"},
-		{"--repo", "bsikar/ra8-firmware", "--hours", "24", "--repo", "bsikar/other"},
+		{"--repo", "fixture-owner/ra8-firmware", "--hours", "24", "--repo", "fixture-owner/other"},
 	} {
 		if err := checkNoToolFlagIsNamedTwice(repeatClockStep(args...), repeatClockProgram); !errors.Is(err, ErrInvalidCatalog) {
 			t.Fatalf("%v keeps the last and drops the first: %v", args, err)
@@ -62,7 +62,7 @@ func TestASwitchGivenAValueTwiceIsRefused(t *testing.T) {
 func TestAFlagNamedOnceIsAdmitted(t *testing.T) {
 	for _, args := range [][]string{
 		{"--runs", "250"},
-		{"--repo", "bsikar/ra8-firmware", "--runs=250", "--hours", "24"},
+		{"--repo", "fixture-owner/ra8-firmware", "--runs=250", "--hours", "24"},
 		{"--ci-scan"},
 		{},
 	} {

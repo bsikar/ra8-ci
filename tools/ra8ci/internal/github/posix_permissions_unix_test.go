@@ -18,8 +18,8 @@ func TestOpenSessionRejectsGroupAccessiblePrivateKeyBeforeNetwork(t *testing.T) 
 	if err := os.WriteFile(path, []byte("not-a-private-key"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	config := SessionConfig{GitHubConfigURL: "https://github.com/bsikar", AppClientID: "client",
-		InstallationID: 1, PrivateKeyFile: path, Owner: "bsikar", ScaleSetID: 42, MaxRunners: 2}
+	config := SessionConfig{GitHubConfigURL: "https://github.com/fixture-owner", AppClientID: "client",
+		InstallationID: 1, PrivateKeyFile: path, Owner: "fixture-owner", ScaleSetID: 42, MaxRunners: 2}
 	if _, err := OpenSession(context.Background(), config); err == nil || !strings.Contains(err.Error(), "group or others") {
 		t.Fatalf("permissive key mode err=%v", err)
 	}

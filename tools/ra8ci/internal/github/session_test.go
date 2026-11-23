@@ -15,14 +15,14 @@ import (
 )
 
 func TestOpenSessionRejectsInvalidConfigBeforeReadingCredentials(t *testing.T) {
-	config := SessionConfig{GitHubConfigURL: "https://github.com/bsikar", AppClientID: "client",
-		InstallationID: 1, PrivateKeyFile: filepath.Join(t.TempDir(), "missing.pem"), Owner: "bsikar",
+	config := SessionConfig{GitHubConfigURL: "https://github.com/fixture-owner", AppClientID: "client",
+		InstallationID: 1, PrivateKeyFile: filepath.Join(t.TempDir(), "missing.pem"), Owner: "fixture-owner",
 		ScaleSetID: 42, MaxRunners: 2}
 	config.Owner = "../attacker"
 	if _, err := OpenSession(context.Background(), config); err == nil || !strings.Contains(err.Error(), "configuration") {
 		t.Fatalf("invalid owner err=%v", err)
 	}
-	config.Owner = "bsikar"
+	config.Owner = "fixture-owner"
 	if _, err := OpenSession(nil, config); err == nil || !strings.Contains(err.Error(), "configuration") {
 		t.Fatalf("nil context err=%v", err)
 	}
@@ -33,8 +33,8 @@ func TestOpenSessionRejectsNonregularPrivateKey(t *testing.T) {
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	config := SessionConfig{GitHubConfigURL: "https://github.com/bsikar", AppClientID: "client",
-		InstallationID: 1, PrivateKeyFile: path, Owner: "bsikar", ScaleSetID: 42}
+	config := SessionConfig{GitHubConfigURL: "https://github.com/fixture-owner", AppClientID: "client",
+		InstallationID: 1, PrivateKeyFile: path, Owner: "fixture-owner", ScaleSetID: 42}
 	if _, err := OpenSession(context.Background(), config); err == nil || !strings.Contains(err.Error(), "regular file") {
 		t.Fatalf("directory key err=%v", err)
 	}
@@ -77,23 +77,23 @@ func TestValidateGitHubConfigURL(t *testing.T) {
 		url  string
 		want bool
 	}{
-		{name: "organization", url: "https://github.com/bsikar", want: true},
-		{name: "repository", url: "https://github.com/bsikar/ra8-firmware", want: true},
-		{name: "case insensitive owner", url: "https://github.com/BSIKAR/ra8-firmware", want: true},
+		{name: "organization", url: "https://github.com/fixture-owner", want: true},
+		{name: "repository", url: "https://github.com/fixture-owner/ra8-firmware", want: true},
+		{name: "case insensitive owner", url: "https://github.com/fixture-owner/ra8-firmware", want: true},
 		{name: "wrong owner", url: "https://github.com/other/ra8-firmware"},
-		{name: "http", url: "http://github.com/bsikar"},
-		{name: "alternate host", url: "https://github.com.evil.invalid/bsikar"},
-		{name: "explicit port", url: "https://github.com:443/bsikar"},
+		{name: "http", url: "http://github.com/fixture-owner"},
+		{name: "alternate host", url: "https://github.com.evil.invalid/fixture-owner"},
+		{name: "explicit port", url: "https://github.com:443/fixture-owner"},
 		{name: "userinfo", url: "https://user@github.com/bsikar"},
-		{name: "query", url: "https://github.com/bsikar?next=evil"},
-		{name: "fragment", url: "https://github.com/bsikar#evil"},
+		{name: "query", url: "https://github.com/fixture-owner?next=evil"},
+		{name: "fragment", url: "https://github.com/fixture-owner#evil"},
 		{name: "encoded path", url: "https://github.com/%62sikar"},
-		{name: "trailing slash", url: "https://github.com/bsikar/"},
-		{name: "extra path", url: "https://github.com/bsikar/ra8-firmware/issues"},
+		{name: "trailing slash", url: "https://github.com/fixture-owner/"},
+		{name: "extra path", url: "https://github.com/fixture-owner/ra8-firmware/issues"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			err := validateGitHubConfigURL(test.url, "bsikar")
+			err := validateGitHubConfigURL(test.url, "fixture-owner")
 			if (err == nil) != test.want {
 				t.Fatalf("validateGitHubConfigURL(%q) err=%v; want success=%v", test.url, err, test.want)
 			}
@@ -116,7 +116,7 @@ func TestNoGitHubProxyValidatesDirectRequestDestinations(t *testing.T) {
 		want bool
 	}{
 		{name: "github api", url: "https://api.github.com/app", want: true},
-		{name: "github config", url: "https://github.com/bsikar", want: true},
+		{name: "github config", url: "https://github.com/fixture-owner", want: true},
 		{name: "actions service", url: "https://pipelines.actions.githubusercontent.com/queue", want: true},
 		{name: "actions queue port 443", url: "https://queue.actions.githubusercontent.com:443/messages", want: true},
 		{name: "unapproved host", url: "https://evil.example.invalid/", want: false},
