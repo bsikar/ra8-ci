@@ -24,6 +24,7 @@ just infra::doctor
 Set `RA8_FLEET_FILE` to an absolute path to read an operator-managed fleet
 declaration outside the checkout. For example, run
 `RA8_FLEET_FILE=/etc/ci/fleet.yml just infra::list` on the control host.
+Use the same setting when running repository checks against that inventory.
 An unset value uses the checked-in declaration during migration.
 
 ### Building and Testing the Control Plane

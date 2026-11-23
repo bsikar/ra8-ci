@@ -17,6 +17,10 @@ from typing import cast
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "dev"))
+
+from fleet_model import FleetError, declaration_path  # noqa: E402
+
 HELPER_REL = "infra/ansible/roles/dev_box/files/ra8-hil-privileged.py"
 POLICY_TEMPLATE_REL = "infra/ansible/roles/dev_box/templates/ra8-hil-privileged-policy.json.j2"
 ROLE_ENTRY_REL = "infra/ansible/roles/dev_box/tasks/hil_runner.yml"
@@ -625,7 +629,7 @@ def _repo_inputs(root: Path) -> dict[str, object]:
         "helper": helper.read_text(encoding="utf-8"),
         "helper_bytes": helper.read_bytes(),
         "manifest": (root / MANIFEST_REL).read_text(encoding="ascii"),
-        "fleet": (root / "infra/fleet.yml").read_text(encoding="utf-8"),
+        "fleet": declaration_path(root / "infra/fleet.yml").read_text(encoding="utf-8"),
         "callers": {path: (root / path).read_text(encoding="utf-8") for path in CALLER_PATHS},
     }
 
@@ -782,9 +786,13 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """Run the checker or its mutation selftest."""
     args = _parser().parse_args(argv)
-    if args.selftest:
-        return run_selftest()
-    errors = _scan(_repo_inputs(REPO_ROOT))
+    try:
+        if args.selftest:
+            return run_selftest()
+        errors = _scan(_repo_inputs(REPO_ROOT))
+    except (FleetError, OSError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
     for error in errors:
         print(error, file=sys.stderr)
     if errors:
