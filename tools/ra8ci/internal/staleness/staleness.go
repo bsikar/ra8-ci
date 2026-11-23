@@ -7,7 +7,6 @@ package staleness
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -21,9 +20,6 @@ import (
 	"text/tabwriter"
 	"time"
 )
-
-//go:embed pins.json
-var defaultPinsJSON []byte
 
 // Pin represents one version-pinned dependency and its upstream status.
 type Pin struct {
@@ -78,6 +74,9 @@ func Load(path string) (*Inventory, error) {
 		data = b
 	} else {
 		data = defaultPinsJSON
+		if len(data) == 0 {
+			return nil, errors.New("this build requires an explicit pin inventory")
+		}
 	}
 
 	var inv Inventory
