@@ -131,7 +131,8 @@ def load_operational() -> dict[str, Any]:
     """Load the private control-host inventory, never the checked-in example."""
     path = declaration_path(Path.home() / ".config" / "ra8ci" / "fleet.yml")
     if path.resolve() == FLEET_FILE.resolve():
-        raise FleetError("set RA8_FLEET_FILE to a private fleet declaration")
+        message = "set RA8_FLEET_FILE to a private fleet declaration"
+        raise FleetError(message)
     return load(path)
 
 
