@@ -46,6 +46,12 @@ type yieldSampleRow struct {
 // is testable without a database, which is the half that decides what the
 // estimator later reads.
 func yieldSampleRowFor(before board.Snapshot, events []board.Event) (yieldSampleRow, bool, error) {
+	// Automatic priority yields have no forecast cohort to record. Their
+	// checkpoint, release and expiry still need to update the board.
+	if before.Lease != nil && before.Lease.HandoffTarget == 0 &&
+		before.Lease.HandoffCohort == (board.YieldCohort{}) {
+		return yieldSampleRow{}, false, nil
+	}
 	// A zero cohort and a zero target take whatever the lease recorded. The
 	// store has no better source for either: it cannot re-derive a cohort
 	// without describing work the promise never covered.
