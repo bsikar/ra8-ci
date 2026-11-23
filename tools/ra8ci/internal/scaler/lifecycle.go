@@ -164,6 +164,13 @@ func (h *Handler) started(ctx context.Context, job github.Job) error {
 }
 
 func (h *Handler) completed(ctx context.Context, job github.Job) error {
+	// GitHub can cancel an assignment before it has a runner or times.
+	// That notification does not authorize a drain. Any unclaimed guest
+	// is still fenced by the reservation's lease and reaper.
+	if provesJobCompleted(job) && job.Result == "canceled" && job.RunnerID == 0 &&
+		job.RunnerName == "" && job.StartTime.IsZero() && job.FinishTime.IsZero() {
+		return nil
+	}
 	if !provesJobCompleted(job) || job.Result == "" || job.FinishTime.IsZero() || job.FinishTime.After(time.Now().Add(time.Minute)) {
 		return errors.New("completed event lacks terminal result or finish time")
 	}
