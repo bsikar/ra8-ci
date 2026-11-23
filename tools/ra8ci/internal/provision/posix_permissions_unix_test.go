@@ -6,8 +6,8 @@
 package provision
 
 import (
-	bytes "bytes"
 	store "benchci/internal/store"
+	bytes "bytes"
 	http "net/http"
 	os "os"
 	filepath "path/filepath"

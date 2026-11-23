@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/actions/scaleset"
 	"benchci/internal/store"
 	"benchci/migrations"
+	"github.com/actions/scaleset"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
