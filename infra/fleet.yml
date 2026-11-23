@@ -41,6 +41,7 @@ hosts:
     # role and the dev-box-installed root-helper policy derive from this exact
     # identity; a replacement or recabled NIC requires a reviewed fleet edit.
     board_interface:
+      test_address: "198.51.100.1/24"
       name: eth0
       mac: "02:00:00:00:00:01"
       sysfs_device: "/sys/devices/platform/example/ethernet"

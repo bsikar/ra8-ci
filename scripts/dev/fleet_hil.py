@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from ipaddress import IPv4Interface
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -136,12 +137,30 @@ def runner_vars(data: dict[str, Any], host: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _is_test_address(value: object) -> bool:
+    """Accept a canonical host address on a private, isolated IPv4 /24."""
+    if not isinstance(value, str):
+        return False
+    try:
+        address = IPv4Interface(value)
+    except ValueError:
+        return False
+    expected_prefix = 24
+    return (
+        str(address) == value
+        and address.network.prefixlen == expected_prefix
+        and address.network.is_private
+        and not (address.ip.is_loopback or address.ip.is_link_local or address.ip.is_reserved)
+        and address.ip not in {address.network.network_address, address.network.broadcast_address}
+    )
+
+
 def _check_board_interface(name: str, host: dict[str, Any]) -> list[str]:
     """Validate one permanent board-interface identity."""
     interface = host.get("board_interface")
     keys = {"name", "mac", "sysfs_device", "phc_index"}
-    if not isinstance(interface, dict) or set(interface) != keys:
-        return [f"{name}: hil_bench board_interface must contain exactly {sorted(keys)}"]
+    if not isinstance(interface, dict) or set(interface) - {"test_address"} != keys:
+        return [f"{name}: board_interface requires {sorted(keys)} and permits test_address"]
     iface = interface["name"]
     mac = interface["mac"]
     device = interface["sysfs_device"]
@@ -160,6 +179,8 @@ def _check_board_interface(name: str, host: dict[str, Any]) -> list[str]:
         problems.append(f"{name}: board_interface.sysfs_device is not canonical /sys/devices")
     if type(phc) is not int or phc < 0:
         problems.append(f"{name}: board_interface.phc_index must be a non-negative integer")
+    if "test_address" in interface and not _is_test_address(interface["test_address"]):
+        problems.append(f"{name}: board_interface.test_address must be a private IPv4 /24 host")
     return problems
 
 
