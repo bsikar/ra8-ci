@@ -284,6 +284,20 @@ def cmd_remote_shell(data: dict[str, Any], args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_runner_repository(data: dict[str, Any], args: argparse.Namespace) -> int:
+    """Print the repository slug associated with a declared native listener."""
+    host = _host(data, args.host)
+    repository = host.get("hil_runner", {}).get("repository")
+    prefix = "https://github.com/"
+    if not isinstance(repository, str) or not repository.startswith(prefix):
+        return _fail("the host has no configured GitHub runner repository")
+    slug = repository.removeprefix(prefix)
+    if not fm.valid_repository(slug):
+        return _fail("the runner repository is invalid")
+    print(slug)
+    return 0
+
+
 def _plays_for(host: dict[str, Any], only: str | None) -> list[str]:
     """Which plays an apply or check should run.
 
@@ -526,9 +540,9 @@ def cmd_converge(data: dict[str, Any], args: argparse.Namespace) -> int:
     if refusal:
         return _fail(refusal)
     if {"dev-box", "hil-bench"}.intersection(plays) and (
-        "route_guard" not in host or fm.validate(data)
+        "route_guard" not in host or "firmware_repository" not in host or fm.validate(data)
     ):
-        return _fail("convergence requires a valid private fleet and route_guard declaration")
+        return _fail("convergence requires private route_guard and firmware_repository settings")
     guard = _bench_guard_argv(host, plays, args)
     if guard:
         guardian = _bench_guard_subprocess_kwargs(args.command, fml.guardian_subprocess_kwargs)
@@ -689,6 +703,9 @@ def _parser() -> argparse.ArgumentParser:
         "remote-shell", help="the shell boundary that executes stdin on one host"
     ).add_argument("host")
     subs.add_parser(
+        "runner-repository", help="the GitHub repository configured for one native listener"
+    ).add_argument("host")
+    subs.add_parser(
         "register-hil", help="first-register the one declared native HIL listener"
     ).add_argument("vars_file")
     _add_converge_parsers(subs)
@@ -717,6 +734,7 @@ def main(argv: list[str] | None = None) -> int:
         "ssh-config": cmd_ssh_config,
         "ssh-target": cmd_ssh_target,
         "remote-shell": cmd_remote_shell,
+        "runner-repository": cmd_runner_repository,
         "register-hil": cmd_register_hil,
         "check": cmd_converge,
         "apply": cmd_converge,
