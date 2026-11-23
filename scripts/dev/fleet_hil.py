@@ -56,6 +56,7 @@ def board_policy(interface: dict[str, Any]) -> dict[str, Any]:
         "mac": interface["mac"],
         "phc_index": interface["phc_index"],
         "sysfs_device": interface["sysfs_device"],
+        "test_address": interface["test_address"],
         "version": 1,
     }
 
@@ -134,6 +135,7 @@ def runner_vars(data: dict[str, Any], host: dict[str, Any]) -> dict[str, Any]:
         "dev_box_hil_runner_bench_sysfs_device": interface["sysfs_device"],
         "dev_box_hil_runner_bench_phc_index": interface["phc_index"],
         "dev_box_hil_runner_bench_policy_sha256": policy_digest(interface),
+        "dev_box_hil_runner_bench_test_address": interface["test_address"],
     }
 
 
@@ -158,9 +160,9 @@ def _is_test_address(value: object) -> bool:
 def _check_board_interface(name: str, host: dict[str, Any]) -> list[str]:
     """Validate one permanent board-interface identity."""
     interface = host.get("board_interface")
-    keys = {"name", "mac", "sysfs_device", "phc_index"}
-    if not isinstance(interface, dict) or set(interface) - {"test_address"} != keys:
-        return [f"{name}: board_interface requires {sorted(keys)} and permits test_address"]
+    keys = {"name", "mac", "sysfs_device", "phc_index", "test_address"}
+    if not isinstance(interface, dict) or set(interface) != keys:
+        return [f"{name}: board_interface requires exactly {sorted(keys)}"]
     iface = interface["name"]
     mac = interface["mac"]
     device = interface["sysfs_device"]
@@ -179,7 +181,7 @@ def _check_board_interface(name: str, host: dict[str, Any]) -> list[str]:
         problems.append(f"{name}: board_interface.sysfs_device is not canonical /sys/devices")
     if type(phc) is not int or phc < 0:
         problems.append(f"{name}: board_interface.phc_index must be a non-negative integer")
-    if "test_address" in interface and not _is_test_address(interface["test_address"]):
+    if not _is_test_address(interface["test_address"]):
         problems.append(f"{name}: board_interface.test_address must be a private IPv4 /24 host")
     return problems
 

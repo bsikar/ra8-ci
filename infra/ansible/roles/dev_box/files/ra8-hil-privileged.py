@@ -76,6 +76,7 @@ def _canonical_policy(value: dict[str, object]) -> bytes:
         "mac": value["mac"],
         "phc_index": value["phc_index"],
         "sysfs_device": value["sysfs_device"],
+        "test_address": value["test_address"],
         "version": value["version"],
     }
     return (json.dumps(selected, sort_keys=True, separators=(",", ":")) + "\n").encode()
@@ -89,6 +90,7 @@ def _strict_policy(value: object) -> dict[str, object]:
         "mac",
         "phc_index",
         "sysfs_device",
+        "test_address",
         "version",
     }
     if not isinstance(value, dict) or set(value) != keys:
@@ -110,6 +112,7 @@ def _strict_policy(value: object) -> dict[str, object]:
         _fail("installed helper policy has an invalid PHC identity")
     if type(value["version"]) is not int or value["version"] != 1:
         _fail("installed helper policy has an invalid version")
+    _test_interface(value)
     expected = hashlib.sha256(_canonical_policy(value)).hexdigest()
     if not isinstance(digest, str) or not secrets.compare_digest(digest, expected):
         _fail("installed helper policy does not match its fleet declaration digest")
@@ -176,19 +179,41 @@ def _validate_authorized(value: str) -> str:
     return value
 
 
-def _validate_board_ip(value: str) -> str:
-    """Accept a usable board host in the isolated 192.168.1.0/24 segment."""
+def _test_interface(policy: dict[str, object]) -> ipaddress.IPv4Interface:
+    """Return the validated local address of the isolated test segment."""
+    value = policy["test_address"]
+    try:
+        address = ipaddress.IPv4Interface(str(value))
+    except ValueError:
+        _fail("invalid test interface address")
+    expected_prefix = 24
+    if (
+        str(address) != value
+        or address.network.prefixlen != expected_prefix
+        or not address.network.is_private
+        or address.ip.is_loopback
+        or address.ip.is_link_local
+        or address.ip.is_reserved
+        or address.ip in {address.network.network_address, address.network.broadcast_address}
+    ):
+        _fail("invalid test interface address")
+    return address
+
+
+def _validate_board_ip(value: str, policy: dict[str, object]) -> str:
+    """Accept a usable board host in the configured test segment."""
     try:
         address = ipaddress.IPv4Address(value)
     except ipaddress.AddressValueError:
         _fail("board address is not canonical IPv4")
-    network = ipaddress.IPv4Network("192.168.1.0/24")
+    local = _test_interface(policy)
+    network = local.network
     if address not in network or address in {
         network.network_address,
         network.broadcast_address,
     }:
         _fail("board address is outside the isolated bench subnet")
-    if address == ipaddress.IPv4Address("192.168.1.1"):
+    if address == local.ip:
         _fail("board address collides with the bench host address")
     if str(address) != value:
         _fail("board address must use canonical dotted-decimal spelling")
@@ -369,7 +394,7 @@ def _authenticate_cleanup_iface(
     policy: dict[str, object], state: dict[str, object]
 ) -> tuple[str, bool]:
     """Authenticate stale state while allowing only its owned host address."""
-    allowed = {"192.168.1.1"} if state["address_phase"] == "applied" else frozenset()
+    allowed = {str(_test_interface(policy).ip)} if state["address_phase"] == "applied" else set()
     return _authenticate_live_iface(policy, allowed)
 
 
@@ -385,6 +410,7 @@ def _strict_state(value: object, policy: dict[str, object]) -> dict[str, object]
         "version",
         "iface",
         "board_ip",
+        "policy_sha256",
         "route_phase",
         "address_phase",
         "link_phase",
@@ -397,7 +423,9 @@ def _strict_state(value: object, policy: dict[str, object]) -> dict[str, object]
         _fail("network cleanup state is not bound to the fleet interface")
     if not isinstance(value["board_ip"], str):
         _fail("network cleanup state has an invalid address")
-    _validate_board_ip(value["board_ip"])
+    if value["policy_sha256"] != policy["declaration_sha256"]:
+        _fail("network cleanup state is not bound to the installed policy")
+    _validate_board_ip(value["board_ip"], policy)
     phases = {"absent", "pending", "applied"}
     for key in ("route_phase", "address_phase", "link_phase"):
         if value[key] not in phases:
@@ -469,7 +497,7 @@ def _load_state(path: Path, policy: dict[str, object]) -> dict[str, object] | No
         _fail("network cleanup state is malformed")
 
 
-def _route_present(board_ip: str, iface: str) -> bool:
+def _route_present(board_ip: str, iface: str, policy: dict[str, object]) -> bool:
     """Return whether the exact helper-owned host route exists."""
     rows = _json_rows(
         _json_command(["/usr/sbin/ip", "-j", "route", "show", "exact", f"{board_ip}/32"])
@@ -478,15 +506,15 @@ def _route_present(board_ip: str, iface: str) -> bool:
     return any(
         row.get("dst") in expected
         and row.get("dev") == iface
-        and row.get("prefsrc") == "192.168.1.1"
+        and row.get("prefsrc") == str(_test_interface(policy).ip)
         for row in rows
     )
 
 
-def _address_present(iface: str) -> bool:
+def _address_present(iface: str, policy: dict[str, object]) -> bool:
     """Return whether the exact helper-owned host address exists."""
     _, addresses, _ = _iface_facts(iface)
-    return "192.168.1.1" in addresses
+    return str(_test_interface(policy).ip) in addresses
 
 
 def _link_is_up(iface: str) -> bool:
@@ -514,7 +542,7 @@ def _cleanup_route(
     """Remove and checkpoint only an applied helper-owned route."""
     iface = str(state["iface"])
     board_ip = str(state["board_ip"])
-    if state["route_phase"] == "applied" and _route_present(board_ip, iface):
+    if state["route_phase"] == "applied" and _route_present(board_ip, iface, policy):
         _run(
             [
                 "/usr/sbin/ip",
@@ -524,10 +552,10 @@ def _cleanup_route(
                 "dev",
                 iface,
                 "src",
-                "192.168.1.1",
+                str(_test_interface(policy).ip),
             ],
         )
-    if _route_present(board_ip, iface):
+    if _route_present(board_ip, iface, policy):
         _fail("owned route cleanup postcondition failed")
     if state["route_phase"] == "applied":
         _checkpoint_absent(path, state, policy, "route_phase")
@@ -547,9 +575,9 @@ def _cleanup_link(path: Path, state: dict[str, object], policy: dict[str, object
 def _cleanup_address(path: Path, state: dict[str, object], policy: dict[str, object]) -> None:
     """Remove and checkpoint only an applied helper-owned address."""
     iface = str(state["iface"])
-    if state["address_phase"] == "applied" and _address_present(iface):
-        _run(["/usr/sbin/ip", "addr", "del", "192.168.1.1/24", "dev", iface])
-    if state["address_phase"] == "applied" and _address_present(iface):
+    if state["address_phase"] == "applied" and _address_present(iface, policy):
+        _run(["/usr/sbin/ip", "addr", "del", str(_test_interface(policy)), "dev", iface])
+    if state["address_phase"] == "applied" and _address_present(iface, policy):
         _fail("owned address cleanup postcondition failed")
     if state["address_phase"] == "applied":
         _checkpoint_absent(path, state, policy, "address_phase")
@@ -570,12 +598,13 @@ def _network_cleanup(path: Path, policy: dict[str, object]) -> None:
     path.unlink()
 
 
-def _new_state(iface: str, board_ip: str) -> dict[str, object]:
+def _new_state(iface: str, board_ip: str, policy: dict[str, object]) -> dict[str, object]:
     """Create a cleanup record that initially owns no mutations."""
     return {
         "version": 1,
         "iface": iface,
         "board_ip": board_ip,
+        "policy_sha256": policy["declaration_sha256"],
         "route_phase": "absent",
         "address_phase": "absent",
         "link_phase": "absent",
@@ -585,16 +614,16 @@ def _new_state(iface: str, board_ip: str) -> dict[str, object]:
 def _network_prepare(path: Path, policy: dict[str, object], board_arg: str) -> None:
     """Recover stale owned state, then create one bounded host-only route."""
     _network_cleanup(path, policy)
-    board_ip = _validate_board_ip(board_arg)
+    board_ip = _validate_board_ip(board_arg, policy)
     iface, link_was_up = _validate_live_iface(policy)
-    if _route_present(board_ip, iface):
+    if _route_present(board_ip, iface, policy):
         _fail("board host route already exists without helper ownership")
-    state = _new_state(iface, board_ip)
+    state = _new_state(iface, board_ip, policy)
     _save_state(path, state, policy)
     state["address_phase"] = "pending"
     _save_state(path, state, policy)
-    _run(["/usr/sbin/ip", "addr", "add", "192.168.1.1/24", "dev", iface, "noprefixroute"])
-    if not _address_present(iface):
+    _run(["/usr/sbin/ip", "addr", "add", str(_test_interface(policy)), "dev", iface, "noprefixroute"])
+    if not _address_present(iface, policy):
         _fail("owned address add postcondition failed")
     state["address_phase"] = "applied"
     _save_state(path, state, policy)
@@ -617,10 +646,10 @@ def _network_prepare(path: Path, policy: dict[str, object], board_arg: str) -> N
             "dev",
             iface,
             "src",
-            "192.168.1.1",
+            str(_test_interface(policy).ip),
         ]
     )
-    if not _route_present(board_ip, iface):
+    if not _route_present(board_ip, iface, policy):
         _fail("owned route add postcondition failed")
     state["route_phase"] = "applied"
     _save_state(path, state, policy)
@@ -946,6 +975,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("args", nargs="*")
     parser.add_argument("--identity", action="store_true")
     parser.add_argument("--policy-interface", action="store_true")
+    parser.add_argument("--validate-board-ip")
     return parser
 
 
@@ -953,11 +983,15 @@ def main(argv: list[str] | None = None) -> int:
     """Dispatch identity/selftest reads or one root-only mutation."""
     args = _parser().parse_args(argv)
     result = 2
-    if args.identity or args.policy_interface:
+    if args.identity or args.policy_interface or args.validate_board_ip is not None:
         if args.command is None and not args.args:
             try:
                 policy = _load_policy()
-                value = _self_identity(policy) if args.identity else policy["board_iface"]
+                if args.validate_board_ip is not None:
+                    _validate_board_ip(args.validate_board_ip, policy)
+                    value = policy["test_address"]
+                else:
+                    value = _self_identity(policy) if args.identity else policy["board_iface"]
                 print(value)
                 result = 0
             except PolicyError as exc:

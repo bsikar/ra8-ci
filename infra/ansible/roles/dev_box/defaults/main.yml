@@ -287,6 +287,7 @@ dev_box_hil_runner_bench_mac: ""
 dev_box_hil_runner_bench_sysfs_device: ""
 dev_box_hil_runner_bench_phc_index: -1
 dev_box_hil_runner_bench_policy_sha256: ""
+dev_box_hil_runner_bench_test_address: ""
 # The dedicated account and pinned host key are security policy rather than
 # machine topology, so they remain role-owned.
 dev_box_hil_runner_bench_user: ra8-hil
