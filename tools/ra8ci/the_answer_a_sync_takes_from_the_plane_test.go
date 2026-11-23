@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/spool"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/catalog"
+	"benchci/internal/executor"
+	"benchci/internal/spool"
+	"benchci/internal/store"
 )
 
 // The refusals already pinned beside this one are all about material sync was

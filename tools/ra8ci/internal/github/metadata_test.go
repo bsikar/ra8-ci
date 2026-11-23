@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 	"github.com/golang-jwt/jwt/v4"
 )
 

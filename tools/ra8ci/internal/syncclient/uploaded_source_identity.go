@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bsikar/ra8ci/internal/spool"
+	"benchci/internal/spool"
 )
 
 // ErrUnstatedSourceIdentity is the refusal of a record whose schema version

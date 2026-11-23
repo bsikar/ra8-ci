@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/hilspec"
+	"benchci/internal/catalog"
+	"benchci/internal/hilspec"
 )
 
 // A HIL attempt arrives carrying the timing decision it was planned under,

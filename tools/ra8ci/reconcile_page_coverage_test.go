@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 // listedSurveyOf is a survey whose listings are given directly and whose

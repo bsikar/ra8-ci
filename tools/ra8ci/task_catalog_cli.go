@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/catalog"
 )
 
 // The reviewed catalog is the contract a task runs under: its scope, its

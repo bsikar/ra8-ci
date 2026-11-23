@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/catalog"
 )
 
 // The store's small validators are the ones every write passes through, so a

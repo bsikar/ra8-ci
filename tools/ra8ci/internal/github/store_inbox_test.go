@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 type fakeInboxStore struct {

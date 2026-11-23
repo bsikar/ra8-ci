@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 func testClient(server *httptest.Server) *Client {

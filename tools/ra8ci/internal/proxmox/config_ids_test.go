@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 func idSet(ids ...int) map[int]struct{} {

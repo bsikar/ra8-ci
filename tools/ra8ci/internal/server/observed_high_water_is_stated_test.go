@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/board"
+	"benchci/internal/store"
 )
 
 const observePath = "/v1/boards/ek-ra8d2/agent/observe"

@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/catalog"
 )
 
 // verifiedCheckout plants a minimal git working tree that passes checkoutRoot.

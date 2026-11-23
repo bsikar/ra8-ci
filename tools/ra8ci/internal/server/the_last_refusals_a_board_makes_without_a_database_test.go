@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/board"
+	"benchci/internal/store"
 )
 
 // The last refusals in the board surface that do not need a database: the two

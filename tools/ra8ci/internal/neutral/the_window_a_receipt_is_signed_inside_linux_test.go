@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // A neutral observation is a physical measurement, so it takes real time.

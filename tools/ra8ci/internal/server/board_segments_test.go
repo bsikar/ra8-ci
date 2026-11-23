@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/boardapi"
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/board"
+	"benchci/internal/boardapi"
+	"benchci/internal/catalog"
+	"benchci/internal/store"
 )
 
 type fakeDurableSegments struct {

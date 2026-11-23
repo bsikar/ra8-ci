@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // What the mutual-TLS authorizer refuses, it refuses before it asks the

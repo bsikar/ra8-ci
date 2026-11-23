@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/privatefile"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/privatefile"
+	"benchci/internal/testprivatefile"
 )
 
 // The three pure inputs a Terraform run is handed before anything is planned:

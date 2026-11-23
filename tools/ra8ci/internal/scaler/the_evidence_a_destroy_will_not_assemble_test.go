@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // The two refusals destroyProof makes AFTER the approval and the identity

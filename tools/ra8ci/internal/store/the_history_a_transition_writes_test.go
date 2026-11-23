@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 // The history a board transition writes, and what it will not write.

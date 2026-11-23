@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 // An assignment can arrive for a reservation at any point in its life: the

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/spool"
+	"benchci/internal/spool"
 )
 
 func named(task string) spool.Entry {

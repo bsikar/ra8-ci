@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/hilspec"
+	"benchci/internal/catalog"
+	"benchci/internal/hilspec"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

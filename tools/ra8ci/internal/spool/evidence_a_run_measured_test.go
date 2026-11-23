@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/executor"
+	"benchci/internal/executor"
 )
 
 // digestOfNothing is what the executor's digest writer reports for a step

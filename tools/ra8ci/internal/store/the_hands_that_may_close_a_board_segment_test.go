@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/board"
+	"benchci/internal/catalog"
 )
 
 // Who may close a bounded board segment, and how often.

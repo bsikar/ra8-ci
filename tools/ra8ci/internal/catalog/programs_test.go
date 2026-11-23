@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	embedded "github.com/bsikar/ra8ci/catalog"
+	embedded "benchci/catalog"
 )
 
 func TestEveryReviewedTaskDispatchesThroughTheSeam(t *testing.T) {

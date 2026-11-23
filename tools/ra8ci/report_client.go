@@ -16,8 +16,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/mtls"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/mtls"
+	"benchci/internal/store"
 )
 
 type slowReportPayload struct {

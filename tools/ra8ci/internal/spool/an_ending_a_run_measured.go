@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bsikar/ra8ci/internal/executor"
+	"benchci/internal/executor"
 )
 
 // errContradictoryEnding names the one thing this rule refuses: a result

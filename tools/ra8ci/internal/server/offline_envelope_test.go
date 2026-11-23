@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/spool"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/spool"
+	"benchci/internal/store"
 )
 
 // finishedAt is the finish stamp of a spooled record, as a pointer, so a test

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/spool"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/executor"
+	"benchci/internal/spool"
+	"benchci/internal/store"
 )
 
 // A spooled record states what happened on someone's laptop, and offlineInput

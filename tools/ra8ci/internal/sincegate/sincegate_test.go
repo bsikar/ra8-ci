@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/testfirmwaretree"
+	"benchci/internal/testfirmwaretree"
 )
 
 func TestValueAndPresenceChecks(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 func TestAcknowledgeGrantPersistsExactInstalledGeneration(t *testing.T) {

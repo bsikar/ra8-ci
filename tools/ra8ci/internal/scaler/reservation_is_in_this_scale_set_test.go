@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // The scale set every test here reaps. reaperAt in unclaimed_reaper_test.go

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 func serveGrantedTakeAtDuration(t *testing.T, class board.Class, duration time.Duration) http.HandlerFunc {

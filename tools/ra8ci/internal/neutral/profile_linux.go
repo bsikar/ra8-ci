@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 var (

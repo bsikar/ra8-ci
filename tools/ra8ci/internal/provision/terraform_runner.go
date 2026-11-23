@@ -20,8 +20,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/proxmox"
+	"benchci/internal/store"
 )
 
 var terraformRunnerVersionPattern = regexp.MustCompile("^[0-9]+[.][0-9]+[.][0-9]+$")

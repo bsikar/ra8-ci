@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/agent"
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/protocol"
-	"github.com/bsikar/ra8ci/internal/source"
+	"benchci/internal/agent"
+	"benchci/internal/catalog"
+	"benchci/internal/protocol"
+	"benchci/internal/source"
 )
 
 const (

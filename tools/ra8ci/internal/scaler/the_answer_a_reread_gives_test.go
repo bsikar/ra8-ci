@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // Between the queue read and a reservation's turn, the row can move. The

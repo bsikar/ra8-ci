@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/catalog"
 )
 
 // plantedCheckout builds the smallest tree checkoutRoot will accept: a .git

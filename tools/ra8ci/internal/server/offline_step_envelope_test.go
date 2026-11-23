@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/spool"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/spool"
+	"benchci/internal/store"
 )
 
 // stepped hands back a record whose single step has been edited by mutate,

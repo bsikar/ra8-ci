@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/boardclient"
+	"benchci/internal/board"
+	"benchci/internal/boardclient"
 )
 
 func TestReconcilePersistsGenerationBeforeGrantAck(t *testing.T) {

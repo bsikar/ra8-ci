@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // Everything here is what this client refuses without the plane's help: a

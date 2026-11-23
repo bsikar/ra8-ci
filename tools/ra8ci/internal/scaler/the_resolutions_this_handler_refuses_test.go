@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/proxmox"
+	"benchci/internal/store"
 )
 
 // A resolution is the moment a committed mutation stops being unknown, so the

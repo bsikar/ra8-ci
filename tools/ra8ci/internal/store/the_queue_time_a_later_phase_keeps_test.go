@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/demand"
+	"benchci/internal/demand"
 )
 
 // The queue time a later phase keeps.

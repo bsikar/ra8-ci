@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/hilpolicy"
+	"benchci/internal/hilpolicy"
 )
 
 const maxHistoryRows = 10000

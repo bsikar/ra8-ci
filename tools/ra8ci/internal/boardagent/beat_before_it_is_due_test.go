@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/boardclient"
+	"benchci/internal/boardclient"
 )
 
 func dueAt(base time.Time, after time.Duration) boardclient.HolderLiveness {

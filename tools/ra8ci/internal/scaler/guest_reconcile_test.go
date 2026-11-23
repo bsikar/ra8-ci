@@ -7,8 +7,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/proxmox"
+	"benchci/internal/store"
 )
 
 func reconcileGuest(vmid int, name, status string) proxmox.VM {

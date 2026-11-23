@@ -14,8 +14,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/runclient"
+	"benchci/internal/catalog"
+	"benchci/internal/runclient"
 )
 
 // A submission is the only run command that speaks about the tree the operator

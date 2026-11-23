@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/hilspec"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/board"
+	"benchci/internal/catalog"
+	"benchci/internal/hilspec"
+	"benchci/internal/store"
 )
 
 // Timing history is what a deadline is derived from, and a neutral proof is

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/migrations"
+	"benchci/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 // publisherEnvironment sets a complete, valid check-run publisher

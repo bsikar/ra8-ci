@@ -6,7 +6,7 @@ package main
 import (
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 // plannedRun builds one planned check run through NewTaskCheckRun, so the

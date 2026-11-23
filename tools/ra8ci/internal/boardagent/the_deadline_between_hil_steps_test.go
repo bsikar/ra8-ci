@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/board"
+	"benchci/internal/catalog"
 )
 
 // slowStatusClient answers one nominated status request slowly. Time passing

@@ -14,12 +14,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/boardsweep"
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/mtls"
-	"github.com/bsikar/ra8ci/internal/neutral"
-	"github.com/bsikar/ra8ci/internal/server"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/boardsweep"
+	"benchci/internal/catalog"
+	"benchci/internal/mtls"
+	"benchci/internal/neutral"
+	"benchci/internal/server"
+	"benchci/internal/store"
 )
 
 func serve(ctx context.Context) error {

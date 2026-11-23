@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 // appRoleConfigWithCA writes a working AppRole credential set beside the CA

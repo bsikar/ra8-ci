@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/hilspec"
+	"benchci/internal/hilspec"
 )
 
 func TestValidHILWorkloadRequiresExactSafeIdentity(t *testing.T) {

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/executor"
+	"benchci/internal/testprivatefile"
 )
 
 // writeReceipt puts raw bytes under the receipt name for a record, which is

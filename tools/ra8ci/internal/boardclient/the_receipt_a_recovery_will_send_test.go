@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/board"
+	"benchci/internal/store"
 )
 
 // The leftovers of the recovery guard: the challenge fields

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/spool"
+	"benchci/internal/executor"
+	"benchci/internal/spool"
 )
 
 // windowed builds a record whose envelope runs from second 100 to second 200,

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 // Reading whether a board holder is still there, without being it.

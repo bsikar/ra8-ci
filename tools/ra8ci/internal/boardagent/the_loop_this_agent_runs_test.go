@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/boardclient"
+	"benchci/internal/board"
+	"benchci/internal/boardclient"
 )
 
 // Run is the loop a service manager actually starts, and the deadline fence is

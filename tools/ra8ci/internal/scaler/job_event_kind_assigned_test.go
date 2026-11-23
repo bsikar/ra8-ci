@@ -9,7 +9,7 @@ import (
 
 	"github.com/actions/scaleset"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 func TestProvesJobAssignedAcceptsOnlyTheAssignedKind(t *testing.T) {

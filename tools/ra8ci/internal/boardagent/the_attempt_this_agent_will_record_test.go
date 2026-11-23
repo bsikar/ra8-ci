@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/boardclient"
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/board"
+	"benchci/internal/boardclient"
+	"benchci/internal/catalog"
+	"benchci/internal/store"
 )
 
 // An attempt reaches real hardware, so everything it is held to is judged

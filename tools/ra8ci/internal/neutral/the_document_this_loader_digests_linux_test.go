@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // A profile is the reviewed description of a fixture, and its digest is what

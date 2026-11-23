@@ -10,7 +10,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 // The reconcile survey is the read publish-check-run tells an operator to

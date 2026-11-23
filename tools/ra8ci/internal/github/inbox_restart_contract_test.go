@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/actions/scaleset"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 	"github.com/google/uuid"
 )
 

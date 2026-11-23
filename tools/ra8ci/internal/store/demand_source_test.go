@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/demand"
+	"benchci/internal/demand"
 )
 
 func sourceDemandFixture(jobID int64, attempt int, phase demand.Phase) demand.Event {

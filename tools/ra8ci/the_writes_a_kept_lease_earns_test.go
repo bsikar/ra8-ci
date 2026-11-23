@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/boardclient"
+	"benchci/internal/board"
+	"benchci/internal/boardclient"
 )
 
 // leasedBoardFor is the board as the plane reports it while this token holds

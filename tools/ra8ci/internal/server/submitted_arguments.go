@@ -3,9 +3,9 @@ package server
 import (
 	"fmt"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/runapi"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/catalog"
+	"benchci/internal/runapi"
+	"benchci/internal/store"
 )
 
 // checkSubmittedArgumentsAreBound states, at submission, that a requested

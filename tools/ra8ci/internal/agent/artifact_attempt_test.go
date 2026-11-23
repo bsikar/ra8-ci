@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/catalog"
+	"benchci/internal/executor"
+	"benchci/internal/protocol"
 )
 
 func artifactClock() func() time.Time {

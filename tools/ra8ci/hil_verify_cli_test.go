@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/hilspec"
+	"benchci/internal/hilspec"
 )
 
 func TestVerifyHILCaptureUsesManifestAndAssertions(t *testing.T) {

@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/github"
-	"github.com/bsikar/ra8ci/internal/scaler"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/github"
+	"benchci/internal/scaler"
+	"benchci/internal/store"
 )
 
 const (

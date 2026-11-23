@@ -6,7 +6,7 @@ package runclient
 import (
 	"fmt"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // checkAnsweredRun holds a run the plane answered with to the run it was

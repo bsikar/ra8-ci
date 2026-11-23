@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/privatefile"
-	"github.com/bsikar/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/privatefile"
+	"benchci/internal/proxmox"
+	"benchci/internal/store"
 )
 
 const (

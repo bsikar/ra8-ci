@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/catalog"
+	"benchci/catalog"
 )
 
 const (

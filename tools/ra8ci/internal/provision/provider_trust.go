@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/mtls"
+	"benchci/internal/mtls"
 )
 
 // checkProxmoxCAFile validates the Proxmox cluster CA bundle with the same

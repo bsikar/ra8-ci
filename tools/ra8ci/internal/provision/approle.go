@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/mtls"
+	"benchci/internal/mtls"
 )
 
 const maxAppRoleResponseBytes = 64 << 10

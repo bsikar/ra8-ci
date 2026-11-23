@@ -9,7 +9,7 @@ import (
 	"errors"
 	"io"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 func githubEnsureScaleSet(ctx context.Context, out io.Writer) error {

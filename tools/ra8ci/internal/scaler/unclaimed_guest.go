@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // The concrete GuestDestroyer behind the unclaimed sequence's second step.

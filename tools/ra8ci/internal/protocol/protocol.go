@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/source"
+	"benchci/internal/source"
 )
 
 const (
