@@ -12,6 +12,7 @@ non-capacity HIL listener is isolated in :mod:`fleet_hil`.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -183,6 +184,9 @@ def role_vars(data: dict[str, Any], name: str, host: dict[str, Any]) -> dict[str
     """
     del name
     variables = dict(fh.runner_vars(data, host))
+    if host["class"] in {"dev_box", "hil_bench"}:
+        repository = host.get("firmware_repository", "")
+        variables[f"{host['class']}_repo_url"] = f"git@github.com:{repository}.git" if repository else ""
     if policy := host.get("route_guard"):
         prefix = host["class"]
         variables[f"{prefix}_tailscale_protected_cidrs"] = policy["protected_cidrs"]
@@ -211,6 +215,13 @@ def _check_route_guard(name: str, host: dict[str, Any]) -> list[str]:
     if canonical != cidrs or len(set(canonical)) != len(canonical):
         return [f"{name}: route_guard CIDRs must be unique canonical IPv4 networks"]
     return []
+
+
+def valid_repository(value: object) -> bool:
+    """Recognize an owner/repository pair suitable for an exact GitHub binding."""
+    return isinstance(value, str) and re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9-]{0,98}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}", value
+    ) is not None
 
 
 def inventory_entry(data: dict[str, Any], name: str) -> str:
@@ -415,6 +426,11 @@ def validate(data: dict[str, Any], host_vars_dir: Path | None = None) -> list[st
             continue
         problems += fh.check_runner(name, host, data["hosts"])
         problems += _check_route_guard(name, host)
+        if "firmware_repository" in host and (
+            host["class"] not in {"dev_box", "hil_bench"}
+            or not valid_repository(host["firmware_repository"])
+        ):
+            problems.append(f"{name}: firmware_repository must be a GitHub owner/repository pair")
         problems += _check_no_capacity(name, host)
     if not problems:
         # Only once the declaration itself is sound: role_vars() derives the

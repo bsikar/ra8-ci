@@ -44,7 +44,6 @@ BENCH_AUTHORITY = {
     "hil_bench_python_marker": "/opt/ra8-hil-python/.ra8-lock-sha256",
     "hil_bench_python_venv": "/opt/ra8-hil-python",
     "hil_bench_ref": "dev",
-    "hil_bench_repo_url": "git@github.com:bsikar/ra8-firmware.git",
     "hil_bench_uv_cache": "/opt/ra8-uv-cache",
 }
 

@@ -342,7 +342,7 @@ dev_box_container_runtime: "sudo podman"
 # This is an OBJECT STORE for agent worktrees and nothing else. Nothing in this
 # role reads a recipe out of it -- see dev_box_context_src for why, and for what
 # it cost when the role did.
-dev_box_repo_url: "git@github.com:bsikar/ra8-firmware.git"
+dev_box_repo_url: ""
 dev_box_base_checkout: "{{ dev_box_home }}/ra8-firmware"
 dev_box_workspace_root: "{{ dev_box_home }}/ra8-ws"
 

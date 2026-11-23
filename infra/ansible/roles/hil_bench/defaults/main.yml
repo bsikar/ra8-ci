@@ -8,7 +8,7 @@
 # Override per deployment in group_vars / host_vars.
 
 # The repo the bench checks out and runs HIL against.
-hil_bench_repo_url: "git@github.com:bsikar/ra8-firmware.git"
+hil_bench_repo_url: ""
 hil_bench_repo_dir: "/home/{{ ansible_user | default('star') }}/ra8-firmware"
 # ansible.builtin.git passes this value to the remote fetch operation; use the
 # branch name, not the local remote-tracking spelling (`origin/dev`).
