@@ -117,6 +117,16 @@ class FleetError(Exception):
     """A fleet declaration could not be read or does not describe a real fleet."""
 
 
+def declaration_path(default: Path = FLEET_FILE) -> Path:
+    """Select the same fleet source for provisioning and policy checks."""
+    configured = os.environ.get("RA8_FLEET_FILE")
+    path = Path(configured) if configured else default
+    if not path.is_absolute():
+        message = "RA8_FLEET_FILE must be an absolute path"
+        raise FleetError(message)
+    return path
+
+
 def load(path: Path | None = None) -> dict[str, Any]:
     """Read and structurally check the selected fleet declaration.
 
@@ -131,11 +141,7 @@ def load(path: Path | None = None) -> dict[str, Any]:
             ``hosts`` mapping.
     """
     if path is None:
-        configured = os.environ.get("RA8_FLEET_FILE")
-        path = Path(configured) if configured else FLEET_FILE
-        if not path.is_absolute():
-            message = "RA8_FLEET_FILE must be an absolute path"
-            raise FleetError(message)
+        path = declaration_path()
     if not path.is_file():
         msg = f"no fleet declaration at {path}"
         raise FleetError(msg)
