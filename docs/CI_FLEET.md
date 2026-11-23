@@ -10,6 +10,9 @@ non-routable hostnames and is used by repository checks.
 For a managed bench, set `board_agent.id`, `board_agent.url` (HTTPS
 origin), and `board_agent.probe_serial` (quoted decimal) in the private
 bench block. These values enable the board agent and its custodian.
+For the worker and bench, set `route_guard.protected_cidrs` to the local
+IPv4 networks that must stay reachable and `route_guard.accept_routes`
+to the host's Tailscale route acceptance policy.
 
 The declared fleet is small and has no general-purpose runner pool. `k3s-pve` is
 the single-node k3s cluster that hosts the OpenBao vault (`tools/ra8ci` logs in

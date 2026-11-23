@@ -15,6 +15,7 @@ import os
 import sys
 import tempfile
 from dataclasses import dataclass
+from ipaddress import IPv4Network
 from pathlib import Path
 from typing import Any
 
@@ -180,7 +181,35 @@ def role_vars(data: dict[str, Any], name: str, host: dict[str, Any]) -> dict[str
         Variable name to value, ready to hand to ``ansible-playbook -e``.
     """
     del name
-    return dict(fh.runner_vars(data, host))
+    variables = dict(fh.runner_vars(data, host))
+    if policy := host.get("route_guard"):
+        prefix = host["class"]
+        variables[f"{prefix}_tailscale_protected_cidrs"] = policy["protected_cidrs"]
+        variables[f"{prefix}_tailscale_accept_routes"] = policy["accept_routes"]
+    return variables
+
+
+def _check_route_guard(name: str, host: dict[str, Any]) -> list[str]:
+    if "route_guard" not in host:
+        return []
+    policy = host["route_guard"]
+    if (
+        host["class"] not in {"dev_box", "hil_bench"}
+        or not isinstance(policy, dict)
+        or set(policy) != {"protected_cidrs", "accept_routes"}
+        or not isinstance(policy["accept_routes"], bool)
+    ):
+        return [f"{name}: invalid route_guard declaration"]
+    cidrs = policy["protected_cidrs"]
+    if not isinstance(cidrs, list) or not 1 <= len(cidrs) <= 10:
+        return [f"{name}: route_guard requires between 1 and 10 protected CIDRs"]
+    try:
+        canonical = [str(IPv4Network(cidr)) for cidr in cidrs if isinstance(cidr, str)]
+    except ValueError:
+        canonical = []
+    if canonical != cidrs or len(set(canonical)) != len(canonical):
+        return [f"{name}: route_guard CIDRs must be unique canonical IPv4 networks"]
+    return []
 
 
 def inventory_entry(data: dict[str, Any], name: str) -> str:
@@ -384,6 +413,7 @@ def validate(data: dict[str, Any], host_vars_dir: Path | None = None) -> list[st
         if shape or host.get("class") not in CLASSES:
             continue
         problems += fh.check_runner(name, host, data["hosts"])
+        problems += _check_route_guard(name, host)
         problems += _check_no_capacity(name, host)
     if not problems:
         # Only once the declaration itself is sound: role_vars() derives the

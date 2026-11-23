@@ -289,6 +289,18 @@ def _mutations() -> dict[str, Any]:
         **_capacity_mutations(),
         **_hil_listener_mutations(),
         **_hil_interface_mutations(),
+        "route guard with noncanonical CIDR": lambda d: d["hosts"]["dev"].update(
+            route_guard={"protected_cidrs": ["192.0.2.1/24"], "accept_routes": False}
+        ),
+        "route guard with duplicate CIDRs": lambda d: d["hosts"]["dev"].update(
+            route_guard={
+                "protected_cidrs": ["192.0.2.0/24", "192.0.2.0/24"],
+                "accept_routes": False,
+            }
+        ),
+        "route guard with string boolean": lambda d: d["hosts"]["dev"].update(
+            route_guard={"protected_cidrs": ["192.0.2.0/24"], "accept_routes": "false"}
+        ),
     }
 
 

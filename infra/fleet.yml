@@ -22,6 +22,9 @@ hosts:
       address: ci.example.invalid
       user: operator
     provisions: [dev-box]
+    route_guard:
+      protected_cidrs: ["192.0.2.0/24"]
+      accept_routes: false
     hil_runner:
       name: dev-hil
       repository: "https://github.com/example/firmware"
@@ -51,3 +54,6 @@ hosts:
       address: bench.example.invalid
       user: bench
     provisions: [hil-bench]
+    route_guard:
+      protected_cidrs: ["198.51.100.0/24", "203.0.113.0/24"]
+      accept_routes: true

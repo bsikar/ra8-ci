@@ -525,6 +525,10 @@ def cmd_converge(data: dict[str, Any], args: argparse.Namespace) -> int:
     refusal = _converge_refusal(args, host, plays)
     if refusal:
         return _fail(refusal)
+    if {"dev-box", "hil-bench"}.intersection(plays) and (
+        "route_guard" not in host or fm.validate(data)
+    ):
+        return _fail("convergence requires a valid private fleet and route_guard declaration")
     guard = _bench_guard_argv(host, plays, args)
     if guard:
         guardian = _bench_guard_subprocess_kwargs(args.command, fml.guardian_subprocess_kwargs)
