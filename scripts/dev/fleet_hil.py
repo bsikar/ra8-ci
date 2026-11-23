@@ -172,7 +172,9 @@ def _check_board_agent(name: str, agent: object) -> list[str]:
         return [f"{name}: board_agent must contain exactly {sorted(keys)}"]
     board_id, url, serial = (agent[key] for key in ("id", "url", "probe_serial"))
     problems = []
-    if not isinstance(board_id, str) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", board_id) is None:
+    if not isinstance(board_id, str) or re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", board_id
+    ) is None:
         problems.append(f"{name}: board_agent.id is invalid")
     if not isinstance(serial, str) or not serial.isascii() or not serial.isdecimal():
         problems.append(f"{name}: board_agent.probe_serial must be a quoted decimal serial")
@@ -269,7 +271,9 @@ def check_runner(name: str, host: dict[str, Any], hosts: dict[str, Any]) -> list
         One message per invalid listener field or bench relationship.
     """
     if host["class"] == "hil_bench":
-        return _check_board_interface(name, host) + _check_board_agent(name, host.get("board_agent"))
+        return _check_board_interface(name, host) + _check_board_agent(
+            name, host.get("board_agent")
+        )
     if "board_agent" in host:
         return [f"{name}: board_agent is supported only on class hil_bench"]
     declared = host.get("hil_runner")
