@@ -15,6 +15,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 DEV_RUNNER_AUTHORITY = {
     "dev_box_hil_runner_bench_home": "/var/lib/ra8-hil-client",
@@ -77,8 +78,19 @@ def runner_vars(data: dict[str, Any], host: dict[str, Any]) -> dict[str, Any]:
     """
     if host.get("class") == "hil_bench":
         interface = host["board_interface"]
+        agent = host.get("board_agent")
+        agent_vars = {}
+        if agent:
+            agent_vars = {
+                "hil_bench_board_agent_enabled": True,
+                "hil_bench_custodian_enabled": True,
+                "hil_bench_board_id": agent["id"],
+                "hil_bench_server_url": agent["url"],
+                "hil_bench_custodian_jlink_serial": agent["probe_serial"],
+            }
         return {
             **BENCH_AUTHORITY,
+            **agent_vars,
             "hil_bench_arm_gcc_url": (
                 "https://developer.arm.com/-/media/Files/downloads/gnu/13.3.rel1/binrel/"
                 "arm-gnu-toolchain-13.3.rel1-aarch64-arm-none-eabi.tar.xz"
@@ -148,6 +160,39 @@ def _check_board_interface(name: str, host: dict[str, Any]) -> list[str]:
         problems.append(f"{name}: board_interface.sysfs_device is not canonical /sys/devices")
     if type(phc) is not int or phc < 0:
         problems.append(f"{name}: board_interface.phc_index must be a non-negative integer")
+    return problems
+
+
+def _check_board_agent(name: str, agent: object) -> list[str]:
+    """Validate the optional operator-owned board agent mapping."""
+    if agent is None:
+        return []
+    keys = {"id", "url", "probe_serial"}
+    if not isinstance(agent, dict) or set(agent) != keys:
+        return [f"{name}: board_agent must contain exactly {sorted(keys)}"]
+    board_id, url, serial = (agent[key] for key in ("id", "url", "probe_serial"))
+    problems = []
+    if not isinstance(board_id, str) or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", board_id) is None:
+        problems.append(f"{name}: board_agent.id is invalid")
+    if not isinstance(serial, str) or not serial.isascii() or not serial.isdecimal():
+        problems.append(f"{name}: board_agent.probe_serial must be a quoted decimal serial")
+    try:
+        endpoint = urlsplit(url) if isinstance(url, str) else None
+        valid_url = (
+            endpoint is not None
+            and endpoint.scheme == "https"
+            and endpoint.hostname is not None
+            and endpoint.username is None
+            and endpoint.path in {"", "/"}
+            and not endpoint.query
+            and not endpoint.fragment
+            and endpoint.port != 0
+            and not any(char.isspace() for char in url)
+        )
+    except ValueError:
+        valid_url = False
+    if not valid_url:
+        problems.append(f"{name}: board_agent.url must be an HTTPS origin")
     return problems
 
 
@@ -224,7 +269,9 @@ def check_runner(name: str, host: dict[str, Any], hosts: dict[str, Any]) -> list
         One message per invalid listener field or bench relationship.
     """
     if host["class"] == "hil_bench":
-        return _check_board_interface(name, host)
+        return _check_board_interface(name, host) + _check_board_agent(name, host.get("board_agent"))
+    if "board_agent" in host:
+        return [f"{name}: board_agent is supported only on class hil_bench"]
     declared = host.get("hil_runner")
     if declared is None:
         return []
