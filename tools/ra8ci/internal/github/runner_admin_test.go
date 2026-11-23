@@ -128,3 +128,18 @@ func TestRemoveRunnerVerifiesScaleSetOwnership(t *testing.T) {
 		t.Fatalf("foreign runner removal not rejected: err=%v removed=%d", err, admin.removed)
 	}
 }
+
+func TestRunnerAlreadyRemovedByGitHubIsAbsent(t *testing.T) {
+	admin := &fakeScaleSetAdmin{err: fmt.Errorf("lookup: %w", scaleset.RunnerNotFoundError)}
+	session := &Session{admin: admin, scaleSetID: 42}
+	ctx := context.Background()
+	if _, exists, err := session.RunnerByID(ctx, 6); err != nil || exists {
+		t.Fatalf("runner by ID: exists=%t err=%v", exists, err)
+	}
+	if _, exists, err := session.RunnerByName(ctx, "runner-9020"); err != nil || exists {
+		t.Fatalf("runner by name: exists=%t err=%v", exists, err)
+	}
+	if err := session.RemoveRunner(ctx, 6); err != nil || admin.removed != 0 {
+		t.Fatalf("removing an already absent runner: removed=%d err=%v", admin.removed, err)
+	}
+}

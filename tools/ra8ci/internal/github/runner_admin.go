@@ -64,6 +64,9 @@ func (s *Session) RunnerByName(ctx context.Context, name string) (RunnerIdentity
 		return RunnerIdentity{}, false, errors.New("invalid GitHub runner lookup")
 	}
 	runner, err := s.admin.GetRunnerByName(ctx, name)
+	if errors.Is(err, scaleset.RunnerNotFoundError) {
+		return RunnerIdentity{}, false, nil
+	}
 	if err != nil {
 		return RunnerIdentity{}, false, fmt.Errorf("look up GitHub runner by name: %w", err)
 	}
@@ -82,6 +85,9 @@ func (s *Session) RunnerByID(ctx context.Context, id int) (RunnerIdentity, bool,
 		return RunnerIdentity{}, false, errors.New("invalid GitHub runner lookup")
 	}
 	runner, err := s.admin.GetRunner(ctx, id)
+	if errors.Is(err, scaleset.RunnerNotFoundError) {
+		return RunnerIdentity{}, false, nil
+	}
 	if err != nil {
 		return RunnerIdentity{}, false, fmt.Errorf("look up GitHub runner by ID: %w", err)
 	}
@@ -108,7 +114,7 @@ func (s *Session) RemoveRunner(ctx context.Context, id int) error {
 	if runner.ID != id {
 		return errors.New("refusing to remove a mismatched GitHub runner")
 	}
-	if err := s.admin.RemoveRunner(ctx, int64(id)); err != nil {
+	if err := s.admin.RemoveRunner(ctx, int64(id)); err != nil && !errors.Is(err, scaleset.RunnerNotFoundError) {
 		return fmt.Errorf("remove GitHub runner %d: %w", id, err)
 	}
 	return nil
