@@ -648,6 +648,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 			bootstrapper := &sshGuestBootstrapper{
 				cfg:     ctrlCfg,
 				keys:    stack.sshKeys,
+				store:   st,
 				session: session,
 			}
 			return scaler.NewHandler(scaler.Options{
