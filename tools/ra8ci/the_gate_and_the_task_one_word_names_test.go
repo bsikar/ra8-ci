@@ -172,8 +172,8 @@ func TestLocalSourceIdentityReadsTheCheckoutItIsGiven(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a committed checkout had no source identity: %v", err)
 	}
-	if identity.Repository != "bsikar/ra8-firmware" {
-		t.Fatalf("repository=%q; want the default", identity.Repository)
+	if identity.Repository != "example/firmware" {
+		t.Fatalf("repository=%q; want the configured repository", identity.Repository)
 	}
 	if identity.CommitSHA != gitSpoke(t, root, "rev-parse", "HEAD") {
 		t.Fatalf("commit=%q; want the checkout's HEAD", identity.CommitSHA)

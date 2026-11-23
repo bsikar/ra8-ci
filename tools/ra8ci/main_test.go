@@ -157,6 +157,7 @@ func TestAgentFailsClosedWithoutIdentity(t *testing.T) {
 }
 
 func TestLocalSourceIdentityDoesNotFabricateCommit(t *testing.T) {
+	t.Setenv("RA8CI_REPOSITORY", "example/firmware")
 	if identity, err := localSourceIdentity(context.Background(), t.TempDir()); err == nil || identity.CommitSHA != "" {
 		t.Fatalf("non-git checkout received invented source identity: %+v %v", identity, err)
 	}
@@ -182,6 +183,7 @@ func TestServerAndMigrationFailClosedWithoutCredentials(t *testing.T) {
 }
 
 func TestReportRejectsUnboundedAndUnauthenticatedRequests(t *testing.T) {
+	t.Setenv("RA8CI_REPOSITORY", "example/firmware")
 	t.Setenv("RA8CI_SERVER_URL", "")
 	t.Setenv("RA8CI_SERVER_CA", "")
 	t.Setenv("RA8CI_CLIENT_CERT", "")
@@ -199,6 +201,22 @@ func TestReportRejectsUnboundedAndUnauthenticatedRequests(t *testing.T) {
 	}
 	if err := report(ctx, []string{"slow"}); err == nil || !strings.Contains(err.Error(), "RA8CI_SERVER_URL") {
 		t.Fatalf("missing server identity accepted: %v", err)
+	}
+}
+
+func TestConfiguredRepositoryRequiresAnEnvironmentBinding(t *testing.T) {
+	t.Setenv("RA8CI_REPOSITORY", "")
+	t.Setenv("GITHUB_REPOSITORY", "")
+	if _, err := configuredRepository(); err == nil {
+		t.Fatal("missing repository was accepted")
+	}
+	t.Setenv("GITHUB_REPOSITORY", "example/actions")
+	if repo, err := configuredRepository(); err != nil || repo != "example/actions" {
+		t.Fatalf("workflow repository = %q, %v", repo, err)
+	}
+	t.Setenv("RA8CI_REPOSITORY", "example/operator")
+	if repo, err := configuredRepository(); err != nil || repo != "example/operator" {
+		t.Fatalf("operator repository = %q, %v", repo, err)
 	}
 }
 
