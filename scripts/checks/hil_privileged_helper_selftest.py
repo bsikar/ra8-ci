@@ -48,6 +48,7 @@ def _policy(module: ModuleType) -> dict[str, object]:
         "phc_index": 0,
         "sysfs_device": "/sys/devices/platform/bench-ethernet",
         "version": 1,
+        "test_address": "198.51.100.1/24",
     }
     policy["declaration_sha256"] = module.hashlib.sha256(
         _member(module, "_canonical_policy")(policy)
@@ -175,15 +176,15 @@ def _route_shape_checks(module: ModuleType) -> list[tuple[str, bool]]:
     """Accept both iproute2 JSON spellings for one exact /32 route."""
 
     def route_present(destination: str) -> bool:
-        payload = [{"dst": destination, "dev": "eth0", "prefsrc": "192.168.1.1"}]
+        payload = [{"dst": destination, "dev": "eth0", "prefsrc": "198.51.100.1"}]
         with _patched(module, _json_command=lambda _argv: payload):
-            return bool(_member(module, "_route_present")("192.168.1.42", "eth0"))
+            return bool(_member(module, "_route_present")("198.51.100.42", "eth0", _policy(module)))
 
     return [
-        ("iproute host-form /32 route is recognized", route_present("192.168.1.42")),
+        ("iproute host-form /32 route is recognized", route_present("198.51.100.42")),
         (
             "iproute explicit /32 route is recognized",
-            route_present("192.168.1.42/32"),
+            route_present("198.51.100.42/32"),
         ),
     ]
 
@@ -212,7 +213,7 @@ def _request_checks(module: ModuleType) -> list[tuple[str, bool]]:
         ),
         (
             "nominal board address accepted",
-            validate_board_ip("192.168.1.42") == "192.168.1.42",
+            validate_board_ip("198.51.100.42", _policy(module)) == "198.51.100.42",
         ),
         (
             "J-Link control port accepted",
@@ -228,13 +229,13 @@ def _request_checks(module: ModuleType) -> list[tuple[str, bool]]:
         for value in ("off;id", "on\n", "--help", "cycle")
     )
     checks.extend(
-        (f"address {value!r} rejected", _rejects(module, validate_board_ip, value))
+        (f"address {value!r} rejected", _rejects(module, validate_board_ip, value, _policy(module)))
         for value in (
             "10.0.40.2",
-            "192.168.1.1",
-            "192.168.1.0",
-            "192.168.1.255",
-            "192.168.1.2;id",
+            "198.51.100.1",
+            "198.51.100.0",
+            "198.51.100.255",
+            "198.51.100.2;id",
         )
     )
     checks.extend(_route_shape_checks(module))
@@ -303,8 +304,8 @@ def _interface_address_checks(
             "exact helper-owned address is allowed during recovery",
             validate(
                 policy,
-                facts(ipv4_addresses={"192.168.1.1"}),
-                {"192.168.1.1"},
+                facts(ipv4_addresses={"198.51.100.1"}),
+                {"198.51.100.1"},
             )
             == "eth0",
         ),
@@ -314,8 +315,8 @@ def _interface_address_checks(
                 module,
                 validate,
                 policy,
-                facts(ipv4_addresses={"192.168.1.1", "192.168.1.99"}),
-                {"192.168.1.1"},
+                facts(ipv4_addresses={"198.51.100.1", "198.51.100.99"}),
+                {"198.51.100.1"},
             ),
         ),
         (
@@ -570,7 +571,7 @@ def _network_success(
             raise module.PolicyError(message)
         return _member(module, "_CommandResult")(0, "", "")
 
-    def route(_board: str, _iface: str) -> bool:
+    def route(_board: str, _iface: str, _policy: object) -> bool:
         counters["route"] += 1
         return counters["route"] > 1
 
@@ -578,7 +579,7 @@ def _network_success(
         "_network_cleanup": lambda _path, _policy: None,
         "_validate_live_iface": lambda _policy: ("eth0", False),
         "_route_present": route,
-        "_address_present": lambda _iface: counters["run"] >= 1,
+        "_address_present": lambda _iface, _policy: counters["run"] >= 1,
         "_link_is_up": lambda _iface: counters["run"] >= EXPECTED_NETWORK_MUTATIONS - 1,
         "_save_state": save,
         "_run": run,
@@ -589,7 +590,7 @@ def _network_success(
             _member(module, "_network_prepare"),
             Path("unused"),
             _policy(module),
-            "192.168.1.42",
+            "198.51.100.42",
         )
     return phases, failed
 
@@ -626,7 +627,7 @@ def _network_checks(module: ModuleType) -> list[tuple[str, bool]]:
 def _network_cleanup_checks(module: ModuleType) -> list[tuple[str, bool]]:
     """Prove ambiguous cleanup stops and partial cleanup is checkpointed."""
     policy = _policy(module)
-    pending = _member(module, "_new_state")("eth0", "192.168.1.42")
+    pending = _member(module, "_new_state")("eth0", "198.51.100.42", policy)
     pending["route_phase"] = "pending"
     touched: list[str] = []
     with _patched(
@@ -654,9 +655,9 @@ def _network_cleanup_checks(module: ModuleType) -> list[tuple[str, bool]]:
     replacements = {
         "_load_state": lambda _path, _policy: applied,
         "_authenticate_cleanup_iface": lambda _policy, _state: ("eth0", True),
-        "_route_present": lambda _board, _iface: next(routes),
+        "_route_present": lambda _board, _iface, _policy: next(routes),
         "_link_is_up": lambda _iface: True,
-        "_address_present": lambda _iface: False,
+        "_address_present": lambda _iface, _policy: False,
         "_save_state": lambda _path, state, _policy: snapshots.append(dict(state)),
         "_run": run,
     }
@@ -677,7 +678,7 @@ def _network_cleanup_checks(module: ModuleType) -> list[tuple[str, bool]]:
 def _network_identity_checks(module: ModuleType) -> list[tuple[str, bool]]:
     """Prove stale cleanup paths authenticate before any root mutation."""
     policy = _policy(module)
-    state = _member(module, "_new_state")("eth0", "192.168.1.42")
+    state = _member(module, "_new_state")("eth0", "198.51.100.42", policy)
     state.update(address_phase="applied", link_phase="applied", route_phase="applied")
     touched: list[str] = []
 
@@ -714,7 +715,7 @@ def _network_identity_checks(module: ModuleType) -> list[tuple[str, bool]]:
             _member(module, "_network_prepare"),
             Path("unused"),
             policy,
-            "192.168.1.42",
+            "198.51.100.42",
         )
     return [
         ("cleanup rejects physical drift before mutation", cleanup_rejected and not touched),
@@ -730,7 +731,7 @@ def _state_and_sysfs_checks(module: ModuleType) -> list[tuple[str, bool]]:
     strict_policy = _member(module, "_strict_policy")
     strict_state = _member(module, "_strict_state")
     resolve_usb_device = _member(module, "_resolve_usb_device")
-    valid = new_state("eth0", "192.168.1.42")
+    valid = new_state("eth0", "198.51.100.42", policy)
     checks = [
         ("valid policy accepted", strict_policy(policy) == policy),
         (
@@ -738,6 +739,10 @@ def _state_and_sysfs_checks(module: ModuleType) -> list[tuple[str, bool]]:
             _rejects(module, strict_policy, {**policy, "declaration_sha256": "0" * 64}),
         ),
         ("valid phased state accepted", strict_state(valid, policy) == valid),
+        (
+            "state from another policy is rejected",
+            _rejects(module, strict_state, {**valid, "policy_sha256": "0" * 64}, policy),
+        ),
         (
             "missing state field rejected",
             _rejects(module, strict_state, {"version": 1}, policy),

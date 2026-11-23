@@ -26,7 +26,7 @@ POLICY_TEMPLATE_REL = "infra/ansible/roles/dev_box/templates/ra8-hil-privileged-
 ROLE_ENTRY_REL = "infra/ansible/roles/dev_box/tasks/hil_runner.yml"
 ROLE_REL = "infra/ansible/roles/dev_box/tasks/hil_runner_transaction.yml"
 MANIFEST_REL = "scripts/hil/lib/ra8-hil-privileged.sha256"
-EXAMPLE_POLICY_DIGEST = "51033f16879159a200e0f430f67bde242aae85160d161ef45dc069314095f7fc"
+EXAMPLE_POLICY_DIGEST = "e910ed5c9b226fd5657e6adacc669371e9d045b78878fd1697b2b98d7bf7caf0"
 CALLER_PATHS = (
     "scripts/hil/ppps.sh",
     "scripts/hil/flash_retry.sh",
@@ -40,6 +40,7 @@ EXACT_POLICY_TEMPLATE = """{
   "mac": {{ dev_box_hil_runner_bench_mac | to_json }},
   "phc_index": {{ dev_box_hil_runner_bench_phc_index | int }},
   "sysfs_device": {{ dev_box_hil_runner_bench_sysfs_device | to_json }},
+  "test_address": {{ dev_box_hil_runner_bench_test_address | to_json }},
   "version": 1
 }
 """
@@ -582,14 +583,15 @@ def _fleet_policy(fleet_source: str) -> tuple[dict[str, object] | None, list[str
         interface = fleet["hosts"]["star"]["board_interface"]
     except (yaml.YAMLError, KeyError, TypeError):
         return None, ["infra/fleet.yml: star board_interface declaration is missing"]
-    keys = {"name", "mac", "sysfs_device", "phc_index"}
-    if not isinstance(interface, dict) or set(interface) - {"test_address"} != keys:
+    keys = {"name", "mac", "sysfs_device", "phc_index", "test_address"}
+    if not isinstance(interface, dict) or set(interface) != keys:
         return None, ["infra/fleet.yml: star board_interface schema is not exact"]
     policy = {
         "board_iface": interface["name"],
         "mac": interface["mac"],
         "phc_index": interface["phc_index"],
         "sysfs_device": interface["sysfs_device"],
+        "test_address": interface["test_address"],
         "version": 1,
     }
     return policy, []

@@ -260,6 +260,7 @@ def _good_hosts() -> dict[str, Any]:
                 "mac": "02:00:00:00:00:09",
                 "sysfs_device": "/sys/devices/platform/bench-ethernet",
                 "phc_index": 0,
+                "test_address": "198.51.100.1/24",
             },
         },
     }
