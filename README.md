@@ -23,6 +23,10 @@ export RA8CI_CATALOG_SHA256="$catalog_digest"
 ./benchci tasks --json
 ```
 
+Set `BENCHCI_CHECKOUT` to the absolute path of the Git checkout you want to
+run or submit tasks against. Set `RA8CI_REPOSITORY` to its owner and repository name
+when you need verified local results or server dispatch.
+
 The server reads board-to-repository bindings from the optional YAML file named
 in `RA8CI_DEPLOYMENT_FILE`. The staleness report accepts a pin inventory through
 `--inventory`.

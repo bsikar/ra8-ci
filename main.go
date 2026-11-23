@@ -187,7 +187,7 @@ func runCheckoutGate(ctx context.Context, name string, args []string, gate func(
 	if len(args) == 0 {
 		return runLocalTask(ctx, []string{name})
 	}
-	root, err := findFirmwareRoot()
+	root, err := findCheckoutRoot()
 	if err != nil {
 		return reportError(err)
 	}
@@ -236,7 +236,7 @@ func runLocalTask(ctx context.Context, args []string) int {
 	if !task.IsSafeLocal() {
 		return usageError("task requires server dispatch")
 	}
-	root, err := findFirmwareRoot()
+	root, err := findCheckoutRoot()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ra8ci:", err)
 		return 1

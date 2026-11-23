@@ -124,7 +124,7 @@ func submitRun(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", submitUsage, err)
 	}
-	root, err := findFirmwareRoot()
+	root, err := findCheckoutRoot()
 	if err != nil {
 		return err
 	}
