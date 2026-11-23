@@ -55,7 +55,9 @@ same task validation rules.
 
 Build with `go build -tags externalcatalog -o benchci .` from `tools/ra8ci` to
 produce an engine binary that requires an external manifest. This build
-omits the bundled firmware catalog. Use the same build and catalog pin
+omits the bundled firmware catalog and the default toolchain pin inventory.
+Pass an inventory file when using its staleness reporter.
+Use the same build and catalog pin
 across the control plane and its workers.
 
 The local Go module is `benchci`. Existing RA8 deployments build with
