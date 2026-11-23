@@ -13,7 +13,7 @@ func TestAStatedPrincipalIsAccepted(t *testing.T) {
 	for _, principal := range []string{
 		"principal",
 		"ra8ci-submitter-01",
-		"bsikar@tuta.io",
+		"maintainer@example.invalid",
 		"spiffe://ra8ci/submitter/bench-3",
 	} {
 		run := localRun()

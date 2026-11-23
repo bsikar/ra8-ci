@@ -238,7 +238,7 @@ func newRepository(t *testing.T, directory, filename string) string {
 	}
 	gitOutput(t, directory, "init", "-q")
 	gitOutput(t, directory, "config", "user.name", "Brighton Sikarskie")
-	gitOutput(t, directory, "config", "user.email", "bsikar@tuta.io")
+	gitOutput(t, directory, "config", "user.email", "maintainer@example.invalid")
 	if err := os.WriteFile(filepath.Join(directory, filename), []byte("first\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
