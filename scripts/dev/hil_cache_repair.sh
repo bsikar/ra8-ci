@@ -127,9 +127,10 @@ if [[ "$-" == *p* ]]; then
   inventory="${scratch}/inventory.ini"
   playbook="${scratch}/hil-cache-repair.yml"
   config="${scratch}/ansible.cfg"
+  fleet="${scratch}/fleet.yml"
 
   cleanup() {
-    rm -f -- "${inventory}" "${playbook}" "${config}"
+    rm -f -- "${inventory}" "${playbook}" "${config}" "${fleet}"
     rmdir -- "${scratch}"
   }
   trap cleanup EXIT
@@ -140,6 +141,13 @@ if [[ "$-" == *p* ]]; then
   # Validate first, then derive reachability from the fleet declaration. Keeping
   # inventory in the private temporary directory prevents committed host_vars or
   # group_vars from changing this repair's transport or target.
+  fleet_source="${RA8_FLEET_FILE:-${HOME}/.config/ra8ci/fleet.yml}"
+  if [[ "${fleet_source}" != /* ]]; then
+    echo "error: RA8_FLEET_FILE must be an absolute path" >&2
+    exit 2
+  fi
+  cp -- "${fleet_source}" "${fleet}"
+  export RA8_FLEET_FILE="${fleet}"
   "${PYTHON}" "${ROOT}/scripts/checks/check_fleet_declaration.py" >/dev/null
   "${PYTHON}" "${ROOT}/scripts/dev/fleet.py" inventory --stdout >"${inventory}"
   cp "${ROOT}/infra/ansible/playbooks/hil-cache-repair.yml" "${playbook}"

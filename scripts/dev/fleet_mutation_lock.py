@@ -882,7 +882,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("fleet-mutation-lock: a command is required", file=sys.stderr)
         return 2
     try:
-        return run_locked(fm.load(), command)
+        return run_locked(fm.load_operational(), command)
     except MutationLockBusyError as error:
         print(f"fleet-mutation-lock: {error}", file=sys.stderr)
         return LOCK_BUSY_STATUS

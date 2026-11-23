@@ -50,6 +50,7 @@ SAFETY_VARS = frozenset({"dev_box_ccache_dir", "dev_box_hil_ccache_dir", "dev_bo
 INVENTORY_SCOPE_PARTS = frozenset({"group_vars", "host_vars"})
 SELFTEST_OVERRIDE_COUNT = 9
 DEV_CONNECT_DIGEST = "cfeb5a1bcdf44c1fb822392bbc6dc985754d13562694797c0a8dd7b3bc01597f"
+EXAMPLE_CONNECT_DIGEST = "c50dfe2448c4043c9f1093fed8cc69e2d33c70a8efadb32993d47ea7ddad80ce"
 ENTRYPOINT_TOKENS = (
     "hil_cache_repair.sh",
     "hil-cache-repair.yml",
@@ -227,14 +228,22 @@ APPROVED_DRIVER_LINES = (
     'inventory="${scratch}/inventory.ini"',
     'playbook="${scratch}/hil-cache-repair.yml"',
     'config="${scratch}/ansible.cfg"',
+    'fleet="${scratch}/fleet.yml"',
     "cleanup() {",
-    'rm -f -- "${inventory}" "${playbook}" "${config}"',
+    'rm -f -- "${inventory}" "${playbook}" "${config}" "${fleet}"',
     'rmdir -- "${scratch}"',
     "}",
     "trap cleanup EXIT",
     "trap 'exit 129' HUP",
     "trap 'exit 130' INT",
     "trap 'exit 143' TERM",
+    'fleet_source="${RA8_FLEET_FILE:-${HOME}/.config/ra8ci/fleet.yml}"',
+    'if [[ "${fleet_source}" != /* ]]; then',
+    'echo "error: RA8_FLEET_FILE must be an absolute path" >&2',
+    "exit 2",
+    "fi",
+    'cp -- "${fleet_source}" "${fleet}"',
+    'export RA8_FLEET_FILE="${fleet}"',
     '"${PYTHON}" "${ROOT}/scripts/checks/check_fleet_declaration.py" >/dev/null',
     '"${PYTHON}" "${ROOT}/scripts/dev/fleet.py" inventory --stdout >"${inventory}"',
     'cp "${ROOT}/infra/ansible/playbooks/hil-cache-repair.yml" "${playbook}"',
@@ -506,7 +515,7 @@ def _check_gate_wiring(repo_root: Path) -> list[str]:
         return [f"HIL cache repair gate wiring cannot be read: {exc}"]
 
 
-def check(repo_root: Path, fleet: dict[str, Any]) -> list[str]:
+def check(repo_root: Path, fleet: dict[str, Any], *, example: bool = False) -> list[str]:
     """Validate the standalone playbook, driver, recipes, defaults and inventory."""
     playbook, playbook_error = _read_yaml(repo_root / PLAYBOOK)
     defaults, defaults_error = _read_yaml(repo_root / DEV_BOX_DEFAULTS)
@@ -528,7 +537,7 @@ def check(repo_root: Path, fleet: dict[str, Any]) -> list[str]:
         + _check_inventory_overrides(repo_root)
         + hci.check(repo_root)
         + _check_gate_wiring(repo_root)
-        + _check_dispatch(fleet)
+        + _check_dispatch(fleet, EXAMPLE_CONNECT_DIGEST if example else DEV_CONNECT_DIGEST)
     )
 
 
