@@ -44,6 +44,12 @@ RA8CI_FIRMWARE_ROOT=/path/to/ra8-firmware go test ./...
 
 ### Repository checks
 
+For a self-managed deployment, set `RA8CI_CATALOG_FILE` to the absolute
+path of a reviewed task manifest and `RA8CI_CATALOG_SHA256` to the SHA-256
+of its canonical JSON. Set the same catalog and digest on the server,
+workers, and operator commands. The existing embedded catalog is the
+default. An external manifest follows the same task validation rules.
+
 Set `RA8CI_REPOSITORY` to `owner/repository` for local run submission,
 reporting, and verified local results. GitHub Actions supplies
 `GITHUB_REPOSITORY` automatically. For a manual runner-clock scan,

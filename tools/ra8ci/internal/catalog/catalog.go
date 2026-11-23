@@ -12,7 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -128,9 +130,34 @@ type Catalog struct {
 	names  []string
 }
 
-// Load validates and returns the definitions compiled into this binary.
+// Load validates the operator-pinned catalog or the embedded default.
 func Load() (*Catalog, error) {
-	return Parse(embedded.Manifest(), string(embedded.Digest()))
+	filename := os.Getenv("RA8CI_CATALOG_FILE")
+	digest := os.Getenv("RA8CI_CATALOG_SHA256")
+	if filename == "" && digest == "" {
+		return Parse(embedded.Manifest(), string(embedded.Digest()))
+	}
+	if !filepath.IsAbs(filename) || digest == "" {
+		return nil, fmt.Errorf("%w: configure an absolute RA8CI_CATALOG_FILE and RA8CI_CATALOG_SHA256 together", ErrInvalidCatalog)
+	}
+	if _, err := parseDigest(digest); err != nil {
+		return nil, err
+	}
+	const maxBytes = 1 << 20
+	info, err := os.Stat(filename)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxBytes {
+		return nil, fmt.Errorf("%w: configured catalog must be a readable regular file of at most 1 MiB", ErrInvalidCatalog)
+	}
+	file, err := os.Open(filename)
+	if err != nil {
+		return nil, fmt.Errorf("%w: cannot open configured catalog", ErrInvalidCatalog)
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil || len(raw) > maxBytes {
+		return nil, fmt.Errorf("%w: cannot read bounded configured catalog", ErrInvalidCatalog)
+	}
+	return Parse(raw, digest)
 }
 
 // Parse validates a source manifest against the SHA-256 of its canonical JSON.

@@ -6,7 +6,10 @@ package catalog
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
@@ -14,6 +17,44 @@ import (
 
 	embedded "github.com/bsikar/ra8ci/catalog"
 )
+
+func TestLoadPinnedExternalCatalog(t *testing.T) {
+	var input manifest
+	if err := json.Unmarshal(embedded.Manifest(), &input); err != nil {
+		t.Fatal(err)
+	}
+	input.Tasks = input.Tasks[:1]
+	raw, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical, err := CanonicalJSON(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(canonical)
+	filename := filepath.Join(t.TempDir(), "catalog.json")
+	if err := os.WriteFile(filename, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RA8CI_CATALOG_FILE", filename)
+	t.Setenv("RA8CI_CATALOG_SHA256", hex.EncodeToString(digest[:]))
+	configured, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := configured.Names(); len(names) != 1 || names[0] != input.Tasks[0].Name {
+		t.Fatalf("unexpected external task list: %v", names)
+	}
+	t.Setenv("RA8CI_CATALOG_SHA256", strings.Repeat("0", 64))
+	if _, err := Load(); !errors.Is(err, ErrDigestMismatch) {
+		t.Fatalf("mismatched digest returned %v", err)
+	}
+	t.Setenv("RA8CI_CATALOG_SHA256", "")
+	if _, err := Load(); !errors.Is(err, ErrInvalidCatalog) {
+		t.Fatalf("missing digest returned %v", err)
+	}
+}
 
 func TestLoadReviewedTasks(t *testing.T) {
 	c, err := Load()
