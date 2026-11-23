@@ -27,7 +27,7 @@ class TransactionError(ValueError):
 
 def expected_payload(host_name: str, role: str) -> dict[str, object]:
     """Return the exact fleet-derived policy values owned by one role."""
-    data = fm.load()
+    data = fm.load_operational()
     problems = fm.validate(data)
     if problems:
         raise TransactionError("fleet declaration is invalid: " + "; ".join(problems))

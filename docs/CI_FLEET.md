@@ -1,8 +1,11 @@
 # The CI fleet: declared, not hand-built
 
 Every machine this project's CI and HIL tooling touches is declared in **one
-file**, [`infra/fleet.yml`](../infra/fleet.yml). The inventory, the playbook
-selection, the transport and every role variable are derived from it.
+private file**. Fleet commands use `~/.config/ra8ci/fleet.yml` by default.
+Set `RA8_FLEET_FILE` to an absolute path to use a different file. The
+inventory, playbook selection, transport and role variables are derived
+from that declaration. The tracked [example](../infra/fleet.yml) uses
+non-routable hostnames and is used by repository checks.
 
 The declared fleet is small and has no general-purpose runner pool. `k3s-pve` is
 the single-node k3s cluster that hosts the OpenBao vault (`tools/ra8ci` logs in
@@ -95,7 +98,7 @@ a duplicate would look authoritative and do nothing.
 
 ## 2. Add or retune a host
 
-1. Add or edit its block in `infra/fleet.yml`.
+1. Add or edit its block in the private fleet declaration.
 2. `python3 scripts/checks/check_fleet_declaration.py` and `just infra::list`.
 3. `just infra::check <host>`, read the diff, then `just infra::apply <host>`.
 
@@ -122,7 +125,7 @@ a duplicate would look authoritative and do nothing.
 
 ## See also
 
-- [`infra/fleet.yml`](../infra/fleet.yml) -- the declaration itself
+- [`infra/fleet.yml`](../infra/fleet.yml) -- the example declaration
 - [`docs/INFRASTRUCTURE.md`](INFRASTRUCTURE.md) -- the whole estate, machine by machine
 - [`infra/README.md`](../infra/README.md) -- per-role index
 - `just infra` -- the command surface

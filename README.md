@@ -6,7 +6,7 @@ Control plane, CI dispatch, test orchestration, and fleet infrastructure for the
 
 `ra8ci` provides:
 - **Control plane**: Standalone Go control-plane service, agent daemon, and task execution engine (`tools/ra8ci`).
-- **Fleet infrastructure**: Declarative fleet topology (`infra/fleet.yml`), Ansible automation, and Proxmox lab orchestration.
+- **Fleet infrastructure**: Private fleet declarations, Ansible automation, and Proxmox lab orchestration.
 - **Verification gates**: Hermetic and live-tree repository quality gates.
 
 ## Quick Start
@@ -24,8 +24,9 @@ just infra::doctor
 Set `RA8_FLEET_FILE` to an absolute path to read an operator-managed fleet
 declaration outside the checkout. For example, run
 `RA8_FLEET_FILE=/etc/ci/fleet.yml just infra::list` on the control host.
-Use the same setting when running repository checks against that inventory.
-An unset value uses the checked-in declaration during migration.
+Fleet commands default to `~/.config/ra8ci/fleet.yml`. Repository checks
+default to the non-routable sample in `infra/fleet.yml`; set `RA8_FLEET_FILE`
+when running them against your private inventory.
 
 ### Building and Testing the Control Plane
 

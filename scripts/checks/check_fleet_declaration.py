@@ -559,7 +559,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.selftest:
         return _selftest()
     try:
-        data = fm.load()
+        path = fm.declaration_path()
+        data = fm.load(path)
     except fm.FleetError as exc:
         print(f"check_fleet_declaration: {exc}", file=sys.stderr)
         return 1
@@ -567,7 +568,7 @@ def main(argv: list[str] | None = None) -> int:
         fm.validate(data)
         + _check_derived_vars()
         + _check_hil_service_template()
-        + hctr.check(REPO_ROOT, data)
+        + hctr.check(REPO_ROOT, data, example=path == fm.FLEET_FILE)
         + _check_derived_reach(data)
     )
     if problems:

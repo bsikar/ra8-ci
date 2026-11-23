@@ -719,7 +719,7 @@ def main(argv: list[str] | None = None) -> int:
     if not hasattr(args, "mode"):
         args.mode = args.command
     try:
-        data = fm.load()
+        data = fm.load() if args.command == "selftest" else fm.load_operational()
         if args.command in MUTATING_COMMANDS:
             if "RA8_FLEET_MUTATION_GUARDIAN_FD" not in os.environ:
                 return fml.run_locked(
