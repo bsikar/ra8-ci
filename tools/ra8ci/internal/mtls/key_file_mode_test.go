@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 // keyPairAtMode writes a live client key pair to disk with the key file at the

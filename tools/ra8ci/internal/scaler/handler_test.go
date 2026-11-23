@@ -19,10 +19,10 @@ import (
 	"time"
 
 	"github.com/actions/scaleset"
-	"github.com/bsikar/ra8ci/internal/github"
-	"github.com/bsikar/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8ci/internal/store"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/github"
+	"benchci/internal/proxmox"
+	"benchci/internal/store"
+	"benchci/internal/testprivatefile"
 )
 
 const (

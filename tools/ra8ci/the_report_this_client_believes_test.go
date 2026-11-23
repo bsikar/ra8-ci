@@ -23,8 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/store"
+	"benchci/internal/testprivatefile"
 )
 
 // A CLI on a laptop never opens PostgreSQL: it asks the plane over mutual TLS

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 // The row-shaping half of the recorder, which decides what the estimator later

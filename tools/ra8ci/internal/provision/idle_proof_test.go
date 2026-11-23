@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/proxmox"
+	"benchci/internal/proxmox"
 )
 
 func idleProofIdentity() proxmox.Identity {

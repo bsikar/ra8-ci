@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/protocol"
 )
 
 // fakePlane is the server half of the agent protocol, in memory. It exists so

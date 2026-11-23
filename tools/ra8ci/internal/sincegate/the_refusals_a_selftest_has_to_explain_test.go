@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 // The self-test proves this gate still reads what it claims to read, and it

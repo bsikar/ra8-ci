@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // A revoker that records the reservations it was handed, so a pass can be

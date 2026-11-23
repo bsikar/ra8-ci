@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 type slowReportResponse struct {

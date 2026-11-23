@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/protocol"
 )
 
 // The authority an acknowledgment has to still hold.

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/spool"
+	"benchci/internal/executor"
+	"benchci/internal/spool"
 )
 
 func stepped(names ...string) spool.Entry {

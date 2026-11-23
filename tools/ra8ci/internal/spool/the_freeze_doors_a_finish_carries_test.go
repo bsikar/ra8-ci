@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/executor"
+	"benchci/internal/testprivatefile"
 )
 
 // Every freeze door has its own test beside it, holding what the check

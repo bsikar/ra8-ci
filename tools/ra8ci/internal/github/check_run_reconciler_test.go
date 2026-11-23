@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 const reconcilerHead = "0123456789abcdef0123456789abcdef01234567"

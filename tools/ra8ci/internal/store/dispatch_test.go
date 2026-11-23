@@ -6,7 +6,7 @@ package store
 import (
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/protocol"
 )
 
 func TestValidPartialStepEvidence(t *testing.T) {

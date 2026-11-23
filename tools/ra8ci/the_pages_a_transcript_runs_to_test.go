@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // the_run_reads_an_operator_gets_test.go pins one page. A real attempt is

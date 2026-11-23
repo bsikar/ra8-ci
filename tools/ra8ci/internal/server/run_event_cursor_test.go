@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 func eventAt(sequence int64) store.RunEvent {

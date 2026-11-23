@@ -11,8 +11,8 @@ import (
 
 	"github.com/actions/scaleset"
 
-	"github.com/bsikar/ra8ci/internal/github"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/github"
+	"benchci/internal/store"
 )
 
 type observerAdminFake struct {

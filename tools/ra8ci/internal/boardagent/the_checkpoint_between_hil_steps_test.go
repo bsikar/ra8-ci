@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/catalog"
 )
 
 // A step that outlives the attempt it belongs to is recorded as timed out,

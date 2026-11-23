@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/privatefile"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/privatefile"
+	"benchci/internal/testprivatefile"
 )
 
 // What the gate actually reports once it has a scope: the verdict lines a

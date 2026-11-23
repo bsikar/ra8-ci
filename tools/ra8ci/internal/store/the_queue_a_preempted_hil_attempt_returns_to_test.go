@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/board"
+	"benchci/internal/catalog"
 )
 
 // Preemption is the one HIL completion that does not end the work.

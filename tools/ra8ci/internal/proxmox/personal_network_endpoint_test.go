@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 func TestMagicDNSNameIsPersonal(t *testing.T) {

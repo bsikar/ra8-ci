@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // The three pieces of the Terraform state backend that never touch the

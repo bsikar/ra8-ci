@@ -1,4 +1,4 @@
-module github.com/bsikar/ra8ci
+module benchci
 
 go 1.27.1
 

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 // Acknowledging a grant, reporting a durable generation and waiting for a

@@ -17,9 +17,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/bsikar/ra8ci/internal/neutral"
-	"github.com/bsikar/ra8ci/internal/privatefile"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/neutral"
+	"benchci/internal/privatefile"
+	"benchci/internal/store"
 )
 
 const (

@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/github"
-	"github.com/bsikar/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/github"
+	"benchci/internal/proxmox"
+	"benchci/internal/store"
 )
 
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)

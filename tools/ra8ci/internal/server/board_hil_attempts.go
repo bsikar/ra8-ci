@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/bsikar/ra8ci/internal/boardapi"
-	"github.com/bsikar/ra8ci/internal/protocol"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/boardapi"
+	"benchci/internal/protocol"
+	"benchci/internal/store"
 )
 
 type durableBoardHILClaims interface {

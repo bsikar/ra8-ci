@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 // Two doors into the same board transition, and the rule that keeps them

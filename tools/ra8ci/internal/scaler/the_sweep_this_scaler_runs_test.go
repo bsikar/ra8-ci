@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/github"
+	"benchci/internal/store"
 )
 
 // Reconcile is the sweep that revisits intents already committed to the

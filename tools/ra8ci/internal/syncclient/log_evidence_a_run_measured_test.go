@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/spool"
+	"benchci/internal/executor"
+	"benchci/internal/spool"
 )
 
 // digestOfNothing is what the executor records for a step that printed

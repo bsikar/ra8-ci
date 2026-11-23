@@ -9,7 +9,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/catalog"
 )
 
 // The gate is the one thing in #1481 that can hold every pull request in the

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 // beating serves one GET of state and one beat whose reply the caller shapes.

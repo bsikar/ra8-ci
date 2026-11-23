@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 // The two functions that decide a whole publish document read its subject off

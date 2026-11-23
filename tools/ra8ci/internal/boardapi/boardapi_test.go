@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/boardapi"
+	"benchci/internal/boardapi"
 )
 
 type goldenCase struct {

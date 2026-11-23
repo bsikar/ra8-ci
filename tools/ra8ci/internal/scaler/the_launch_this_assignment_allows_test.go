@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/github"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/github"
+	"benchci/internal/store"
 )
 
 // The assignment step is the only one that launches anything, so what it

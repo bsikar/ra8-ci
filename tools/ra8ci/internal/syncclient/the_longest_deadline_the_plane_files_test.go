@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/spool"
+	"benchci/internal/spool"
 )
 
 // The filable-deadline bound is held at its value and refused one second past

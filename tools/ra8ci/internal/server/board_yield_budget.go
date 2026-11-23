@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/board"
+	"benchci/internal/store"
 )
 
 // The production handoff budget.

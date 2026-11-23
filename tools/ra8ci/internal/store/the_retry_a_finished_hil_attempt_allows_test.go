@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/board"
+	"benchci/internal/catalog"
 )
 
 // What a board may say twice about an attempt it has already finished.

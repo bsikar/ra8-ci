@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/catalog"
+	"benchci/internal/store"
 )
 
 func TestNewRequiresAllDependencies(t *testing.T) {

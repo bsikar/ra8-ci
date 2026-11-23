@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/executor"
+	"benchci/internal/protocol"
 )
 
 // gatedPlane refuses the logs endpoint until it is opened, so a test can make

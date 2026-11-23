@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/protocol"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/protocol"
+	"benchci/internal/store"
 )
 
 func certificateFingerprint(der []byte) string {

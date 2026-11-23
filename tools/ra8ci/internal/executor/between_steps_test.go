@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/catalog"
 )
 
 // sleepingWriter delays the copy of a step's output past a moment the caller

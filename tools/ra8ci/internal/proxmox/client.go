@@ -22,8 +22,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/mtls"
-	"github.com/bsikar/ra8ci/internal/privatefile"
+	"benchci/internal/mtls"
+	"benchci/internal/privatefile"
 )
 
 const maxResponseBytes = 1 << 20

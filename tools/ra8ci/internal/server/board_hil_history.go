@@ -4,10 +4,10 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/bsikar/ra8ci/internal/boardapi"
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/hilspec"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/boardapi"
+	"benchci/internal/catalog"
+	"benchci/internal/hilspec"
+	"benchci/internal/store"
 )
 
 type durableBoardHILHistory interface {

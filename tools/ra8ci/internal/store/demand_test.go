@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/demand"
+	"benchci/internal/demand"
 )
 
 func demandAt(phase demand.Phase, jobID int64, attempt int) demand.Event {

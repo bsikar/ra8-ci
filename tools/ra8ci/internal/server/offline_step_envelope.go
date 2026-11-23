@@ -3,9 +3,9 @@ package server
 import (
 	"fmt"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/spool"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/executor"
+	"benchci/internal/spool"
+	"benchci/internal/store"
 )
 
 // Holding a spooled step to the envelope its own record states.

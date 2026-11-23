@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/testfirmwaretree"
+	"benchci/internal/testfirmwaretree"
 )
 
 // Every script on the reviewed list must exist in a live firmware checkout when

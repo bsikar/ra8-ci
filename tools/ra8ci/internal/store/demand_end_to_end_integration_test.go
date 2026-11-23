@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/demand"
+	"benchci/internal/demand"
 )
 
 // These tests wire the real store to the real endpoint and the real

@@ -17,7 +17,7 @@ import (
 
 	"github.com/actions/scaleset"
 	"github.com/actions/scaleset/listener"
-	"github.com/bsikar/ra8ci/internal/privatefile"
+	"benchci/internal/privatefile"
 )
 
 const maxGitHubPrivateKeyBytes = 64 << 10

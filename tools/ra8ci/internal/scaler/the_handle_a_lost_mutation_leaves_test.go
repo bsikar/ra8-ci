@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
-	"github.com/bsikar/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/github"
+	"benchci/internal/proxmox"
+	"benchci/internal/store"
 )
 
 // A mutation whose outcome is unknown still leaves a task behind on the

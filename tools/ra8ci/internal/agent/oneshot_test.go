@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/protocol"
-	"github.com/bsikar/ra8ci/internal/source"
+	"benchci/internal/catalog"
+	"benchci/internal/protocol"
+	"benchci/internal/source"
 )
 
 const (

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/spool"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/spool"
+	"benchci/internal/store"
 )
 
 // The offline-envelope bound is held at its value and refused one nanosecond

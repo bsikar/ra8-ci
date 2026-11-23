@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/protocol"
-	"github.com/bsikar/ra8ci/internal/store"
-	"github.com/bsikar/ra8ci/migrations"
+	"benchci/internal/catalog"
+	"benchci/internal/protocol"
+	"benchci/internal/store"
+	"benchci/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

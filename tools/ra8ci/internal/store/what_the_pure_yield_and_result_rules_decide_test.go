@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/hilspec"
+	"benchci/internal/catalog"
+	"benchci/internal/hilspec"
 )
 
 // heldTask is the reviewed HIL definition as tasks.arguments actually holds

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/asciigate"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/asciigate"
+	"benchci/internal/testprivatefile"
 )
 
 // A gate named on the command line has two quite different jobs behind one

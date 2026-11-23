@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/store"
+	"benchci/internal/testprivatefile"
 )
 
 func testHTTPBackendConfig(t *testing.T) HTTPBackendConfig {

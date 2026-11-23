@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	embedded "github.com/bsikar/ra8ci/catalog"
+	embedded "benchci/catalog"
 )
 
 func toolStep(program string) Step {

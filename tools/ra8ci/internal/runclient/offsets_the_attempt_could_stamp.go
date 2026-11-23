@@ -6,7 +6,7 @@ package runclient
 import (
 	"fmt"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // checkOffsetsTheAttemptCouldStamp holds a served log page's monotonic offsets

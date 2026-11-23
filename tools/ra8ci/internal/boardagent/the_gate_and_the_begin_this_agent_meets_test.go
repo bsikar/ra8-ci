@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/boardclient"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/board"
+	"benchci/internal/boardclient"
+	"benchci/internal/store"
 )
 
 // segmentPlane is a staged control client that also speaks the durable

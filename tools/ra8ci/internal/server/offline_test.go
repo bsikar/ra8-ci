@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/spool"
+	"benchci/internal/catalog"
+	"benchci/internal/executor"
+	"benchci/internal/spool"
 )
 
 func offlineTestEntry(t *testing.T) (spool.Entry, *catalog.Catalog) {

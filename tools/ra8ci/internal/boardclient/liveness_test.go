@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 func livenessReply(state board.Snapshot, leaseID, holder string, silence, interval time.Duration, overdue bool) map[string]any {

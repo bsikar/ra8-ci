@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 // clientPollingEvery is clientAnswering with the task poll interval opened up,

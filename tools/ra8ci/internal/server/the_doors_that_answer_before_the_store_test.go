@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/catalog"
+	"benchci/internal/store"
 )
 
 // planeWithNoDatabase is a fully routed server whose store is never reachable.

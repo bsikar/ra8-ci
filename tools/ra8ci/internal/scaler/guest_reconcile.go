@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/bsikar/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/proxmox"
+	"benchci/internal/store"
 )
 
 // Comparing what Proxmox actually holds against what the ledger accounts for.

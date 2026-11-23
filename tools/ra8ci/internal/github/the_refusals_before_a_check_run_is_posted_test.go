@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 // A check run cannot be taken back once it is on a commit, so every refusal

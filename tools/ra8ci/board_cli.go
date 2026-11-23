@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/boardclient"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/board"
+	"benchci/internal/boardclient"
+	"benchci/internal/store"
 )
 
 // boardSubcommand is one thing `ra8ci board` does, named the way it is typed.

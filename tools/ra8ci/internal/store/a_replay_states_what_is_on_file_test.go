@@ -7,7 +7,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/protocol"
 )
 
 // closedFixture is the plane's copy of an artifact that is already closed on

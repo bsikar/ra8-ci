@@ -8,7 +8,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // Building the unclaimed reaper out of the handler's own configuration, so a

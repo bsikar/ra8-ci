@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/executor"
+	"benchci/internal/testprivatefile"
 )
 
 // spooledRun begins an unverified attempt and finishes it honestly, leaving a

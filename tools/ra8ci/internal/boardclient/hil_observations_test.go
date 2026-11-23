@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/hilspec"
+	"benchci/internal/catalog"
+	"benchci/internal/hilspec"
 )
 
 func TestHILObservationsReturnsApprovedCohortWithoutSamples(t *testing.T) {

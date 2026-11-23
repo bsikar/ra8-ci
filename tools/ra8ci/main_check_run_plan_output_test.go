@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 // The publisher holds every output body to GitHub's ceilings as it posts, and

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/hilspec"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/catalog"
+	"benchci/internal/hilspec"
+	"benchci/internal/store"
 )
 
 func TestReservedRecoveryInsideTheCeilingIsAccepted(t *testing.T) {

@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/spool"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/executor"
+	"benchci/internal/spool"
+	"benchci/internal/testprivatefile"
 )
 
 func versioned(version int) spool.Entry {

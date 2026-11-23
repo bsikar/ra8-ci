@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 // mintAuthority returns a self-signed CA and its key, written as PEM.

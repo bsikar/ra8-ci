@@ -3,7 +3,7 @@
 
 package boardclient
 
-import "github.com/bsikar/ra8ci/internal/store"
+import "benchci/internal/store"
 
 // maxSegmentKeyBytes restates the bound the store applies to a segment key
 // before it writes one, so a key this client is willing to carry back is a key
