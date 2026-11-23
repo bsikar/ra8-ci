@@ -161,8 +161,8 @@ def selftest() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "plane-network.env"
         path.write_text(
-            "PLANE_BRIDGE=vmbr20\nPLANE_SUBNET=10.250.20.0/24\n"
-            "PLANE_IP=10.250.20.10\nPLANE_PORT=8443\n"
+            "PLANE_BRIDGE=vmbr3999\nPLANE_SUBNET=198.51.100.0/24\n"
+            "PLANE_IP=198.51.100.10\nPLANE_PORT=8443\n"
             "LAN_IF=vmbr1\nLAN_IP=192.0.2.5\nPUBLIC_PORT=8443\n"
             "API_CLIENTS=192.0.2.20 192.0.2.30\n"
             "CONTROLLER_IP=192.0.2.20\nCONTROLLER_PORTS=22 9000\n"
@@ -177,10 +177,10 @@ def selftest() -> int:
             failures = []
     expect = [
         f"delete table inet {TABLE}",
-        'iifname "vmbr20" drop',
-        "dnat ip to 10.250.20.10:8443",
+        'iifname "vmbr3999" drop',
+        "dnat ip to 198.51.100.10:8443",
         "ip saddr { 192.0.2.20, 192.0.2.30 } tcp dport 8443",
-        'oifname "vmbr20" drop',
+        'oifname "vmbr3999" drop',
         "tcp dport { 22, 9000 } accept",
         "udp dport { 53, 123 } accept",
         "masquerade",
