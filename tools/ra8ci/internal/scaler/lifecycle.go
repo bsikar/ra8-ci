@@ -45,6 +45,9 @@ func (h *Handler) assigned(ctx context.Context, job github.Job) error {
 		return h.prepareAndStart(ctx, vm)
 	}
 	if vm.State == "running" && !vm.CleanupRequested {
+		if vm.ExternalRunnerID > 0 {
+			return nil // this reservation already delivered its runner registration
+		}
 		return h.bootstrapRunning(ctx, vm)
 	}
 	if vm.State == "registered" || vm.State == "draining" {
@@ -147,15 +150,22 @@ func (h *Handler) started(ctx context.Context, job github.Job) error {
 	if vm.State != "running" || job.RunnerID <= 0 || job.RunnerName == "" {
 		return errors.New("started job lacks a running owned runner")
 	}
-	evidence, err := h.runners.Registered(ctx, vm, job)
-	if err != nil {
-		return err
+	runnerID, runnerName := int64(job.RunnerID), job.RunnerName
+	if vm.ExternalRunnerID > 0 {
+		if runnerID != vm.ExternalRunnerID || runnerName != vm.ExternalRunnerName {
+			return errors.New("started message disagrees with minted runner identity")
+		}
+	} else {
+		evidence, err := h.runners.Registered(ctx, vm, job)
+		if err != nil {
+			return err
+		}
+		if evidence.RunnerID != runnerID || evidence.RunnerName != runnerName ||
+			!store.ValidID(evidence.EvidenceID) || !fresh(evidence.ObservedAt, 10*time.Second) {
+			return errors.New("independent runner registration does not match the job")
+		}
 	}
-	if evidence.RunnerID != int64(job.RunnerID) || evidence.RunnerName != job.RunnerName ||
-		!store.ValidID(evidence.EvidenceID) || !fresh(evidence.ObservedAt, 10*time.Second) {
-		return errors.New("independent runner registration does not match the job")
-	}
-	_, err = h.ledger.MarkRunnerVMRegistered(ctx, h.config.Actor, vm.ID, vm.Generation, evidence.RunnerID, evidence.RunnerName)
+	_, err = h.ledger.MarkRunnerVMRegistered(ctx, h.config.Actor, vm.ID, vm.Generation, runnerID, runnerName)
 	if err != nil {
 		return err
 	}
@@ -167,8 +177,7 @@ func (h *Handler) completed(ctx context.Context, job github.Job) error {
 	// GitHub can cancel an assignment before it has a runner or times.
 	// That notification does not authorize a drain. Any unclaimed guest
 	// is still fenced by the reservation's lease and reaper.
-	if provesJobCompleted(job) && job.Result == "canceled" && job.RunnerID == 0 &&
-		job.RunnerName == "" && job.StartTime.IsZero() && job.FinishTime.IsZero() {
+	if runnerlessCancellation(job) {
 		return nil
 	}
 	if !provesJobCompleted(job) || job.Result == "" || job.FinishTime.IsZero() || job.FinishTime.After(time.Now().Add(time.Minute)) {

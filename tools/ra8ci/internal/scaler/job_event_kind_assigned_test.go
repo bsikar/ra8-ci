@@ -65,3 +65,42 @@ func TestAMisfiledEventInTheAssignedBucketNeverReservesAGuest(t *testing.T) {
 		fake.mu.Unlock()
 	}
 }
+
+type stableActionsMetadata struct{ testMetadataResolver }
+
+func (m stableActionsMetadata) Resolve(ctx context.Context, job github.Job) (Metadata, error) {
+	metadata, err := m.testMetadataResolver.Resolve(ctx, job)
+	metadata.ActionsJobID = 103
+	return metadata, err
+}
+
+func TestDirectAssignmentChangeKeepsOneRunner(t *testing.T) {
+	h, ledger, fake, bootstrap, job := testHarness(t)
+	h.metadata = stableActionsMetadata{}
+	ctx := context.Background()
+	job.RunnerRequestID = 0
+	first := assignedJob(job)
+	if err := h.Process(ctx, github.Message{ScaleSetID: 42, Assigned: []github.Job{first}}); err != nil {
+		t.Fatal(err)
+	}
+	vm, err := ledger.GetRunnerVMByJob(ctx, 42, "actions:103")
+	if err != nil || vm.State != "running" {
+		t.Fatalf("stable Actions reservation: %s, %v", vm.State, err)
+	}
+	ledger.mu.Lock()
+	ledger.vm.ExternalRunnerID, ledger.vm.ExternalRunnerName = int64(job.RunnerID), job.RunnerName
+	ledger.mu.Unlock()
+
+	job.JobID = "replacement-assignment"
+	if err := h.Process(ctx, github.Message{ScaleSetID: 42, Assigned: []github.Job{assignedJob(job)},
+		Started: []github.Job{job}, Completed: []github.Job{completedJob(job)}}); err != nil {
+		t.Fatal(err)
+	}
+	vm, err = ledger.GetRunnerVMByJob(ctx, 42, "actions:103")
+	if err != nil || vm.State != "released" || vm.ClaimedAt == nil {
+		t.Fatalf("replacement assignment did not settle the original reservation: state=%s err=%v", vm.State, err)
+	}
+	if fake.cloneCalls != 1 || fake.deleteCalls != 1 || bootstrap.calls != 1 {
+		t.Fatalf("changed assignment repeated work: clone=%d delete=%d bootstrap=%d", fake.cloneCalls, fake.deleteCalls, bootstrap.calls)
+	}
+}
