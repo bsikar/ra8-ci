@@ -51,10 +51,6 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 		return scaler.BootstrapReceipt{}, errors.New("local ra8ci binary SHA-256 differs from controller configuration")
 	}
 
-	key, err := b.keys.Load(vm.ID)
-	if err != nil {
-		return scaler.BootstrapReceipt{}, fmt.Errorf("load reservation SSH key: %w", err)
-	}
 	port, err := reserveLoopbackPort()
 	if err != nil {
 		return scaler.BootstrapReceipt{}, err
@@ -80,19 +76,23 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 	_ = os.Chmod(khDir, 0o700)
 	defer func() { _ = os.RemoveAll(khDir) }()
 	knownHosts := filepath.Join(khDir, "known_hosts")
+	identityFile := filepath.Join(khDir, "guest-identity")
+	if err := b.keys.WriteOpenSSHIdentity(vm.ID, identityFile); err != nil {
+		return scaler.BootstrapReceipt{}, fmt.Errorf("prepare reservation SSH identity: %w", err)
+	}
 
-	if err := waitGuestSSHReady(ctx, port, key.PrivateKeyFile, knownHosts); err != nil {
+	if err := waitGuestSSHReady(ctx, port, identityFile, knownHosts); err != nil {
 		return scaler.BootstrapReceipt{}, err
 	}
 
-	activeOut, err := guestSSHRun(ctx, port, key.PrivateKeyFile, knownHosts, nil,
+	activeOut, err := guestSSHRun(ctx, port, identityFile, knownHosts, nil,
 		"sudo -n systemctl is-active ra8ci-jit-runner.service 2>/dev/null || true")
 	if err != nil {
 		return scaler.BootstrapReceipt{}, fmt.Errorf("check runner service state on VM %d: %w", vm.VMID, err)
 	}
 	jitSHA := ""
 	if strings.TrimSpace(activeOut) == "active" {
-		shaOut, shaErr := guestSSHRun(ctx, port, key.PrivateKeyFile, knownHosts, nil,
+		shaOut, shaErr := guestSSHRun(ctx, port, identityFile, knownHosts, nil,
 			"sudo -n cat /run/ra8ci-jit/jit.sha256 2>/dev/null || true")
 		candidate := strings.TrimSpace(shaOut)
 		if shaErr == nil && sha256HexPattern.MatchString(candidate) {
@@ -101,16 +101,16 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 	}
 
 	if jitSHA == "" {
-		if err := guestUploadFile(ctx, port, key.PrivateKeyFile, knownHosts,
+		if err := guestUploadFile(ctx, port, identityFile, knownHosts,
 			b.cfg.RunnerPackage.AgentBinaryPath, "/var/tmp/ra8ci.bin"); err != nil {
 			return scaler.BootstrapReceipt{}, fmt.Errorf("upload ra8ci binary to VM %d: %w", vm.VMID, err)
 		}
-		if err := guestUploadFile(ctx, port, key.PrivateKeyFile, knownHosts,
+		if err := guestUploadFile(ctx, port, identityFile, knownHosts,
 			b.cfg.RunnerPackage.ArchivePath, "/var/tmp/actions-runner.tar.gz"); err != nil {
 			return scaler.BootstrapReceipt{}, fmt.Errorf("upload actions-runner archive to VM %d: %w", vm.VMID, err)
 		}
 		setupScript := guestSetupScript(b.cfg.RunnerPackage.ListenerVersion)
-		if out, err := guestSSHRun(ctx, port, key.PrivateKeyFile, knownHosts, strings.NewReader(setupScript),
+		if out, err := guestSSHRun(ctx, port, identityFile, knownHosts, strings.NewReader(setupScript),
 			"sudo -n /bin/bash -s"); err != nil {
 			return scaler.BootstrapReceipt{}, fmt.Errorf("provision VM %d guest runner: %w: %s", vm.VMID, err, out)
 		}
@@ -131,21 +131,21 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 		envPayload = append(envPayload, '\n')
 		defer clear(envPayload)
 
-		if out, err := guestSSHRun(ctx, port, key.PrivateKeyFile, knownHosts, bytes.NewReader(envPayload),
+		if out, err := guestSSHRun(ctx, port, identityFile, knownHosts, bytes.NewReader(envPayload),
 			"sudo -n /bin/bash -c 'umask 077 && mkdir -p /run/ra8ci-jit && chmod 0700 /run/ra8ci-jit && cat > /run/ra8ci-jit/jit.env && chmod 0600 /run/ra8ci-jit/jit.env'"); err != nil {
 			return scaler.BootstrapReceipt{}, fmt.Errorf("deliver JIT config to VM %d: %w: %s", vm.VMID, err, out)
 		}
-		if out, err := guestSSHRun(ctx, port, key.PrivateKeyFile, knownHosts, strings.NewReader(jitSHA+"\n"),
+		if out, err := guestSSHRun(ctx, port, identityFile, knownHosts, strings.NewReader(jitSHA+"\n"),
 			"sudo -n /bin/bash -c 'umask 077 && cat > /run/ra8ci-jit/jit.sha256 && chmod 0600 /run/ra8ci-jit/jit.sha256'"); err != nil {
 			return scaler.BootstrapReceipt{}, fmt.Errorf("record JIT config digest on VM %d: %w: %s", vm.VMID, err, out)
 		}
-		if out, err := guestSSHRun(ctx, port, key.PrivateKeyFile, knownHosts, nil,
+		if out, err := guestSSHRun(ctx, port, identityFile, knownHosts, nil,
 			"sudo -n systemctl start ra8ci-jit-runner.service && sudo -n systemctl is-active ra8ci-jit-runner.service"); err != nil {
 			return scaler.BootstrapReceipt{}, fmt.Errorf("start runner service on VM %d: %w: %s", vm.VMID, err, out)
 		}
 	}
 
-	runnerDigest, guestAgentDigest, readinessDigest, err := readGuestBootstrapDigests(ctx, port, key.PrivateKeyFile, knownHosts)
+	runnerDigest, guestAgentDigest, readinessDigest, err := readGuestBootstrapDigests(ctx, port, identityFile, knownHosts)
 	if err != nil {
 		return scaler.BootstrapReceipt{}, err
 	}
