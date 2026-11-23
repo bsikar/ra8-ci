@@ -127,7 +127,7 @@ func TestAPersonalTailnetIsNeverAnApprovedVaultHost(t *testing.T) {
 	// or a CGNAT address means somebody pointed it at their own machine.
 	for _, personal := range []string{
 		"node.ts.net", "NODE.TS.NET", "vault.tail1234.ts.net",
-		"100.64.0.0", "100.100.100.100", "100.127.255.255", "::ffff:100.64.0.1",
+		"100.64.0.0", "100.100.100.100", "100.127.255.255", "::ffff:100.96.0.23",
 	} {
 		if !personalAppRoleHost(personal) {
 			t.Fatalf("%q was not read as a personal host", personal)

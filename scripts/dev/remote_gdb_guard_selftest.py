@@ -27,7 +27,7 @@ RIG_PARITY_CORPUS = {
         "star.local",
         "1user@host",
         "user@001.002.003.004",
-        "192.168.1.20",
+        "192.0.2.20",
         "-host",
         ".user@host",
         "host.",
@@ -104,7 +104,7 @@ def _case(failures: list[str], name: str, action: Callable[[], object], *, must_
 
 def _host_cases(args: ModuleType, failures: list[str]) -> None:
     """Attack SSH host option, metacharacter, and control-byte forms."""
-    for host in ("pi.local", "runner@192.168.1.20", "192.168.1.20"):
+    for host in ("pi.local", "runner@192.0.2.20", "192.0.2.20"):
         _case(
             failures,
             f"valid host {host}",
