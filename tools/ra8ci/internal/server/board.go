@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"strings"
@@ -35,6 +36,7 @@ type BoardPolicy struct {
 	Catalog       *catalog.Catalog
 	TrustedCommit string
 	YieldBudget   BoardYieldBudget
+	Repositories  map[string]string
 
 	// HeartbeatInterval is how often a holder is expected to report
 	// itself alive. Zero takes the default; a value past the state
@@ -51,13 +53,14 @@ type boardHTTP struct {
 	budget            BoardYieldBudget
 	verifier          store.NeutralReceiptVerifier
 	repository        string
+	repositories      map[string]string
 	heartbeatInterval time.Duration
 }
 
 // RegisterBoardRoutes adds authenticated board endpoints to the server mux.
 // A missing neutral verifier deliberately leaves release and recovery closed.
 func RegisterBoardRoutes(mux *http.ServeMux, st BoardStore, verifier store.NeutralReceiptVerifier, repository string, boardPolicy ...BoardPolicy) error {
-	if mux == nil || st == nil || strings.TrimSpace(repository) != repository || repository == "" {
+	if mux == nil || st == nil || strings.TrimSpace(repository) != repository {
 		return store.ErrInvalid
 	}
 	if len(boardPolicy) > 1 {
@@ -67,6 +70,14 @@ func RegisterBoardRoutes(mux *http.ServeMux, st BoardStore, verifier store.Neutr
 	if len(boardPolicy) == 1 {
 		policy = boardPolicy[0]
 	}
+	if policy.Repositories == nil && repository == "" {
+		return store.ErrInvalid
+	}
+	for id, ownerRepo := range policy.Repositories {
+		if !validHTTPBoardID(id) || !boardRepositoryPattern.MatchString(ownerRepo) {
+			return store.ErrInvalid
+		}
+	}
 	if policy.HeartbeatInterval < 0 || policy.HeartbeatInterval > board.MaxHeartbeatInterval {
 		return store.ErrInvalid
 	}
@@ -75,7 +86,7 @@ func RegisterBoardRoutes(mux *http.ServeMux, st BoardStore, verifier store.Neutr
 		interval = defaultHolderHeartbeatInterval
 	}
 	h := &boardHTTP{store: st, verifier: verifier, repository: repository,
-		catalog: policy.Catalog, trustedCommit: policy.TrustedCommit, budget: policy.YieldBudget,
+		repositories: maps.Clone(policy.Repositories), catalog: policy.Catalog, trustedCommit: policy.TrustedCommit, budget: policy.YieldBudget,
 		heartbeatInterval: interval}
 	mux.HandleFunc("GET /v1/boards/{board_id}", h.status)
 	mux.HandleFunc("GET /v1/boards/{board_id}/liveness", h.liveness)
@@ -119,9 +130,17 @@ func (h *boardHTTP) authorize(w http.ResponseWriter, r *http.Request, action str
 		problem(w, http.StatusBadRequest, "invalid_argument", "invalid board ID", false)
 		return store.BoardActor{}, false
 	}
-	actor, err := h.store.AuthorizeBoardPeer(r.Context(), r.TLS, h.repository, id)
-	if err == nil {
-		return actor, true
+	repository := h.repository
+	if h.repositories != nil {
+		repository = h.repositories[id]
+	}
+	err := error(store.ErrDenied)
+	if repository != "" {
+		var actor store.BoardActor
+		actor, err = h.store.AuthorizeBoardPeer(r.Context(), r.TLS, repository, id)
+		if err == nil {
+			return actor, true
+		}
 	}
 	if auditErr := h.store.AuditDenied(r.Context(), certificateActor(r), action, id); auditErr != nil {
 		problem(w, http.StatusServiceUnavailable, "unavailable", "authorization audit unavailable", true)
