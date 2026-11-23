@@ -130,7 +130,7 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 		}
 	}
 
-	if err := verifyGuestCatalog(ctx, port, identityFile, knownHosts, catalogDigest, manifest); err != nil {
+	if err := verifyGuestCatalog(ctx, port, identityFile, knownHosts, catalogDigest, manifest, jitSHA != ""); err != nil {
 		return scaler.BootstrapReceipt{}, err
 	}
 	if jitSHA == "" {
@@ -284,31 +284,51 @@ func readGuestBootstrapDigests(ctx context.Context, port int, keyFile, knownHost
 	return digests[0], digests[1], digests[2], nil
 }
 
-func verifyGuestCatalog(ctx context.Context, port int, identityFile, knownHosts, digest string, manifest []byte) error {
+func verifyGuestCatalog(ctx context.Context, port int, identityFile, knownHosts, digest string, manifest []byte, active bool) error {
 	command := "sudo -n systemctl show --property=Environment --value ra8ci-jit-runner.service"
+	if active {
+		// The saved unit may have been reloaded since the runner process started.
+		// Emit only the catalog settings. The process environment contains JIT material.
+		command = `sudo -n /bin/sh -c '
+set -eu
+pid=$(systemctl show --property=MainPID --value ra8ci-jit-runner.service)
+case "$pid" in ""|0|*[!0-9]*) exit 1;; esac
+envfile="/proc/$pid/environ"
+test -r "$envfile"
+awk -v RS="\0" '"'"'/^RA8CI_CATALOG_(FILE|SHA256)=/ {printf "%s ", $0} END {print ""}'"'"' "$envfile"
+'`
+	}
 	if manifest != nil {
-		command += " && sudo -n sha256sum /etc/ra8ci/tasks.json | cut -d ' ' -f 1"
+		command += " && sudo -n sha256sum /etc/ra8ci/tasks.json"
 	}
 	out, err := guestSSHRun(ctx, port, identityFile, knownHosts, nil, command)
 	if err != nil {
 		return fmt.Errorf("verify persisted guest task catalog: %w", err)
 	}
-	var fileSetting, digestSetting, fileSHA string
-	environment, checksum, _ := strings.Cut(strings.TrimSpace(out), "\n")
+	return checkGuestCatalog(out, digest, manifest)
+}
+
+func checkGuestCatalog(out, digest string, manifest []byte) error {
+	var fileSetting, digestSetting string
+	environment, checksum, _ := strings.Cut(out, "\n")
 	for _, field := range strings.Fields(environment) {
 		switch {
 		case strings.HasPrefix(field, "RA8CI_CATALOG_FILE="):
+			if fileSetting != "" {
+				return errors.New("duplicate on-guest task catalog path")
+			}
 			fileSetting = field
 		case strings.HasPrefix(field, "RA8CI_CATALOG_SHA256="):
+			if digestSetting != "" {
+				return errors.New("duplicate on-guest task catalog digest")
+			}
 			digestSetting = field
 		}
 	}
-	if manifest != nil {
-		fileSHA = fmt.Sprintf("%x", sha256.Sum256(manifest))
-	}
 	if (manifest == nil && (fileSetting != "" || digestSetting != "")) ||
 		(manifest != nil && (fileSetting != "RA8CI_CATALOG_FILE=/etc/ra8ci/tasks.json" ||
-			digestSetting != "RA8CI_CATALOG_SHA256="+digest || checksum != fileSHA)) {
+			digestSetting != "RA8CI_CATALOG_SHA256="+digest ||
+			strings.TrimSpace(checksum) != fmt.Sprintf("%x  /etc/ra8ci/tasks.json", sha256.Sum256(manifest)))) {
 		return errors.New("on-guest task catalog does not match controller configuration")
 	}
 	return nil

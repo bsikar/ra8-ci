@@ -6,8 +6,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,6 +18,35 @@ import (
 
 	"github.com/bsikar/ra8ci/internal/github"
 )
+
+func TestGuestCatalogVerification(t *testing.T) {
+	manifest := []byte("catalog fixture")
+	pin := strings.Repeat("a", 64)
+	path := "RA8CI_CATALOG_FILE=/etc/ra8ci/tasks.json"
+	digest := "RA8CI_CATALOG_SHA256=" + pin
+	checksum := fmt.Sprintf("%x  /etc/ra8ci/tasks.json\n", sha256.Sum256(manifest))
+	for _, tc := range []struct {
+		name, output string
+		external, ok bool
+	}{
+		{"embedded", "\n", false, true},
+		{"configured", path + " " + digest + "\n" + checksum, true, true},
+		{"stale environment", "\n" + checksum, true, false},
+		{"duplicate digest", path + " " + digest + " " + digest + "\n" + checksum, true, false},
+		{"wrong bytes", path + " " + digest + "\n" + pin + "  /etc/ra8ci/tasks.json\n", true, false},
+		{"leftover catalog", path + " " + digest + "\n", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var raw []byte
+			if tc.external {
+				raw = manifest
+			}
+			if err := checkGuestCatalog(tc.output, pin, raw); (err == nil) != tc.ok {
+				t.Fatalf("catalog verification error = %v, want success = %t", err, tc.ok)
+			}
+		})
+	}
+}
 
 func setMinimalGitHubSessionEnv(t *testing.T) {
 	t.Helper()
