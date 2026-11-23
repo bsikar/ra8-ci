@@ -92,6 +92,7 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 		return scaler.BootstrapReceipt{}, fmt.Errorf("check runner service state on VM %d: %w", vm.VMID, err)
 	}
 	jitSHA := ""
+	var runner github.RunnerIdentity
 	if strings.TrimSpace(activeOut) == "active" {
 		shaOut, shaErr := guestSSHRun(ctx, port, identityFile, knownHosts, nil,
 			"sudo -n cat /run/ra8ci-jit/jit.sha256 2>/dev/null || true")
@@ -127,6 +128,7 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 			return scaler.BootstrapReceipt{}, fmt.Errorf("mint JIT runner config for %s: %w", runnerName, err)
 		}
 		defer jit.Clear()
+		runner = jit.Runner
 
 		jitSum := sha256.Sum256(jit.EncodedConfig)
 		jitSHA = hex.EncodeToString(jitSum[:])
@@ -157,6 +159,16 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 	}
 	if guestAgentDigest != agentSHA {
 		return scaler.BootstrapReceipt{}, errors.New("on-guest ra8ci binary digest does not match controller binary")
+	}
+	if runner.ID == 0 {
+		var exists bool
+		runner, exists, err = b.session.RunnerByName(ctx, "runner-"+strconv.Itoa(vm.VMID))
+		if err != nil || !exists {
+			return scaler.BootstrapReceipt{}, errors.New("active guest runner registration could not be verified")
+		}
+	}
+	if err := b.store.RecordRunnerVMMintedRegistration(ctx, b.cfg.Actor, vm.ID, vm.Generation, runner.Name, int64(runner.ID)); err != nil {
+		return scaler.BootstrapReceipt{}, fmt.Errorf("record minted runner registration: %w", err)
 	}
 	evidenceID, err := store.NewID()
 	if err != nil {

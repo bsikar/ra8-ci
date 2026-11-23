@@ -582,7 +582,8 @@ func (s *Store) transitionRunnerVM(ctx context.Context, actor, id string, expect
 	var runnerIDValue any
 	var runnerNameValue any
 	if runnerID > 0 {
-		if vm.ExternalRunnerName != "" && vm.ExternalRunnerName != runnerName {
+		if (vm.ExternalRunnerName != "" && vm.ExternalRunnerName != runnerName) ||
+			(vm.ExternalRunnerID > 0 && vm.ExternalRunnerID != runnerID) {
 			return RunnerVM{}, ErrConflict
 		}
 		runnerIDValue, runnerNameValue = runnerID, runnerName
@@ -614,6 +615,21 @@ func (s *Store) transitionRunnerVM(ctx context.Context, actor, id string, expect
 // GitHub has not sent a job-started event with the external ID.
 func (s *Store) RecordRunnerVMRegistrationIntent(ctx context.Context, actor, reservationID string,
 	expectedGeneration int64, runnerName string) error {
+	return s.recordRunnerVMRegistration(ctx, actor, reservationID, expectedGeneration, runnerName, 0)
+}
+
+// RecordRunnerVMMintedRegistration binds the ID confirmed by GitHub without
+// claiming the guest. The actual job-started event still owns the claim.
+func (s *Store) RecordRunnerVMMintedRegistration(ctx context.Context, actor, reservationID string,
+	expectedGeneration int64, runnerName string, runnerID int64) error {
+	if runnerID <= 0 {
+		return ErrInvalid
+	}
+	return s.recordRunnerVMRegistration(ctx, actor, reservationID, expectedGeneration, runnerName, runnerID)
+}
+
+func (s *Store) recordRunnerVMRegistration(ctx context.Context, actor, reservationID string,
+	expectedGeneration int64, runnerName string, runnerID int64) error {
 	if s == nil || s.pool == nil || ctx == nil || actor == "" || len(actor) > 256 ||
 		!ValidID(reservationID) || expectedGeneration < 1 || runnerName == "" || len(runnerName) > 256 {
 		return ErrInvalid
@@ -624,31 +640,38 @@ func (s *Store) RecordRunnerVMRegistrationIntent(ctx context.Context, actor, res
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var existing string
-	err = tx.QueryRow(ctx, `SELECT COALESCE(external_runner_name,'') FROM runner_vms
+	var existingID int64
+	err = tx.QueryRow(ctx, `SELECT COALESCE(external_runner_name,''),COALESCE(external_runner_id,0) FROM runner_vms
 		WHERE id=$1 AND generation=$2 AND state='running'
 		AND NOT unknown_outcome AND NOT cleanup_requested AND claimed_at IS NULL
-		AND unclaimed_deadline > clock_timestamp() AND $3='runner-' || vmid::text
-		FOR UPDATE`, reservationID, expectedGeneration, runnerName).Scan(&existing)
+		AND ($4::bigint > 0 OR unclaimed_deadline > clock_timestamp()) AND $3='runner-' || vmid::text
+		FOR UPDATE`, reservationID, expectedGeneration, runnerName, runnerID).Scan(&existing, &existingID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrConflict
 	}
 	if err != nil {
 		return fmt.Errorf("%w: lock runner registration intent: %v", ErrUnavailable, err)
 	}
-	if existing == runnerName {
-		return nil
-	}
-	if existing != "" {
+	if (existing != "" && existing != runnerName) ||
+		(runnerID > 0 && (existing != runnerName || (existingID > 0 && existingID != runnerID))) {
 		return ErrConflict
 	}
-	_, err = tx.Exec(ctx, `UPDATE runner_vms SET external_runner_name=$2,
-		updated_at=clock_timestamp() WHERE id=$1`, reservationID, runnerName)
-	if err != nil {
-		return fmt.Errorf("%w: record runner registration intent: %v", ErrUnavailable, err)
+	if existing == runnerName && (runnerID == 0 || existingID == runnerID) {
+		return nil
 	}
-	if err := appendAudit(ctx, tx, actor, "runner_vm.registration_intended", "runner_vm", reservationID,
-		"ok", "running", "running", "", map[string]any{"runner_name": runnerName}); err != nil {
-		return fmt.Errorf("%w: audit runner registration intent: %v", ErrUnavailable, err)
+	_, err = tx.Exec(ctx, `UPDATE runner_vms SET external_runner_name=$2,
+		external_runner_id=COALESCE($3,external_runner_id),updated_at=clock_timestamp()
+		WHERE id=$1`, reservationID, runnerName, nullablePositive(runnerID))
+	if err != nil {
+		return fmt.Errorf("%w: record runner registration: %v", ErrUnavailable, err)
+	}
+	action := "runner_vm.registration_intended"
+	if runnerID > 0 {
+		action = "runner_vm.registration_minted"
+	}
+	if err := appendAudit(ctx, tx, actor, action, "runner_vm", reservationID,
+		"ok", "running", "running", "", map[string]any{"runner_name": runnerName, "runner_id": runnerID}); err != nil {
+		return fmt.Errorf("%w: audit runner registration: %v", ErrUnavailable, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("%w: commit runner registration intent: %v", ErrUnavailable, err)

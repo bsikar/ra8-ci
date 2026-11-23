@@ -33,3 +33,8 @@ func provesRunnerStarted(job github.Job) bool {
 func provesJobCompleted(job github.Job) bool {
 	return job.Kind == scaleset.MessageTypeJobCompleted
 }
+
+func runnerlessCancellation(job github.Job) bool {
+	return provesJobCompleted(job) && job.Result == "canceled" && job.RunnerID == 0 &&
+		job.RunnerName == "" && job.StartTime.IsZero() && job.FinishTime.IsZero()
+}

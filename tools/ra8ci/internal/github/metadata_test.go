@@ -119,7 +119,7 @@ func TestMetadataResolverScopesTokenAndBindsWorkflowRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.WorkflowAttempt != 2 || got.CommitSHA != strings.Repeat("a", 40) || got.JobID != job.JobID || got.Repository != "bsikar/ra8-firmware" {
+	if got.WorkflowAttempt != 2 || got.ActionsJobID != 91 || got.CommitSHA != strings.Repeat("a", 40) || got.JobID != job.JobID || got.Repository != "bsikar/ra8-firmware" {
 		t.Fatalf("incorrect metadata: %+v", got)
 	}
 	if _, err := r.Resolve(context.Background(), job); err != nil {

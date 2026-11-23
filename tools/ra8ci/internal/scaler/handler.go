@@ -183,7 +183,11 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 		if err := h.admission.Allow(ctx, job); err != nil {
 			return err
 		}
-		if err := h.assigned(ctx, job); err != nil {
+		canonical, err := h.canonicalDirectJob(ctx, job)
+		if err != nil {
+			return fmt.Errorf("correlate assigned job %s: %w", job.JobID, err)
+		}
+		if err := h.assigned(ctx, canonical); err != nil {
 			return fmt.Errorf("assigned job %s: %w", job.JobID, err)
 		}
 	}
@@ -191,7 +195,11 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 		if err := h.admission.Allow(ctx, job); err != nil {
 			return err
 		}
-		if err := h.started(ctx, job); err != nil {
+		canonical, err := h.canonicalDirectJob(ctx, job)
+		if err != nil {
+			return fmt.Errorf("correlate started job %s: %w", job.JobID, err)
+		}
+		if err := h.started(ctx, canonical); err != nil {
 			return fmt.Errorf("started job %s: %w", job.JobID, err)
 		}
 	}
@@ -199,11 +207,41 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 		if err := h.admission.Allow(ctx, job); err != nil {
 			return err
 		}
-		if err := h.completed(ctx, job); err != nil {
+		canonical, err := h.canonicalDirectJob(ctx, job)
+		if err != nil {
+			return fmt.Errorf("correlate completed job %s: %w", job.JobID, err)
+		}
+		if err := h.completed(ctx, canonical); err != nil {
 			return fmt.Errorf("completed job %s: %w", job.JobID, err)
 		}
 	}
 	return nil
+}
+
+// canonicalDirectJob uses the stable Actions job ID for direct assignments.
+// GitHub can replace the scale-set assignment ID when a runner connects.
+func (h *Handler) canonicalDirectJob(ctx context.Context, job github.Job) (github.Job, error) {
+	if job.RunnerRequestID != 0 || runnerlessCancellation(job) {
+		return job, nil
+	}
+	// Existing reservations addressed by the opaque ID can still settle.
+	if _, err := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID); err == nil {
+		return job, nil
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return job, err
+	}
+	metadata, err := h.metadata.Resolve(ctx, job)
+	if err != nil {
+		return job, err
+	}
+	if metadata.JobID != job.JobID || metadata.WorkflowRunID != job.WorkflowRunID ||
+		metadata.Repository != jobFullRepository(job) || metadata.ActionsJobID < 0 {
+		return job, errors.New("trusted GitHub metadata does not match the direct assignment")
+	}
+	if metadata.ActionsJobID > 0 {
+		job.JobID = "actions:" + strconv.FormatInt(metadata.ActionsJobID, 10)
+	}
+	return job, nil
 }
 
 // Reconcile never invents a successful mutation from a desired VM state. It
