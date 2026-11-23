@@ -4,7 +4,7 @@
 
 This does NOT run, embed, or spin up a vault. It is a thin urllib client
 (no `bao` CLI needed) that talks to the OpenBao server you already run --
-the k3s pod reached at BAO_ADDR (e.g. http://100.64.0.1:32200). It performs
+the server configured in BAO_ADDR. It performs
 AppRole login plus KV v2 read / write / metadata, so the same operator
 identity backs both the HIL Tapo secrets (hil_secrets.py) and the
 root-of-trust key store (rot_keystore.py). No server = fall back to the
@@ -14,7 +14,7 @@ Consumer config comes from an operator-controlled 0600 creds file (default
 ~/.config/hil/openbao.env, override with HIL_OPENBAO_ENV) or the matching
 environment variables (e.g. CI injecting GitHub Actions secrets):
 
-  BAO_ADDR          base URL, e.g. http://100.64.0.1:32200
+  BAO_ADDR          base URL, e.g. https://vault.example.invalid
   ROLE_ID           AppRole role id
   SECRET_ID         AppRole secret id
   BAO_APPROLE_PATH  auth mount        (default "approle")

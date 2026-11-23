@@ -293,7 +293,7 @@
     - name: Custodian -- install the ek-ra8d2 neutral fixture profile
       become: true
       ansible.builtin.copy:
-        src: "{{ hil_bench_neutral_profile_src | default(role_path ~ '/../../../bench/ek-ra8d2-neutral-profile.json', true) }}"
+        src: "{{ hil_bench_neutral_profile_src }}"
         dest: /etc/ra8ci/ek-ra8d2-neutral-profile.json
         owner: root
         group: root
