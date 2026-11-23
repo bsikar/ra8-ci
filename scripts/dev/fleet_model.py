@@ -186,7 +186,8 @@ def role_vars(data: dict[str, Any], name: str, host: dict[str, Any]) -> dict[str
     variables = dict(fh.runner_vars(data, host))
     if host["class"] in {"dev_box", "hil_bench"}:
         repository = host.get("firmware_repository", "")
-        variables[f"{host['class']}_repo_url"] = f"git@github.com:{repository}.git" if repository else ""
+        repo_url = f"git@github.com:{repository}.git" if repository else ""
+        variables[f"{host['class']}_repo_url"] = repo_url
     if policy := host.get("route_guard"):
         prefix = host["class"]
         variables[f"{prefix}_tailscale_protected_cidrs"] = policy["protected_cidrs"]
