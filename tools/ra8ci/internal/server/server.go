@@ -122,6 +122,13 @@ func NewWithBoardVerifier(st *store.Store, cat *catalog.Catalog, verifier store.
 // NewWithOptions requires an exact reviewed commit before any remote script
 // task may be claimed. Empty trust keeps the agent dispatch endpoint closed.
 func NewWithOptions(st *store.Store, cat *catalog.Catalog, verifier store.NeutralReceiptVerifier, trustedAgentCommit string, readinessChecks ...func(context.Context) error) (*Server, error) {
+	return NewWithBoardRepositories(st, cat, verifier, trustedAgentCommit, nil, readinessChecks...)
+}
+
+// NewWithBoardRepositories binds each configured board to one authorization scope.
+// A nil map preserves the repository used by existing deployments.
+func NewWithBoardRepositories(st *store.Store, cat *catalog.Catalog, verifier store.NeutralReceiptVerifier,
+	trustedAgentCommit string, boardRepositories map[string]string, readinessChecks ...func(context.Context) error) (*Server, error) {
 	if st == nil || cat == nil || cat.Digest() == "" {
 		return nil, fmt.Errorf("%w: missing server dependency", store.ErrInvalid)
 	}
@@ -157,11 +164,15 @@ func NewWithOptions(st *store.Store, cat *catalog.Catalog, verifier store.Neutra
 	// actually answer one. A test double that cannot leaves the door closed
 	// at 503, which is the documented behaviour, rather than open with the
 	// estimate skipped.
-	policy := BoardPolicy{Catalog: cat, TrustedCommit: trustedAgentCommit}
+	policy := BoardPolicy{Catalog: cat, TrustedCommit: trustedAgentCommit, Repositories: boardRepositories}
 	if budgetStore, ok := any(st).(YieldBudgetStore); ok {
 		policy.YieldBudget = NewStoreYieldBudget(budgetStore)
 	}
-	if err := RegisterBoardRoutes(s.mux, st, verifier, "bsikar/ra8-firmware", policy); err != nil {
+	legacyRepository := ""
+	if boardRepositories == nil {
+		legacyRepository = "bsikar/ra8-firmware"
+	}
+	if err := RegisterBoardRoutes(s.mux, st, verifier, legacyRepository, policy); err != nil {
 		return nil, fmt.Errorf("register board routes: %w", err)
 	}
 	return s, nil
