@@ -36,6 +36,10 @@ The playbook requires these out-of-band inputs:
   server credentials. The listener must bind the approved management address;
   host/firewall policy must limit 8443 (or the chosen port) to
   authorized mTLS clients.
+- `ra8ci_deployment_src` is the controller-local path to the private deployment
+  YAML. Set it before upgrading a service that uses board leasing. List each
+  existing board ID and its repository in `board_repositories`. An omitted
+  declaration disables board access.
 - `ra8ci_board_agent_keys_src` is a reviewed JSON keyring with schema version
   1 and a non-empty `agents` array of `{ "key_id", "public_key_base64" }`
   entries. Each public key is a 32-byte Ed25519 key from a trusted board agent;
