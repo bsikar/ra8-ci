@@ -7,6 +7,10 @@ inventory, playbook selection, transport and role variables are derived
 from that declaration. The tracked [example](../infra/fleet.yml) uses
 non-routable hostnames and is used by repository checks.
 
+For a managed bench, set `board_agent.id`, `board_agent.url` (HTTPS
+origin), and `board_agent.probe_serial` (quoted decimal) in the private
+bench block. These values enable the board agent and its custodian.
+
 The declared fleet is small and has no general-purpose runner pool. `k3s-pve` is
 the single-node k3s cluster that hosts the OpenBao vault (`tools/ra8ci` logs in
 to it via AppRole for disposable lab provisioning). The `dev` box carries the

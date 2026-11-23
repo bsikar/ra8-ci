@@ -1,8 +1,0 @@
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Brighton Sikarskie
----
-hil_bench_custodian_enabled: true
-hil_bench_custodian_jlink_serial: "001086567198"
-hil_bench_board_agent_enabled: true
-hil_bench_board_id: "ek-ra8d2"
-hil_bench_server_url: "https://10.0.10.2:8443"
