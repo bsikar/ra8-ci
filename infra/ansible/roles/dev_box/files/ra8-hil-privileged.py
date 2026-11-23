@@ -543,18 +543,8 @@ def _cleanup_route(
     iface = str(state["iface"])
     board_ip = str(state["board_ip"])
     if state["route_phase"] == "applied" and _route_present(board_ip, iface, policy):
-        _run(
-            [
-                "/usr/sbin/ip",
-                "route",
-                "del",
-                f"{board_ip}/32",
-                "dev",
-                iface,
-                "src",
-                str(_test_interface(policy).ip),
-            ],
-        )
+        source = str(_test_interface(policy).ip)
+        _run(["/usr/sbin/ip", "route", "del", f"{board_ip}/32", "dev", iface, "src", source])
     if _route_present(board_ip, iface, policy):
         _fail("owned route cleanup postcondition failed")
     if state["route_phase"] == "applied":
@@ -637,18 +627,8 @@ def _network_prepare(path: Path, policy: dict[str, object], board_arg: str) -> N
         _save_state(path, state, policy)
     state["route_phase"] = "pending"
     _save_state(path, state, policy)
-    _run(
-        [
-            "/usr/sbin/ip",
-            "route",
-            "add",
-            f"{board_ip}/32",
-            "dev",
-            iface,
-            "src",
-            str(_test_interface(policy).ip),
-        ]
-    )
+    source = str(_test_interface(policy).ip)
+    _run(["/usr/sbin/ip", "route", "add", f"{board_ip}/32", "dev", iface, "src", source])
     if not _route_present(board_ip, iface, policy):
         _fail("owned route add postcondition failed")
     state["route_phase"] = "applied"
