@@ -53,6 +53,11 @@ environment. Workflow jobs on those runners can read the manifest. The
 existing embedded catalog is the default. An external manifest follows the
 same task validation rules.
 
+Build with `go build -tags externalcatalog .` from `tools/ra8ci` to
+produce an engine binary that requires an external manifest. This build
+omits the bundled firmware catalog. Use the same build and catalog pin
+across the control plane and its workers.
+
 Set `RA8CI_REPOSITORY` to `owner/repository` for local run submission,
 reporting, and verified local results. GitHub Actions supplies
 `GITHUB_REPOSITORY` automatically. For a manual runner-clock scan,

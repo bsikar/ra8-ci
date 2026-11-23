@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brighton Sikarskie
 
-// Package catalog validates the reviewed task definitions embedded in ra8ci.
+// Package catalog validates reviewed task definitions.
 package catalog
 
 import (
@@ -18,8 +18,6 @@ import (
 	"runtime"
 	"strings"
 	"time"
-
-	embedded "github.com/bsikar/ra8ci/catalog"
 )
 
 const SchemaVersion = 1
@@ -136,7 +134,7 @@ func Load() (*Catalog, error) {
 	if err != nil || configured != nil {
 		return configured, err
 	}
-	return Parse(embedded.Manifest(), string(embedded.Digest()))
+	return loadDefault()
 }
 
 // LoadExternal returns the validated manifest bytes for provisioning workers.
