@@ -66,6 +66,10 @@ func (o *labRunnerObserver) Get(ctx context.Context, identity proxmox.Identity) 
 	return o.inner.Get(ctx, identity)
 }
 
+func (o *labRunnerObserver) ClearInheritedProtection(ctx context.Context, identity proxmox.Identity) error {
+	return o.inner.ClearInheritedProtection(ctx, identity)
+}
+
 func (o *labRunnerObserver) GetTemplate(ctx context.Context, vmid int) (proxmox.Template, error) {
 	return o.inner.GetTemplate(ctx, vmid)
 }
