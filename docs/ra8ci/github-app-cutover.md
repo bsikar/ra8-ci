@@ -7,7 +7,7 @@
 Create a dedicated GitHub App under the owner account (`https://github.com/settings/apps/new`) with:
 
 - **GitHub App name**: `ra8ci-lab-controller` (or unique owner-scoped name)
-- **Homepage URL**: `https://github.com/bsikar/ra8ci`
+- **Homepage URL**: The project or service homepage
 - **Webhook**:
   - **Active**: **Unchecked (`OFF`)**
 - **Repository permissions**:
@@ -16,12 +16,12 @@ Create a dedicated GitHub App under the owner account (`https://github.com/setti
   - `Checks`: **Read & write** (shadow and authoritative check-run publishing)
   - `Metadata`: **Read-only** (mandatory)
 - **Subscribe to events**: None checked
-- **Where can this GitHub App be installed?**: Only on this account (`bsikar`)
+- **Where can this GitHub App be installed?**: Only on the selected owner account
 
 After creation:
 
 1. Generate and download one PEM private key and install it owner-only (`0600`) outside git (never store it in `.env`, the repo, or shell history).
-2. Install the App onto the target test repository/repositories and record the numeric **App Client ID** and **Installation ID**.
+2. Install the App onto the target test repository/repositories and record the **App Client ID** and numeric **Installation ID**.
 3. Create or record the numeric **Scale Set ID** (`RA8CI_GITHUB_SCALE_SET_ID`) with `ra8ci github ensure-scale-set`.
 
 ## 2. Controller Environment Contract
@@ -29,11 +29,11 @@ After creation:
 For idempotent scale-set creation by name, export the six registration variables:
 
 ```bash
-export RA8CI_GITHUB_CONFIG_URL="https://github.com/bsikar/ra8ci"
+export RA8CI_GITHUB_CONFIG_URL="https://github.com/example/firmware"
 export RA8CI_GITHUB_APP_CLIENT_ID="<app-client-id>"
 export RA8CI_GITHUB_INSTALLATION_ID="<installation-id>"
 export RA8CI_GITHUB_PRIVATE_KEY_FILE="/etc/ra8ci/github-app.pem"
-export RA8CI_GITHUB_OWNER="bsikar"
+export RA8CI_GITHUB_OWNER="example"
 export RA8CI_GITHUB_SCALE_SET_NAME="ra8ci-linux-amd64"
 ra8ci github ensure-scale-set
 ```
@@ -41,18 +41,18 @@ ra8ci github ensure-scale-set
 Export all seven required scale-set session variables on the controller before invoking `ra8ci github check`, `ra8ci github listen`, `ra8ci github reap-unclaimed`, or `ra8ci github delete-scale-set`:
 
 ```bash
-export RA8CI_GITHUB_CONFIG_URL="https://github.com/bsikar/ra8ci"
+export RA8CI_GITHUB_CONFIG_URL="https://github.com/example/firmware"
 export RA8CI_GITHUB_APP_CLIENT_ID="<app-client-id>"
 export RA8CI_GITHUB_INSTALLATION_ID="<installation-id>"
 export RA8CI_GITHUB_PRIVATE_KEY_FILE="/etc/ra8ci/github-app.pem"
-export RA8CI_GITHUB_OWNER="bsikar"
+export RA8CI_GITHUB_OWNER="example"
 export RA8CI_GITHUB_SCALE_SET_ID="<scale-set-id>"
 export RA8CI_GITHUB_MAX_RUNNERS="1"
 ```
 
 For `ra8ci github listen` (and `ra8ci github reap-unclaimed` when tearing down live cloned guests), also export `RA8CI_DATABASE_URL`, `RA8CI_TERRAFORM_STATE_KEY_FILE`, and `RA8CI_CONTROLLER_CONFIG_FILE` (pointing to an owner-only `0600` JSON controller configuration).
 
-Keep `RA8CI_GITHUB_MAX_RUNNERS="1"` on single-host `pve1` deployments (`i5-12600K`) so disposable VM capacity (`9020..9039` in pool `ra8-tf-lab`) does not oversubscribe host cores alongside persistent infrastructure guests.
+Keep `RA8CI_GITHUB_MAX_RUNNERS="1"` on a single-host lab until its capacity is verified. Record the real pool, VM IDs, and host capacity in the private deployment inventory.
 
 ## 3. Cutover Verification Sequence
 
