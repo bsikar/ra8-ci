@@ -63,6 +63,11 @@ across the control plane and its workers.
 The local Go module is `benchci`. Existing RA8 deployments build with
 `-o ra8ci` to keep their installed executable name.
 
+Run `just engine-source benchci-source.tar` to export the committed
+production Go source, database migrations, and license. Extract the
+archive and build from its `tools/ra8ci` directory with the
+`externalcatalog` tag.
+
 Set `RA8CI_REPOSITORY` to `owner/repository` for local run submission,
 reporting, and verified local results. GitHub Actions supplies
 `GITHUB_REPOSITORY` automatically. For a manual runner-clock scan,

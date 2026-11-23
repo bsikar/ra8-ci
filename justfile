@@ -12,6 +12,7 @@ default:
     @echo "COMMANDS:"
     @echo "  just infra::list    List declared fleet hosts in infra/fleet.yml"
     @echo "  just check          Run every repository check (Go and Python)"
+    @echo "  just engine-source <archive>  Export standalone BenchCI source"
     @echo "  just check-integration  Run the store integration tests (needs podman)"
     @echo "  just setup-python   Create .venv from uv.lock"
     @echo "  just setup-ansible  Install pinned Ansible Galaxy collections"
@@ -21,6 +22,10 @@ default:
 # Run report-only staleness report of pinned vs latest upstream versions
 staleness *args:
     go -C tools/ra8ci run . staleness {{ args }}
+
+# Export production Go source and licensing from the committed tree.
+engine-source archive:
+    git archive --format=tar --output={{ quote(archive) }} HEAD LICENSE tools/ra8ci ':(exclude)tools/ra8ci/catalog' ':(exclude)tools/ra8ci/internal/staleness/pins.json' ':(exclude,glob)tools/ra8ci/**/*_test.go' ':(exclude,glob)tools/ra8ci/**/*.golden'
 
 # Create or update .venv from uv.lock (the dev and infra dependency groups)
 setup-python:
