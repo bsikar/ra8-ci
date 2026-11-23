@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -105,5 +106,35 @@ func TestSSHAccessStorePersistsOnePrivateKeyPerReservation(t *testing.T) {
 	recreated, err := keys.Ensure(reservationID)
 	if err != nil || recreated.PublicKey == first.PublicKey {
 		t.Fatalf("removed key was not replaced: %+v, %v", recreated, err)
+	}
+}
+
+func TestReservationIdentityIsReadableByOpenSSH(t *testing.T) {
+	keygen, err := exec.LookPath("ssh-keygen")
+	if err != nil {
+		t.Skip("ssh-keygen is unavailable")
+	}
+	keys, err := NewSSHAccessStore(filepath.Join(t.TempDir(), "keys"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reservation, err := store.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := keys.Ensure(reservation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := filepath.Join(t.TempDir(), "guest-identity")
+	if err := keys.WriteOpenSSHIdentity(reservation, identity); err != nil {
+		t.Fatal(err)
+	}
+	got, err := exec.Command(keygen, "-y", "-f", identity).Output()
+	if err != nil {
+		t.Fatalf("OpenSSH could not read the reservation identity: %v", err)
+	}
+	if strings.TrimSpace(string(got)) != key.PublicKey {
+		t.Fatal("OpenSSH identity did not preserve the reservation public key")
 	}
 }

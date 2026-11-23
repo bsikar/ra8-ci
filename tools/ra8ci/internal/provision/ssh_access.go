@@ -20,6 +20,7 @@ import (
 
 	"github.com/bsikar/ra8ci/internal/privatefile"
 	"github.com/bsikar/ra8ci/internal/store"
+	"golang.org/x/crypto/ssh"
 )
 
 const maxSSHPrivateKeyBytes = 8192
@@ -126,45 +127,39 @@ func (keys *SSHAccessStore) Remove(reservationID string) error {
 	return nil
 }
 
+// WriteOpenSSHIdentity writes the existing reservation key in the format
+// expected by OpenSSH. The caller owns the private directory and its cleanup.
+func (keys *SSHAccessStore) WriteOpenSSHIdentity(reservationID, destination string) error {
+	if keys == nil || !store.ValidID(reservationID) {
+		return errors.New("invalid SSH access-key reservation")
+	}
+	privateKey, err := readSSHAccessKey(filepath.Join(keys.root, reservationID+".key"))
+	if err != nil {
+		return err
+	}
+	defer clear(privateKey)
+	block, err := ssh.MarshalPrivateKey(privateKey, "ra8ci-"+reservationID)
+	if err != nil {
+		return errors.New("encode OpenSSH reservation identity")
+	}
+	defer clear(block.Bytes)
+	content := pem.EncodeToMemory(block)
+	defer clear(content)
+	handle, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return errors.New("create OpenSSH reservation identity")
+	}
+	if err := writeAndClose(handle, content); err != nil {
+		_ = os.Remove(destination)
+		return err
+	}
+	return nil
+}
+
 func loadSSHAccessKey(file, reservationID string) (SSHAccessKey, error) {
-	info, err := os.Lstat(file)
+	privateKey, err := readSSHAccessKey(file)
 	if err != nil {
 		return SSHAccessKey{}, err
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
-		info.Size() < 1 || info.Size() > maxSSHPrivateKeyBytes ||
-		privatefile.Check(file) != nil {
-		return SSHAccessKey{}, errors.New("reservation SSH key violates private-file policy")
-	}
-	handle, err := os.Open(file)
-	if err != nil {
-		return SSHAccessKey{}, errors.New("read reservation SSH private key")
-	}
-	opened, err := handle.Stat()
-	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) ||
-		opened.Size() != info.Size() || opened.Size() < 1 || opened.Size() > maxSSHPrivateKeyBytes ||
-		privatefile.CheckFile(handle) != nil {
-		_ = handle.Close()
-		return SSHAccessKey{}, errors.New("reservation SSH key changed or violates private-file policy")
-	}
-	raw, err := io.ReadAll(io.LimitReader(handle, maxSSHPrivateKeyBytes+1))
-	closeErr := handle.Close()
-	if err != nil || closeErr != nil || int64(len(raw)) != opened.Size() {
-		clear(raw)
-		return SSHAccessKey{}, errors.New("read reservation SSH private key")
-	}
-	defer clear(raw)
-	block, rest := pem.Decode(raw)
-	if block == nil || len(rest) != 0 || block.Type != "PRIVATE KEY" {
-		return SSHAccessKey{}, errors.New("reservation SSH private key is malformed")
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		return SSHAccessKey{}, errors.New("parse reservation SSH private key")
-	}
-	privateKey, ok := parsed.(ed25519.PrivateKey)
-	if !ok || len(privateKey) != ed25519.PrivateKeySize {
-		return SSHAccessKey{}, errors.New("reservation SSH key has unexpected type")
 	}
 	publicKey, ok := privateKey.Public().(ed25519.PublicKey)
 	clear(privateKey)
@@ -173,6 +168,50 @@ func loadSSHAccessKey(file, reservationID string) (SSHAccessKey, error) {
 	}
 	return SSHAccessKey{PublicKey: opensshEd25519PublicKey(publicKey, reservationID),
 		PrivateKeyFile: file}, nil
+}
+
+func readSSHAccessKey(file string) (ed25519.PrivateKey, error) {
+	info, err := os.Lstat(file)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
+		info.Size() < 1 || info.Size() > maxSSHPrivateKeyBytes ||
+		privatefile.Check(file) != nil {
+		return nil, errors.New("reservation SSH key violates private-file policy")
+	}
+	handle, err := os.Open(file)
+	if err != nil {
+		return nil, errors.New("read reservation SSH private key")
+	}
+	opened, err := handle.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) ||
+		opened.Size() != info.Size() || opened.Size() < 1 || opened.Size() > maxSSHPrivateKeyBytes ||
+		privatefile.CheckFile(handle) != nil {
+		_ = handle.Close()
+		return nil, errors.New("reservation SSH key changed or violates private-file policy")
+	}
+	raw, err := io.ReadAll(io.LimitReader(handle, maxSSHPrivateKeyBytes+1))
+	closeErr := handle.Close()
+	if err != nil || closeErr != nil || int64(len(raw)) != opened.Size() {
+		clear(raw)
+		return nil, errors.New("read reservation SSH private key")
+	}
+	defer clear(raw)
+	block, rest := pem.Decode(raw)
+	if block == nil || len(rest) != 0 || block.Type != "PRIVATE KEY" {
+		return nil, errors.New("reservation SSH private key is malformed")
+	}
+	defer clear(block.Bytes)
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, errors.New("parse reservation SSH private key")
+	}
+	privateKey, ok := parsed.(ed25519.PrivateKey)
+	if !ok || len(privateKey) != ed25519.PrivateKeySize {
+		return nil, errors.New("reservation SSH key has unexpected type")
+	}
+	return privateKey, nil
 }
 
 func opensshEd25519PublicKey(publicKey ed25519.PublicKey, reservationID string) string {
