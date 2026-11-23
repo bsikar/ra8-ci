@@ -253,11 +253,11 @@ def _selftest_config_validation(tmp: Path) -> list[str]:
     failures: list[str] = []
     env_file = tmp / "guard.env"
     env_file.write_text(
-        'PROTECTED_CIDRS="192.168.1.0/24 10.42.0.0/24"\nACCEPT_ROUTES=true\n',
+        'PROTECTED_CIDRS="198.51.100.0/24 203.0.113.0/24"\nACCEPT_ROUTES=true\n',
         encoding="utf-8",
     )
     env_file.chmod(0o600)
-    if load(env_file) != (["192.168.1.0/24", "10.42.0.0/24"], True):
+    if load(env_file) != (["198.51.100.0/24", "203.0.113.0/24"], True):
         failures.append("valid 0600 config did not load cleanly")
     env_file.chmod(0o644)
     try:
@@ -267,7 +267,7 @@ def _selftest_config_validation(tmp: Path) -> list[str]:
         pass
     env_file.chmod(0o600)
     for bad in (
-        "PROTECTED_CIDRS=192.168.1.5/24\nACCEPT_ROUTES=true\n",
+        "PROTECTED_CIDRS=198.51.100.5/24\nACCEPT_ROUTES=true\n",
         "PROTECTED_CIDRS=fe80::/64\nACCEPT_ROUTES=true\n",
     ):
         env_file.write_text(bad, encoding="utf-8")
@@ -285,25 +285,25 @@ def selftest() -> int:
         failures = _selftest_config_validation(Path(raw))
     sample = (
         "0:\tfrom all lookup local\n"
-        "5200:\tfrom all to 192.168.1.0/24 lookup main\n"
-        "5201:\tfrom all to 10.42.0.1 lookup main\n"
+        "5200:\tfrom all to 198.51.100.0/24 lookup main\n"
+        "5201:\tfrom all to 203.0.113.1 lookup main\n"
         "5270:\tfrom all lookup 52\n"
         "32766:\tfrom all lookup main\n"
     )
     parsed = parse_managed_rules(sample)
     if [(p, d, t) for p, d, t, _ in parsed] != [
-        (PRIO_BASE, "192.168.1.0/24", "main"),
-        (PRIO_BASE + 1, "10.42.0.1/32", "main"),
+        (PRIO_BASE, "198.51.100.0/24", "main"),
+        (PRIO_BASE + 1, "203.0.113.1/32", "main"),
     ]:
         failures.append(f"unexpected parse_managed_rules output: {parsed!r}")
-    adds, deletes = plan_rule_ops(parsed, ["192.168.1.0/24", "10.42.0.0/24"])
+    adds, deletes = plan_rule_ops(parsed, ["198.51.100.0/24", "203.0.113.0/24"])
     if (
-        adds != [(PRIO_BASE + 1, "10.42.0.0/24")]
+        adds != [(PRIO_BASE + 1, "203.0.113.0/24")]
         or len(deletes) != 1
         or deletes[0][0] != PRIO_BASE + 1
     ):
         failures.append(f"unexpected plan_rule_ops diff: adds={adds!r}, deletes={deletes!r}")
-    converged_adds, converged_deletes = plan_rule_ops(parsed, ["192.168.1.0/24", "10.42.0.1/32"])
+    converged_adds, converged_deletes = plan_rule_ops(parsed, ["198.51.100.0/24", "203.0.113.1/32"])
     if converged_adds or converged_deletes:
         failures.append("converged state produced non-empty diff")
     for failure in failures:
