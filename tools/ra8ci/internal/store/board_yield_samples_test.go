@@ -1,7 +1,6 @@
 package store
 
 import (
-	"errors"
 	"testing"
 	"time"
 
@@ -163,22 +162,18 @@ func TestAReleaseWithNoReceiptIsNamedApart(t *testing.T) {
 	}
 }
 
-// A yield the state machine raised itself records no cohort, so there is
-// nothing to file the measurement against. That is refused rather than filed
-// against a cohort the store would have to invent.
-func TestATransitionWithNoRecordedCohortIsRefused(t *testing.T) {
+func TestUnforecastYieldDoesNotBlockBoardTransitions(t *testing.T) {
 	now := time.Date(2026, 9, 24, 18, 0, 0, 0, time.UTC)
 	raised, _, err := board.Apply(yieldTestBoard(now), board.RequestYield{
 		Actor: "brighton", WaiterID: "waiter-human"}, now)
 	if err != nil {
 		t.Fatalf("request yield: %v", err)
 	}
-	_, ok, err := yieldSampleRowFor(raised, []board.Event{{
-		Kind: board.LeaseReleased, LeaseID: "lease-held", At: now.Add(30 * time.Second), Actor: "ci"}})
-	if ok || err == nil {
-		t.Fatalf("ok=%v err=%v, want a refusal", ok, err)
-	}
-	if !board.IsCode(err, board.InvalidArgument) && !errors.Is(err, ErrConflict) {
-		t.Fatalf("err = %v, want the missing cohort named", err)
+	for _, event := range []board.EventKind{board.DrainStarted, board.LeaseReleased, board.LeaseExpired} {
+		row, ok, err := yieldSampleRowFor(raised, []board.Event{{
+			Kind: event, LeaseID: "lease-held", At: now.Add(30 * time.Second), Actor: "ci"}})
+		if ok || err != nil || row != (yieldSampleRow{}) {
+			t.Fatalf("%s: got row=%+v ok=%v err=%v, want no sample", event, row, ok, err)
+		}
 	}
 }
