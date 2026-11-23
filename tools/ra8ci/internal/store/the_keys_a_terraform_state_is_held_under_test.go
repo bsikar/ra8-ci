@@ -10,6 +10,8 @@ import (
 	"testing"
 )
 
+const terraformTestLockID = "01996f90-3415-4cfe-8ff1-600058131aff"
+
 // Terraform state is encrypted at rest and locked per reservation, and three
 // pure helpers decide what those two things are bound to: the additional data
 // a sealed state is authenticated with, the key a state row is locked under,
@@ -72,7 +74,7 @@ func TestAStateRowLocksUnderItsOwnName(t *testing.T) {
 
 func aLock() TerraformStateLock {
 	return TerraformStateLock{
-		ID: runnerVMTestEvidence, Operation: "OperationTypeApply",
+		ID: terraformTestLockID, Operation: "OperationTypeApply",
 		Info: "", Who: "bsikar@lab-1", Version: "1.9.8", Created: "2026-09-29T21:00:00Z",
 		Path: "runner-vm/terraform.tfstate",
 	}
@@ -95,7 +97,7 @@ func TestLockInfoIsReadAsAClaim(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a whole lock was refused: %v", err)
 	}
-	if lock.ID != runnerVMTestEvidence || lock.Operation != "OperationTypeApply" || lock.Who != "bsikar@lab-1" {
+	if lock.ID != terraformTestLockID || lock.Operation != "OperationTypeApply" || lock.Who != "bsikar@lab-1" {
 		t.Fatalf("a lock was read back as %+v", lock)
 	}
 
@@ -112,7 +114,7 @@ func TestLockInfoIsReadAsAClaim(t *testing.T) {
 		"no ID":        func(l *TerraformStateLock) { l.ID = "" },
 		"an ID by eye": func(l *TerraformStateLock) { l.ID = "lock-1" },
 		"an ID of another shape": func(l *TerraformStateLock) {
-			l.ID = "01996f90-3415-4cfe-8ff1-600058131aff"
+			l.ID = "01996f90-3415-4cfe-8ff1-600058131afz"
 		},
 		"no operation":          func(l *TerraformStateLock) { l.Operation = "" },
 		"an operation one over": func(l *TerraformStateLock) { l.Operation = strings.Repeat("o", 129) },
@@ -131,7 +133,7 @@ func TestLockInfoIsReadAsAClaim(t *testing.T) {
 // Everything a lock is missing is optional except the two that identify it,
 // so a minimal client that sends only an ID and an operation still locks.
 func TestAMinimalLockStillLocks(t *testing.T) {
-	minimal := TerraformStateLock{ID: runnerVMTestEvidence, Operation: "OperationTypeApply"}
+	minimal := TerraformStateLock{ID: terraformTestLockID, Operation: "OperationTypeApply"}
 	read, err := lockFromJSON(lockJSON(t, minimal))
 	if err != nil {
 		t.Fatalf("a minimal lock was refused: %v", err)
