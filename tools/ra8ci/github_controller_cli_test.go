@@ -54,7 +54,7 @@ func validControllerConfigForTest(t *testing.T, dir string) controllerConfig {
 		WrapperHome:           filepath.Join(dir, "home"),
 		UnclaimedLeaseSeconds: 60,
 		StateBackend: controllerStateBackendCfg{
-			ServerURL:             "https://192.0.2.2:8443",
+			ServerURL:             "https://192.0.2.22:8443",
 			ClientCertificateFile: filepath.Join(dir, "client.crt"),
 			ClientPrivateKeyFile:  keyPath,
 			ServerCABundleFile:    filepath.Join(dir, "ca.crt"),

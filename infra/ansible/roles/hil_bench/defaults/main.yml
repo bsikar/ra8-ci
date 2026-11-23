@@ -133,7 +133,7 @@ hil_bench_legacy_runner_units:
 # Persistent board-agent service running as the bench custodian over mTLS.
 hil_bench_board_agent_enabled: false
 hil_bench_board_id: "ek-ra8d2"
-hil_bench_server_url: "https://192.0.2.2:8443"
+hil_bench_server_url: ""
 hil_bench_board_agent_poll_interval: "1s"
 hil_bench_ra8ci_binary_src: ""
 hil_bench_ra8ci_binary_sha256: ""

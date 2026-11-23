@@ -360,7 +360,7 @@ def _selftest_fixture(tmp: Path) -> tuple[CheckConfig, SysHooks, dict[Path, os.s
     _plant_usb_device(
         sys_root,
         UsbFixtureSpec(
-            "2-1.3.4", "1366", "1024", serial="000123456789", bus=2, dev=13, tty_name="ttyACM2"
+            "2-1.3.4", "1366", "1024", serial="123456789012", bus=2, dev=13, tty_name="ttyACM2"
         ),
     )
     _plant_usb_device(sys_root, UsbFixtureSpec("2-1.1.3", "045b", "82a0", bus=2, dev=9))
@@ -392,7 +392,7 @@ def _selftest_fixture(tmp: Path) -> tuple[CheckConfig, SysHooks, dict[Path, os.s
         euid_fn=lambda: cust_uid,
     )
     cfg = CheckConfig(
-        jlink_serial="000123456789",
+        jlink_serial="123456789012",
         probe_group="ra8-probe",
         custodian_user="ra8-custodian",
         state_file=state_file,
