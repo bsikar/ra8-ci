@@ -170,9 +170,9 @@ func submitRun(ctx context.Context, args []string) error {
 		tasks = append(tasks, runclient.Task{Key: fmt.Sprintf("task-%03d", index+1), Name: entry.Name,
 			Args: []string{}, Values: values, DependsOnKeys: []string{}})
 	}
-	repository := os.Getenv("RA8CI_REPOSITORY")
-	if repository == "" {
-		repository = "bsikar/ra8-firmware"
+	repository, err := configuredRepository()
+	if err != nil {
+		return err
 	}
 	client, err := newRunClient()
 	if err != nil {

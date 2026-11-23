@@ -50,9 +50,9 @@ type excludedToolOption struct {
 // layer states what it admits rather than depending on the implementation it
 // judges.
 //
-// Read out of runnerclock.go's Run: --ci-scan refuses --repo and --runs when
-// their values differ from the tool's own defaults, and refuses --hours on
-// presence alone, through flags.Visit. The --selftest half of the same guard
+// The runner clock refuses --repo and --hours on presence alongside --ci-scan.
+// It refuses --runs when its value differs from the tool's default.
+// The --selftest half of the same guard
 // is not stated here; the self-test door owns it and its message is the better
 // one, because the self test is exclusive on every reviewed tool rather than
 // on this one.
@@ -61,7 +61,7 @@ var toolOptionsStandingAlone = map[string][]exclusiveToolOption{
 		option:  "ci-scan",
 		because: "--ci-scan takes its run count from RA8_CLOCK_SCAN_RUNS so a workflow can move it without editing a reviewed task, and a scan option written beside it is the definition and the environment asking for different numbers",
 		excludes: []excludedToolOption{
-			{name: "repo", theToolsDefault: "bsikar/ra8-firmware"},
+			{name: "repo", onPresence: true},
 			{name: "runs", theToolsDefault: "40", numeric: true},
 			{name: "hours", onPresence: true},
 		},

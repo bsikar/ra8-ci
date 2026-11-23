@@ -256,6 +256,7 @@ func runClock(t *testing.T, args ...string) ran {
 }
 
 func TestAScanWithNoTokenAnywhereIsRefusedBeforeTheNetwork(t *testing.T) {
+	t.Setenv("RA8CI_REPOSITORY", "example/firmware")
 	silentEnvironment(t)
 	noCLI(t)
 	got := runClock(t, "--runs", "1")
@@ -265,6 +266,7 @@ func TestAScanWithNoTokenAnywhereIsRefusedBeforeTheNetwork(t *testing.T) {
 }
 
 func TestAScanWithAMalformedEnvironmentTokenIsRefusedBeforeTheNetwork(t *testing.T) {
+	t.Setenv("GITHUB_REPOSITORY", "example/firmware")
 	noCLI(t)
 	t.Setenv("GH_TOKEN", "two words")
 	got := runClock(t, "--runs", "1")
@@ -297,6 +299,7 @@ func TestTheSelfTestRefusesAnExplicitDefaultHoursWindow(t *testing.T) {
 }
 
 func TestACIScanTakesItsRunCountFromTheEnvironment(t *testing.T) {
+	t.Setenv("GITHUB_REPOSITORY", "example/firmware")
 	silentEnvironment(t)
 	noCLI(t)
 	for _, raw := range []string{"abc", "0", "-3", "1.5"} {

@@ -62,14 +62,21 @@ func TestHoursIsRefusedBesideCiScanEvenAtItsOwnDefault(t *testing.T) {
 	}
 }
 
-// The other half of the same call: --repo and --runs are compared by VALUE,
-// so naming the tool's own default asks for exactly what the tool would have
-// done and is admitted. Refusing it would be the door judging tidiness rather
-// than what the tool refuses.
+func TestRepoIsRefusedBesideCiScan(t *testing.T) {
+	for _, args := range [][]string{
+		{"--ci-scan", "--repo", "example/firmware"},
+		{"--ci-scan", "--repo=example/firmware"},
+	} {
+		err := checkNoToolOptionStandsBesideOneItExcludes(aloneClockStep(args...), aloneClockProgram)
+		if !errors.Is(err, ErrInvalidCatalog) {
+			t.Fatalf("%v overrides the workflow repository: %v", args, err)
+		}
+	}
+}
+
+// The run count is compared by value, so the tool's default remains valid.
 func TestAScanOptionAtTheToolsOwnDefaultIsAdmittedBesideCiScan(t *testing.T) {
 	for _, args := range [][]string{
-		{"--ci-scan", "--repo", "bsikar/ra8-firmware"},
-		{"--ci-scan", "--repo=bsikar/ra8-firmware"},
 		{"--ci-scan", "--runs", "40"},
 		{"--ci-scan", "--runs=40"},
 	} {

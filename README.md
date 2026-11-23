@@ -44,6 +44,11 @@ RA8CI_FIRMWARE_ROOT=/path/to/ra8-firmware go test ./...
 
 ### Repository checks
 
+Set `RA8CI_REPOSITORY` to `owner/repository` for local run submission,
+reporting, and verified local results. GitHub Actions supplies
+`GITHUB_REPOSITORY` automatically. For a manual runner-clock scan,
+`--repo` can also select the repository.
+
 ```bash
 just check
 ```
