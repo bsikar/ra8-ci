@@ -94,7 +94,7 @@ func TestTextOutsideASCIIIsStillUploaded(t *testing.T) {
 	// The rule refuses control characters, not languages: a checkout whose
 	// path carries non-ASCII text is an ordinary checkout.
 	if err := checkUploadedSourceNamesOneThePlaneFiles(
-		sourced("/home/bsikar/dépôts/ra8-firmware", "ra8ci/dév")); err != nil {
+		sourced("/home/operator/dépôts/ra8-firmware", "ra8ci/dév")); err != nil {
 		t.Fatalf("a non-ASCII source was refused: %v", err)
 	}
 }

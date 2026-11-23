@@ -43,7 +43,7 @@ func TestAnOwnerOrRepositoryThatIsReallyTwoIsRefused(t *testing.T) {
 		{"neither", "", ""},
 		{"owner holds a path", "bsikar/evil", "ra8-firmware"},
 		{"repository holds a path", "bsikar", "ra8-firmware/evil"},
-		{"owner holds a ref", "bsikar@refs", "ra8-firmware"},
+		{"owner holds a ref", "operator@refs", "ra8-firmware"},
 		{"repository holds a ref", "bsikar", "ra8-firmware@refs/heads/dev"},
 		{"owner holds a space", "bsikar ", "ra8-firmware"},
 		{"repository holds a tab", "bsikar", "ra8\t-firmware"},
