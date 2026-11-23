@@ -181,18 +181,25 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 }
 
 func waitGuestSSHReady(ctx context.Context, port int, keyFile, knownHosts string) error {
-	deadline := time.Now().Add(2 * time.Minute)
-	for time.Now().Before(deadline) {
-		probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	// Cold clones can take longer than two minutes to start SSH.
+	readyCtx, cancelReady := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancelReady()
+	for readyCtx.Err() == nil {
+		probeCtx, cancelProbe := context.WithTimeout(readyCtx, 8*time.Second)
 		_, err := guestSSHRun(probeCtx, port, keyFile, knownHosts, nil, "sudo -n /bin/true")
-		cancel()
+		cancelProbe()
 		if err == nil {
 			return nil
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
+		timer := time.NewTimer(2 * time.Second)
+		select {
+		case <-readyCtx.Done():
+			timer.Stop()
+		case <-timer.C:
 		}
-		time.Sleep(2 * time.Second)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return errors.New("timed out waiting for disposable guest SSH and passwordless sudo readiness")
 }
