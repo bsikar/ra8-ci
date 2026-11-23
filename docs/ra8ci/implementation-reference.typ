@@ -47,7 +47,7 @@ This snapshot describes the `ci/ra8ci-implementation` code at `125f026ce4b596e75
   [Provisioning], [Terraform control/runner definitions, a Terraform runner provisioner package, and the service Ansible role exist. The new dev lab path is a separate legacy baseline: `just infra::lab::ci` launches the detached server runner; `just infra::lab::ci-terraform` uses the local Terraform/Ansible driver. Production ra8ci Linux/Windows readiness and one-use JIT bootstrap are incomplete; no control-VM plan was applied.],
   [Board and HIL], [Durable lease/session/checkpoint/recovery primitives, API/client packages, neutral receipt primitives, and HIL timing policy exist. Production board-agent enrollment/device observation and `bench.sh` cutover are not complete.],
   [Deployment], [No control VM or production PostgreSQL has been created. Proxmox/GitHub credentials, approved storage/network values, and an off-VM backup destination remain operator inputs.],
-  [Acceptance], [After the rebase, `GOWORK=off go test ./...`, `go test -race ./...`, `go vet ./...`, and static Linux-amd64/Windows-amd64 builds all exited 0. Logs and build artifacts are under `/home/bsikar/ra8-verify/ra8ci-implementation/pdf-handoff-20260923/`. The current dev full Proxmox CI runs are not verified: Linux has no final exit code and Windows has not completed. No live ra8ci GitHub dispatch, control-VM deployment, restore drill, Windows runtime, or hardware acceptance is claimed.],
+  [Acceptance], [After the rebase, `GOWORK=off go test ./...`, `go test -race ./...`, `go vet ./...`, and static Linux-amd64/Windows-amd64 builds all exited 0. Logs and build artifacts are under `/home/operator/ra8-verify/ra8ci-implementation/pdf-handoff-20260923/`. The current dev full Proxmox CI runs are not verified: Linux has no final exit code and Windows has not completed. No live ra8ci GitHub dispatch, control-VM deployment, restore drill, Windows runtime, or hardware acceptance is claimed.],
 )
 
 There is no defensible single project-completion percentage: one native checker port and a production dispatch controller are not comparable units. Use the status table below, the per-file JSON inventory, task catalog, and actual exit-code evidence instead. The earlier conversational estimate of roughly 85 percent remaining was deliberately approximate, not a release metric.
@@ -70,7 +70,7 @@ The target architecture remains approved. The rows below separate code that exis
   [Just, hooks, and workflows], [EARLY], [Repoint the remaining recipes and hook entries to semantic ra8ci task names. Keep GitHub's official Actions runner for workflow and `uses:` semantics; switch `runs-on` demand to ra8ci-managed scale sets only after end-to-end capacity acceptance. Remove old dispatch entry points only after parity.],
   [Control VM and operations], [NOT DEPLOYED], [Obtain approved least-privilege Proxmox and GitHub credentials, node/pool/template/storage/bridge/network inputs, and encrypted off-VM backup target. Plan the VM in the 9000+ range, review before apply, configure TLS/firewall/monitoring, and complete a restore drill before starting dispatch.],
   [Security and deployment acceptance], [INCOMPLETE], [Test workflow admission, RCE boundaries, secret/JIT non-disclosure, Windows service ACLs, Linux process isolation, network denies, agent identity/fencing, database outage behavior, disk/backup/certificate alarms, recovery and rollback. Record operator approval; tests alone do not authorize live infrastructure changes.],
-  [Verification and integration], [INCOMPLETE], [Complete the required coverage threshold and all supported platform/runtime tests without skips. Run Terraform/Ansible validation, isolated Linux and Windows scale-set lifecycle acceptance, and the board emulator-then-single-hardware lane. The planner defines the MR stack; do not merge to `dev` without Brighton's approval.],
+  [Verification and integration], [INCOMPLETE], [Complete the required coverage threshold and all supported platform/runtime tests without skips. Run Terraform/Ansible validation, isolated Linux and Windows scale-set lifecycle acceptance, and the board emulator-then-single-hardware lane. The planner defines the MR stack; do not merge to `dev` without the repository owner's approval.],
 )
 
 === Remaining-work ledger and completion evidence
@@ -104,12 +104,12 @@ This is the start-here section for the next engineer or AI taking over integrati
   inset: 5pt,
   stroke: rgb("#d6e1e8"),
   table.header([*Item*], [*Known state*]),
-  [Repository], [`bsikar/ra8-firmware`. Work only in `/home/bsikar/worktrees/ra8ci-implementation` on the dev box over `ssh dev`; never touch `/Users/bsikar/Documents/github/ra8-firmware`.],
+  [Repository], [`example/firmware`. Work only in `/home/operator/worktrees/ra8ci-implementation` on the dev box over `ssh dev`; never touch `/Users/operator/Documents/github/ra8-firmware`.],
   [Feature branch], [`ci/ra8ci-implementation`. The code snapshot before this doc refresh is `125f026ce4b596e7530c2743444f7ad07a78eaf9`, pushed after rebasing.],
-  [Base], [`origin/dev` at `71feca26c2583545df7e06ee7c1e653e0a9d8025`; 83 ra8ci commits are replayed above it. `dev` is not this feature's merge target; Brighton controls the final integration.],
-  [Commit identity], [`Brighton Sikarskie <bsikar@tuta.io>`. Keep commits free of AI attribution.],
+  [Base], [`origin/dev` at `71feca26c2583545df7e06ee7c1e653e0a9d8025`; 83 ra8ci commits are replayed above it. `dev` is not this feature's merge target; the repository owner controls the final integration.],
+  [Commit identity], [Use the configured repository commit identity.],
   [Build/test evidence], [Post-rebase Go tests, race tests, vet, and Linux/Windows static builds exited 0. Current-runner acceptance is still incomplete; a Go package pass is not a Proxmox VM pass.],
-  [Output root], [Put every build and test output under `/home/bsikar/ra8-verify/ra8ci-implementation/<unique-unit>/`; do not use a shared or fixed `/tmp` build directory.],
+  [Output root], [Put every build and test output under `/home/operator/ra8-verify/ra8ci-implementation/<unique-unit>/`; do not use a shared or fixed `/tmp` build directory.],
   [Hardware rule], [The board is single-holder. For any later HIL change, run the matching emulator case first, then at most one matching hardware case under a lease. Do not run a full hardware sweep.],
 )
 
@@ -610,6 +610,6 @@ Build and test output goes under the per-worktree verification root, never in-tr
 
 == Handoff checklist for an engineer or AI
 
-Before writing code, confirm the isolated worktree and base, read `CLAUDE.md`, inspect the accepted inventory/work units, and identify the planner-owned unit. Do not inspect or modify Brighton's active checkout. State the exact files owned, preserve concurrent edits, and avoid live external mutations unless the unit explicitly includes an approved acceptance operation.
+Before writing code, confirm the isolated worktree and base, read `CLAUDE.md`, inspect the accepted inventory/work units, and identify the planner-owned unit. Do not inspect or modify the repository owner's active checkout. State the exact files owned, preserve concurrent edits, and avoid live external mutations unless the unit explicitly includes an approved acceptance operation.
 
 Before declaring a unit complete, provide: branch and head SHA; one commit for that MR unit; changed/deleted paths; old behavior and exact new owner; migration/API/catalog version changes; security assumptions; detached verification commands/logs/exit codes; skipped or unavailable environments; coverage; and remaining operator inputs. Do not merge to `dev`, create issues, invent the MR stack, bypass CI, or call an untested fallback a pass.

@@ -23,11 +23,11 @@
   *The proposal in one sentence.* A single Go product provides a command-line interface, a server in a protected Proxmox VM, and outbound-connecting agents. It controls disposable GitHub runner capacity, owns durable task and board lifecycles, records fine-grained measurements in colocated PostgreSQL, invokes Terraform and Ansible for provisioning, and runs named Zig build and quality tasks behind familiar just recipes.
 ]
 #v(0.45in)
-*Status:* Brighton approved the architecture and Go choice. The pushed feature branch `ci/ra8ci-implementation` is rebased on `origin/dev` at `71feca26c`; the last code snapshot before this documentation refresh is `125f026c`. The implementation reference records the verified current state, the unverified Proxmox Linux/Windows baseline, the Windows secret-propagation blocker, and the concrete integration handoff. Production ra8ci dispatch and deployment are not complete. The active Zig build-graph work remains out of scope.
+*Status:* The repository owner approved the architecture and Go choice. The pushed feature branch `ci/ra8ci-implementation` is rebased on `origin/dev` at `71feca26c`; the last code snapshot before this documentation refresh is `125f026c`. The implementation reference records the verified current state, the unverified Proxmox Linux/Windows baseline, the Windows secret-propagation blocker, and the concrete integration handoff. Production ra8ci dispatch and deployment are not complete. The active Zig build-graph work remains out of scope.
 
 *Revision, 23 September 2026, evening.* The demand signal is re-specified after review. `workflow_job` webhooks plus just-in-time runner registration are now the primary path; the Actions Runner Scale Set Client is retained only as a feature-gated second adapter behind one internal interface. An unclaimed-runner reaper becomes a required component. The Windows lab credential moves out of the environment. Self-hosting a forge is rejected as an answer to this problem. See "Demand signal: webhooks and just-in-time runners", "Second migration: ra8ci posts its own check runs", the migration spine, and the decision register.
 
-*Audience:* Brighton, the planner AI, implementers, lab operators, and future CI maintainers.
+*Audience:* The repository owner, the planner AI, implementers, lab operators, and future CI maintainers.
 
 #pagebreak()
 #outline(title: [Contents], depth: 1)
@@ -384,7 +384,7 @@ Repository sources inspected read-only: infra/fleet.yml; infra/terraform/README.
 
 Workflow inventory measured on dev for this revision, by parsing `.github/workflows`: 10 files, 1,566 lines, 39 jobs, 39 `runs-on` declarations, one `matrix`, two `needs` edges, ten `concurrency` groups, about 51 `uses:` steps, and no `workflow_call` definitions. `firmware.yml` declares 26 of those jobs.
 
-Runner-specific repository evidence on that published dev tip: infra/fleet.yml declares ARC on k3s, NAS Docker, Windows/WSL Docker, and a dedicated HIL listener; infra/ansible/roles/ci_runner/tasks/main.yml installs the ARC scale set and official runner; infra/ansible/roles/ci_runner_docker/tasks/deploy.yml configures per-instance registration and documents Runner.Listener / Runner.Worker; infra/ansible/roles/dev_box/tasks/hil_runner_transaction.yml installs the dedicated listener. GitHub workflows select those runners with `runs-on` labels. These are current-state observations, not authority to alter Brighton's active dev work.
+Runner-specific repository evidence on that published dev tip: infra/fleet.yml declares ARC on k3s, NAS Docker, Windows/WSL Docker, and a dedicated HIL listener; infra/ansible/roles/ci_runner/tasks/main.yml installs the ARC scale set and official runner; infra/ansible/roles/ci_runner_docker/tasks/deploy.yml configures per-instance registration and documents Runner.Listener / Runner.Worker; infra/ansible/roles/dev_box/tasks/hil_runner_transaction.yml installs the dedicated listener. GitHub workflows select those runners with `runs-on` labels. These are current-state observations, not authority to alter the repository owner's active dev work.
 
 - Build and storage: Epic RA8FW-339, #link("https://ziglang.org/learn/build-system/")[Zig build system], and #link("https://www.postgresql.org/docs/current/sql-select.html")[PostgreSQL row locking].
 - Execution: #link("https://pkg.go.dev/os/exec")[Go os/exec] and #link("https://pkg.go.dev/context")[Go context].
