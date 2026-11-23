@@ -63,6 +63,7 @@ func submittableCheckout(t *testing.T) string {
 		}
 	}
 	t.Setenv(firmwareRootEnv, resolved)
+	t.Setenv("RA8CI_REPOSITORY", "example/firmware")
 	t.Chdir(t.TempDir())
 	return resolved
 }
@@ -131,7 +132,7 @@ func TestSubmitSendsWhatTheCheckoutSaysAndSpeaksTheReceipt(t *testing.T) {
 	if sent.Trigger != "cli" {
 		t.Fatalf("trigger=%q; want cli", sent.Trigger)
 	}
-	if sent.Source.Repository != "bsikar/ra8-firmware" {
+	if sent.Source.Repository != "example/firmware" {
 		t.Fatalf("repo=%q; want the default repository", sent.Source.Repository)
 	}
 	if sent.Source.Branch != "ra8ci/dev" {
