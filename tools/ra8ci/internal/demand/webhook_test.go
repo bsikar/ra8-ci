@@ -52,8 +52,8 @@ func workflowJobBody(action, status, conclusion string) string {
 		"name":"build","workflow_name":"ci","head_sha":%q,"status":%q,"conclusion":%s,
 		"labels":["self-hosted","ra8"],"runner_name":"ra8-runner-3",
 		"created_at":"2026-09-24T12:00:00Z","started_at":"2026-09-24T12:05:00Z",
-		"completed_at":%s},"repository":{"name":"ra8-firmware","full_name":"bsikar/ra8-firmware",
-		"owner":{"login":"bsikar"}}}`, action, strings.Repeat("b", 40), status, conclusionField, completed)
+		"completed_at":%s},"repository":{"name":"ra8-firmware","full_name":"fixture-owner/ra8-firmware",
+		"owner":{"login":"fixture-owner"}}}`, action, strings.Repeat("b", 40), status, conclusionField, completed)
 }
 
 func delivery(t *testing.T, hook *Webhook, event, deliveryID, body string, mutate ...func(*http.Request)) *httptest.ResponseRecorder {
@@ -178,7 +178,7 @@ func TestWebhookRejectsMalformedDeliveries(t *testing.T) {
 		"not json":            `{"action":`,
 		"no action":           `{"workflow_job":{"id":1}}`,
 		"status disagrees":    workflowJobBody("queued", "in_progress", ""),
-		"repository mismatch": strings.Replace(workflowJobBody("queued", "queued", ""), `"full_name":"bsikar/ra8-firmware"`, `"full_name":"someone/else"`, 1),
+		"repository mismatch": strings.Replace(workflowJobBody("queued", "queued", ""), `"full_name":"fixture-owner/ra8-firmware"`, `"full_name":"someone/else"`, 1),
 		"no labels":           strings.Replace(workflowJobBody("queued", "queued", ""), `"labels":["self-hosted","ra8"]`, `"labels":[]`, 1),
 	}
 	for name, body := range cases {

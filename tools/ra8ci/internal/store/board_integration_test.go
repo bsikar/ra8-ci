@@ -22,7 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const boardTestRepo = "bsikar/ra8-firmware"
+const boardTestRepo = "fixture-owner/ra8-firmware"
 
 func TestIntegrationBoardExpiryDenialCommitsAtomically(t *testing.T) {
 	s, pool := integrationStore(t)

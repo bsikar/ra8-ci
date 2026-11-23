@@ -43,7 +43,7 @@ func TestIntegrationHILObservationHistoryUsesExactEvidenceBackedCohort(t *testin
 		t.Fatal(err)
 	}
 	arguments := fmt.Sprintf(`{"argv":[],"hil":{"board_id":%q,"board_model":"EK-RA8D2","manifest_path":"examples/ek_ra8d2/hw_validated/hil/demo/hil.conf","program_family":"uart-demo","mode":"uart_scrape","observation_step":"observe","flash_restore_seconds":10}}`, boardID)
-	in := CreateRunInput{Trigger: "integration", ActorID: "hil-test", Repository: "bsikar/ra8-firmware",
+	in := CreateRunInput{Trigger: "integration", ActorID: "hil-test", Repository: "fixture-owner/ra8-firmware",
 		CommitSHA: strings.Repeat("a", 40), SnapshotSHA256: strings.Repeat("b", 64),
 		CatalogSHA256: strings.Repeat("c", 64), IdempotencyKey: "hil-" + mustID(t),
 		RequestSHA256: strings.Repeat("d", 64),

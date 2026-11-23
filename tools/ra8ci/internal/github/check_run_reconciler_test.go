@@ -83,7 +83,7 @@ func newCheckRunReconciler(t *testing.T) (*CheckRunReconciler, *commitCheckRunSe
 	client := &http.Client{Transport: checkRunTestTransport{inner: transport, host: strings.TrimPrefix(server.URL, "https://")}}
 	reconciler, err := NewCheckRunReconciler(CheckRunReconcilerConfig{
 		AppClientID: "Iv1.test", InstallationID: 7, PrivateKeyFile: keyPath,
-		Owner: "bsikar", Repository: "ra8-firmware", httpClient: client,
+		Owner: "fixture-owner", Repository: "ra8-firmware", httpClient: client,
 	})
 	if err != nil {
 		t.Fatalf("new reconciler: %v", err)

@@ -19,11 +19,11 @@ import (
 
 func setMinimalGitHubSessionEnv(t *testing.T) {
 	t.Helper()
-	t.Setenv(github.EnvConfigURL, "https://github.com/bsikar/ra8ci")
+	t.Setenv(github.EnvConfigURL, "https://github.com/fixture-owner/ra8ci")
 	t.Setenv(github.EnvAppClientID, "Iv23li00000000000000")
 	t.Setenv(github.EnvInstallationID, "1")
 	t.Setenv(github.EnvPrivateKeyFile, "/nonexistent/key.pem")
-	t.Setenv(github.EnvOwner, "bsikar")
+	t.Setenv(github.EnvOwner, "fixture-owner")
 	t.Setenv(github.EnvScaleSetID, "1")
 	t.Setenv(github.EnvMaxRunners, "1")
 }
@@ -61,7 +61,7 @@ func validControllerConfigForTest(t *testing.T, dir string) controllerConfig {
 		},
 		Policy: controllerPolicyCfg{
 			Repository:   "ra8ci",
-			WorkflowRefs: []string{"bsikar/ra8ci/.github/workflows/acceptance.yml@refs/heads/main"},
+			WorkflowRefs: []string{"fixture-owner/ra8ci/.github/workflows/acceptance.yml@refs/heads/main"},
 			Events:       []string{"workflow_dispatch"},
 			JobNames:     []string{"Linux Acceptance"},
 			Labels:       []string{"ra8ci-linux-amd64"},

@@ -33,7 +33,7 @@ func freezeForTest(t *testing.T) (*Spool, Entry) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	metadata := Metadata{Source: filable("bsikar/ra8-firmware", "ra8ci/dev"),
+	metadata := Metadata{Source: filable("fixture-owner/ra8-firmware", "ra8ci/dev"),
 		Tier: "required", Scope: "safe-local-read-only", DeadlineSeconds: 600}
 	entry, err := spool.BeginWithMetadata("format-check", strings.Repeat("b", 64), metadata)
 	if err != nil {

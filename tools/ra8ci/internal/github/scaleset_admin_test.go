@@ -22,11 +22,11 @@ func unsetScaleSetRegistrationEnv(t *testing.T) {
 
 func setValidScaleSetRegistrationEnv(t *testing.T) {
 	t.Helper()
-	t.Setenv(EnvConfigURL, "https://github.com/bsikar/ra8ci")
+	t.Setenv(EnvConfigURL, "https://github.com/fixture-owner/ra8ci")
 	t.Setenv(EnvAppClientID, "Iv23li00000000000000")
 	t.Setenv(EnvInstallationID, "184709218")
 	t.Setenv(EnvPrivateKeyFile, "/etc/ra8ci/github-app.pem")
-	t.Setenv(EnvOwner, "bsikar")
+	t.Setenv(EnvOwner, "fixture-owner")
 	t.Setenv(EnvScaleSetName, "ra8ci-linux-amd64")
 }
 
@@ -81,21 +81,21 @@ func TestEnsureAndDeleteScaleSetRejectInvalidInputsBeforeNetwork(t *testing.T) {
 		t.Fatal("nil context accepted")
 	}
 	if _, err := EnsureScaleSet(context.Background(), ScaleSetRegistrationConfig{
-		GitHubConfigURL: "https://github.com/bsikar/ra8ci",
+		GitHubConfigURL: "https://github.com/fixture-owner/ra8ci",
 		AppClientID:     "Iv23li00000000000000",
 		InstallationID:  1,
 		PrivateKeyFile:  "/nonexistent/key.pem",
-		Owner:           "bsikar",
+		Owner:           "fixture-owner",
 		ScaleSetName:    "invalid name",
 	}); err == nil {
 		t.Fatal("invalid scale-set name accepted")
 	}
 	if err := DeleteScaleSet(context.Background(), SessionConfig{
-		GitHubConfigURL: "https://github.com/bsikar/ra8ci",
+		GitHubConfigURL: "https://github.com/fixture-owner/ra8ci",
 		AppClientID:     "Iv23li00000000000000",
 		InstallationID:  1,
 		PrivateKeyFile:  "/nonexistent/key.pem",
-		Owner:           "bsikar",
+		Owner:           "fixture-owner",
 		ScaleSetID:      0,
 	}); err == nil {
 		t.Fatal("zero scale-set ID accepted")

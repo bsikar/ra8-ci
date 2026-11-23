@@ -41,10 +41,10 @@ func TestAMisspelledSelftestIsRefusedAtReview(t *testing.T) {
 }
 
 func TestAnOptionOneToolParsesIsStillRefusedOnAnother(t *testing.T) {
-	if err := ValidateStepDispatch(optionStep("ra8ci:runner-clock", "--repo", "bsikar/ra8-firmware")); err != nil {
+	if err := ValidateStepDispatch(optionStep("ra8ci:runner-clock", "--repo", "fixture-owner/ra8-firmware")); err != nil {
 		t.Fatalf("runner-clock parses --repo: %v", err)
 	}
-	if err := ValidateStepDispatch(optionStep("ra8ci:since", "--repo", "bsikar/ra8-firmware")); err == nil {
+	if err := ValidateStepDispatch(optionStep("ra8ci:since", "--repo", "fixture-owner/ra8-firmware")); err == nil {
 		t.Fatal("since does not parse --repo and must be refused")
 	}
 }

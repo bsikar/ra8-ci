@@ -75,7 +75,7 @@ func workflowJobBody(jobID int64, attempt int, phase demand.Phase, queued time.T
 		body += fmt.Sprintf(`,"conclusion":"success","completed_at":%q`,
 			queued.Add(2*time.Minute).UTC().Format(time.RFC3339))
 	}
-	body += `},"repository":{"name":"ra8-firmware","full_name":"bsikar/ra8-firmware","owner":{"login":"bsikar"}}}`
+	body += `},"repository":{"name":"ra8-firmware","full_name":"fixture-owner/ra8-firmware","owner":{"login":"fixture-owner"}}}`
 	return []byte(body)
 }
 

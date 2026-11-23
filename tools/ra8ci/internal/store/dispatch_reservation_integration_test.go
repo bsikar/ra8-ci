@@ -89,7 +89,7 @@ func TestIntegrationReservationClaimsStayPartitionedFromUnboundAndOtherReservati
 		t.Fatal(err)
 	}
 	commit := strings.Repeat("a", 40)
-	repository := "bsikar/ra8ci-reservation-partition-" + mustID(t)
+	repository := "fixture-owner/ra8ci-reservation-partition-" + mustID(t)
 	facts := protocol.HostFacts{
 		Cores: 4, RAMBytes: 8 << 30, RAMFreeBytes: 4 << 30,
 		Load1: 0.5, LoadKind: "linux_load1", OS: "linux", Arch: "amd64",
@@ -147,7 +147,7 @@ func TestIntegrationDuplicateTaskReservationBindingIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	commit := strings.Repeat("a", 40)
-	repository := "bsikar/ra8ci-reservation-dup-" + mustID(t)
+	repository := "fixture-owner/ra8ci-reservation-dup-" + mustID(t)
 	vm := reserveForRepo(t, st, repository, commit)
 
 	_ = queueSingleTaskRun(t, st, cat, repository, commit, vm.ID)

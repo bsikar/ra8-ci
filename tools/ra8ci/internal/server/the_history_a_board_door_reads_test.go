@@ -28,7 +28,7 @@ import (
 func hilHistoryPlane(t *testing.T, f *fakeBoardStore, cat *catalog.Catalog) *http.ServeMux {
 	t.Helper()
 	mux := http.NewServeMux()
-	if err := RegisterBoardRoutes(mux, f, nil, "bsikar/ra8-firmware", BoardPolicy{Catalog: cat}); err != nil {
+	if err := RegisterBoardRoutes(mux, f, nil, "fixture-owner/ra8-firmware", BoardPolicy{Catalog: cat}); err != nil {
 		t.Fatal(err)
 	}
 	return mux

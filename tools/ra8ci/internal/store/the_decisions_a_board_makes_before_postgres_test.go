@@ -20,7 +20,7 @@ import (
 // SQL cannot quietly move them.
 
 func boardActor(kind, role string) BoardActor {
-	return BoardActor{id: "actor-1", kind: kind, role: role, boardID: "board-1", repository: "bsikar/ra8-firmware"}
+	return BoardActor{id: "actor-1", kind: kind, role: role, boardID: "board-1", repository: "fixture-owner/ra8-firmware"}
 }
 
 func waiterHeldBy(id, holder string) board.Waiter {

@@ -867,7 +867,7 @@ func TestClaimNextHILAttemptBindsLeaseHostAndCatalog(t *testing.T) {
 			ManifestPath:  "examples/ek_ra8d2/hw_validated/hil/uart_hello/hil.conf",
 			ProgramFamily: "uart-hello", Mode: "uart_scrape", ObservationStep: "observe", FlashRestoreSeconds: 10}}
 	assignment := store.BoardHILAssignment{Attempt: store.Attempt{ID: testProofID, TaskID: taskID, AttemptNo: 1, State: "running"},
-		Task: task, RunID: runID, Repository: "bsikar/ra8-firmware", Branch: "test", CommitSHA: strings.Repeat("a", 40),
+		Task: task, RunID: runID, Repository: "fixture-owner/ra8-firmware", Branch: "test", CommitSHA: strings.Repeat("a", 40),
 		SnapshotSHA256: strings.Repeat("b", 64), SourceAlgorithm: source.Algorithm, CatalogSHA256: strings.Repeat("c", 64),
 		HILTiming: &store.HILTimingEvidence{Workload: hilspec.Workload{ManifestPath: task.HIL.ManifestPath,
 			BoardModel: task.HIL.BoardModel, FixtureRevision: "fixture-v2", ProfileSHA256: strings.Repeat("d", 64),

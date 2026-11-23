@@ -78,7 +78,7 @@ func TestBeginWithMetadataFreezesSourceAndTaskBeforeExecution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	metadata := Metadata{Source: SourceIdentity{Repository: "bsikar/ra8-firmware",
+	metadata := Metadata{Source: SourceIdentity{Repository: "fixture-owner/ra8-firmware",
 		Branch: "feature", CommitSHA: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		SnapshotSHA256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		Verification:   "verified"}, Tier: "required", Scope: "safe-local-read-only",

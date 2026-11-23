@@ -71,7 +71,7 @@ func yieldTestBoard(waiterClass board.Class) board.Snapshot {
 func yieldTestMux(t *testing.T, f *fakeBoardStore, budget BoardYieldBudget) *http.ServeMux {
 	t.Helper()
 	mux := http.NewServeMux()
-	if err := RegisterBoardRoutes(mux, f, nil, "bsikar/ra8-firmware", BoardPolicy{YieldBudget: budget}); err != nil {
+	if err := RegisterBoardRoutes(mux, f, nil, "fixture-owner/ra8-firmware", BoardPolicy{YieldBudget: budget}); err != nil {
 		t.Fatal(err)
 	}
 	return mux

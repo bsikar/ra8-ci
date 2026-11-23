@@ -26,7 +26,7 @@ func publisherEnvironment(t *testing.T) string {
 	t.Setenv(EnvAppClientID, "Iv1.0123456789abcdef")
 	t.Setenv(EnvInstallationID, "94213")
 	t.Setenv(EnvPrivateKeyFile, keyFile)
-	t.Setenv(EnvOwner, "bsikar")
+	t.Setenv(EnvOwner, "fixture-owner")
 	return keyFile
 }
 
@@ -60,7 +60,7 @@ func TestPublisherConfigIsBuiltFromTheSessionCredentials(t *testing.T) {
 		AppClientID:    "Iv1.0123456789abcdef",
 		InstallationID: 94213,
 		PrivateKeyFile: keyFile,
-		Owner:          "bsikar",
+		Owner:          "fixture-owner",
 		Repository:     "ra8-firmware",
 		Mode:           ModeShadow,
 	}
@@ -119,7 +119,7 @@ func TestPublisherConfigRefusalsNameTheVariable(t *testing.T) {
 		{name: "empty repository", variable: EnvCheckRunRepository, value: ""},
 		{name: "empty client id", variable: EnvAppClientID, value: ""},
 		{name: "spaced key file", variable: EnvPrivateKeyFile, value: "/etc/ra8ci/app key.pem"},
-		{name: "owner and name pair", variable: EnvCheckRunRepository, value: "bsikar/ra8-firmware"},
+		{name: "owner and name pair", variable: EnvCheckRunRepository, value: "fixture-owner/ra8-firmware"},
 		{name: "owner is a url", variable: EnvOwner, value: "github.com"},
 		{name: "installation is not a number", variable: EnvInstallationID, value: "0x4f"},
 		{name: "installation is zero", variable: EnvInstallationID, value: "0"},

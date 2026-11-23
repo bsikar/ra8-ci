@@ -20,8 +20,8 @@ import (
 // label, the shape the ra8ci scale set actually runs under.
 func trusted(t *testing.T) (*Policy, string) {
 	t.Helper()
-	ref := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"
-	policy, err := NewPolicy("bsikar", "ra8-firmware",
+	ref := "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"
+	policy, err := NewPolicy("fixture-owner", "ra8-firmware",
 		[]string{ref}, []string{"push"}, []string{"CI / test-go"}, []string{"ra8ci-linux"})
 	if err != nil {
 		t.Fatal(err)
@@ -39,18 +39,18 @@ func TestAnOwnerOrRepositoryThatIsReallyTwoIsRefused(t *testing.T) {
 		repository string
 	}{
 		{"no owner", "", "ra8-firmware"},
-		{"no repository", "bsikar", ""},
+		{"no repository", "fixture-owner", ""},
 		{"neither", "", ""},
-		{"owner holds a path", "bsikar/evil", "ra8-firmware"},
-		{"repository holds a path", "bsikar", "ra8-firmware/evil"},
+		{"owner holds a path", "fixture-owner/evil", "ra8-firmware"},
+		{"repository holds a path", "fixture-owner", "ra8-firmware/evil"},
 		{"owner holds a ref", "operator@refs", "ra8-firmware"},
-		{"repository holds a ref", "bsikar", "ra8-firmware@refs/heads/dev"},
-		{"owner holds a space", "bsikar ", "ra8-firmware"},
-		{"repository holds a tab", "bsikar", "ra8\t-firmware"},
-		{"repository holds a newline", "bsikar", "ra8-firmware\n"},
+		{"repository holds a ref", "fixture-owner", "ra8-firmware@refs/heads/dev"},
+		{"owner holds a space", "fixture-owner ", "ra8-firmware"},
+		{"repository holds a tab", "fixture-owner", "ra8\t-firmware"},
+		{"repository holds a newline", "fixture-owner", "ra8-firmware\n"},
 	} {
 		built, err := NewPolicy(bad.owner, bad.repository,
-			[]string{"bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"},
+			[]string{"fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"},
 			[]string{"push"}, []string{"CI / test-go"}, []string{"ra8ci-linux"})
 		if err == nil || built != nil {
 			t.Fatalf("%s built a policy: %v", bad.name, err)
@@ -65,7 +65,7 @@ func TestAnOwnerOrRepositoryThatIsReallyTwoIsRefused(t *testing.T) {
 // value GitHub sends, so it is dead weight in a list whose whole job is to
 // be matched against. Each is named at construction rather than carried.
 func TestAnAllowlistEntryThatCouldNeverMatchIsRefused(t *testing.T) {
-	ref := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"
+	ref := "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"
 	for _, bad := range []struct {
 		name     string
 		events   []string
@@ -97,7 +97,7 @@ func TestAnAllowlistEntryThatCouldNeverMatchIsRefused(t *testing.T) {
 		if labels == nil {
 			labels = []string{"ra8ci-linux"}
 		}
-		built, err := NewPolicy("bsikar", "ra8-firmware", []string{ref}, events, jobNames, labels)
+		built, err := NewPolicy("fixture-owner", "ra8-firmware", []string{ref}, events, jobNames, labels)
 		if err == nil || built != nil {
 			t.Fatalf("%s built a policy: %v", bad.name, err)
 		}
@@ -109,7 +109,7 @@ func TestAnAllowlistEntryThatCouldNeverMatchIsRefused(t *testing.T) {
 	// A job name of exactly the 256-byte bound is the longest GitHub will
 	// send, and it is admitted rather than rounded off.
 	longest := strings.Repeat("j", 256)
-	if _, err := NewPolicy("bsikar", "ra8-firmware", []string{ref},
+	if _, err := NewPolicy("fixture-owner", "ra8-firmware", []string{ref},
 		[]string{"push"}, []string{longest}, []string{"ra8ci-linux"}); err != nil {
 		t.Fatalf("a job name at the bound was refused: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestAPolicyThatWasNeverBuiltAdmitsNothing(t *testing.T) {
 	var missing *Policy
 	_, ref := trusted(t)
 	job := Job{
-		Kind: scaleset.MessageTypeJobAvailable, Owner: "bsikar", Repository: "ra8-firmware",
+		Kind: scaleset.MessageTypeJobAvailable, Owner: "fixture-owner", Repository: "ra8-firmware",
 		RunnerRequestID: 1, JobID: "9", WorkflowRunID: 10, WorkflowRef: ref,
 		EventName: "push", DisplayName: "CI / test-go", Labels: []string{"ra8ci-linux"},
 	}
@@ -143,7 +143,7 @@ func TestAPolicyThatWasNeverBuiltAdmitsNothing(t *testing.T) {
 func TestAJobWithNoLabelIsRefusedRatherThanPassingVacuously(t *testing.T) {
 	policy, ref := trusted(t)
 	job := Job{
-		Kind: scaleset.MessageTypeJobAvailable, Owner: "bsikar", Repository: "ra8-firmware",
+		Kind: scaleset.MessageTypeJobAvailable, Owner: "fixture-owner", Repository: "ra8-firmware",
 		RunnerRequestID: 1, JobID: "9", WorkflowRunID: 10, WorkflowRef: ref,
 		EventName: "push", DisplayName: "CI / test-go",
 	}

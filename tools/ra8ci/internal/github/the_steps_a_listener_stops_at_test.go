@@ -150,7 +150,7 @@ func oneAvailable(id int) *scaleset.RunnerScaleSetMessage {
 		JobAvailableMessages: []*scaleset.JobAvailable{{
 			JobMessageBase: scaleset.JobMessageBase{
 				JobMessageType:  scaleset.JobMessageType{MessageType: scaleset.MessageTypeJobAvailable},
-				RunnerRequestID: 91, RepositoryName: "ra8-firmware", OwnerName: "bsikar",
+				RunnerRequestID: 91, RepositoryName: "ra8-firmware", OwnerName: "fixture-owner",
 			},
 		}},
 	}

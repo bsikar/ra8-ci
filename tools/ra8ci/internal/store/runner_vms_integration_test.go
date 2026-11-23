@@ -27,8 +27,8 @@ func runnerVMTestInput(t *testing.T) RunnerVMInput {
 	return RunnerVMInput{
 		ScaleSetID: 1000 + number%1000000, JobID: mustID(t), RunnerRequestID: number + 1,
 		WorkflowRunID: number + 2, WorkflowAttempt: 1,
-		Repository:  "bsikar/ra8-firmware",
-		WorkflowRef: "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+		Repository:  "fixture-owner/ra8-firmware",
+		WorkflowRef: "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
 		CommitSHA:   strings.Repeat("a", 40), VMID: int(9000 + number%1000000),
 		Node: "pve", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab",
 		Name: "ra8-lab-" + id[:12], TemplateVMID: 9001,

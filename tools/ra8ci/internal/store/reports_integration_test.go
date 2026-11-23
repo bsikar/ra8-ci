@@ -13,7 +13,7 @@ func TestIntegrationSlowTasksUsesCompletedEvidenceAndRepositoryScope(t *testing.
 	s, pool := integrationStore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	repo := "bsikar/report-" + mustID(t)
+	repo := "fixture-owner/report-" + mustID(t)
 	in := testRun()
 	in.Repository = repo
 	in.Tasks = in.Tasks[:1]

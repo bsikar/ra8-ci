@@ -75,7 +75,7 @@ func (m *memoryDemand) Record(ctx context.Context, event Event) error {
 func queuedDemand(jobID int64, attempt int, observedAt time.Time) Event {
 	return Event{Adapter: "github-app", DeliveryID: "d" + JobKey(jobID, attempt),
 		Phase: PhaseQueued, JobID: jobID, RunID: 900, RunAttempt: attempt,
-		Owner: "bsikar", Repository: "ra8-firmware", Workflow: "ci", JobName: "build",
+		Owner: "fixture-owner", Repository: "ra8-firmware", Workflow: "ci", JobName: "build",
 		CommitSHA: strings.Repeat("a", 40), Labels: []string{"self-hosted", "ra8"},
 		QueuedAt: reconcileBase, ObservedAt: observedAt}
 }

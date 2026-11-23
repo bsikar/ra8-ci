@@ -59,7 +59,7 @@ func hilAttemptPlane(t *testing.T, st BoardStore, cat *catalog.Catalog, commit s
 	t.Helper()
 	mux := http.NewServeMux()
 	policy := BoardPolicy{Catalog: cat, TrustedCommit: commit}
-	if err := RegisterBoardRoutes(mux, st, nil, "bsikar/ra8-firmware", policy); err != nil {
+	if err := RegisterBoardRoutes(mux, st, nil, "fixture-owner/ra8-firmware", policy); err != nil {
 		t.Fatal(err)
 	}
 	return mux
@@ -375,7 +375,7 @@ func TestHILClaimAnswersAnEmptyQueueWithoutAnAssignment(t *testing.T) {
 
 func TestHILClaimCarriesTheAssignmentItWasGiven(t *testing.T) {
 	st := newHILAttemptStore()
-	st.assignment = &store.BoardHILAssignment{RunID: boardTestProofID, Repository: "bsikar/ra8-firmware", Branch: "main"}
+	st.assignment = &store.BoardHILAssignment{RunID: boardTestProofID, Repository: "fixture-owner/ra8-firmware", Branch: "main"}
 
 	result := askedOfTheBoard(t, hilAttemptPlane(t, st, reviewedCatalog(t), hilTrustedCommit),
 		claimPath, "application/json", aClaim(boardTestProofID))
@@ -387,7 +387,7 @@ func TestHILClaimCarriesTheAssignmentItWasGiven(t *testing.T) {
 	if !carried {
 		t.Fatalf("the assignment did not reach the agent: %+v", result.body)
 	}
-	if assignment["run_id"] != boardTestProofID || assignment["repository"] != "bsikar/ra8-firmware" {
+	if assignment["run_id"] != boardTestProofID || assignment["repository"] != "fixture-owner/ra8-firmware" {
 		t.Fatalf("the assignment was rewritten on the way out: %+v", assignment)
 	}
 }

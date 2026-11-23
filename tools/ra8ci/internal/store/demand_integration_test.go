@@ -15,7 +15,7 @@ func demandFixture(t *testing.T, jobID int64, attempt int, phase demand.Phase, d
 	t.Helper()
 	queued := time.Now().UTC().Truncate(time.Millisecond)
 	event := demand.Event{Adapter: "github-app", DeliveryID: deliveryID, Phase: phase,
-		JobID: jobID, RunID: jobID + 1, RunAttempt: attempt, Owner: "bsikar",
+		JobID: jobID, RunID: jobID + 1, RunAttempt: attempt, Owner: "fixture-owner",
 		Repository: "ra8-firmware", Workflow: "ci", JobName: "build",
 		CommitSHA: "0123456789abcdef0123456789abcdef01234567",
 		Labels:    []string{"self-hosted", "ra8"}, QueuedAt: queued, ObservedAt: queued}

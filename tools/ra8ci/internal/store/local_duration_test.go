@@ -19,7 +19,7 @@ func localRunOver(span time.Duration, durationNS int64) LocalRunInput {
 		PayloadSHA256:      strings.Repeat("b", 64),
 		CatalogSHA256:      strings.Repeat("c", 64),
 		SourceVerification: "unverified",
-		Repository:         "bsikar/ra8-firmware",
+		Repository:         "fixture-owner/ra8-firmware",
 		TaskName:           "unit",
 		Tier:               "required",
 		Scope:              "safe-local-read-only",

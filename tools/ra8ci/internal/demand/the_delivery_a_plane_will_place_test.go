@@ -30,8 +30,8 @@ func aQueuedDelivery() string {
 			"created_at": "2026-09-28T12:00:00Z"
 		},
 		"repository": {
-			"name": "ra8-firmware", "full_name": "bsikar/ra8-firmware",
-			"owner": {"login": "bsikar"}
+			"name": "ra8-firmware", "full_name": "fixture-owner/ra8-firmware",
+			"owner": {"login": "fixture-owner"}
 		}
 	}`
 }
@@ -52,7 +52,7 @@ func TestAQueuedDeliveryBecomesDemand(t *testing.T) {
 	if event.Phase != PhaseQueued || event.JobID != 42 || event.RunID != 7 {
 		t.Fatalf("event = %+v, want the queued job it describes", event)
 	}
-	if event.Owner != "bsikar" || event.Repository != "ra8-firmware" {
+	if event.Owner != "fixture-owner" || event.Repository != "ra8-firmware" {
 		t.Fatalf("event named %s/%s", event.Owner, event.Repository)
 	}
 	// The receipt time is the server's own, never the sender's.

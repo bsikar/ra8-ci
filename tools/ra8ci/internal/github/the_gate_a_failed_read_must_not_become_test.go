@@ -66,7 +66,7 @@ func flaky(t *testing.T, answer http.HandlerFunc) *RequiredCheckReader {
 	}}
 	reader, err := NewRequiredCheckReader(RequiredCheckReaderConfig{
 		AppClientID: "Iv1.test", InstallationID: 7, PrivateKeyFile: keyPath,
-		Owner: "bsikar", Repository: "ra8-firmware", httpClient: client,
+		Owner: "fixture-owner", Repository: "ra8-firmware", httpClient: client,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -109,7 +109,7 @@ func TestSlowReportJudgesEveryRowOnThePage(t *testing.T) {
 // stops mid-object.
 func TestAnUnreadableRowTruncatesTheResponseBody(t *testing.T) {
 	recorder := httptest.NewRecorder()
-	writeJSON(recorder, 200, slowReportResponse{Repository: "bsikar/ra8-firmware", WindowSeconds: 3600,
+	writeJSON(recorder, 200, slowReportResponse{Repository: "fixture-owner/ra8-firmware", WindowSeconds: 3600,
 		Tasks: []store.SlowTask{withRow(func(r *store.SlowTask) { r.MedianSeconds = math.NaN() })}})
 	var decoded slowReportResponse
 	if err := json.Unmarshal(recorder.Body.Bytes(), &decoded); err == nil {

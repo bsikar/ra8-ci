@@ -24,7 +24,7 @@ func soundRunFor(jobs http.HandlerFunc) http.HandlerFunc {
 		ID: 1234, RunAttempt: 2, HeadSHA: strings.Repeat("a", 40),
 		HeadBranch: "dev", Path: ".github/workflows/ci.yml@dev", Event: "push",
 	}
-	run.Repository.FullName = "bsikar/ra8-firmware"
+	run.Repository.FullName = "fixture-owner/ra8-firmware"
 	return mintedThen(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/jobs") {
 			jobs(w, r)
@@ -101,7 +101,7 @@ func TestAnAttemptContainingTheJobStillResolvesBesideTheseRefusals(t *testing.T)
 	if err != nil {
 		t.Fatalf("a sound attempt answered %v", err)
 	}
-	if metadata.WorkflowAttempt != 2 || metadata.WorkflowRunID != 1234 || metadata.Repository != "bsikar/ra8-firmware" {
+	if metadata.WorkflowAttempt != 2 || metadata.WorkflowRunID != 1234 || metadata.Repository != "fixture-owner/ra8-firmware" {
 		t.Fatalf("a sound attempt answered %+v", metadata)
 	}
 	// The commit travels lowered however the forge spelled it, so two

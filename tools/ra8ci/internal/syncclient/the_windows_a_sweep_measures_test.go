@@ -96,7 +96,7 @@ func TestTheWindowAndStepDoorsStopTheSweepBeforeTheNetwork(t *testing.T) {
 			return e
 		}},
 		{"a source name no column holds", ErrUnfilableSource, func(e spool.Entry) spool.Entry {
-			e.Source.Repository = "bsikar/" + strings.Repeat("r", 510)
+			e.Source.Repository = "fixture-owner/" + strings.Repeat("r", 510)
 			return e
 		}},
 	} {

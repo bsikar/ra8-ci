@@ -28,7 +28,7 @@ func saved(id int) Message {
 		Statistics: Statistics{Assigned: 1},
 		Available: []Job{{
 			Kind: "JobAvailable", RunnerRequestID: int64(90 + id),
-			Repository: "ra8-firmware", Owner: "bsikar",
+			Repository: "ra8-firmware", Owner: "fixture-owner",
 		}},
 	}
 }

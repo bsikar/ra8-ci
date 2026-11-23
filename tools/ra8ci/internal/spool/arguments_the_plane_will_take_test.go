@@ -96,7 +96,7 @@ func TestBeginRefusesArgumentsThePlaneWillNotFile(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	metadata := Metadata{
-		Source: SourceIdentity{Repository: "bsikar/ra8-firmware",
+		Source: SourceIdentity{Repository: "fixture-owner/ra8-firmware",
 			Branch:    "ra8ci/dev",
 			CommitSHA: strings.Repeat("a", 40), Verification: "unverified"},
 		Tier: "required", Scope: "safe-local-read-only", DeadlineSeconds: 600,
@@ -124,7 +124,7 @@ func TestBeginStillFreezesAnOrdinaryArgumentList(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	entry, err := spool.BeginWithMetadata("format-check", strings.Repeat("b", 64), Metadata{
-		Source: SourceIdentity{Repository: "bsikar/ra8-firmware",
+		Source: SourceIdentity{Repository: "fixture-owner/ra8-firmware",
 			Branch:    "ra8ci/dev",
 			CommitSHA: strings.Repeat("a", 40), Verification: "unverified"},
 		Tier: "required", Scope: "safe-local-read-only", DeadlineSeconds: 600,

@@ -29,7 +29,7 @@ import (
 func chainedRun(t *testing.T, keys ...string) CreateRunInput {
 	t.Helper()
 	in := CreateRunInput{Trigger: "integration", ActorID: "integration-operator",
-		Repository: "bsikar/ra8-firmware", CommitSHA: strings.Repeat("a", 40),
+		Repository: "fixture-owner/ra8-firmware", CommitSHA: strings.Repeat("a", 40),
 		SnapshotSHA256: strings.Repeat("b", 64), CatalogSHA256: strings.Repeat("c", 64),
 		IdempotencyKey: "chain-" + mustID(t), RequestSHA256: strings.Repeat("d", 64)}
 	for index, key := range keys {

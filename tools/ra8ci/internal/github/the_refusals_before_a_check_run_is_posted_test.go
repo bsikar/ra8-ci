@@ -56,7 +56,7 @@ func unsteady(t *testing.T, mode CheckRunMode, answer http.HandlerFunc) *CheckRu
 	}}
 	publisher, err := NewCheckRunPublisher(CheckRunPublisherConfig{
 		AppClientID: "Iv1.test", InstallationID: 7, PrivateKeyFile: keyPath,
-		Owner: "bsikar", Repository: "ra8-firmware", Mode: mode, httpClient: client,
+		Owner: "fixture-owner", Repository: "ra8-firmware", Mode: mode, httpClient: client,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +177,7 @@ func TestAPublisherIsRefusedWhenItsKeyIsNotAKey(t *testing.T) {
 	for _, keyFile := range []string{unreadable, filepath.Join(t.TempDir(), "absent.pem")} {
 		publisher, err := NewCheckRunPublisher(CheckRunPublisherConfig{
 			AppClientID: "Iv1.test", InstallationID: 7, PrivateKeyFile: keyFile,
-			Owner: "bsikar", Repository: "ra8-firmware", Mode: ModeShadow,
+			Owner: "fixture-owner", Repository: "ra8-firmware", Mode: ModeShadow,
 		})
 		if err == nil {
 			t.Fatalf("key %q built a publisher", keyFile)

@@ -128,10 +128,10 @@ func TestTheEmbeddedCatalogIsAdmittedByTheFileArgumentDoor(t *testing.T) {
 
 func TestAValueTakingOptionIsNotReadAsAPath(t *testing.T) {
 	steps := []Step{
-		pathStep("ra8ci:runner-clock", "--repo", "bsikar/ra8-firmware"),
+		pathStep("ra8ci:runner-clock", "--repo", "fixture-owner/ra8-firmware"),
 		pathStep("ra8ci:runner-clock", "--runs", "50"),
-		pathStep("ra8ci:runner-clock", "--repo", "bsikar/ra8-firmware", "--hours", "24"),
-		pathStep("ra8ci:runner-clock", "--repo=bsikar/ra8-firmware"),
+		pathStep("ra8ci:runner-clock", "--repo", "fixture-owner/ra8-firmware", "--hours", "24"),
+		pathStep("ra8ci:runner-clock", "--repo=fixture-owner/ra8-firmware"),
 	}
 	for _, step := range steps {
 		if err := ValidateStepDispatch(step); err != nil {
@@ -141,11 +141,11 @@ func TestAValueTakingOptionIsNotReadAsAPath(t *testing.T) {
 }
 
 func TestAPathAfterAValueTakingOptionIsStillRefused(t *testing.T) {
-	step := pathStep("ra8ci:runner-clock", "--repo", "bsikar/ra8-firmware", "tests")
+	step := pathStep("ra8ci:runner-clock", "--repo", "fixture-owner/ra8-firmware", "tests")
 	if err := ValidateStepDispatch(step); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("a path past a flag value was admitted: %v", err)
 	}
-	joined := pathStep("ra8ci:runner-clock", "--repo=bsikar/ra8-firmware", "tests")
+	joined := pathStep("ra8ci:runner-clock", "--repo=fixture-owner/ra8-firmware", "tests")
 	if err := ValidateStepDispatch(joined); !errors.Is(err, ErrInvalidCatalog) {
 		t.Fatalf("a path past a joined flag value was admitted: %v", err)
 	}

@@ -19,7 +19,7 @@ const receiptRunID = "00000000-0000-7000-8000-000000000001"
 func submissionInput() SubmitRequest {
 	return SubmitRequest{
 		Trigger:       "cli",
-		Source:        Source{Repository: "bsikar/ra8-firmware", CommitSHA: strings.Repeat("a", 40)},
+		Source:        Source{Repository: "fixture-owner/ra8-firmware", CommitSHA: strings.Repeat("a", 40)},
 		CatalogDigest: strings.Repeat("b", 64),
 		Tasks:         []Task{{Key: "task-001", Name: "test-go", Args: []string{}}},
 	}

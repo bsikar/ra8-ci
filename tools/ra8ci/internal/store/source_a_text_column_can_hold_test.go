@@ -26,12 +26,12 @@ func TestARepositoryATextColumnCannotHoldIsRefused(t *testing.T) {
 		name  string
 		value string
 	}{
-		{"a NUL", "bsikar/ra8\x00firmware"},
-		{"a newline", "bsikar/ra8\nfirmware"},
-		{"an escape sequence", "bsikar/\x1b[31mra8-firmware"},
-		{"a delete", "bsikar/ra8\x7ffirmware"},
-		{"a C1 control", "bsikar/ra8\u0085firmware"},
-		{"invalid UTF-8", "bsikar/" + string([]byte{0xff, 0xfe})},
+		{"a NUL", "fixture-owner/ra8\x00firmware"},
+		{"a newline", "fixture-owner/ra8\nfirmware"},
+		{"an escape sequence", "fixture-owner/\x1b[31mra8-firmware"},
+		{"a delete", "fixture-owner/ra8\x7ffirmware"},
+		{"a C1 control", "fixture-owner/ra8\u0085firmware"},
+		{"invalid UTF-8", "fixture-owner/" + string([]byte{0xff, 0xfe})},
 	} {
 		run := localRun()
 		run.Repository = c.value
@@ -77,7 +77,7 @@ func TestALocalRunNamingNoBranchIsAccepted(t *testing.T) {
 // repository or branch is free to carry printable text beyond ASCII.
 func TestPrintableTextBeyondASCIIStaysAcceptable(t *testing.T) {
 	run := localRun()
-	run.Repository = "bsikar/ra8-firmware-vérification"
+	run.Repository = "fixture-owner/ra8-firmware-vérification"
 	run.Branch = "fonctionnalité/écran"
 	if err := validateLocalRun(run); err != nil {
 		t.Fatalf("a repository and branch in printable text were refused: %v", err)

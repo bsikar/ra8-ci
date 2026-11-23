@@ -27,7 +27,7 @@ func publishCheckRunEnv(t *testing.T) string {
 	t.Setenv(github.EnvAppClientID, "Iv1.0123456789abcdef")
 	t.Setenv(github.EnvInstallationID, "94213")
 	t.Setenv(github.EnvPrivateKeyFile, filepath.Join(t.TempDir(), "absent.pem"))
-	t.Setenv(github.EnvOwner, "bsikar")
+	t.Setenv(github.EnvOwner, "fixture-owner")
 	return task
 }
 

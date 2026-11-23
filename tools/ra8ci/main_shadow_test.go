@@ -97,7 +97,7 @@ func TestShadowConfigReportsAnAuthoritativeDeploymentAsBlocking(t *testing.T) {
 func TestShadowConfigPublishesNothing(t *testing.T) {
 	task := firstCatalogTask(t)
 	t.Setenv(github.EnvConfigURL, "https://127.0.0.1:1/")
-	t.Setenv(github.EnvOwner, "bsikar")
+	t.Setenv(github.EnvOwner, "fixture-owner")
 	t.Setenv(github.EnvCheckRunMode, "shadow")
 	t.Setenv(github.EnvShadowCorrespondenceFile, writeCorrespondence(t, `{"`+task+`":"build"}`))
 

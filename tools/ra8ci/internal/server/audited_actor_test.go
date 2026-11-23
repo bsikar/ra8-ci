@@ -18,7 +18,7 @@ import (
 // here: a peer that presented a certificate the listener did not verify.
 func presentedRequest(t *testing.T, presented *x509.Certificate, verified *x509.Certificate) *http.Request {
 	t.Helper()
-	request := httptest.NewRequest(http.MethodPost, "/v1/runs?repository=bsikar/ra8-firmware", strings.NewReader(`{}`))
+	request := httptest.NewRequest(http.MethodPost, "/v1/runs?repository=fixture-owner/ra8-firmware", strings.NewReader(`{}`))
 	state := &tls.ConnectionState{PeerCertificates: []*x509.Certificate{presented}}
 	if verified != nil {
 		state.VerifiedChains = [][]*x509.Certificate{{verified}}
@@ -71,7 +71,7 @@ func TestDenialRecordsAnUnverifiedLeafAsUnverified(t *testing.T) {
 	auditor := &recordingAuditor{}
 	api := &Server{audit: auditor}
 
-	api.deny(httptest.NewRecorder(), presentedRequest(t, presented, nil), "run.create", "bsikar/ra8-firmware", store.ErrDenied)
+	api.deny(httptest.NewRecorder(), presentedRequest(t, presented, nil), "run.create", "fixture-owner/ra8-firmware", store.ErrDenied)
 
 	if len(auditor.records) != 1 {
 		t.Fatalf("denial wrote %d audit records, want 1", len(auditor.records))

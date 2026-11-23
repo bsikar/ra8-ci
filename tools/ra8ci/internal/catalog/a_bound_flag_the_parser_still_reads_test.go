@@ -72,10 +72,10 @@ func TestAReviewedFlagValueIsNotATargetHere(t *testing.T) {
 	task := Task{
 		Name:       "clock",
 		ArgsSchema: ArgsSchema{Flags: []string{"hours"}},
-		Steps:      []Step{{Name: "clock", Program: ToolProgramPrefix + "runner-clock", Args: []string{"--repo", "bsikar/ra8-firmware"}}},
+		Steps:      []Step{{Name: "clock", Program: ToolProgramPrefix + "runner-clock", Args: []string{"--repo", "fixture-owner/ra8-firmware"}}},
 	}
 	if err := checkNoBoundFlagLandsBehindATarget(task); err != nil {
-		t.Fatalf("bsikar/ra8-firmware is --repo's value: %v", err)
+		t.Fatalf("fixture-owner/ra8-firmware is --repo's value: %v", err)
 	}
 }
 

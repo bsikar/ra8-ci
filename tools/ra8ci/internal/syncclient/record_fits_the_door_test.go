@@ -128,7 +128,7 @@ func oversizedOutbox(t *testing.T) *spool.Spool {
 		t.Fatal(err)
 	}
 	started, err := outbox.BeginWithMetadata("format-check", strings.Repeat("a", 64), spool.Metadata{
-		Source: spool.SourceIdentity{Repository: "bsikar/ra8-firmware", CommitSHA: strings.Repeat("b", 40),
+		Source: spool.SourceIdentity{Repository: "fixture-owner/ra8-firmware", CommitSHA: strings.Repeat("b", 40),
 			Verification: "unverified"}, Tier: "required", Scope: "safe-local-read-only", DeadlineSeconds: 900,
 	})
 	if err != nil {
@@ -197,7 +197,7 @@ func TestAnOrdinaryRecordIsNowhereNearTheDoor(t *testing.T) {
 		t.Fatal(err)
 	}
 	started, err := outbox.BeginWithMetadata("format-check", strings.Repeat("a", 64), spool.Metadata{
-		Source: spool.SourceIdentity{Repository: "bsikar/ra8-firmware", CommitSHA: strings.Repeat("b", 40),
+		Source: spool.SourceIdentity{Repository: "fixture-owner/ra8-firmware", CommitSHA: strings.Repeat("b", 40),
 			Verification: "unverified"}, Tier: "required", Scope: "safe-local-read-only", DeadlineSeconds: 900,
 	})
 	if err != nil {

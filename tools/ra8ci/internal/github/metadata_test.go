@@ -50,7 +50,7 @@ func TestMetadataResolverScopesTokenAndBindsWorkflowRun(t *testing.T) {
 
 	tokenCalls, runCalls := 0, 0
 	runBody := workflowRunResponse{ID: 1234, RunAttempt: 2, HeadSHA: strings.Repeat("a", 40), HeadBranch: "dev", Path: ".github/workflows/ci.yml@dev", Event: "push"}
-	runBody.Repository.FullName = "bsikar/ra8-firmware"
+	runBody.Repository.FullName = "fixture-owner/ra8-firmware"
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/app/installations/42/access_tokens":
@@ -71,14 +71,14 @@ func TestMetadataResolverScopesTokenAndBindsWorkflowRun(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(installationTokenResponse{Token: "installation-token", ExpiresAt: time.Now().Add(time.Hour)})
-		case "/repos/bsikar/ra8-firmware/actions/runs/1234":
+		case "/repos/fixture-owner/ra8-firmware/actions/runs/1234":
 			runCalls++
 			if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer installation-token" {
 				t.Errorf("workflow request not authorized")
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(runBody)
-		case "/repos/bsikar/ra8-firmware/actions/runs/1234/attempts/2/jobs":
+		case "/repos/fixture-owner/ra8-firmware/actions/runs/1234/attempts/2/jobs":
 			if r.Method != http.MethodGet || r.URL.Query().Get("per_page") != "100" || r.URL.Query().Get("page") != "1" {
 				t.Errorf("workflow attempt jobs request malformed: %s?%s", r.URL.Path, r.URL.RawQuery)
 			}
@@ -98,14 +98,14 @@ func TestMetadataResolverScopesTokenAndBindsWorkflowRun(t *testing.T) {
 	client := server.Client()
 	client.Transport = metadataTestTransport{destination: destination, transport: client.Transport}
 	r, err := NewMetadataResolver(MetadataConfig{APIBaseURL: "https://api.github.com", AppClientID: "client-id", InstallationID: 42,
-		PrivateKeyFile: keyPath, Owner: "bsikar", Repository: "ra8-firmware", httpClient: client})
+		PrivateKeyFile: keyPath, Owner: "fixture-owner", Repository: "ra8-firmware", httpClient: client})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:8080")
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:8080")
 	direct, err := NewMetadataResolver(MetadataConfig{AppClientID: "client-id", InstallationID: 42,
-		PrivateKeyFile: keyPath, Owner: "bsikar", Repository: "ra8-firmware"})
+		PrivateKeyFile: keyPath, Owner: "fixture-owner", Repository: "ra8-firmware"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,13 +113,13 @@ func TestMetadataResolverScopesTokenAndBindsWorkflowRun(t *testing.T) {
 	if !ok || transport.Proxy != nil {
 		t.Fatal("default GitHub metadata transport inherited a proxy")
 	}
-	job := Job{Owner: "bsikar", Repository: "ra8-firmware", JobID: "job-guid", WorkflowRunID: 1234,
-		WorkflowRef: "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev", DisplayName: "build", EventName: "push"}
+	job := Job{Owner: "fixture-owner", Repository: "ra8-firmware", JobID: "job-guid", WorkflowRunID: 1234,
+		WorkflowRef: "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev", DisplayName: "build", EventName: "push"}
 	got, err := r.Resolve(context.Background(), job)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.WorkflowAttempt != 2 || got.ActionsJobID != 91 || got.CommitSHA != strings.Repeat("a", 40) || got.JobID != job.JobID || got.Repository != "bsikar/ra8-firmware" {
+	if got.WorkflowAttempt != 2 || got.ActionsJobID != 91 || got.CommitSHA != strings.Repeat("a", 40) || got.JobID != job.JobID || got.Repository != "fixture-owner/ra8-firmware" {
 		t.Fatalf("incorrect metadata: %+v", got)
 	}
 	if _, err := r.Resolve(context.Background(), job); err != nil {
@@ -137,7 +137,7 @@ func TestMetadataResolverScopesTokenAndBindsWorkflowRun(t *testing.T) {
 	if _, err := r.Resolve(context.Background(), job); err == nil {
 		t.Fatal("mismatched branch accepted")
 	}
-	job.WorkflowRef = "bsikar/ra8-firmware/.github/workflows/../evil.yml@refs/heads/dev"
+	job.WorkflowRef = "fixture-owner/ra8-firmware/.github/workflows/../evil.yml@refs/heads/dev"
 	if _, err := r.Resolve(context.Background(), job); err == nil {
 		t.Fatal("workflow path traversal accepted")
 	}
@@ -151,7 +151,7 @@ func TestMetadataResolverRejectsUnsafeURLAndNonBranchRef(t *testing.T) {
 			t.Errorf("unsafe URL accepted: %s", apiURL)
 		}
 	}
-	if _, _, ok := parseWorkflowRef("bsikar/ra8-firmware/.github/workflows/ci.yml@refs/pull/12/merge", "bsikar", "ra8-firmware"); ok {
+	if _, _, ok := parseWorkflowRef("fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/pull/12/merge", "fixture-owner", "ra8-firmware"); ok {
 		t.Fatal("pull request ref accepted by branch-only metadata resolver")
 	}
 }

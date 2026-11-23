@@ -59,7 +59,7 @@ func creating(t *testing.T, body string) (int, string, int) {
 // runapi.SubmitRequest declares.
 func aSubmission(digest, tasks string) string {
 	return `{"trigger":"manual","catalog_digest":"` + digest +
-		`","source":{"repo":"bsikar/ra8-firmware","branch":"main","commit":"` +
+		`","source":{"repo":"fixture-owner/ra8-firmware","branch":"main","commit":"` +
 		strings.Repeat("a", 40) + `"},"tasks":[` + tasks + `]}`
 }
 

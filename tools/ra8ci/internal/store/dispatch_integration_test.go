@@ -30,7 +30,7 @@ func dispatchFixture(t *testing.T) (*Store, *pgxpool.Pool, []byte, *catalog.Cata
 	fingerprint := sha256.Sum256(cert)
 	principal := "dispatch-agent-" + mustID(t)
 	agentID := mustID(t)
-	repository := "bsikar/ra8ci-dispatch-test-" + mustID(t)
+	repository := "fixture-owner/ra8ci-dispatch-test-" + mustID(t)
 	_, err = pool.Exec(ctx, `INSERT INTO api_principals
 		(cert_sha256,principal_id,kind,expires_at)
 		VALUES ($1,$2,'agent',clock_timestamp()+interval '1 hour')`,

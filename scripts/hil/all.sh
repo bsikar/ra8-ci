@@ -81,7 +81,7 @@
 #     CRC verify, ...).
 #
 #   HIL_MODE=hil_eth_tcp
-#     HIL_BOARD_IP="192.168.1.42"  -- IPv4 the firmware listens at
+#     HIL_BOARD_IP="198.51.100.42"  -- IPv4 the firmware listens at
 #     HIL_PORT=7                   -- listening TCP port
 #     HIL_PROTO=tcp                -- "tcp" (echo), "udp" (echo), or "http"
 #     HIL_PAYLOAD_BYTES=512        -- bytes to round-trip (tcp/udp only)

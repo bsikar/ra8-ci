@@ -37,7 +37,7 @@ func frozenRun(t *testing.T) (*Spool, Entry) {
 		t.Fatal(err)
 	}
 	entry, err := s.BeginWithMetadata("format-check", frozenDigest, Metadata{
-		Source: SourceIdentity{Repository: "bsikar/ra8-firmware", Branch: "feature",
+		Source: SourceIdentity{Repository: "fixture-owner/ra8-firmware", Branch: "feature",
 			CommitSHA: frozenCommit, Verification: "unverified"},
 		Tier: "required", Scope: "safe-local-read-only", DeadlineSeconds: 900,
 		Args: []string{"--check"}})

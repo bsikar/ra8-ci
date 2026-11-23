@@ -74,7 +74,7 @@ func newRequiredCheckReader(t *testing.T) (*RequiredCheckReader, *protectionServ
 	client := &http.Client{Transport: checkRunTestTransport{inner: transport, host: strings.TrimPrefix(server.URL, "https://")}}
 	reader, err := NewRequiredCheckReader(RequiredCheckReaderConfig{
 		AppClientID: "Iv1.test", InstallationID: 7, PrivateKeyFile: keyPath,
-		Owner: "bsikar", Repository: "ra8-firmware", httpClient: client,
+		Owner: "fixture-owner", Repository: "ra8-firmware", httpClient: client,
 	})
 	if err != nil {
 		t.Fatalf("new reader: %v", err)
@@ -301,7 +301,7 @@ func TestRequiredCheckReaderRefusesInvalidConfiguration(t *testing.T) {
 		t.Fatalf("make %s owner-only: %v", keyPath, err)
 	}
 	valid := RequiredCheckReaderConfig{AppClientID: "Iv1.test", InstallationID: 7, PrivateKeyFile: keyPath,
-		Owner: "bsikar", Repository: "ra8-firmware"}
+		Owner: "fixture-owner", Repository: "ra8-firmware"}
 	for name, mutate := range map[string]func(*RequiredCheckReaderConfig){
 		"no client id":       func(c *RequiredCheckReaderConfig) { c.AppClientID = "" },
 		"no installation":    func(c *RequiredCheckReaderConfig) { c.InstallationID = 0 },
@@ -309,7 +309,7 @@ func TestRequiredCheckReaderRefusesInvalidConfiguration(t *testing.T) {
 		"missing key file":   func(c *RequiredCheckReaderConfig) { c.PrivateKeyFile = filepath.Join(t.TempDir(), "absent.pem") },
 		"no owner":           func(c *RequiredCheckReaderConfig) { c.Owner = "" },
 		"no repository":      func(c *RequiredCheckReaderConfig) { c.Repository = "" },
-		"owner with a slash": func(c *RequiredCheckReaderConfig) { c.Owner = "bsikar/ra8" },
+		"owner with a slash": func(c *RequiredCheckReaderConfig) { c.Owner = "fixture-owner/ra8" },
 		"other api origin":   func(c *RequiredCheckReaderConfig) { c.APIBaseURL = "https://example.invalid" },
 	} {
 		t.Run(name, func(t *testing.T) {

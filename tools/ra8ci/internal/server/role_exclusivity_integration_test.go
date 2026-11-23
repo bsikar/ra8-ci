@@ -172,7 +172,7 @@ func registerAgentPrincipal(t *testing.T, pool *pgxpool.Pool, cert *x509.Certifi
 
 func TestRoleExclusivityAgentCertificateRefusedOnReadAndSubmitEndpoints(t *testing.T) {
 	srv, pool, cat := openRoleExclusivityServer(t)
-	repo := "bsikar/ra8ci-role-test-" + mustAgentID(t)
+	repo := "fixture-owner/ra8ci-role-test-" + mustAgentID(t)
 	runID := createSubmitterRun(t, pool, srv, cat, repo)
 
 	agentCert := testClientCertificate(t)
@@ -206,7 +206,7 @@ func TestRoleExclusivityAgentCertificateRefusedOnReadAndSubmitEndpoints(t *testi
 
 func TestRoleExclusivityClientCertificateRefusedOnAgentClaim(t *testing.T) {
 	srv, pool, _ := openRoleExclusivityServer(t)
-	repo := "bsikar/ra8ci-role-test-" + mustAgentID(t)
+	repo := "fixture-owner/ra8ci-role-test-" + mustAgentID(t)
 	clientCert := testClientCertificate(t)
 	sum := sha256.Sum256(clientCert.Raw)
 	clientFingerprint := hex.EncodeToString(sum[:])

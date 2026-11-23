@@ -15,7 +15,7 @@ import (
 func sourceDemandFixture(jobID int64, attempt int, phase demand.Phase) demand.Event {
 	queued := time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
 	event := demand.Event{Adapter: demand.WebhookAdapter, DeliveryID: "d-1", Phase: phase,
-		JobID: jobID, RunID: 55, RunAttempt: attempt, Owner: "bsikar", Repository: "ra8-firmware",
+		JobID: jobID, RunID: 55, RunAttempt: attempt, Owner: "fixture-owner", Repository: "ra8-firmware",
 		Workflow: "ci", JobName: "build", CommitSHA: "0123456789abcdef0123456789abcdef01234567",
 		Labels: []string{"self-hosted"}, QueuedAt: queued, ObservedAt: queued.Add(time.Second)}
 	if phase != demand.PhaseQueued {

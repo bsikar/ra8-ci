@@ -43,14 +43,14 @@ type allowRunLogRead struct{ calls int }
 
 func (a *allowRunLogRead) Authorize(_ *http.Request, repository, permission string) (string, error) {
 	a.calls++
-	if repository != "bsikar/ra8-firmware" || permission != "read" {
+	if repository != "fixture-owner/ra8-firmware" || permission != "read" {
 		return "", store.ErrDenied
 	}
 	return "reader", nil
 }
 
 func TestRunLogsAuthorizesRunAndScopesAttemptPage(t *testing.T) {
-	reader := &fakeRunLogReader{repository: "bsikar/ra8-firmware", page: store.LogPage{
+	reader := &fakeRunLogReader{repository: "fixture-owner/ra8-firmware", page: store.LogPage{
 		AttemptID: testAttemptID, NextAfter: 3, Chunks: []store.LogRecord{{Sequence: 3}},
 	}}
 	auth := &allowRunLogRead{}
@@ -68,7 +68,7 @@ func TestRunLogsAuthorizesRunAndScopesAttemptPage(t *testing.T) {
 }
 
 func TestRunLogsRejectsInvalidQueryBeforeLookup(t *testing.T) {
-	reader := &fakeRunLogReader{repository: "bsikar/ra8-firmware"}
+	reader := &fakeRunLogReader{repository: "fixture-owner/ra8-firmware"}
 	auth := &allowRunLogRead{}
 	api := &Server{logReader: reader, auth: auth}
 	request := httptest.NewRequest(http.MethodGet, "/v1/runs/"+testRunID+"/logs?attempt_id="+testAttemptID+"&limit=9&extra=x", nil)
@@ -81,7 +81,7 @@ func TestRunLogsRejectsInvalidQueryBeforeLookup(t *testing.T) {
 }
 
 func TestRunLogsRejectsInconsistentStorePage(t *testing.T) {
-	reader := &fakeRunLogReader{repository: "bsikar/ra8-firmware", page: store.LogPage{
+	reader := &fakeRunLogReader{repository: "fixture-owner/ra8-firmware", page: store.LogPage{
 		AttemptID: testAttemptID, NextAfter: 100, Chunks: []store.LogRecord{},
 	}}
 	api := &Server{logReader: reader, auth: &allowRunLogRead{}}

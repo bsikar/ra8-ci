@@ -130,7 +130,7 @@ func goldenHILAssignment() store.BoardHILAssignment {
 		},
 		Task:            task,
 		RunID:           goldenFixedRunID,
-		Repository:      "bsikar/ra8-firmware",
+		Repository:      "fixture-owner/ra8-firmware",
 		Branch:          "test",
 		CommitSHA:       strings.Repeat("a", 40),
 		SnapshotSHA256:  strings.Repeat("b", 64),
