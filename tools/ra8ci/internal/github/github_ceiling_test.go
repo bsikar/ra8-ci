@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/actions/scaleset"
 	"benchci/internal/testprivatefile"
+	"github.com/actions/scaleset"
 )
 
 func compactObjectOfSize(t *testing.T, v any, size int) []byte {

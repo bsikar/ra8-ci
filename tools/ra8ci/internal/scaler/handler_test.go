@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/actions/scaleset"
 	"benchci/internal/github"
 	"benchci/internal/proxmox"
 	"benchci/internal/store"
 	"benchci/internal/testprivatefile"
+	"github.com/actions/scaleset"
 )
 
 const (

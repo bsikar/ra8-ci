@@ -6,12 +6,12 @@
 package syncclient
 
 import (
+	catalog "benchci/internal/catalog"
+	store "benchci/internal/store"
 	context "context"
 	sha256 "crypto/sha256"
 	hex "encoding/hex"
 	json "encoding/json"
-	catalog "benchci/internal/catalog"
-	store "benchci/internal/store"
 	io "io"
 	http "net/http"
 	httptest "net/http/httptest"
