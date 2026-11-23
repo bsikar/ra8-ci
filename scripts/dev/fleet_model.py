@@ -117,11 +117,11 @@ class FleetError(Exception):
     """A fleet declaration could not be read or does not describe a real fleet."""
 
 
-def load(path: Path = FLEET_FILE) -> dict[str, Any]:
-    """Read and structurally check ``infra/fleet.yml``.
+def load(path: Path | None = None) -> dict[str, Any]:
+    """Read and structurally check the selected fleet declaration.
 
     Args:
-        path: Declaration to read. Overridden only by the selftest.
+        path: Explicit declaration, or the operator setting and default.
 
     Returns:
         The parsed mapping, with ``hosts`` guaranteed present.
@@ -130,6 +130,12 @@ def load(path: Path = FLEET_FILE) -> dict[str, Any]:
         FleetError: The file is missing, is not a mapping, or has no
             ``hosts`` mapping.
     """
+    if path is None:
+        configured = os.environ.get("RA8_FLEET_FILE")
+        path = Path(configured) if configured else FLEET_FILE
+        if not path.is_absolute():
+            message = "RA8_FLEET_FILE must be an absolute path"
+            raise FleetError(message)
     if not path.is_file():
         msg = f"no fleet declaration at {path}"
         raise FleetError(msg)
