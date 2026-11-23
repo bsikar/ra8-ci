@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/actions/scaleset"
 	"benchci/internal/store"
+	"github.com/actions/scaleset"
 	"github.com/google/uuid"
 )
 
