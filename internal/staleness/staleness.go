@@ -63,7 +63,7 @@ func NewResolver() *Resolver {
 	}
 }
 
-// Load reads pin inventory from a file path, or falls back to embedded defaults.
+// Load reads the configured pin inventory.
 func Load(path string) (*Inventory, error) {
 	var data []byte
 	if strings.TrimSpace(path) != "" {
@@ -73,10 +73,7 @@ func Load(path string) (*Inventory, error) {
 		}
 		data = b
 	} else {
-		data = defaultPinsJSON
-		if len(data) == 0 {
-			return nil, errors.New("this build requires an explicit pin inventory")
-		}
+		return nil, errors.New("configure an explicit pin inventory with --inventory")
 	}
 
 	var inv Inventory
