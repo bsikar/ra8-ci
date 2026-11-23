@@ -165,6 +165,8 @@ def cmd_show(data: dict[str, Any], args: argparse.Namespace) -> int:
         print(f"  HIL bench      {hil['bench']['host']}")
     print("  derived ansible variables:")
     for key, value in sorted(fm.role_vars(data, args.host, host).items()):
+        if key == "hil_bench_custodian_jlink_serial":
+            value = "[configured]"
         print(f"    {key}: {value}")
     return 0
 

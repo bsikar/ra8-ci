@@ -42,6 +42,10 @@ hosts:
       mac: "02:00:00:00:00:01"
       sysfs_device: "/sys/devices/platform/example/ethernet"
       phc_index: 0
+    board_agent:
+      id: example-board
+      url: "https://controller.example.invalid:8443"
+      probe_serial: "123456789"
     connect:
       # Tailnet, not the wlan0 DHCP lease: the LAN address moves.
       address: bench.example.invalid
