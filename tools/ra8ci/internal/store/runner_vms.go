@@ -1,0 +1,411 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"regexp"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+var runnerVMName = regexp.MustCompile(`^ra8-lab-[a-z0-9][a-z0-9-]{0,54}$`)
+var runnerVMNode = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+var runnerVMUPID = regexp.MustCompile(`^UPID:[A-Za-z0-9_.-]+:[A-Za-z0-9:@!_.-]+$`)
+var runnerVMTerraformVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+var runnerVMHexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// RunnerVMInput identifies one GitHub job attempt and an exact, pre-approved
+// Proxmox target/template. It contains no runner token or API credential.
+type RunnerVMInput struct {
+	ScaleSetID      int64
+	JobID           string
+	RunnerRequestID int64
+	WorkflowRunID   int64
+	WorkflowAttempt int
+	Repository      string
+	WorkflowRef     string
+	CommitSHA       string
+	VMID            int
+	Node            string
+	Pool            string
+	Storage         string
+	Name            string
+	TemplateVMID    int
+	TemplateName    string
+	TemplateDigest  string
+}
+
+type RunnerVM struct {
+	ID string
+	RunnerVMInput
+	CreationOperationID string
+	State               string
+	Generation          int64
+	UnknownOutcome      bool
+	CleanupRequested    bool
+	CurrentOperationID  string
+	ExternalRunnerID    int64
+	ExternalRunnerName  string
+	UnclaimedDeadline   time.Time
+	ClaimedAt           *time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	EndedAt             *time.Time
+}
+
+// RunnerVMOperation is a committed intent. PriorRequestIssued is false only
+// for the process that created that intent; a replay must reconcile before
+// asking Proxmox to mutate anything.
+type RunnerVMOperation struct {
+	ID                      string
+	RunnerVMID              string
+	Kind                    string
+	FromState               string
+	PendingState            string
+	Generation              int64
+	Status                  string
+	UPID                    string
+	ProviderKind            string
+	TerraformVersion        string
+	PlanSHA256              string
+	ModuleSHA256            string
+	InputSHA256             string
+	ProviderLockSHA256      string
+	ReconciliationSHA256    string
+	StateIdentitySHA256     string
+	TerraformApplyStartedAt *time.Time
+	PriorRequestIssued      bool
+}
+
+type RunnerVMSafetyEvidence struct {
+	EvidenceID           string
+	ObservedAt           time.Time
+	Drained              bool
+	NoActiveJob          bool
+	RunnerDeregistered   bool
+	ExpectedConfigDigest string
+	ApprovalID           string
+	ExternalRunnerID     int64
+}
+
+type RunnerVMTerraformPlanEvidence struct {
+	TerraformVersion    string
+	PlanSHA256          string
+	ModuleSHA256        string
+	InputSHA256         string
+	ProviderLockSHA256  string
+	StateIdentitySHA256 string
+	PreparedAt          time.Time
+}
+
+// RunnerVMBootstrapEvidence contains only validated, non-secret guest readiness
+// and JIT identity metadata. The encoded JIT configuration is never accepted.
+type RunnerVMBootstrapEvidence struct {
+	ReservationID      string
+	VMID               int
+	CommitSHA          string
+	GuestOS            string
+	GuestArchitecture  string
+	ServiceAccount     string
+	RunnerBinarySHA256 string
+	AgentBinarySHA256  string
+	ReadinessSHA256    string
+	JITConfigSHA256    string
+	JITConfigExpiresAt time.Time
+	EvidenceID         string
+	StartedAt          time.Time
+	CompletedAt        time.Time
+	PreparedAt         time.Time
+}
+
+// RecordRunnerVMBootstrapEvidence durably audits validated readiness and JIT
+// metadata against the exact, still-running reservation. It intentionally
+// stores only digests and never receives the JIT credential bytes.
+func (s *Store) RecordRunnerVMBootstrapEvidence(ctx context.Context, actor string, evidence RunnerVMBootstrapEvidence) error {
+	now := time.Now()
+	if s == nil || s.pool == nil || ctx == nil || actor == "" || len(actor) > 256 ||
+		!ValidID(evidence.ReservationID) || evidence.VMID < 9000 ||
+		!commitSHA.MatchString(evidence.CommitSHA) ||
+		(evidence.GuestOS != "linux" && evidence.GuestOS != "windows") ||
+		(evidence.GuestArchitecture != "amd64" && evidence.GuestArchitecture != "arm64") ||
+		evidence.ServiceAccount != "ra8ci" ||
+		!runnerVMHexSHA256.MatchString(evidence.RunnerBinarySHA256) ||
+		!runnerVMHexSHA256.MatchString(evidence.AgentBinarySHA256) ||
+		!runnerVMHexSHA256.MatchString(evidence.ReadinessSHA256) ||
+		!runnerVMHexSHA256.MatchString(evidence.JITConfigSHA256) ||
+		!ValidID(evidence.EvidenceID) || evidence.StartedAt.IsZero() || evidence.CompletedAt.IsZero() || evidence.PreparedAt.IsZero() ||
+		evidence.StartedAt.After(evidence.CompletedAt) || evidence.CompletedAt.Sub(evidence.StartedAt) > 5*time.Minute ||
+		evidence.CompletedAt.After(now.Add(time.Second)) || now.Sub(evidence.CompletedAt) > 5*time.Minute ||
+		evidence.PreparedAt.After(now.Add(time.Second)) || now.Sub(evidence.PreparedAt) > 5*time.Minute ||
+		!evidence.JITConfigExpiresAt.After(now) ||
+		evidence.JITConfigExpiresAt.After(now.Add(time.Hour)) {
+		return ErrInvalid
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return fmt.Errorf("%w: begin runner bootstrap audit: %v", ErrUnavailable, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var vmID int
+	var commitSHAValue, state string
+	var cleanupRequested, unknownOutcome bool
+	err = tx.QueryRow(ctx, `SELECT vmid,commit_sha,state,cleanup_requested,unknown_outcome
+		FROM runner_vms WHERE id=$1 FOR UPDATE`, evidence.ReservationID).Scan(
+		&vmID, &commitSHAValue, &state, &cleanupRequested, &unknownOutcome)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("%w: read runner bootstrap reservation: %v", ErrUnavailable, err)
+	}
+	if vmID != evidence.VMID || commitSHAValue != evidence.CommitSHA || state != "running" || cleanupRequested || unknownOutcome {
+		return fmt.Errorf("%w: bootstrap evidence does not match a running reservation", ErrConflict)
+	}
+	if err := appendAudit(ctx, tx, actor, "runner_vm.bootstrap.ready", "runner_vm", evidence.ReservationID,
+		"ok", "running", "ready", "", map[string]any{
+			"evidence_id": evidence.EvidenceID, "vmid": evidence.VMID,
+			"commit_sha": evidence.CommitSHA, "guest_os": evidence.GuestOS,
+			"guest_architecture": evidence.GuestArchitecture, "service_account": evidence.ServiceAccount,
+			"runner_binary_sha256":   evidence.RunnerBinarySHA256,
+			"agent_binary_sha256":    evidence.AgentBinarySHA256,
+			"readiness_sha256":       evidence.ReadinessSHA256,
+			"jit_config_sha256":      evidence.JITConfigSHA256,
+			"jit_config_expires_at":  evidence.JITConfigExpiresAt.UTC(),
+			"bootstrap_started_at":   evidence.StartedAt.UTC(),
+			"bootstrap_completed_at": evidence.CompletedAt.UTC(),
+			"bootstrap_duration_ms":  evidence.CompletedAt.Sub(evidence.StartedAt).Milliseconds(),
+			"prepared_at":            evidence.PreparedAt.UTC(),
+		}); err != nil {
+		return fmt.Errorf("%w: append runner bootstrap evidence: %v", ErrUnavailable, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("%w: commit runner bootstrap evidence: %v", ErrUnavailable, err)
+	}
+	return nil
+}
+
+// RunnerVMResolution must be produced after independent provider observation
+// (Proxmox task/config evidence or Terraform state reconciliation). A boolean
+// claim without source-specific evidence cannot close an unknown operation.
+type RunnerVMResolution struct {
+	Outcome              string // succeeded or failed (verified no effect)
+	EvidenceID           string
+	Source               string // upid, clone_marker, operator, or terraform_state
+	ObservedAt           time.Time
+	PostStateVerified    bool
+	OperatorApprovalID   string
+	PlanSHA256           string
+	StateIdentitySHA256  string
+	ReconciliationSHA256 string
+	TerraformStateHasVM  bool
+	TerraformVMAbsent    bool
+	TerraformVMStatus    string
+}
+
+func nullablePositive(value int64) any {
+	if value <= 0 {
+		return nil
+	}
+	return value
+}
+
+const runnerVMColumns = `id::text,scale_set_id,job_id,runner_request_id,workflow_run_id,
+	workflow_attempt,repository,workflow_ref,commit_sha,vmid,node,pool,storage,vm_name,
+	template_vmid,template_name,template_digest,creation_operation_id::text,state,generation,
+	unknown_outcome,cleanup_requested,current_operation_id::text,external_runner_id,external_runner_name,
+	unclaimed_deadline,claimed_at,created_at,updated_at,ended_at`
+
+func scanRunnerVM(row pgx.Row) (RunnerVM, error) {
+	var vm RunnerVM
+	var operation, runnerName, templateDigest sql.NullString
+	var runnerID sql.NullInt64
+	var ended, claimed sql.NullTime
+	err := row.Scan(&vm.ID, &vm.ScaleSetID, &vm.JobID, &vm.RunnerRequestID,
+		&vm.WorkflowRunID, &vm.WorkflowAttempt, &vm.Repository, &vm.WorkflowRef,
+		&vm.CommitSHA, &vm.VMID, &vm.Node, &vm.Pool, &vm.Storage, &vm.Name,
+		&vm.TemplateVMID, &vm.TemplateName, &templateDigest, &vm.CreationOperationID, &vm.State,
+		&vm.Generation, &vm.UnknownOutcome, &vm.CleanupRequested, &operation, &runnerID, &runnerName,
+		&vm.UnclaimedDeadline, &claimed, &vm.CreatedAt, &vm.UpdatedAt, &ended)
+	vm.TemplateDigest = templateDigest.String
+	vm.CurrentOperationID, vm.ExternalRunnerID, vm.ExternalRunnerName = operation.String, runnerID.Int64, runnerName.String
+	if claimed.Valid {
+		vm.ClaimedAt = &claimed.Time
+	}
+	if ended.Valid {
+		vm.EndedAt = &ended.Time
+	}
+	return vm, err
+}
+
+func validRunnerVMInput(in RunnerVMInput) bool {
+	return in.ScaleSetID > 0 && len(in.JobID) > 0 && len(in.JobID) <= 128 &&
+		in.RunnerRequestID >= 0 && in.WorkflowRunID > 0 && in.WorkflowAttempt > 0 &&
+		len(in.Repository) > 0 && len(in.Repository) <= 512 &&
+		len(in.WorkflowRef) > 0 && len(in.WorkflowRef) <= 1024 &&
+		commitSHA.MatchString(in.CommitSHA) && in.VMID >= 9000 &&
+		in.TemplateVMID >= 100 && in.TemplateVMID != in.VMID &&
+		len(in.Node) > 0 && len(in.Node) <= 128 && len(in.Pool) > 0 && len(in.Pool) <= 128 &&
+		len(in.Storage) > 0 && len(in.Storage) <= 128 && runnerVMName.MatchString(in.Name) &&
+		runnerVMName.MatchString(in.TemplateName) && commitSHA.MatchString(in.TemplateDigest)
+}
+
+// ReserveRunnerVM inserts a permanent job-attempt reservation. Repeating the
+// exact key and identity returns the original markers; changed identity or an
+// active VMID collision fails without changing any existing reservation.
+//
+// The unclaimed deadline is part of the reservation, not a later decoration:
+// a single-use credential is minted against this row, and the deadline is
+// what says when an unused one stops being live. A replay returns the
+// original row with its original deadline, so a repeated delivery can never
+// extend the life of a reservation nobody ever claimed.
+func (s *Store) ReserveRunnerVM(ctx context.Context, actor string, in RunnerVMInput, unclaimedDeadline time.Time) (RunnerVM, bool, error) {
+	if s == nil || s.pool == nil || actor == "" || len(actor) > 256 || !validRunnerVMInput(in) {
+		return RunnerVM{}, false, ErrInvalid
+	}
+	if err := ValidUnclaimedDeadline(time.Now().UTC(), unclaimedDeadline); err != nil {
+		return RunnerVM{}, false, err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return RunnerVM{}, false, fmt.Errorf("%w: begin VM reservation: %v", ErrUnavailable, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	key := fmt.Sprintf("runner-vm:%d:%s", in.ScaleSetID, in.JobID)
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 9))", key); err != nil {
+		return RunnerVM{}, false, fmt.Errorf("%w: VM reservation lock: %v", ErrUnavailable, err)
+	}
+	existing, err := scanRunnerVM(tx.QueryRow(ctx, `SELECT `+runnerVMColumns+` FROM runner_vms
+		WHERE scale_set_id=$1 AND job_id=$2`, in.ScaleSetID, in.JobID))
+	if err == nil {
+		if existing.RunnerVMInput != in {
+			return RunnerVM{}, false, fmt.Errorf("%w: job attempt reservation changed", ErrConflict)
+		}
+		return existing, false, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return RunnerVM{}, false, fmt.Errorf("%w: reservation lookup: %v", ErrUnavailable, err)
+	}
+	id, err := NewID()
+	if err != nil {
+		return RunnerVM{}, false, fmt.Errorf("%w: reservation ID: %v", ErrUnavailable, err)
+	}
+	creationID, err := NewID()
+	if err != nil {
+		return RunnerVM{}, false, fmt.Errorf("%w: creation operation ID: %v", ErrUnavailable, err)
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO runner_vms
+		(id,scale_set_id,job_id,runner_request_id,workflow_run_id,workflow_attempt,
+		repository,workflow_ref,commit_sha,vmid,node,pool,storage,vm_name,
+		template_vmid,template_name,template_digest,creation_operation_id,state,unclaimed_deadline)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'reserved',$19)`,
+		id, in.ScaleSetID, in.JobID, in.RunnerRequestID, in.WorkflowRunID,
+		in.WorkflowAttempt, in.Repository, in.WorkflowRef, in.CommitSHA, in.VMID,
+		in.Node, in.Pool, in.Storage, in.Name, in.TemplateVMID, in.TemplateName, in.TemplateDigest,
+		creationID, unclaimedDeadline.UTC())
+	if err != nil {
+		return RunnerVM{}, false, fmt.Errorf("%w: reserve exact VM: %v", ErrConflict, err)
+	}
+	if err := appendAudit(ctx, tx, actor, "runner_vm.reserved", "runner_vm", id,
+		"ok", "", "reserved", "", map[string]any{"scale_set_id": in.ScaleSetID,
+			"job_id": in.JobID, "workflow_attempt": in.WorkflowAttempt,
+			"node": in.Node, "vmid": in.VMID, "creation_operation_id": creationID,
+			"unclaimed_deadline": unclaimedDeadline.UTC().Format(time.RFC3339Nano)}); err != nil {
+		return RunnerVM{}, false, fmt.Errorf("%w: audit VM reservation: %v", ErrUnavailable, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return RunnerVM{}, false, fmt.Errorf("%w: commit VM reservation: %v", ErrUnavailable, err)
+	}
+	vm, err := s.GetRunnerVM(ctx, id)
+	return vm, true, err
+}
+
+func (s *Store) GetRunnerVM(ctx context.Context, reservationID string) (RunnerVM, error) {
+	if s == nil || s.pool == nil || !ValidID(reservationID) {
+		return RunnerVM{}, ErrInvalid
+	}
+	vm, err := scanRunnerVM(s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+` FROM runner_vms WHERE id=$1`, reservationID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RunnerVM{}, ErrNotFound
+	}
+	if err != nil {
+		return RunnerVM{}, fmt.Errorf("%w: read runner VM: %v", ErrUnavailable, err)
+	}
+	return vm, nil
+}
+
+// ListActiveRunnerVMIDs returns the durable reservations that still hold a
+// VMID on one node. Released rows do not hold the slot; every other state,
+// including an unresolved operation, does.
+func (s *Store) ListActiveRunnerVMIDs(ctx context.Context, node string) ([]int, error) {
+	if s == nil || s.pool == nil || ctx == nil || !runnerVMNode.MatchString(node) {
+		return nil, ErrInvalid
+	}
+	rows, err := s.pool.Query(ctx, `SELECT vmid FROM runner_vms WHERE node=$1 AND state <> 'released' ORDER BY vmid`, node)
+	if err != nil {
+		return nil, fmt.Errorf("%w: list active runner VMIDs: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+	var ids []int
+	for rows.Next() {
+		var vmid int
+		if err := rows.Scan(&vmid); err != nil {
+			return nil, fmt.Errorf("%w: read active runner VMID: %v", ErrUnavailable, err)
+		}
+		ids = append(ids, vmid)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: finish active runner VMID listing: %v", ErrUnavailable, err)
+	}
+	return ids, nil
+}
+
+// GetRunnerVMByJob must be called before choosing a VMID on inbox replay.
+// A prior reservation's exact identity wins over a newly available VMID.
+func (s *Store) GetRunnerVMByJob(ctx context.Context, scaleSetID int64, jobID string) (RunnerVM, error) {
+	if s == nil || s.pool == nil || scaleSetID <= 0 || jobID == "" || len(jobID) > 128 {
+		return RunnerVM{}, ErrInvalid
+	}
+	vm, err := scanRunnerVM(s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+`
+		FROM runner_vms WHERE scale_set_id=$1 AND job_id=$2`, scaleSetID, jobID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RunnerVM{}, ErrNotFound
+	}
+	if err != nil {
+		return RunnerVM{}, fmt.Errorf("%w: read job VM reservation: %v", ErrUnavailable, err)
+	}
+	return vm, nil
+}
+
+func runnerVMOperationStates(kind, from string) (string, string, bool) {
+	switch kind {
+	case "clone":
+		return "reserved", "cloning", from == "reserved"
+	case "start":
+		return "stopped", "starting", from == "stopped"
+	case "stop":
+		return "draining", "stopping", from == "draining"
+	case "destroy":
+		return "stopped", "deleting", from == "stopped"
+	default:
+		return "", "", false
+	}
+}
+
+func validateVMSafety(now time.Time, kind string, proof RunnerVMSafetyEvidence) error {
+	if kind != "stop" && kind != "destroy" {
+		return nil
+	}
+	if !ValidID(proof.EvidenceID) || proof.ObservedAt.IsZero() ||
+		proof.ObservedAt.After(now.Add(time.Second)) || now.Sub(proof.ObservedAt) > 10*time.Second ||
+		!proof.Drained || !proof.NoActiveJob {
+		return ErrDenied
+	}
+	if kind == "destroy" && (!proof.RunnerDeregistered || !ValidID(proof.ApprovalID) ||
+		!commitSHA.MatchString(proof.ExpectedConfigDigest)) {
+		return ErrDenied
+	}
+	return nil
+}
