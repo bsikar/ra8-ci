@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 // The recovery road, and the turns off it a board will not take.

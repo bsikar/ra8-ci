@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 // countedSurveyOf builds a survey with the given task decisions and the

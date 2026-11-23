@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/testfirmwaretree"
+	"benchci/internal/testfirmwaretree"
 )
 
 // repositoryRoot is the firmware tree this gate guards. The gate ships in

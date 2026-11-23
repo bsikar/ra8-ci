@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/executor"
+	"benchci/internal/testprivatefile"
 )
 
 const roomDigest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

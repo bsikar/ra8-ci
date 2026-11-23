@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 // An absent mode is shadow at the command, not only inside the loader. This is

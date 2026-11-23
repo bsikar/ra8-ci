@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/catalog"
 )
 
 func loadedCatalog(t *testing.T) *catalog.Catalog {

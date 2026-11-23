@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/board"
+	"benchci/internal/store"
 )
 
 // A release and a recovery completion both mint a one-use challenge and then

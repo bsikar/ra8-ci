@@ -6,7 +6,7 @@ package server
 import (
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 func eventsAt(sequences ...int64) []store.RunEvent {

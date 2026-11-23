@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/testfirmwaretree"
+	"benchci/internal/catalog"
+	"benchci/internal/testfirmwaretree"
 )
 
 // knownFirmwareCLintFindings lists the four C-era lint tasks whose detectors

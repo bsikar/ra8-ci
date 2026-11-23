@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/catalog"
+	"benchci/internal/github"
 )
 
 // maxRequiredCheckBytes bounds the gate document this reads. A repository's

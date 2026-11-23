@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/spool"
+	"benchci/internal/executor"
+	"benchci/internal/spool"
 )
 
 // The record-only doors all sit inside one sweep, and each has the same two

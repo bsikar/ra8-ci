@@ -23,13 +23,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/github"
-	"github.com/bsikar/ra8ci/internal/privatefile"
-	"github.com/bsikar/ra8ci/internal/provision"
-	"github.com/bsikar/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8ci/internal/scaler"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/catalog"
+	"benchci/internal/github"
+	"benchci/internal/privatefile"
+	"benchci/internal/provision"
+	"benchci/internal/proxmox"
+	"benchci/internal/scaler"
+	"benchci/internal/store"
 )
 
 type controllerStack struct {

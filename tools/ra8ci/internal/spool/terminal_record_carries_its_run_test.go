@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/executor"
+	"benchci/internal/executor"
 )
 
 // The honest record this package writes passes the door untouched, which is

@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/spool"
-	"github.com/bsikar/ra8ci/internal/store"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/catalog"
+	"benchci/internal/executor"
+	"benchci/internal/spool"
+	"benchci/internal/store"
+	"benchci/internal/testprivatefile"
 )
 
 func TestSyncPendingNeedsMatchingDurableReceipt(t *testing.T) {

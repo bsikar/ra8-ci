@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/protocol"
 )
 
 // What the agent write doors do once an attempt is really running.

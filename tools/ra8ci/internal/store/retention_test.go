@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 func TestDefaultRetentionPolicy(t *testing.T) {

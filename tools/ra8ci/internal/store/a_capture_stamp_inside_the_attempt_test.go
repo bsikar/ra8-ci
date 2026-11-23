@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/protocol"
 )
 
 // attemptWindow is one issued attempt with an hour of deadline, the shape

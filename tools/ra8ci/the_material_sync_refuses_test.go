@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 // Sync reports historical evidence and can schedule nothing, so every refusal

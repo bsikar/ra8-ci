@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"github.com/bsikar/ra8ci/internal/spool"
+	"benchci/internal/spool"
 )
 
 // maxFilableExecutorErrorBytes is local_runs.executor_error's bound,

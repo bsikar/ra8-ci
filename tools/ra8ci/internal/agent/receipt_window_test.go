@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/catalog"
+	"benchci/internal/protocol"
 )
 
 // TestTheFinishingWindowsLeaveTheReceiptItsOwn pins the relation between the

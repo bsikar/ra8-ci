@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/boardapi"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/board"
+	"benchci/internal/boardapi"
+	"benchci/internal/store"
 )
 
 // Reporting that a board holder is still there, over HTTP.

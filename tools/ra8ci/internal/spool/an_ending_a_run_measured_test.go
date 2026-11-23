@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/executor"
+	"benchci/internal/executor"
 )
 
 func endedStep(name string, timedOut, cancelled bool) executor.StepResult {

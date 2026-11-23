@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bsikar/ra8ci/internal/spool"
+	"benchci/internal/spool"
 )
 
 // maxFilableSourceBytes is the bound local_runs.repository and

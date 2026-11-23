@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // What a failing pass reports is all an operator has to work from, because

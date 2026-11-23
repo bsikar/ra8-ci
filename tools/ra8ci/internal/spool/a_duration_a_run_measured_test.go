@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/executor"
+	"benchci/internal/executor"
 )
 
 func lasted(duration time.Duration, span time.Duration) executor.Result {

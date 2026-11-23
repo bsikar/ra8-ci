@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 // decidedSurveyOf builds a settled one-task survey whose decision a test can

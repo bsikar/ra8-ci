@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 // Resolved metadata is what binds a queued scale-set job to one workflow

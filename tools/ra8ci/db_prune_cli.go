@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

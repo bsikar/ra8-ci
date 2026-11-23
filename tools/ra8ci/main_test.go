@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/catalog"
+	"benchci/internal/github"
 )
 
 func TestCommandSelectionRejectsUnknownAndUnsafeArguments(t *testing.T) {

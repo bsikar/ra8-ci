@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/protocol"
-	"github.com/bsikar/ra8ci/internal/runapi"
-	"github.com/bsikar/ra8ci/internal/store"
-	"github.com/bsikar/ra8ci/migrations"
+	"benchci/internal/catalog"
+	"benchci/internal/protocol"
+	"benchci/internal/runapi"
+	"benchci/internal/store"
+	"benchci/migrations"
 )
 
 // Authorizer returns a server-derived principal for a repository action.

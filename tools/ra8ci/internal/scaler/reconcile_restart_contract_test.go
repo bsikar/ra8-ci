@@ -8,8 +8,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
-	"github.com/bsikar/ra8ci/internal/proxmox"
+	"benchci/internal/github"
+	"benchci/internal/proxmox"
 )
 
 func TestRunnerVMRestartContractReconcilesUnresolvedCloneWithoutSecondMutation(t *testing.T) {

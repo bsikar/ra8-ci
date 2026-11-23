@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/board"
+	"benchci/internal/catalog"
 )
 
 func yieldBudgetHIL(mutate ...func(*catalog.HILTask)) json.RawMessage {

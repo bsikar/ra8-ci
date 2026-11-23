@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 // TestIntegrationTheFixtureAGrantInsistsOn pins projectBoard's grant door:

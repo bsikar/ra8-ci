@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/catalog"
+	"benchci/internal/protocol"
 )
 
 // The terminal receipt is the only message that says how an attempt ended. An

@@ -21,11 +21,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/correlate"
-	"github.com/bsikar/ra8ci/internal/runapi"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/correlate"
+	"benchci/internal/runapi"
+	"benchci/internal/store"
 
-	"github.com/bsikar/ra8ci/internal/mtls"
+	"benchci/internal/mtls"
 )
 
 const maxResponseBytes = 1 << 20

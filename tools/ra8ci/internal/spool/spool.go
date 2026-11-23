@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/privatefile"
+	"benchci/internal/executor"
+	"benchci/internal/privatefile"
 )
 
 const schemaVersion = 2

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/proxmox"
+	"benchci/internal/store"
 )
 
 // A guest always has a VMID. A record without one cannot be matched to a

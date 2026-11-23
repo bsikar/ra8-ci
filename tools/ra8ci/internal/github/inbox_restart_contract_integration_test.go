@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/actions/scaleset"
-	"github.com/bsikar/ra8ci/internal/store"
-	"github.com/bsikar/ra8ci/migrations"
+	"benchci/internal/store"
+	"benchci/migrations"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

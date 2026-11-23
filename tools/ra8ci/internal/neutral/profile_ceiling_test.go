@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 func writePaddedProfile(t *testing.T, path string, size int) []byte {

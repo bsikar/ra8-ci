@@ -1,6 +1,6 @@
 package boardclient
 
-import "github.com/bsikar/ra8ci/internal/store"
+import "benchci/internal/store"
 
 // checkChallengeContext holds a one-use neutral challenge to the reviewed
 // context its purpose is issued under.

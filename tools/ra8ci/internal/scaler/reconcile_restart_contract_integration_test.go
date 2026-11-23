@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/github"
-	"github.com/bsikar/ra8ci/internal/proxmox"
-	"github.com/bsikar/ra8ci/internal/store"
-	"github.com/bsikar/ra8ci/migrations"
+	"benchci/internal/github"
+	"benchci/internal/proxmox"
+	"benchci/internal/store"
+	"benchci/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

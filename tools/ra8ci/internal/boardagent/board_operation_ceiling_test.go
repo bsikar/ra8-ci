@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/boardclient"
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/board"
+	"benchci/internal/boardclient"
+	"benchci/internal/catalog"
 )
 
 func longLeasedSegmentAgent(t *testing.T) (*Agent, *testSegmentControlClient, boardclient.LeaseToken) {

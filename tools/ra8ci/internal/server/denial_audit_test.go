@@ -20,7 +20,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 type deniedRecord struct{ actor, action, target string }

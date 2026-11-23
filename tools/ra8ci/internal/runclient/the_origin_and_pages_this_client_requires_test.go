@@ -24,8 +24,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/store"
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/store"
+	"benchci/internal/testprivatefile"
 )
 
 // clientMaterial is one CA, one server identity signed by it, and one client

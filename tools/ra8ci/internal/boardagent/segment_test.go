@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/board"
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/board"
+	"benchci/internal/catalog"
+	"benchci/internal/store"
 )
 
 func TestRunSegmentRejectsInvalidAttemptBeforeContactingBoard(t *testing.T) {

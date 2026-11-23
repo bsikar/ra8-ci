@@ -18,10 +18,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/github"
-	"github.com/bsikar/ra8ci/internal/provision"
-	"github.com/bsikar/ra8ci/internal/scaler"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/github"
+	"benchci/internal/provision"
+	"benchci/internal/scaler"
+	"benchci/internal/store"
 )
 
 type sshGuestBootstrapper struct {

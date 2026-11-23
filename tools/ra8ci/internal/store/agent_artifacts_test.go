@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/protocol"
 )
 
 func artifactChunkFixture(sequence, offset int64, payload string) protocol.ArtifactChunk {

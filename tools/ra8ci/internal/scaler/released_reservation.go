@@ -6,7 +6,7 @@ package scaler
 import (
 	"fmt"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // The unclaimed sequence asks the ledger about a reservation twice, and both

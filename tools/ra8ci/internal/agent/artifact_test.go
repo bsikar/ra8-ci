@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/protocol"
-	"github.com/bsikar/ra8ci/internal/source"
+	"benchci/internal/protocol"
+	"benchci/internal/source"
 )
 
 const (

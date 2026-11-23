@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/bsikar/ra8ci/internal/executor"
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/executor"
+	"benchci/internal/protocol"
 )
 
 // ErrNoReservationAssignment reports that the control plane had no claimable

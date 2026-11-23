@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/catalog"
 )
 
 // maxCommandLineArguments bounds what one invocation may supply, so a mistyped

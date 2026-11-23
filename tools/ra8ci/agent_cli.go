@@ -12,8 +12,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/agent"
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/agent"
+	"benchci/internal/protocol"
 )
 
 // Exit statuses returned by `ra8ci agent --reservation <id>`:

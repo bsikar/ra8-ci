@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/bsikar/ra8ci/internal/privatefile"
+	"benchci/internal/privatefile"
 )
 
 // The spool is a private outbox and says so at every door it has opened so

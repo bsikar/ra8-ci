@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/hilspec"
+	"benchci/internal/hilspec"
 )
 
 // What the HIL-history and offline-sync doors judge before the database, and

@@ -7,7 +7,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/bsikar/ra8ci/internal/protocol"
+	"benchci/internal/protocol"
 )
 
 // artifactChunkPath and artifactManifestPath are the two plane endpoints an

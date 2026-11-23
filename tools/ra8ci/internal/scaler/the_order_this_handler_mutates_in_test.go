@@ -8,7 +8,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/store"
 )
 
 // A mutation is only ever asked for after the handler has satisfied itself

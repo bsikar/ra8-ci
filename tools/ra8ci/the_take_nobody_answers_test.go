@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/board"
+	"benchci/internal/board"
 )
 
 // the_grant_a_take_waits_for_test.go pins a take that is answered. These are

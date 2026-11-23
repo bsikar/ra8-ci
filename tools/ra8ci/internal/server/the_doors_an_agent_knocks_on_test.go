@@ -21,9 +21,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/protocol"
-	"github.com/bsikar/ra8ci/internal/store"
+	"benchci/internal/catalog"
+	"benchci/internal/protocol"
+	"benchci/internal/store"
 )
 
 // The seven doors an agent knocks on, each with a body shaped for its own

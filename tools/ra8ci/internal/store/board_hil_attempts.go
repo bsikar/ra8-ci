@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
-	"github.com/bsikar/ra8ci/internal/hilspec"
-	"github.com/bsikar/ra8ci/internal/source"
+	"benchci/internal/catalog"
+	"benchci/internal/hilspec"
+	"benchci/internal/source"
 	"github.com/jackc/pgx/v5"
 )
 

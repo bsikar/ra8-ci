@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 // A listed run's state is read the same way its identifier and its name are:

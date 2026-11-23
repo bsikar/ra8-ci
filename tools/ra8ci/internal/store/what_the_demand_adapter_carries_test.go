@@ -8,7 +8,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/demand"
+	"benchci/internal/demand"
 )
 
 // The demand adapter's other half. Its nil guards are pinned elsewhere; what

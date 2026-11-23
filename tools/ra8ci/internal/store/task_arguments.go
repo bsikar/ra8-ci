@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
+	"benchci/internal/catalog"
 )
 
 // The stored-arguments contract, stated once.

@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/testprivatefile"
+	"benchci/internal/testprivatefile"
 )
 
 // authorityPEM issues a self-signed certificate from template and returns it

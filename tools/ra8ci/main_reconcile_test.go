@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bsikar/ra8ci/internal/github"
+	"benchci/internal/github"
 )
 
 // listing builds the commit listing the reconciliation reads.

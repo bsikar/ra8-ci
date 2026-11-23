@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/hilpolicy"
+	"benchci/internal/hilpolicy"
 )
 
 // Three doors this package keeps that nothing else in the tree keeps for it:
