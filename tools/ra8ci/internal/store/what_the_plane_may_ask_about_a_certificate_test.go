@@ -32,7 +32,7 @@ func certifiedCaller(t *testing.T, kind, role string) certified {
 	cert := []byte("authorization-integration-" + mustID(t))
 	fingerprint := sha256.Sum256(cert)
 	principal := "authorization-principal-" + mustID(t)
-	repository := "bsikar/ra8ci-authorization-test-" + mustID(t)
+	repository := "fixture-owner/ra8ci-authorization-test-" + mustID(t)
 	if _, err := pool.Exec(ctx, `INSERT INTO api_principals
 		(cert_sha256,principal_id,kind,expires_at)
 		VALUES ($1,$2,$3,clock_timestamp()+interval '1 hour')`,

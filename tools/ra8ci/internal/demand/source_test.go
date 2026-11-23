@@ -32,7 +32,7 @@ func sampleEvent(adapter string) Event {
 		JobID:      991,
 		RunID:      77,
 		RunAttempt: 1,
-		Owner:      "bsikar",
+		Owner:      "fixture-owner",
 		Repository: "ra8-firmware",
 		Workflow:   "ci",
 		JobName:    "build",

@@ -62,7 +62,7 @@ func TestAgentCertificateExpiryIsRecheckedPerRequest(t *testing.T) {
 
 func TestMTLSAuthorizerRejectsNoVerifiedPeer(t *testing.T) {
 	request := httptest.NewRequest("GET", "/v1/runs", nil)
-	if _, err := (MTLSAuthorizer{Store: &store.Store{}}).Authorize(request, "bsikar/ra8-firmware", "read"); err == nil {
+	if _, err := (MTLSAuthorizer{Store: &store.Store{}}).Authorize(request, "fixture-owner/ra8-firmware", "read"); err == nil {
 		t.Fatal("unauthenticated HTTP request was authorized")
 	}
 }
@@ -70,7 +70,7 @@ func TestMTLSAuthorizerRejectsNoVerifiedPeer(t *testing.T) {
 func TestMTLSAuthorizerRejectsEmptyVerifiedChain(t *testing.T) {
 	request := httptest.NewRequest("GET", "/v1/runs", nil)
 	request.TLS = &tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{}}}
-	if _, err := (MTLSAuthorizer{Store: &store.Store{}}).Authorize(request, "bsikar/ra8-firmware", "read"); err == nil {
+	if _, err := (MTLSAuthorizer{Store: &store.Store{}}).Authorize(request, "fixture-owner/ra8-firmware", "read"); err == nil {
 		t.Fatal("empty verified chain was authorized")
 	}
 }

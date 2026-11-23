@@ -36,7 +36,7 @@ func pendingLocalRun(t *testing.T) string {
 		t.Fatalf("open the local spool: %v", err)
 	}
 	started, err := outbox.BeginWithMetadata("format-check", strings.Repeat("a", 64), spool.Metadata{
-		Source: spool.SourceIdentity{Repository: "bsikar/ra8-firmware",
+		Source: spool.SourceIdentity{Repository: "fixture-owner/ra8-firmware",
 			CommitSHA: strings.Repeat("b", 40), Verification: "unverified"},
 		Tier: "required", Scope: "safe-local-read-only", DeadlineSeconds: 900,
 	})

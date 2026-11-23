@@ -16,7 +16,7 @@ var phaseQueuedAt = time.Date(2026, 9, 24, 16, 57, 0, 0, time.UTC)
 // phase earns and nothing else, so each test below says only what it adds.
 func atPhase(phase Phase) Event {
 	event := Event{Adapter: WebhookAdapter, DeliveryID: "d1", Phase: phase,
-		JobID: 44021, RunID: 9001, RunAttempt: 1, Owner: "bsikar",
+		JobID: 44021, RunID: 9001, RunAttempt: 1, Owner: "fixture-owner",
 		Repository: "ra8-firmware", Workflow: "ci", JobName: "gates",
 		CommitSHA: strings.Repeat("a", 40), Labels: []string{"self-hosted"},
 		QueuedAt: phaseQueuedAt, ObservedAt: phaseQueuedAt.Add(10 * time.Minute)}

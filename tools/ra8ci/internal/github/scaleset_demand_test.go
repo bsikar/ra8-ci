@@ -52,9 +52,9 @@ func scaleSetJob() Job {
 	return Job{
 		RunnerRequestID: 5,
 		Repository:      "ra8-firmware",
-		Owner:           "bsikar",
+		Owner:           "fixture-owner",
 		JobID:           "884422",
-		WorkflowRef:     "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main",
+		WorkflowRef:     "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/main",
 		DisplayName:     "build",
 		WorkflowRunID:   77,
 		EventName:       "push",
@@ -72,7 +72,7 @@ func scaleSetMetadata() JobMetadata {
 		CommitSHA:       "0123456789abcdef0123456789abcdef01234567",
 		JobID:           "884422",
 		WorkflowRunID:   77,
-		Repository:      "bsikar/ra8-firmware",
+		Repository:      "fixture-owner/ra8-firmware",
 	}
 }
 

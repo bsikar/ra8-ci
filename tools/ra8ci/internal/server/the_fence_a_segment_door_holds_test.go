@@ -54,7 +54,7 @@ func newSegmentStore() *segmentRefusingStore {
 func segmentPlane(t *testing.T, st BoardStore) *http.ServeMux {
 	t.Helper()
 	mux := http.NewServeMux()
-	if err := RegisterBoardRoutes(mux, st, nil, "bsikar/ra8-firmware"); err != nil {
+	if err := RegisterBoardRoutes(mux, st, nil, "fixture-owner/ra8-firmware"); err != nil {
 		t.Fatal(err)
 	}
 	return mux

@@ -36,12 +36,12 @@ func TestIntegrationAChildRunIsFiledUnderTheParentItNames(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
-	parent, err := st.CreateRun(ctx, childlessRun(t, "bsikar/ra8-firmware"))
+	parent, err := st.CreateRun(ctx, childlessRun(t, "fixture-owner/ra8-firmware"))
 	if err != nil {
 		t.Fatalf("creating the parent run: %v", err)
 	}
 
-	childInput := childlessRun(t, "bsikar/ra8-firmware")
+	childInput := childlessRun(t, "fixture-owner/ra8-firmware")
 	childInput.ParentRunID = parent.ID
 	child, err := st.CreateRun(ctx, childInput)
 	if err != nil {
@@ -69,7 +69,7 @@ func TestIntegrationAChildRunRefusesAParentItCannotBeFiledUnder(t *testing.T) {
 	defer cancel()
 
 	t.Run("a parent that does not exist", func(t *testing.T) {
-		in := childlessRun(t, "bsikar/ra8-firmware")
+		in := childlessRun(t, "fixture-owner/ra8-firmware")
 		in.ParentRunID = mustID(t)
 		// Reported as missing rather than invalid: the identifier is
 		// well-formed, there is simply no such run.
@@ -79,11 +79,11 @@ func TestIntegrationAChildRunRefusesAParentItCannotBeFiledUnder(t *testing.T) {
 	})
 
 	t.Run("a parent in another repository", func(t *testing.T) {
-		elsewhere, err := st.CreateRun(ctx, childlessRun(t, "bsikar/some-other-project"))
+		elsewhere, err := st.CreateRun(ctx, childlessRun(t, "fixture-owner/some-other-project"))
 		if err != nil {
 			t.Fatalf("creating the foreign parent: %v", err)
 		}
-		in := childlessRun(t, "bsikar/ra8-firmware")
+		in := childlessRun(t, "fixture-owner/ra8-firmware")
 		in.ParentRunID = elsewhere.ID
 		// This is the refusal with teeth. A child filed across repositories
 		// carries the other project's lineage into every read that walks
@@ -94,7 +94,7 @@ func TestIntegrationAChildRunRefusesAParentItCannotBeFiledUnder(t *testing.T) {
 	})
 
 	t.Run("a parent identifier that is not one", func(t *testing.T) {
-		in := childlessRun(t, "bsikar/ra8-firmware")
+		in := childlessRun(t, "fixture-owner/ra8-firmware")
 		in.ParentRunID = "not-an-id"
 		// Refused by validateRun before a transaction opens at all.
 		if _, err := st.CreateRun(ctx, in); !errors.Is(err, ErrInvalid) {

@@ -98,7 +98,7 @@ func TestIntegrationOfflineHTTPIngestNeverQueuesCI(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = owner.Exec(ctx, `INSERT INTO api_grants (principal_id,repository,role)
-		VALUES ($1,'bsikar/ra8-firmware','submitter')`, principal)
+		VALUES ($1,'fixture-owner/ra8-firmware','submitter')`, principal)
 	if err != nil {
 		t.Fatal(err)
 	}

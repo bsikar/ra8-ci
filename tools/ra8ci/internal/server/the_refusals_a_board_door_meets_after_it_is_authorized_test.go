@@ -34,13 +34,13 @@ import (
 // pick. A deployment handing two policies has a bug in how it is assembled, and
 // the wiring is the only place that can still be caught cheaply.
 func TestBoardRegistrationRefusesMoreThanOnePolicy(t *testing.T) {
-	err := RegisterBoardRoutes(http.NewServeMux(), &fakeBoardStore{}, nil, "bsikar/ra8-firmware",
+	err := RegisterBoardRoutes(http.NewServeMux(), &fakeBoardStore{}, nil, "fixture-owner/ra8-firmware",
 		BoardPolicy{}, BoardPolicy{})
 	if !errors.Is(err, store.ErrInvalid) {
 		t.Fatalf("two policies were accepted: %v", err)
 	}
 	// One is the whole point of the variadic, so it must still be taken.
-	if err := RegisterBoardRoutes(http.NewServeMux(), &fakeBoardStore{}, nil, "bsikar/ra8-firmware",
+	if err := RegisterBoardRoutes(http.NewServeMux(), &fakeBoardStore{}, nil, "fixture-owner/ra8-firmware",
 		BoardPolicy{}); err != nil {
 		t.Fatalf("a single policy was refused: %v", err)
 	}

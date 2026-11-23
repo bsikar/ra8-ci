@@ -86,7 +86,7 @@ func TestIntegrationThePeerABoardDoorAdmits(t *testing.T) {
 				time.Now().Add(-time.Minute), time.Now().Add(time.Hour))}},
 		},
 		"a grant for another repository": plantedPeer(t, ctx, pool, "board_agent", "board_agent",
-			"bsikar/somewhere-else", boardID, false, hour),
+			"fixture-owner/somewhere-else", boardID, false, hour),
 		"a grant for another board": plantedPeer(t, ctx, pool, "board_agent", "board_agent",
 			boardTestRepo, elsewhere, false, hour),
 		"a principal that has been revoked": plantedPeer(t, ctx, pool, "board_agent", "board_agent",

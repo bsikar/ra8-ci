@@ -25,12 +25,12 @@ func TestIdentitiesThePlaneWillFileAcceptsEveryOrdinaryShape(t *testing.T) {
 		task   string
 		source SourceIdentity
 	}{
-		{"an ordinary run", "format-check", filable("bsikar/ra8-firmware", "ra8ci/dev")},
-		{"no branch stated", "format-check", filable("bsikar/ra8-firmware", "")},
-		{"a branch with slashes and dots", "format-check", filable("bsikar/ra8-firmware", "release/v1.2.x")},
-		{"text outside ASCII", "format-check", filable("bsikar/ra8-firmware", "feature/µ-controller")},
+		{"an ordinary run", "format-check", filable("fixture-owner/ra8-firmware", "ra8ci/dev")},
+		{"no branch stated", "format-check", filable("fixture-owner/ra8-firmware", "")},
+		{"a branch with slashes and dots", "format-check", filable("fixture-owner/ra8-firmware", "release/v1.2.x")},
+		{"text outside ASCII", "format-check", filable("fixture-owner/ra8-firmware", "feature/µ-controller")},
 		{"a repository at the ceiling", "format-check", filable(strings.Repeat("r", maxFilableSourceBytes), "ra8ci/dev")},
-		{"a task name at the ceiling", strings.Repeat("t", maxFilableTaskBytes), filable("bsikar/ra8-firmware", "ra8ci/dev")},
+		{"a task name at the ceiling", strings.Repeat("t", maxFilableTaskBytes), filable("fixture-owner/ra8-firmware", "ra8ci/dev")},
 	} {
 		if err := checkIdentitiesAreOnesThePlaneWillFile(c.task, c.source); err != nil {
 			t.Fatalf("%s was refused: %v", c.name, err)
@@ -39,7 +39,7 @@ func TestIdentitiesThePlaneWillFileAcceptsEveryOrdinaryShape(t *testing.T) {
 }
 
 func TestIdentitiesAboveTheCeilingsAreRefused(t *testing.T) {
-	ordinary := filable("bsikar/ra8-firmware", "ra8ci/dev")
+	ordinary := filable("fixture-owner/ra8-firmware", "ra8ci/dev")
 	for _, c := range []struct {
 		name   string
 		task   string
@@ -48,7 +48,7 @@ func TestIdentitiesAboveTheCeilingsAreRefused(t *testing.T) {
 		{"an empty task name", "", ordinary},
 		{"a task name one byte over", strings.Repeat("t", maxFilableTaskBytes+1), ordinary},
 		{"a repository one byte over", "format-check", filable(strings.Repeat("r", maxFilableSourceBytes+1), "ra8ci/dev")},
-		{"a branch one byte over", "format-check", filable("bsikar/ra8-firmware", strings.Repeat("b", maxFilableSourceBytes+1))},
+		{"a branch one byte over", "format-check", filable("fixture-owner/ra8-firmware", strings.Repeat("b", maxFilableSourceBytes+1))},
 	} {
 		if err := checkIdentitiesAreOnesThePlaneWillFile(c.task, c.source); !errors.Is(err, errUnfilableIdentity) {
 			t.Fatalf("%s was accepted: %v", c.name, err)
@@ -57,7 +57,7 @@ func TestIdentitiesAboveTheCeilingsAreRefused(t *testing.T) {
 }
 
 func TestATaskNameTheplaneWouldTrimIsRefused(t *testing.T) {
-	err := checkIdentitiesAreOnesThePlaneWillFile(" format-check", filable("bsikar/ra8-firmware", "ra8ci/dev"))
+	err := checkIdentitiesAreOnesThePlaneWillFile(" format-check", filable("fixture-owner/ra8-firmware", "ra8ci/dev"))
 	if !errors.Is(err, errUnfilableIdentity) {
 		t.Fatalf("a task name with surrounding whitespace was accepted: %v", err)
 	}
@@ -69,11 +69,11 @@ func TestIdentitiesATextColumnCannotCarryAreRefused(t *testing.T) {
 		task   string
 		source SourceIdentity
 	}{
-		{"a NUL in the task name", "format\x00check", filable("bsikar/ra8-firmware", "ra8ci/dev")},
-		{"a newline in the branch", "format-check", filable("bsikar/ra8-firmware", "ra8ci/dev\nother")},
-		{"an escape sequence in the repository", "format-check", filable("bsikar/\x1b[31mra8", "ra8ci/dev")},
-		{"a C1 control in the branch", "format-check", filable("bsikar/ra8-firmware", "ra8ci/\u009bdev")},
-		{"bytes that are not UTF-8", "format-check", filable("bsikar/\xff\xfe", "ra8ci/dev")},
+		{"a NUL in the task name", "format\x00check", filable("fixture-owner/ra8-firmware", "ra8ci/dev")},
+		{"a newline in the branch", "format-check", filable("fixture-owner/ra8-firmware", "ra8ci/dev\nother")},
+		{"an escape sequence in the repository", "format-check", filable("fixture-owner/\x1b[31mra8", "ra8ci/dev")},
+		{"a C1 control in the branch", "format-check", filable("fixture-owner/ra8-firmware", "ra8ci/\u009bdev")},
+		{"bytes that are not UTF-8", "format-check", filable("fixture-owner/\xff\xfe", "ra8ci/dev")},
 	} {
 		if err := checkIdentitiesAreOnesThePlaneWillFile(c.task, c.source); !errors.Is(err, errUnfilableIdentity) {
 			t.Fatalf("%s was accepted: %v", c.name, err)
@@ -108,12 +108,12 @@ func TestBeginRefusesAnIdentityThePlaneWillNotFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	metadata := Metadata{Source: filable("bsikar/ra8-firmware", "ra8ci/dev\nsecond"),
+	metadata := Metadata{Source: filable("fixture-owner/ra8-firmware", "ra8ci/dev\nsecond"),
 		Tier: "required", Scope: "safe-local-read-only", DeadlineSeconds: 600}
 	if _, err := spool.BeginWithMetadata("format-check", strings.Repeat("b", 64), metadata); !errors.Is(err, errUnfilableIdentity) {
 		t.Fatalf("an unfilable branch was frozen into a start record: %v", err)
 	}
-	metadata.Source = filable("bsikar/ra8-firmware", "ra8ci/dev")
+	metadata.Source = filable("fixture-owner/ra8-firmware", "ra8ci/dev")
 	if _, err := spool.BeginWithMetadata(strings.Repeat("t", maxFilableTaskBytes+1), strings.Repeat("b", 64), metadata); !errors.Is(err, errUnfilableIdentity) {
 		t.Fatalf("a task name above the ceiling was frozen into a start record: %v", err)
 	}

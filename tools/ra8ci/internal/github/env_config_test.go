@@ -25,11 +25,11 @@ func clearSessionEnvironment(t *testing.T) {
 func validSessionEnvironment(t *testing.T) {
 	t.Helper()
 	values := map[string]string{
-		EnvConfigURL:      "https://github.com/bsikar/ra8-firmware",
+		EnvConfigURL:      "https://github.com/fixture-owner/ra8-firmware",
 		EnvAppClientID:    "Iv1.example",
 		EnvInstallationID: "123456",
 		EnvPrivateKeyFile: "/run/ra8ci/github-app.pem",
-		EnvOwner:          "bsikar",
+		EnvOwner:          "fixture-owner",
 		EnvScaleSetID:     "42",
 		EnvMaxRunners:     "8",
 	}
@@ -53,8 +53,8 @@ func TestLoadSessionConfigFromEnvComplete(t *testing.T) {
 	if err != nil || !enabled {
 		t.Fatalf("complete config rejected: enabled=%v err=%v", enabled, err)
 	}
-	want := SessionConfig{GitHubConfigURL: "https://github.com/bsikar/ra8-firmware", AppClientID: "Iv1.example",
-		InstallationID: 123456, PrivateKeyFile: "/run/ra8ci/github-app.pem", Owner: "bsikar", ScaleSetID: 42, MaxRunners: 8}
+	want := SessionConfig{GitHubConfigURL: "https://github.com/fixture-owner/ra8-firmware", AppClientID: "Iv1.example",
+		InstallationID: 123456, PrivateKeyFile: "/run/ra8ci/github-app.pem", Owner: "fixture-owner", ScaleSetID: 42, MaxRunners: 8}
 	if config != want {
 		t.Fatalf("config = %+v, want %+v", config, want)
 	}
@@ -62,7 +62,7 @@ func TestLoadSessionConfigFromEnvComplete(t *testing.T) {
 
 func TestLoadSessionConfigFromEnvPartialNamesMissingVariable(t *testing.T) {
 	clearSessionEnvironment(t)
-	t.Setenv(EnvConfigURL, "https://github.com/bsikar")
+	t.Setenv(EnvConfigURL, "https://github.com/fixture-owner")
 	_, enabled, err := LoadSessionConfigFromEnv()
 	var configErr *EnvConfigError
 	if enabled || !errors.As(err, &configErr) || configErr.Variable != EnvAppClientID || !IsEnvConfigError(err) {
@@ -75,7 +75,7 @@ func TestLoadSessionConfigFromEnvRejectsEmptyAndWhitespace(t *testing.T) {
 		name, variable, value string
 	}{
 		{name: "empty", variable: EnvOwner, value: ""},
-		{name: "leading space", variable: EnvConfigURL, value: " https://github.com/bsikar"},
+		{name: "leading space", variable: EnvConfigURL, value: " https://github.com/fixture-owner"},
 		{name: "trailing newline", variable: EnvPrivateKeyFile, value: "/run/key.pem\n"},
 		{name: "integer trailing space", variable: EnvScaleSetID, value: "42 "},
 	} {

@@ -93,7 +93,7 @@ func TestCheckRunResponseAtMaxAndOnePast(t *testing.T) {
 		}))
 		pub, err := NewCheckRunPublisher(CheckRunPublisherConfig{
 			AppClientID: "Iv1.test", InstallationID: 7, PrivateKeyFile: keyPath,
-			Owner: "bsikar", Repository: "ra8-firmware", Mode: ModeShadow, httpClient: client,
+			Owner: "fixture-owner", Repository: "ra8-firmware", Mode: ModeShadow, httpClient: client,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -158,15 +158,15 @@ func TestGenerateJITAtMaxAndOnePast(t *testing.T) {
 
 func TestMetadataResponsesAtMaxAndOnePast(t *testing.T) {
 	job := Job{
-		Owner: "bsikar", Repository: "ra8-firmware", JobID: "job-1", WorkflowRunID: 1234,
-		WorkflowRef: "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+		Owner: "fixture-owner", Repository: "ra8-firmware", JobID: "job-1", WorkflowRunID: 1234,
+		WorkflowRef: "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
 		DisplayName: "build", EventName: "push",
 	}
 	runObj := workflowRunResponse{
 		ID: 1234, RunAttempt: 2, HeadSHA: strings.Repeat("a", 40),
 		HeadBranch: "dev", Path: ".github/workflows/ci.yml@dev", Event: "push",
 	}
-	runObj.Repository.FullName = "bsikar/ra8-firmware"
+	runObj.Repository.FullName = "fixture-owner/ra8-firmware"
 	jobsObj := map[string]any{"total_count": 1, "jobs": []map[string]any{{
 		"id": 91, "run_id": 1234, "name": "build", "head_sha": strings.Repeat("a", 40), "head_branch": "dev",
 	}}}
@@ -196,7 +196,7 @@ func TestMetadataResponsesAtMaxAndOnePast(t *testing.T) {
 			}))
 			resolver, err := NewMetadataResolver(MetadataConfig{
 				AppClientID: "client-id", InstallationID: 42, PrivateKeyFile: keyPath,
-				Owner: "bsikar", Repository: "ra8-firmware", httpClient: client,
+				Owner: "fixture-owner", Repository: "ra8-firmware", httpClient: client,
 			})
 			if err != nil {
 				t.Fatal(err)

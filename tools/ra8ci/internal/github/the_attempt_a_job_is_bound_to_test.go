@@ -58,7 +58,7 @@ func forge(t *testing.T, jobs http.HandlerFunc, run *workflowRunResponse) (*Meta
 			_ = json.NewEncoder(w).Encode(installationTokenResponse{
 				Token: "installation-token", ExpiresAt: time.Now().Add(time.Hour),
 			})
-		case r.URL.Path == "/repos/bsikar/ra8-firmware/actions/runs/1234":
+		case r.URL.Path == "/repos/fixture-owner/ra8-firmware/actions/runs/1234":
 			asked["run"]++
 			if run == nil {
 				http.Error(w, "nope", http.StatusNotFound)
@@ -83,7 +83,7 @@ func forge(t *testing.T, jobs http.HandlerFunc, run *workflowRunResponse) (*Meta
 
 	resolver, err := NewMetadataResolver(MetadataConfig{
 		APIBaseURL: "https://api.github.com", AppClientID: "client-id", InstallationID: 42,
-		PrivateKeyFile: keyPath, Owner: "bsikar", Repository: "ra8-firmware", httpClient: client,
+		PrivateKeyFile: keyPath, Owner: "fixture-owner", Repository: "ra8-firmware", httpClient: client,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -97,15 +97,15 @@ func soundRun() *workflowRunResponse {
 		ID: 1234, RunAttempt: 2, HeadSHA: resolvedSHA, HeadBranch: "dev",
 		Path: ".github/workflows/ci.yml@dev", Event: "push",
 	}
-	run.Repository.FullName = "bsikar/ra8-firmware"
+	run.Repository.FullName = "fixture-owner/ra8-firmware"
 	return run
 }
 
 // queued is the scale-set job the run is checked against.
 func queued() Job {
 	return Job{
-		Owner: "bsikar", Repository: "ra8-firmware", JobID: "job-guid", WorkflowRunID: 1234,
-		WorkflowRef: "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+		Owner: "fixture-owner", Repository: "ra8-firmware", JobID: "job-guid", WorkflowRunID: 1234,
+		WorkflowRef: "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
 		DisplayName: "build", EventName: "push",
 	}
 }
@@ -172,8 +172,8 @@ func TestAForeignOrIncompleteRequestNeverReachesGitHub(t *testing.T) {
 	// A workflow reference that is not an exact branch ref is refused on
 	// the same terms, since a tag or a SHA ref would not pin a branch.
 	for _, ref := range []string{
-		"", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/tags/v1",
-		"bsikar/ra8-firmware/.github/workflows/ci.yml", "someone-else/repo/.github/workflows/ci.yml@refs/heads/dev",
+		"", "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/tags/v1",
+		"fixture-owner/ra8-firmware/.github/workflows/ci.yml", "someone-else/repo/.github/workflows/ci.yml@refs/heads/dev",
 	} {
 		job := sound
 		job.WorkflowRef = ref
@@ -275,7 +275,7 @@ func TestAnAnswerTheResolverCannotReadIsRefused(t *testing.T) {
 	client.Transport = metadataTestTransport{destination: destination, transport: client.Transport}
 	resolver, err := NewMetadataResolver(MetadataConfig{
 		APIBaseURL: "https://api.github.com", AppClientID: "client-id", InstallationID: 42,
-		PrivateKeyFile: keyPath, Owner: "bsikar", Repository: "ra8-firmware", httpClient: client,
+		PrivateKeyFile: keyPath, Owner: "fixture-owner", Repository: "ra8-firmware", httpClient: client,
 	})
 	if err != nil {
 		t.Fatal(err)

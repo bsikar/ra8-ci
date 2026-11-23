@@ -128,7 +128,7 @@ func TestGuardedClientDropsSecretsAndRetainsPolicyFields(t *testing.T) {
 		t.Fatal("available job lost")
 	}
 	job := inbox.message.Available[0]
-	if job.Kind != scaleset.MessageTypeJobAvailable || job.WorkflowRef != "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev" || job.EventName != "push" {
+	if job.Kind != scaleset.MessageTypeJobAvailable || job.WorkflowRef != "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev" || job.EventName != "push" {
 		t.Fatalf("policy fields lost: %+v", job)
 	}
 	if len(job.Labels) != 1 || job.Labels[0] != "ra8ci-linux" {
@@ -164,8 +164,8 @@ func testClient() *fakeClient {
 					JobMessageType:  scaleset.JobMessageType{MessageType: scaleset.MessageTypeJobAvailable},
 					RunnerRequestID: 91,
 					RepositoryName:  "ra8-firmware",
-					OwnerName:       "bsikar",
-					JobWorkflowRef:  "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+					OwnerName:       "fixture-owner",
+					JobWorkflowRef:  "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
 					EventName:       "push",
 					RequestLabels:   []string{"ra8ci-linux"},
 				},

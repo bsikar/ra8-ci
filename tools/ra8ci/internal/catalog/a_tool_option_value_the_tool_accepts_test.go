@@ -60,7 +60,7 @@ func TestANonIntegerValueIsRefusedBeforeTheTool(t *testing.T) {
 }
 
 func TestARepoValueTheToolRefusesIsRefusedHere(t *testing.T) {
-	for _, value := range []string{"not a repo", "bsikar", "bsikar/ra8/extra", "../ra8-firmware", "bsikar/..", "bsikar/ra8 firmware", ""} {
+	for _, value := range []string{"not a repo", "fixture-owner", "fixture-owner/ra8/extra", "../ra8-firmware", "fixture-owner/..", "fixture-owner/ra8 firmware", ""} {
 		if err := ValidateStepDispatch(clockStep("--repo", value)); err == nil {
 			t.Fatalf("--repo %q was admitted; runner-clock refuses it", value)
 		}
@@ -68,7 +68,7 @@ func TestARepoValueTheToolRefusesIsRefusedHere(t *testing.T) {
 }
 
 func TestTheDefaultRepoShapeIsAdmitted(t *testing.T) {
-	for _, value := range []string{"bsikar/ra8-firmware", "octo_cat/repo.name", "a/b"} {
+	for _, value := range []string{"fixture-owner/ra8-firmware", "octo_cat/repo.name", "a/b"} {
 		if err := ValidateStepDispatch(clockStep("--repo", value)); err != nil {
 			t.Fatalf("--repo %q was refused: %v", value, err)
 		}

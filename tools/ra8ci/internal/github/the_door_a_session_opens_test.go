@@ -34,8 +34,8 @@ func openable(t *testing.T, key []byte) SessionConfig {
 		t.Fatalf("make %s owner-only: %v", file, err)
 	}
 	return SessionConfig{
-		GitHubConfigURL: "https://github.com/bsikar/ra8-firmware", AppClientID: "Iv1.0123456789abcdef",
-		InstallationID: 7, PrivateKeyFile: file, Owner: "bsikar", ScaleSetID: 42, MaxRunners: 2,
+		GitHubConfigURL: "https://github.com/fixture-owner/ra8-firmware", AppClientID: "Iv1.0123456789abcdef",
+		InstallationID: 7, PrivateKeyFile: file, Owner: "fixture-owner", ScaleSetID: 42, MaxRunners: 2,
 	}
 }
 
@@ -49,7 +49,7 @@ func TestASessionConfigurationIsJudgedWholeBeforeAnythingIsRead(t *testing.T) {
 	blankURL.GitHubConfigURL = ""
 
 	paddedURL := sound
-	paddedURL.GitHubConfigURL = " https://github.com/bsikar "
+	paddedURL.GitHubConfigURL = " https://github.com/fixture-owner "
 
 	noClient := sound
 	noClient.AppClientID = ""
@@ -100,7 +100,7 @@ func TestASessionConfigurationIsJudgedWholeBeforeAnythingIsRead(t *testing.T) {
 	// A URL that parses but names somewhere else is refused by its own
 	// rule, after the shape check and still before any read.
 	elsewhere := sound
-	elsewhere.GitHubConfigURL = "https://github.example.com/bsikar"
+	elsewhere.GitHubConfigURL = "https://github.example.com/fixture-owner"
 	if _, err := OpenSession(context.Background(), elsewhere); err == nil ||
 		strings.Contains(err.Error(), "private key") {
 		t.Fatalf("a foreign host reached the key: %v", err)

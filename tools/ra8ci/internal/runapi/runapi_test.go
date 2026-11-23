@@ -8,12 +8,12 @@ import (
 
 // The bytes a client sent before the run API had one definition. Encoding the
 // shared type must reproduce them exactly, so no deployed plane sees a change.
-const goldenSubmit = `{"trigger":"cli","source":{"repo":"bsikar/ra8-firmware","branch":"main","commit":"0123456789abcdef0123456789abcdef01234567","snapshot_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"catalog_digest":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","tasks":[{"key":"t1","name":"hil-run","args":null,"values":{"target":"ra8d2"},"depends_on_keys":null},{"key":"t2","name":"test-go","args":null,"depends_on_keys":["t1"]}]}`
+const goldenSubmit = `{"trigger":"cli","source":{"repo":"fixture-owner/ra8-firmware","branch":"main","commit":"0123456789abcdef0123456789abcdef01234567","snapshot_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"catalog_digest":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","tasks":[{"key":"t1","name":"hil-run","args":null,"values":{"target":"ra8d2"},"depends_on_keys":null},{"key":"t2","name":"test-go","args":null,"depends_on_keys":["t1"]}]}`
 
 func goldenRequest() SubmitRequest {
 	return SubmitRequest{
 		Trigger: "cli",
-		Source: Source{Repository: "bsikar/ra8-firmware", Branch: "main",
+		Source: Source{Repository: "fixture-owner/ra8-firmware", Branch: "main",
 			CommitSHA:      "0123456789abcdef0123456789abcdef01234567",
 			SnapshotSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
 		CatalogDigest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",

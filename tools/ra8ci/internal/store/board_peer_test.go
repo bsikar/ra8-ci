@@ -56,14 +56,14 @@ func currentBoardPeer(t *testing.T) *tls.ConnectionState {
 }
 
 func TestVerifiedBoardPeerInsideItsWindowIsAdmitted(t *testing.T) {
-	if err := checkedBoardPeer(currentBoardPeer(t), "bsikar/ra8-firmware", "board-1", boardPeerNow); err != nil {
+	if err := checkedBoardPeer(currentBoardPeer(t), "fixture-owner/ra8-firmware", "board-1", boardPeerNow); err != nil {
 		t.Fatalf("a verified, unexpired peer must be admitted: %v", err)
 	}
 }
 
 func TestExpiredBoardPeerIsDenied(t *testing.T) {
 	peer := boardPeerState(boardPeerCert(t, boardPeerNow.Add(-2*time.Hour), boardPeerNow.Add(-time.Minute)))
-	if err := checkedBoardPeer(peer, "bsikar/ra8-firmware", "board-1", boardPeerNow); !errors.Is(err, ErrDenied) {
+	if err := checkedBoardPeer(peer, "fixture-owner/ra8-firmware", "board-1", boardPeerNow); !errors.Is(err, ErrDenied) {
 		t.Fatalf("an expired leaf must be denied, got %v", err)
 	}
 }
@@ -74,18 +74,18 @@ func TestExpiredBoardPeerIsDenied(t *testing.T) {
 func TestBoardPeerThatExpiredUnderALiveConnectionIsDenied(t *testing.T) {
 	leaf := boardPeerCert(t, boardPeerNow.Add(-time.Hour), boardPeerNow.Add(time.Minute))
 	peer := boardPeerState(leaf)
-	if err := checkedBoardPeer(peer, "bsikar/ra8-firmware", "board-1", boardPeerNow); err != nil {
+	if err := checkedBoardPeer(peer, "fixture-owner/ra8-firmware", "board-1", boardPeerNow); err != nil {
 		t.Fatalf("the handshake-time request must be admitted: %v", err)
 	}
 	later := boardPeerNow.Add(10 * time.Minute)
-	if err := checkedBoardPeer(peer, "bsikar/ra8-firmware", "board-1", later); !errors.Is(err, ErrDenied) {
+	if err := checkedBoardPeer(peer, "fixture-owner/ra8-firmware", "board-1", later); !errors.Is(err, ErrDenied) {
 		t.Fatalf("a later request on the same connection must be denied, got %v", err)
 	}
 }
 
 func TestBoardPeerNotYetValidIsDenied(t *testing.T) {
 	peer := boardPeerState(boardPeerCert(t, boardPeerNow.Add(time.Minute), boardPeerNow.Add(time.Hour)))
-	if err := checkedBoardPeer(peer, "bsikar/ra8-firmware", "board-1", boardPeerNow); !errors.Is(err, ErrDenied) {
+	if err := checkedBoardPeer(peer, "fixture-owner/ra8-firmware", "board-1", boardPeerNow); !errors.Is(err, ErrDenied) {
 		t.Fatalf("a leaf that is not valid yet must be denied, got %v", err)
 	}
 }
@@ -96,10 +96,10 @@ func TestBoardPeerWindowIsHalfOpen(t *testing.T) {
 	start := boardPeerNow
 	end := boardPeerNow.Add(time.Hour)
 	peer := boardPeerState(boardPeerCert(t, start, end))
-	if err := checkedBoardPeer(peer, "bsikar/ra8-firmware", "board-1", start); err != nil {
+	if err := checkedBoardPeer(peer, "fixture-owner/ra8-firmware", "board-1", start); err != nil {
 		t.Fatalf("NotBefore itself must be admitted: %v", err)
 	}
-	if err := checkedBoardPeer(peer, "bsikar/ra8-firmware", "board-1", end); !errors.Is(err, ErrDenied) {
+	if err := checkedBoardPeer(peer, "fixture-owner/ra8-firmware", "board-1", end); !errors.Is(err, ErrDenied) {
 		t.Fatalf("NotAfter itself must be denied, got %v", err)
 	}
 }
@@ -118,7 +118,7 @@ func TestUnverifiedBoardPeerIsDenied(t *testing.T) {
 			PeerCertificates: []*x509.Certificate{boardPeerCert(t, boardPeerNow.Add(-time.Hour), boardPeerNow.Add(time.Hour))},
 			VerifiedChains:   [][]*x509.Certificate{{leaf}}},
 	} {
-		if err := checkedBoardPeer(peer, "bsikar/ra8-firmware", "board-1", boardPeerNow); !errors.Is(err, ErrDenied) {
+		if err := checkedBoardPeer(peer, "fixture-owner/ra8-firmware", "board-1", boardPeerNow); !errors.Is(err, ErrDenied) {
 			t.Fatalf("%s must be denied, got %v", name, err)
 		}
 	}
@@ -128,9 +128,9 @@ func TestBoardPeerStillRequiresARepositoryAndBoard(t *testing.T) {
 	peer := currentBoardPeer(t)
 	for name, tc := range map[string]struct{ repository, boardID string }{
 		"no repository": {repository: "", boardID: "board-1"},
-		"no board":      {repository: "bsikar/ra8-firmware", boardID: ""},
-		"padded board":  {repository: "bsikar/ra8-firmware", boardID: " board-1"},
-		"oversized board": {repository: "bsikar/ra8-firmware",
+		"no board":      {repository: "fixture-owner/ra8-firmware", boardID: ""},
+		"padded board":  {repository: "fixture-owner/ra8-firmware", boardID: " board-1"},
+		"oversized board": {repository: "fixture-owner/ra8-firmware",
 			boardID: string(make([]byte, 129))},
 	} {
 		if err := checkedBoardPeer(peer, tc.repository, tc.boardID, boardPeerNow); !errors.Is(err, ErrDenied) {

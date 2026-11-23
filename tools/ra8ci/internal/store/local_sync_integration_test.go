@@ -17,7 +17,7 @@ func testLocalRunInput() LocalRunInput {
 	return LocalRunInput{
 		PrincipalID: "local-principal", LocalID: strings.Repeat("a", 32),
 		PayloadSHA256: strings.Repeat("b", 64), SourceVerification: "verified",
-		Repository: "bsikar/ra8-firmware", Branch: "feature/offline",
+		Repository: "fixture-owner/ra8-firmware", Branch: "feature/offline",
 		CommitSHA: strings.Repeat("c", 40), SnapshotSHA256: strings.Repeat("d", 64),
 		CatalogSHA256: strings.Repeat("e", 64), TaskName: "format", Tier: "required",
 		Scope: "safe-local-write-working-tree", DeadlineSeconds: 30,

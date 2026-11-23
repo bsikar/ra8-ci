@@ -149,7 +149,7 @@ func TestHeartbeatIntervalIsConfiguredWithinTheStateMachinesCeiling(t *testing.T
 	}
 	mux := http.NewServeMux()
 	f := &fakeBoardStore{board: heldBoard(time.Now().UTC().Add(-time.Second))}
-	if err := RegisterBoardRoutes(mux, f, nil, "bsikar/ra8-firmware",
+	if err := RegisterBoardRoutes(mux, f, nil, "fixture-owner/ra8-firmware",
 		BoardPolicy{HeartbeatInterval: board.MaxHeartbeatInterval}); err != nil {
 		t.Fatalf("the ceiling itself was refused: %v", err)
 	}

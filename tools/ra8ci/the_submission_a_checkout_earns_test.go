@@ -176,14 +176,14 @@ func TestSubmitCarriesTheRepositoryTheEnvironmentNames(t *testing.T) {
 	submittableCheckout(t)
 	plane := &submissionPlane{}
 	plane.serve(t, admitted())
-	t.Setenv("RA8CI_REPOSITORY", "bsikar/ra8-emulator")
+	t.Setenv("RA8CI_REPOSITORY", "fixture-owner/ra8-emulator")
 
 	if _, err := spoken(t, func() error {
 		return submitRun(context.Background(), []string{"--idempotency-key", "key-2", "ascii"})
 	}); err != nil {
 		t.Fatalf("a submission naming another repository was refused: %v", err)
 	}
-	if plane.request.Source.Repository != "bsikar/ra8-emulator" {
+	if plane.request.Source.Repository != "fixture-owner/ra8-emulator" {
 		t.Fatalf("repo=%q; want the one the environment named", plane.request.Source.Repository)
 	}
 }

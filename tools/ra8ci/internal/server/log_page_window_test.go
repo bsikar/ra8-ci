@@ -103,7 +103,7 @@ func TestLogPageWindowRefusesTheCursorThatNeverMoves(t *testing.T) {
 }
 
 func TestRunLogsRefusesAnOutOfOrderStorePage(t *testing.T) {
-	reader := &fakeRunLogReader{repository: "bsikar/ra8-firmware", page: store.LogPage{
+	reader := &fakeRunLogReader{repository: "fixture-owner/ra8-firmware", page: store.LogPage{
 		AttemptID: testAttemptID, Chunks: chunksAt(2, 4, 3), NextAfter: 3,
 	}}
 	api := &Server{logReader: reader, auth: &allowRunLogRead{}}
@@ -117,7 +117,7 @@ func TestRunLogsRefusesAnOutOfOrderStorePage(t *testing.T) {
 }
 
 func TestRunLogsRefusesAChunkTheReaderAlreadyHas(t *testing.T) {
-	reader := &fakeRunLogReader{repository: "bsikar/ra8-firmware", page: store.LogPage{
+	reader := &fakeRunLogReader{repository: "fixture-owner/ra8-firmware", page: store.LogPage{
 		AttemptID: testAttemptID, Chunks: chunksAt(2, 5), NextAfter: 5,
 	}}
 	api := &Server{logReader: reader, auth: &allowRunLogRead{}}
@@ -132,7 +132,7 @@ func TestRunLogsRefusesAChunkTheReaderAlreadyHas(t *testing.T) {
 
 // The ordinary page still goes out, chunks and cursor untouched.
 func TestRunLogsHandsOnAWellOrderedPage(t *testing.T) {
-	reader := &fakeRunLogReader{repository: "bsikar/ra8-firmware", page: store.LogPage{
+	reader := &fakeRunLogReader{repository: "fixture-owner/ra8-firmware", page: store.LogPage{
 		AttemptID: testAttemptID, Chunks: chunksAt(3, 4, 5), NextAfter: 5, HasMore: true,
 	}}
 	api := &Server{logReader: reader, auth: &allowRunLogRead{}}

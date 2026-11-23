@@ -82,7 +82,7 @@ func newReservationServerFixture(t *testing.T) reservationServerFixture {
 		st:         st,
 		pool:       pool,
 		cat:        cat,
-		repository: "bsikar/ra8ci-server-resv-" + mustAgentID(t),
+		repository: "fixture-owner/ra8ci-server-resv-" + mustAgentID(t),
 		commit:     commit,
 		facts: protocol.HostFacts{
 			Cores: 4, RAMBytes: 8 << 30, RAMFreeBytes: 4 << 30,

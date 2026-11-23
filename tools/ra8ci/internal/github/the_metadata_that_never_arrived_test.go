@@ -35,7 +35,7 @@ func resolvedAgainst(t *testing.T, handler http.HandlerFunc) *MetadataResolver {
 	client.Transport = metadataTestTransport{destination: destination, transport: client.Transport}
 	resolver, err := NewMetadataResolver(MetadataConfig{
 		APIBaseURL: "https://api.github.com", AppClientID: "client-id", InstallationID: 42,
-		PrivateKeyFile: soundKeyFile(t), Owner: "bsikar", Repository: "ra8-firmware",
+		PrivateKeyFile: soundKeyFile(t), Owner: "fixture-owner", Repository: "ra8-firmware",
 		httpClient: client,
 	})
 	if err != nil {
@@ -63,8 +63,8 @@ func mintedThen(rest http.HandlerFunc) http.HandlerFunc {
 // scaleSetJobToResolve is the job the resolver is asked about.
 func scaleSetJobToResolve() Job {
 	return Job{
-		Owner: "bsikar", Repository: "ra8-firmware", JobID: "job-guid", WorkflowRunID: 1234,
-		WorkflowRef: "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+		Owner: "fixture-owner", Repository: "ra8-firmware", JobID: "job-guid", WorkflowRunID: 1234,
+		WorkflowRef: "fixture-owner/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
 		DisplayName: "build", EventName: "push",
 	}
 }

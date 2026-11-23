@@ -67,7 +67,7 @@ func wobbly(t *testing.T, answer http.HandlerFunc) *CheckRunReconciler {
 	}}
 	reconciler, err := NewCheckRunReconciler(CheckRunReconcilerConfig{
 		AppClientID: "Iv1.test", InstallationID: 7, PrivateKeyFile: keyPath,
-		Owner: "bsikar", Repository: "ra8-firmware", httpClient: client,
+		Owner: "fixture-owner", Repository: "ra8-firmware", httpClient: client,
 	})
 	if err != nil {
 		t.Fatal(err)

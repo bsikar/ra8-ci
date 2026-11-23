@@ -50,7 +50,7 @@ func atPath(t *testing.T, path string, body any) http.HandlerFunc {
 
 func queuedRun(id string) store.Run {
 	return store.Run{ID: id, Trigger: "manual", ActorID: "operator",
-		Repository: "bsikar/ra8-firmware", Branch: "ra8ci/dev",
+		Repository: "fixture-owner/ra8-firmware", Branch: "ra8ci/dev",
 		CommitSHA: strings.Repeat("a", 40), State: "queued",
 		CreatedAt: time.Now().UTC().Truncate(time.Second), Version: 1}
 }

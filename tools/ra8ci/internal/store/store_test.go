@@ -9,7 +9,7 @@ import (
 
 func testRun() CreateRunInput {
 	return CreateRunInput{
-		Trigger: "manual", ActorID: "tester", Repository: "bsikar/ra8-firmware",
+		Trigger: "manual", ActorID: "tester", Repository: "fixture-owner/ra8-firmware",
 		Branch: "ci/orchestrator", CommitSHA: strings.Repeat("a", 40),
 		SnapshotSHA256: strings.Repeat("b", 64), CatalogSHA256: strings.Repeat("c", 64),
 		Tasks: []TaskInput{

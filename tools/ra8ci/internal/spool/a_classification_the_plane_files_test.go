@@ -22,7 +22,7 @@ func beganWith(t *testing.T, tier, scope string) error {
 		t.Fatal(err)
 	}
 	_, err = outbox.BeginWithMetadata("format-check", strings.Repeat("a", 64), Metadata{
-		Source: SourceIdentity{Repository: "bsikar/ra8-firmware", CommitSHA: strings.Repeat("b", 40),
+		Source: SourceIdentity{Repository: "fixture-owner/ra8-firmware", CommitSHA: strings.Repeat("b", 40),
 			Verification: "unverified"}, Tier: tier, Scope: scope, DeadlineSeconds: 900,
 	})
 	return err

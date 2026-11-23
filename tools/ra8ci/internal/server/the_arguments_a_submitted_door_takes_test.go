@@ -116,7 +116,7 @@ func TestRunCreationJudgesEveryArgumentBeforeItAuthorizes(t *testing.T) {
 			status: http.StatusBadRequest, detail: "invalid run request",
 		},
 		"a second document after the first": {
-			contentType: "application/json", key: "k", body: createRunDocument("bsikar/ra8-firmware") + ` {"trigger":"manual"}`,
+			contentType: "application/json", key: "k", body: createRunDocument("fixture-owner/ra8-firmware") + ` {"trigger":"manual"}`,
 			status: http.StatusBadRequest, detail: "trailing JSON data",
 		},
 		"no repository at all": {
@@ -124,15 +124,15 @@ func TestRunCreationJudgesEveryArgumentBeforeItAuthorizes(t *testing.T) {
 			status: http.StatusBadRequest, detail: "run request states no usable repository",
 		},
 		"a repository carrying a control character": {
-			contentType: "application/json", key: "k", body: `{"source":{"repo":"bsikar/ra8\u0000firmware"}}`,
+			contentType: "application/json", key: "k", body: `{"source":{"repo":"fixture-owner/ra8\u0000firmware"}}`,
 			status: http.StatusBadRequest, detail: "run request states no usable repository",
 		},
 		"a repository carrying a newline": {
-			contentType: "application/json", key: "k", body: `{"source":{"repo":"bsikar/ra8\nfirmware"}}`,
+			contentType: "application/json", key: "k", body: `{"source":{"repo":"fixture-owner/ra8\nfirmware"}}`,
 			status: http.StatusBadRequest, detail: "run request states no usable repository",
 		},
 		"the other door's spelling of the repository": {
-			contentType: "application/json", key: "k", body: `{"source":{"repository":"bsikar/ra8-firmware"}}`,
+			contentType: "application/json", key: "k", body: `{"source":{"repository":"fixture-owner/ra8-firmware"}}`,
 			status: http.StatusBadRequest, detail: "invalid run request",
 		},
 		"a repository past its length": {
@@ -160,7 +160,7 @@ func TestRunCreationJudgesEveryArgumentBeforeItAuthorizes(t *testing.T) {
 // rather than a wall.
 func TestARunRequestThatHoldsIsCarriedIntoAuthorization(t *testing.T) {
 	result, auditor := submitted(t, (*Server).createRun, "/v1/runs",
-		"application/json", "k", createRunDocument("bsikar/ra8-firmware"))
+		"application/json", "k", createRunDocument("fixture-owner/ra8-firmware"))
 
 	if result.status != http.StatusNotFound {
 		t.Fatalf("status = %d, want the denial's 404", result.status)
@@ -168,7 +168,7 @@ func TestARunRequestThatHoldsIsCarriedIntoAuthorization(t *testing.T) {
 	if len(auditor.records) != 1 {
 		t.Fatalf("wrote %d denial records, want 1", len(auditor.records))
 	}
-	if auditor.records[0].action != "run.create" || auditor.records[0].target != "bsikar/ra8-firmware" {
+	if auditor.records[0].action != "run.create" || auditor.records[0].target != "fixture-owner/ra8-firmware" {
 		t.Fatalf("audited %+v", auditor.records[0])
 	}
 }
@@ -258,7 +258,7 @@ func TestOfflineIngestJudgesItsRecordBeforeItAuthorizes(t *testing.T) {
 			status: http.StatusBadRequest, detail: "offline record states no usable repository",
 		},
 		"a record whose repository carries a control character": {
-			contentType: "application/json", body: `{"source":{"repository":"bsikar/ra8\u0001firmware"}}`,
+			contentType: "application/json", body: `{"source":{"repository":"fixture-owner/ra8\u0001firmware"}}`,
 			status: http.StatusBadRequest, detail: "offline record states no usable repository",
 		},
 	} {
@@ -297,11 +297,11 @@ func reported(t *testing.T, query string) (answered, *recordingAuditor) {
 func TestTheSlowReportTakesExactlyItsThreeArguments(t *testing.T) {
 	for name, query := range map[string]string{
 		"nothing at all":        "",
-		"only a repository":     "repository=bsikar/ra8-firmware",
-		"a missing limit":       "repository=bsikar/ra8-firmware&window_seconds=3600",
-		"one argument too many": "repository=bsikar/ra8-firmware&window_seconds=3600&limit=10&offset=5",
-		"a repeated window":     "repository=bsikar/ra8-firmware&window_seconds=3600&window_seconds=60&limit=10",
-		"a repeated limit":      "repository=bsikar/ra8-firmware&window_seconds=3600&limit=10&limit=20",
+		"only a repository":     "repository=fixture-owner/ra8-firmware",
+		"a missing limit":       "repository=fixture-owner/ra8-firmware&window_seconds=3600",
+		"one argument too many": "repository=fixture-owner/ra8-firmware&window_seconds=3600&limit=10&offset=5",
+		"a repeated window":     "repository=fixture-owner/ra8-firmware&window_seconds=3600&window_seconds=60&limit=10",
+		"a repeated limit":      "repository=fixture-owner/ra8-firmware&window_seconds=3600&limit=10&limit=20",
 	} {
 		result, auditor := reported(t, query)
 		if result.status != http.StatusBadRequest {
@@ -325,13 +325,13 @@ func TestTheSlowReportWindowAndLimitBoundsAreExact(t *testing.T) {
 	const year = 365 * 24 * 60 * 60
 
 	for name, query := range map[string]string{
-		"a window of zero seconds":      "repository=bsikar/ra8-firmware&window_seconds=0&limit=10",
-		"a negative window":             "repository=bsikar/ra8-firmware&window_seconds=-1&limit=10",
-		"a window past the year":        "repository=bsikar/ra8-firmware&window_seconds=31536001&limit=10",
-		"a window that is not a number": "repository=bsikar/ra8-firmware&window_seconds=3600s&limit=10",
-		"a limit of zero":               "repository=bsikar/ra8-firmware&window_seconds=3600&limit=0",
-		"a limit past five hundred":     "repository=bsikar/ra8-firmware&window_seconds=3600&limit=501",
-		"a limit that is not a number":  "repository=bsikar/ra8-firmware&window_seconds=3600&limit=ten",
+		"a window of zero seconds":      "repository=fixture-owner/ra8-firmware&window_seconds=0&limit=10",
+		"a negative window":             "repository=fixture-owner/ra8-firmware&window_seconds=-1&limit=10",
+		"a window past the year":        "repository=fixture-owner/ra8-firmware&window_seconds=31536001&limit=10",
+		"a window that is not a number": "repository=fixture-owner/ra8-firmware&window_seconds=3600s&limit=10",
+		"a limit of zero":               "repository=fixture-owner/ra8-firmware&window_seconds=3600&limit=0",
+		"a limit past five hundred":     "repository=fixture-owner/ra8-firmware&window_seconds=3600&limit=501",
+		"a limit that is not a number":  "repository=fixture-owner/ra8-firmware&window_seconds=3600&limit=ten",
 		"an unusable repository":        "repository=&window_seconds=3600&limit=10",
 	} {
 		result, auditor := reported(t, query)
@@ -347,16 +347,16 @@ func TestTheSlowReportWindowAndLimitBoundsAreExact(t *testing.T) {
 	}
 
 	for name, query := range map[string]string{
-		"one second and one row":   "repository=bsikar/ra8-firmware&window_seconds=1&limit=1",
-		"a full year of rows":      "repository=bsikar/ra8-firmware&window_seconds=31536000&limit=500",
-		"a year is exactly a year": "repository=bsikar/ra8-firmware&window_seconds=" + itoa(year) + "&limit=250",
+		"one second and one row":   "repository=fixture-owner/ra8-firmware&window_seconds=1&limit=1",
+		"a full year of rows":      "repository=fixture-owner/ra8-firmware&window_seconds=31536000&limit=500",
+		"a year is exactly a year": "repository=fixture-owner/ra8-firmware&window_seconds=" + itoa(year) + "&limit=250",
 	} {
 		result, auditor := reported(t, query)
 		if result.status != http.StatusNotFound {
 			t.Fatalf("%s: status = %d, want the denial's 404, so the bound accepted it", name, result.status)
 		}
 		if len(auditor.records) != 1 || auditor.records[0].action != "report.slow" ||
-			auditor.records[0].target != "bsikar/ra8-firmware" {
+			auditor.records[0].target != "fixture-owner/ra8-firmware" {
 			t.Fatalf("%s audited %+v", name, auditor.records)
 		}
 	}

@@ -46,10 +46,10 @@ func unusableRepositoriesOverJSON() map[string]string {
 		"none stated":               "",
 		"over the bound":            strings.Repeat("r", maxRepositoryLength+1),
 		"a whole payload":           strings.Repeat("payload", 4096),
-		"carries a line break":      "bsikar/ra8-firmware\ncertificate-sha256:0000 run.create everything",
-		"carries a carriage return": "bsikar/ra8-firmware\rdenied",
-		"carries a null":            "bsikar/ra8-firmware\x00",
-		"carries an escape":         "bsikar/\x1b[2Kra8-firmware",
+		"carries a line break":      "fixture-owner/ra8-firmware\ncertificate-sha256:0000 run.create everything",
+		"carries a carriage return": "fixture-owner/ra8-firmware\rdenied",
+		"carries a null":            "fixture-owner/ra8-firmware\x00",
+		"carries an escape":         "fixture-owner/\x1b[2Kra8-firmware",
 	}
 }
 
@@ -78,7 +78,7 @@ func TestRunCreateKeepsALineBreakOutOfTheDenialAudit(t *testing.T) {
 	api := &Server{auth: authorizer, audit: auditor}
 	response := httptest.NewRecorder()
 
-	api.createRun(response, createRunRequest(t, "bsikar/ra8-firmware\nunverified-peer run.create someone-elses-repo"))
+	api.createRun(response, createRunRequest(t, "fixture-owner/ra8-firmware\nunverified-peer run.create someone-elses-repo"))
 
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("repository carrying a line break answered %d, want 400", response.Code)
@@ -110,7 +110,7 @@ func TestRunCreateRefusesEveryUnusableRepositoryShape(t *testing.T) {
 // the problem detail would put it in the operator's terminal, which is the
 // other place this rule keeps attacker-chosen text out of.
 func TestRunCreateDoesNotQuoteTheRefusedRepository(t *testing.T) {
-	repository := "bsikar/ra8-firmware\x1b[2Kdo-not-echo-me"
+	repository := "fixture-owner/ra8-firmware\x1b[2Kdo-not-echo-me"
 	api := &Server{auth: &deniedAuthorizer{}, audit: &recordingAuditor{}}
 	response := httptest.NewRecorder()
 
@@ -126,7 +126,7 @@ func TestRunCreateDoesNotQuoteTheRefusedRepository(t *testing.T) {
 // asked about.
 func TestRunCreateCarriesAUsableRepositoryToTheAuthorizerUnchanged(t *testing.T) {
 	for _, repository := range []string{
-		"bsikar/ra8-firmware",
+		"fixture-owner/ra8-firmware",
 		"a",
 		strings.Repeat("r", maxRepositoryLength),
 	} {
@@ -172,13 +172,13 @@ func TestRunCreateStillAuditsADeniedStatedRepository(t *testing.T) {
 	api := &Server{auth: &deniedAuthorizer{}, audit: auditor}
 	response := httptest.NewRecorder()
 
-	api.createRun(response, createRunRequest(t, "bsikar/ra8-firmware"))
+	api.createRun(response, createRunRequest(t, "fixture-owner/ra8-firmware"))
 
 	if response.Code != http.StatusNotFound {
 		t.Fatalf("denied submission answered %d, want 404", response.Code)
 	}
 	if len(auditor.records) != 1 || auditor.records[0].action != "run.create" ||
-		auditor.records[0].target != "bsikar/ra8-firmware" {
+		auditor.records[0].target != "fixture-owner/ra8-firmware" {
 		t.Fatalf("unexpected audit for a denied submission: %+v", auditor.records)
 	}
 }

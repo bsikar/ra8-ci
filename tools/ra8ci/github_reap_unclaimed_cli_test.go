@@ -46,11 +46,11 @@ func TestGithubReapUnclaimedRefusesUnconfiguredSession(t *testing.T) {
 
 func TestGithubReapUnclaimedRefusesMissingDatabaseURL(t *testing.T) {
 	withoutTheGitHubEnvironment(t)
-	t.Setenv(github.EnvConfigURL, "https://github.com/bsikar/ra8ci")
+	t.Setenv(github.EnvConfigURL, "https://github.com/fixture-owner/ra8ci")
 	t.Setenv(github.EnvAppClientID, "Iv1.0000000000000000")
 	t.Setenv(github.EnvInstallationID, "1")
 	t.Setenv(github.EnvPrivateKeyFile, "/nonexistent/key.pem")
-	t.Setenv(github.EnvOwner, "bsikar")
+	t.Setenv(github.EnvOwner, "fixture-owner")
 	t.Setenv(github.EnvScaleSetID, "1")
 	t.Setenv(github.EnvMaxRunners, "1")
 	t.Setenv("RA8CI_DATABASE_URL", "")

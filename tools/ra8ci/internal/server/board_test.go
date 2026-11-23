@@ -78,7 +78,7 @@ func (fakeNeutralVerifier) VerifyNeutralReceipt(context.Context, store.NeutralCh
 func boardTestMux(t *testing.T, f *fakeBoardStore, verifier store.NeutralReceiptVerifier) *http.ServeMux {
 	t.Helper()
 	mux := http.NewServeMux()
-	if err := RegisterBoardRoutes(mux, f, verifier, "bsikar/ra8-firmware"); err != nil {
+	if err := RegisterBoardRoutes(mux, f, verifier, "fixture-owner/ra8-firmware"); err != nil {
 		t.Fatal(err)
 	}
 	return mux
@@ -107,7 +107,7 @@ func TestBoardStatusRequiresCertScopedGrantAndAuditsDenial(t *testing.T) {
 	f := &fakeBoardStore{authorizeErr: store.ErrDenied}
 	w := httptest.NewRecorder()
 	boardTestMux(t, f, nil).ServeHTTP(w, boardTestRequest("GET", "/v1/boards/ek-ra8d2", ""))
-	if w.Code != http.StatusNotFound || f.audits != 1 || f.action != "board.status" || f.reads != 0 || f.repo != "bsikar/ra8-firmware" || f.id != "ek-ra8d2" || f.peer == nil {
+	if w.Code != http.StatusNotFound || f.audits != 1 || f.action != "board.status" || f.reads != 0 || f.repo != "fixture-owner/ra8-firmware" || f.id != "ek-ra8d2" || f.peer == nil {
 		t.Fatalf("authorization denial leaked or bypassed: status=%d audit=%d action=%q read=%d repo=%q id=%q", w.Code, f.audits, f.action, f.reads, f.repo, f.id)
 	}
 	f.auditErr = store.ErrUnavailable

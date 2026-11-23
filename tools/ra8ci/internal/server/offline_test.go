@@ -35,7 +35,7 @@ func offlineTestEntry(t *testing.T) (spool.Entry, *catalog.Catalog) {
 	return spool.Entry{
 		SchemaVersion: 2, ID: strings.Repeat("a", 32), Task: definition.Name,
 		CatalogDigest: cat.Digest(), Source: spool.SourceIdentity{
-			Repository: "bsikar/ra8-firmware", Branch: "offline-test",
+			Repository: "fixture-owner/ra8-firmware", Branch: "offline-test",
 			CommitSHA: strings.Repeat("b", 40), Verification: "unverified",
 		}, Tier: definition.Tier, Scope: definition.Scope,
 		DeadlineSeconds: definition.DeadlineSeconds, StartedAt: started,

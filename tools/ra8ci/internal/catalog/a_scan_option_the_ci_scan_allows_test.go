@@ -29,9 +29,9 @@ func TestACiScanStepOnItsOwnIsAdmitted(t *testing.T) {
 
 func TestAScanOptionBesideCiScanIsRefused(t *testing.T) {
 	for _, args := range [][]string{
-		{"--ci-scan", "--repo", "bsikar/other"},
-		{"--ci-scan", "--repo=bsikar/other"},
-		{"--repo", "bsikar/other", "--ci-scan"},
+		{"--ci-scan", "--repo", "fixture-owner/other"},
+		{"--ci-scan", "--repo=fixture-owner/other"},
+		{"--repo", "fixture-owner/other", "--ci-scan"},
 		{"--ci-scan", "--runs", "250"},
 		{"--ci-scan", "--runs=250"},
 		{"--ci-scan", "--hours", "24"},
@@ -114,7 +114,7 @@ func TestAValueThatIsNotANumberIsLeftToTheValueDoor(t *testing.T) {
 
 func TestAScanOptionWithoutCiScanIsAdmitted(t *testing.T) {
 	for _, args := range [][]string{
-		{"--repo", "bsikar/other"},
+		{"--repo", "fixture-owner/other"},
 		{"--runs", "250", "--hours", "24"},
 		{"--hours=0"},
 	} {

@@ -116,7 +116,7 @@ func TestRunLogsCarryTheRunLookupsOwnRefusal(t *testing.T) {
 }
 
 func TestRunLogsDeniedReadIsAuditedAndNeverNamesTheRun(t *testing.T) {
-	reader := &refusingLogReader{repository: "bsikar/ra8-firmware"}
+	reader := &refusingLogReader{repository: "fixture-owner/ra8-firmware"}
 	auditor := &willingAuditor{}
 	api := &Server{logReader: reader, auth: refusingLogAuth{err: store.ErrDenied}, audit: auditor}
 
@@ -141,7 +141,7 @@ func TestRunLogsDeniedWithoutAnAuditIsUnavailable(t *testing.T) {
 	// Nothing records the denial here, and the door refuses rather than
 	// answering on a decision it cannot write down.
 	api := &Server{
-		logReader: &refusingLogReader{repository: "bsikar/ra8-firmware"},
+		logReader: &refusingLogReader{repository: "fixture-owner/ra8-firmware"},
 		auth:      refusingLogAuth{err: store.ErrDenied},
 	}
 	response := askForLogs(api)
@@ -157,7 +157,7 @@ func TestRunLogsCarryThePageReadsOwnRefusal(t *testing.T) {
 	// This failure happens after authorization has passed, so the caller is
 	// entitled to the real reason rather than a denial.
 	reader := &refusingLogReader{
-		repository: "bsikar/ra8-firmware",
+		repository: "fixture-owner/ra8-firmware",
 		pageErr:    errors.New("connection reset"),
 	}
 	response := askForLogs(&Server{logReader: reader, auth: refusingLogAuth{}, audit: &willingAuditor{}})

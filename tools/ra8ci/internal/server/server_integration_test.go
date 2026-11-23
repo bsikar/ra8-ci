@@ -104,7 +104,7 @@ func TestIntegrationMTLSRunAdmissionAndStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = pool.Exec(ctx, `INSERT INTO api_grants (principal_id, repository, role)
-		VALUES ($1,'bsikar/ra8-firmware','submitter')`, principal)
+		VALUES ($1,'fixture-owner/ra8-firmware','submitter')`, principal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestIntegrationMTLSRunAdmissionAndStatus(t *testing.T) {
 	payload, err := json.Marshal(map[string]any{
 		"trigger": "manual",
 		"source": map[string]any{
-			"repo": "bsikar/ra8-firmware", "branch": "ci/orchestrator",
+			"repo": "fixture-owner/ra8-firmware", "branch": "ci/orchestrator",
 			"commit": strings.Repeat("a", 40), "snapshot_sha256": strings.Repeat("b", 64),
 		},
 		"catalog_digest": cat.Digest(),
@@ -166,7 +166,7 @@ func TestIntegrationMTLSRunAdmissionAndStatus(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM audit WHERE action='run.read' AND outcome='denied' AND target_id=$1", strings.TrimPrefix(location, "/v1/runs/")).Scan(&denialCount); err != nil || denialCount != 1 {
 		t.Fatalf("denial audit missing: count %d error %v", denialCount, err)
 	}
-	reportPath := "/v1/reports/slow?repository=bsikar%2Fra8-firmware&window_seconds=3600&limit=10"
+	reportPath := "/v1/reports/slow?repository=fixture-owner%2Fra8-firmware&window_seconds=3600&limit=10"
 	reportOK := httptest.NewRecorder()
 	server.Handler().ServeHTTP(reportOK, makeRequest(http.MethodGet, reportPath, nil, true))
 	if reportOK.Code != http.StatusOK || !strings.Contains(reportOK.Body.String(), `"window_seconds":3600`) {
@@ -179,7 +179,7 @@ func TestIntegrationMTLSRunAdmissionAndStatus(t *testing.T) {
 	}
 	reportInvalid := httptest.NewRecorder()
 	server.Handler().ServeHTTP(reportInvalid, makeRequest(http.MethodGet,
-		"/v1/reports/slow?repository=bsikar%2Fra8-firmware&window_seconds=31536001&limit=10", nil, true))
+		"/v1/reports/slow?repository=fixture-owner%2Fra8-firmware&window_seconds=31536001&limit=10", nil, true))
 	if reportInvalid.Code != http.StatusBadRequest {
 		t.Fatalf("unbounded slow report accepted: %d %s", reportInvalid.Code, reportInvalid.Body.String())
 	}

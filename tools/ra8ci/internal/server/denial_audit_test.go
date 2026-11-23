@@ -61,7 +61,7 @@ func peerCertificate(t *testing.T, commonName string) (*x509.Certificate, string
 
 func deniedRequest(t *testing.T, leaf *x509.Certificate) *http.Request {
 	t.Helper()
-	request := httptest.NewRequest(http.MethodPost, "/v1/runs?repository=bsikar/ra8-firmware", strings.NewReader(`{"secret":"do-not-audit-me"}`))
+	request := httptest.NewRequest(http.MethodPost, "/v1/runs?repository=fixture-owner/ra8-firmware", strings.NewReader(`{"secret":"do-not-audit-me"}`))
 	request.Header.Set("Authorization", "Bearer do-not-audit-me-either")
 	if leaf != nil {
 		request.TLS = &tls.ConnectionState{
@@ -78,7 +78,7 @@ func TestDenialAuditsTheCertificateFingerprintAndNothingElse(t *testing.T) {
 	api := &Server{audit: auditor}
 	response := httptest.NewRecorder()
 
-	api.deny(response, deniedRequest(t, leaf), "run.create", "bsikar/ra8-firmware", store.ErrDenied)
+	api.deny(response, deniedRequest(t, leaf), "run.create", "fixture-owner/ra8-firmware", store.ErrDenied)
 
 	if len(auditor.records) != 1 {
 		t.Fatalf("denial wrote %d audit records, want 1", len(auditor.records))
@@ -87,7 +87,7 @@ func TestDenialAuditsTheCertificateFingerprintAndNothingElse(t *testing.T) {
 	if record.actor != "certificate-sha256:"+fingerprint {
 		t.Fatalf("audited actor %q, want the certificate fingerprint", record.actor)
 	}
-	if record.action != "run.create" || record.target != "bsikar/ra8-firmware" {
+	if record.action != "run.create" || record.target != "fixture-owner/ra8-firmware" {
 		t.Fatalf("audited the wrong action/target: %+v", record)
 	}
 	// The denial is written before the request has been understood, so
@@ -110,7 +110,7 @@ func TestDenialRecordsAnUnverifiedPeerRatherThanDescribingIt(t *testing.T) {
 	auditor := &recordingAuditor{}
 	api := &Server{audit: auditor}
 
-	api.deny(httptest.NewRecorder(), deniedRequest(t, nil), "run.create", "bsikar/ra8-firmware", store.ErrDenied)
+	api.deny(httptest.NewRecorder(), deniedRequest(t, nil), "run.create", "fixture-owner/ra8-firmware", store.ErrDenied)
 
 	if len(auditor.records) != 1 || auditor.records[0].actor != "unverified-peer" {
 		t.Fatalf("unexpected audit for a peer with no certificate: %+v", auditor.records)
@@ -123,7 +123,7 @@ func TestDenialFailsClosedWhenTheAuditCannotBeWritten(t *testing.T) {
 	api := &Server{audit: auditor}
 	response := httptest.NewRecorder()
 
-	api.deny(response, deniedRequest(t, leaf), "run.create", "bsikar/ra8-firmware", store.ErrDenied)
+	api.deny(response, deniedRequest(t, leaf), "run.create", "fixture-owner/ra8-firmware", store.ErrDenied)
 
 	// An unrecorded denial must not be answered as an ordinary refusal: the
 	// 404 is what a caller probing for a run they may not read receives, and
@@ -137,7 +137,7 @@ func TestDenialWithNoAuditSinkRefusesRatherThanSkippingTheRecord(t *testing.T) {
 	leaf, _ := peerCertificate(t, "ra8ci-operator")
 	response := httptest.NewRecorder()
 
-	(&Server{}).deny(response, deniedRequest(t, leaf), "run.create", "bsikar/ra8-firmware", store.ErrDenied)
+	(&Server{}).deny(response, deniedRequest(t, leaf), "run.create", "fixture-owner/ra8-firmware", store.ErrDenied)
 
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("server with no audit sink answered %d, want 503", response.Code)
@@ -150,7 +150,7 @@ func TestDenialPrefersTheConfiguredAuditorOverTheStore(t *testing.T) {
 	// for it here would panic rather than use the seam.
 	api := &Server{audit: auditor, store: (*store.Store)(nil)}
 
-	api.deny(httptest.NewRecorder(), deniedRequest(t, nil), "run.create", "bsikar/ra8-firmware", store.ErrDenied)
+	api.deny(httptest.NewRecorder(), deniedRequest(t, nil), "run.create", "fixture-owner/ra8-firmware", store.ErrDenied)
 
 	if len(auditor.records) != 1 {
 		t.Fatalf("configured auditor was not used: %+v", auditor.records)

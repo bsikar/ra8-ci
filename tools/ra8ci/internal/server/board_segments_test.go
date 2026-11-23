@@ -42,7 +42,7 @@ func (f *fakeDurableSegments) FinishBoardSegment(_ context.Context, _ store.Boar
 func TestBoardSegmentRoutesBindLeaseAndBound(t *testing.T) {
 	f := &fakeDurableSegments{fakeBoardStore: &fakeBoardStore{}}
 	mux := http.NewServeMux()
-	if err := RegisterBoardRoutes(mux, f, nil, "bsikar/ra8-firmware"); err != nil {
+	if err := RegisterBoardRoutes(mux, f, nil, "fixture-owner/ra8-firmware"); err != nil {
 		t.Fatal(err)
 	}
 	body := `{"expected_version":12,"lease_id":"` + boardTestLeaseID + `","generation":5,"attempt_id":"01996f90-3415-7cfe-8ff1-600058131aff","key":"flash","bound_milliseconds":25000,"recovery_margin_ms":3000}`
@@ -62,7 +62,7 @@ func TestBoardSegmentRoutesBindLeaseAndBound(t *testing.T) {
 func TestBoardSegmentRejectsUnboundedRequest(t *testing.T) {
 	f := &fakeDurableSegments{fakeBoardStore: &fakeBoardStore{}}
 	mux := http.NewServeMux()
-	if err := RegisterBoardRoutes(mux, f, nil, "bsikar/ra8-firmware"); err != nil {
+	if err := RegisterBoardRoutes(mux, f, nil, "fixture-owner/ra8-firmware"); err != nil {
 		t.Fatal(err)
 	}
 	body := `{"attempt_id":"01996f90-3415-7cfe-8ff1-600058131aff","expected_version":1,"lease_id":"` + boardTestLeaseID + `","generation":1,"key":"flash","bound_milliseconds":0,"recovery_margin_ms":0}`
@@ -94,7 +94,7 @@ func TestBoardHILClaimRouteUsesLeaseAndHostFacts(t *testing.T) {
 	f := &fakeBoardHILClaims{fakeBoardStore: &fakeBoardStore{}}
 	mux := http.NewServeMux()
 	policy := BoardPolicy{Catalog: cat, TrustedCommit: strings.Repeat("a", 40)}
-	if err := RegisterBoardRoutes(mux, f, nil, "bsikar/ra8-firmware", policy); err != nil {
+	if err := RegisterBoardRoutes(mux, f, nil, "fixture-owner/ra8-firmware", policy); err != nil {
 		t.Fatal(err)
 	}
 	body, err := json.Marshal(boardapi.ClaimHILAttemptRequest{LeaseID: boardTestLeaseID, Host: "ra8-board",
@@ -140,7 +140,7 @@ func TestBoardHILCompletionRouteBindsAttemptLeaseAndCatalog(t *testing.T) {
 	}
 	f := &fakeBoardHILFinisher{fakeBoardStore: &fakeBoardStore{}}
 	mux := http.NewServeMux()
-	if err := RegisterBoardRoutes(mux, f, nil, "bsikar/ra8-firmware", BoardPolicy{Catalog: cat}); err != nil {
+	if err := RegisterBoardRoutes(mux, f, nil, "fixture-owner/ra8-firmware", BoardPolicy{Catalog: cat}); err != nil {
 		t.Fatal(err)
 	}
 	body := `{"lease_id":"` + boardTestLeaseID + `","generation":5,"result":"failed","hit_deadline":false,"evidence_complete":false,"reason":"fixture failure","steps":[{"key":"observe","started_at":"2026-01-01T00:00:00Z","ended_at":"2026-01-01T00:00:01Z","duration_ns":1000000000,"state":"failed","child_exit_code":1}]}`

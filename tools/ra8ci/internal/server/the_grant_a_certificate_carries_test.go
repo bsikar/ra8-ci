@@ -106,7 +106,7 @@ func TestTheAuthorizerRefusesBeforeItAsksTheDatabase(t *testing.T) {
 			request:    presented([]*x509.Certificate{expired}, [][]*x509.Certificate{{expired}}),
 		},
 	} {
-		actor, err := refused.authorizer.Authorize(refused.request, "bsikar/ra8-firmware", "read")
+		actor, err := refused.authorizer.Authorize(refused.request, "fixture-owner/ra8-firmware", "read")
 		if err == nil {
 			t.Fatalf("%s was authorized", name)
 		}
