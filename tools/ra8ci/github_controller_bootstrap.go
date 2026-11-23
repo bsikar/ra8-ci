@@ -27,14 +27,15 @@ import (
 type sshGuestBootstrapper struct {
 	cfg     controllerConfig
 	keys    *provision.SSHAccessStore
+	store   *store.Store
 	session *github.Session
 }
 
 var _ scaler.Bootstrapper = (*sshGuestBootstrapper)(nil)
 
 func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (scaler.BootstrapReceipt, error) {
-	if b == nil || b.keys == nil || b.session == nil || ctx == nil {
-		return scaler.BootstrapReceipt{}, errors.New("guest bootstrapper requires SSH key store and GitHub session")
+	if b == nil || b.keys == nil || b.store == nil || b.session == nil || ctx == nil {
+		return scaler.BootstrapReceipt{}, errors.New("guest bootstrapper requires SSH keys, reservation store, and GitHub session")
 	}
 	archiveSHA, err := sha256FileHex(b.cfg.RunnerPackage.ArchivePath, maxRunnerBinaryFileBytes)
 	if err != nil {
@@ -116,7 +117,12 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 		}
 
 		runnerName := fmt.Sprintf("runner-%d", vm.VMID)
-		jit, err := b.session.GenerateJIT(ctx, runnerName)
+		if err := b.store.RecordRunnerVMRegistrationIntent(ctx, b.cfg.Actor, vm.ID, vm.Generation, runnerName); err != nil {
+			return scaler.BootstrapReceipt{}, fmt.Errorf("record runner registration intent: %w", err)
+		}
+		mintCtx, cancelMint := context.WithDeadline(ctx, vm.UnclaimedDeadline)
+		jit, err := b.session.GenerateJIT(mintCtx, runnerName)
+		cancelMint()
 		if err != nil {
 			return scaler.BootstrapReceipt{}, fmt.Errorf("mint JIT runner config for %s: %w", runnerName, err)
 		}

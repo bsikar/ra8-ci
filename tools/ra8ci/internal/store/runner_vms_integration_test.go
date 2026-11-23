@@ -136,7 +136,24 @@ func TestIntegrationRunnerVMLifecycleAndNoRestartAfterDrain(t *testing.T) {
 		bootstrapReason["jit_config"] != nil || bootstrapReason["encoded_config"] != nil {
 		t.Fatalf("bootstrap audit lacks digest metadata or contains JIT bytes: %s", bootstrapAudit)
 	}
-	registered, err := s.MarkRunnerVMRegistered(ctx, "scaler", vm.ID, running.Generation, 7734, "ra8ci-runner-7734")
+	runnerName := "runner-" + strconv.Itoa(running.VMID)
+	if err := s.RecordRunnerVMRegistrationIntent(ctx, "scaler", vm.ID, running.Generation, "runner-foreign"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("foreign runner intent: %v", err)
+	}
+	for range 2 {
+		if err := s.RecordRunnerVMRegistrationIntent(ctx, "scaler", vm.ID, running.Generation, runnerName); err != nil {
+			t.Fatalf("record runner intent: %v", err)
+		}
+	}
+	intent, err := s.GetRunnerVM(ctx, vm.ID)
+	if err != nil || intent.ExternalRunnerName != runnerName || intent.ExternalRunnerID != 0 ||
+		intent.State != "running" || intent.Generation != running.Generation || intent.ClaimedAt != nil {
+		t.Fatalf("registration intent was not preserved: %+v %v", intent, err)
+	}
+	if _, err := s.MarkRunnerVMRegistered(ctx, "scaler", vm.ID, running.Generation, 7734, "runner-foreign"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("registration changed the recorded runner name: %v", err)
+	}
+	registered, err := s.MarkRunnerVMRegistered(ctx, "scaler", vm.ID, running.Generation, 7734, runnerName)
 	if err != nil || registered.State != "registered" || registered.ExternalRunnerID != 7734 {
 		t.Fatalf("runner registration: %+v %v", registered, err)
 	}

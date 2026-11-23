@@ -582,6 +582,9 @@ func (s *Store) transitionRunnerVM(ctx context.Context, actor, id string, expect
 	var runnerIDValue any
 	var runnerNameValue any
 	if runnerID > 0 {
+		if vm.ExternalRunnerName != "" && vm.ExternalRunnerName != runnerName {
+			return RunnerVM{}, ErrConflict
+		}
 		runnerIDValue, runnerNameValue = runnerID, runnerName
 	} else {
 		runnerIDValue = nullablePositive(vm.ExternalRunnerID)
@@ -604,6 +607,53 @@ func (s *Store) transitionRunnerVM(ctx context.Context, actor, id string, expect
 		return RunnerVM{}, fmt.Errorf("%w: commit VM transition: %v", ErrUnavailable, err)
 	}
 	return s.GetRunnerVM(ctx, id)
+}
+
+// RecordRunnerVMRegistrationIntent records the exact runner name before JIT
+// minting without claiming the guest. The reaper can look up this name when
+// GitHub has not sent a job-started event with the external ID.
+func (s *Store) RecordRunnerVMRegistrationIntent(ctx context.Context, actor, reservationID string,
+	expectedGeneration int64, runnerName string) error {
+	if s == nil || s.pool == nil || ctx == nil || actor == "" || len(actor) > 256 ||
+		!ValidID(reservationID) || expectedGeneration < 1 || runnerName == "" || len(runnerName) > 256 {
+		return ErrInvalid
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: begin runner registration intent: %v", ErrUnavailable, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var existing string
+	err = tx.QueryRow(ctx, `SELECT COALESCE(external_runner_name,'') FROM runner_vms
+		WHERE id=$1 AND generation=$2 AND state='running'
+		AND NOT unknown_outcome AND NOT cleanup_requested AND claimed_at IS NULL
+		AND unclaimed_deadline > clock_timestamp() AND $3='runner-' || vmid::text
+		FOR UPDATE`, reservationID, expectedGeneration, runnerName).Scan(&existing)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrConflict
+	}
+	if err != nil {
+		return fmt.Errorf("%w: lock runner registration intent: %v", ErrUnavailable, err)
+	}
+	if existing == runnerName {
+		return nil
+	}
+	if existing != "" {
+		return ErrConflict
+	}
+	_, err = tx.Exec(ctx, `UPDATE runner_vms SET external_runner_name=$2,
+		updated_at=clock_timestamp() WHERE id=$1`, reservationID, runnerName)
+	if err != nil {
+		return fmt.Errorf("%w: record runner registration intent: %v", ErrUnavailable, err)
+	}
+	if err := appendAudit(ctx, tx, actor, "runner_vm.registration_intended", "runner_vm", reservationID,
+		"ok", "running", "running", "", map[string]any{"runner_name": runnerName}); err != nil {
+		return fmt.Errorf("%w: audit runner registration intent: %v", ErrUnavailable, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("%w: commit runner registration intent: %v", ErrUnavailable, err)
+	}
+	return nil
 }
 
 // MarkRunnerVMRegistered binds the external runner ID after the exact VM is
