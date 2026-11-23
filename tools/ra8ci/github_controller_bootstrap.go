@@ -18,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/ra8ci/internal/catalog"
 	"github.com/bsikar/ra8ci/internal/github"
 	"github.com/bsikar/ra8ci/internal/provision"
 	"github.com/bsikar/ra8ci/internal/scaler"
@@ -26,10 +25,12 @@ import (
 )
 
 type sshGuestBootstrapper struct {
-	cfg     controllerConfig
-	keys    *provision.SSHAccessStore
-	store   *store.Store
-	session *github.Session
+	cfg             controllerConfig
+	keys            *provision.SSHAccessStore
+	store           *store.Store
+	session         *github.Session
+	catalogManifest []byte
+	catalogDigest   string
 }
 
 var _ scaler.Bootstrapper = (*sshGuestBootstrapper)(nil)
@@ -52,11 +53,7 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 	if agentSHA != b.cfg.RunnerPackage.AgentBinarySHA {
 		return scaler.BootstrapReceipt{}, errors.New("local ra8ci binary SHA-256 differs from controller configuration")
 	}
-	manifest, taskCatalog, err := catalog.LoadExternal()
-	if err != nil {
-		return scaler.BootstrapReceipt{}, fmt.Errorf("load guest task catalog: %w", err)
-	}
-	catalogDigest := taskCatalog.Digest()
+	manifest, catalogDigest := b.catalogManifest, b.catalogDigest
 
 	port, err := reserveLoopbackPort()
 	if err != nil {

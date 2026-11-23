@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bsikar/ra8ci/internal/catalog"
 	"github.com/bsikar/ra8ci/internal/github"
 	"github.com/bsikar/ra8ci/internal/privatefile"
 	"github.com/bsikar/ra8ci/internal/provision"
@@ -598,6 +599,14 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	manifest, taskCatalog, err := catalog.LoadExternal()
+	if err == nil && taskCatalog == nil {
+		// Verify that an embedded catalog is available for this build.
+		_, err = catalog.Load()
+	}
+	if err != nil {
+		return fmt.Errorf("validate worker task catalog: %w", err)
+	}
 	dsn := strings.TrimSpace(os.Getenv("RA8CI_DATABASE_URL"))
 	if dsn == "" {
 		return errors.New("ra8ci github listen requires RA8CI_DATABASE_URL")
@@ -646,10 +655,12 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 				return nil, err
 			}
 			bootstrapper := &sshGuestBootstrapper{
-				cfg:     ctrlCfg,
-				keys:    stack.sshKeys,
-				store:   st,
-				session: session,
+				cfg:             ctrlCfg,
+				keys:            stack.sshKeys,
+				store:           st,
+				session:         session,
+				catalogManifest: manifest,
+				catalogDigest:   taskCatalog.Digest(),
 			}
 			return scaler.NewHandler(scaler.Options{
 				Actor:             ctrlCfg.Actor,
