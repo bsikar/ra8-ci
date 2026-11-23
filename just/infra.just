@@ -6,7 +6,7 @@ set working-directory := ".."
 
 mod lab 'infra_lab.just'
 
-clean_env := "/usr/bin/env -i HOME=" + quote(env('HOME')) + " USER=" + quote(env('USER', '')) + " LOGNAME=" + quote(env('LOGNAME', '')) + " LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/bin:/bin PYTHONNOUSERSITE=1 RA8_FORTIGATE_CONF=" + quote(env("RA8_FORTIGATE_CONF", "")) + " RA8CI_FIRMWARE_ROOT=" + quote(env("RA8CI_FIRMWARE_ROOT", "")) + " RA8_INFRA_SANITIZED=v1"
+clean_env := "/usr/bin/env -i HOME=" + quote(env('HOME')) + " USER=" + quote(env('USER', '')) + " LOGNAME=" + quote(env('LOGNAME', '')) + " LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/bin:/bin PYTHONNOUSERSITE=1 RA8_FORTIGATE_CONF=" + quote(env("RA8_FORTIGATE_CONF", "")) + " RA8CI_FIRMWARE_ROOT=" + quote(env("RA8CI_FIRMWARE_ROOT", "")) + " RA8_FLEET_FILE=" + quote(env("RA8_FLEET_FILE", "")) + " RA8_INFRA_SANITIZED=v1"
 infra := clean_env + " /bin/bash --noprofile --norc scripts/dev/infra.sh"
 
 # Show fleet infrastructure help menu
