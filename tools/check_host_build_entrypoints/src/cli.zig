@@ -165,8 +165,8 @@ pub fn compiledTools(allocator: std.mem.Allocator, io: std.Io, repo_root: []cons
     return out.toOwnedSlice(allocator);
 }
 
-/// `_cmake_tools`: tool roots the CMake dispatcher manages.
-pub fn cmakeTools(allocator: std.mem.Allocator, io: std.Io, repo_root: []const u8) ![][]const u8 {
+/// Tool roots managed by the firmware dispatcher.
+pub fn buildGraphTools(allocator: std.mem.Allocator, io: std.Io, repo_root: []const u8) ![][]const u8 {
     var out: std.ArrayList([]const u8) = .empty;
     errdefer {
         for (out.items) |item| allocator.free(item);
@@ -175,14 +175,14 @@ pub fn cmakeTools(allocator: std.mem.Allocator, io: std.Io, repo_root: []const u
     const roots = try toolRootNames(allocator, io, repo_root);
     defer impl.freeStrings(allocator, roots);
     for (roots) |name| {
-        const listfile = try std.fs.path.join(
-            allocator,
-            &.{ repo_root, "tools", name, "CMakeLists.txt" },
-        );
-        defer allocator.free(listfile);
-        const stat = std.Io.Dir.cwd().statFile(io, listfile, .{}) catch continue;
-        if (stat.kind != .file) continue;
-        try out.append(allocator, try allocator.dupe(u8, name));
+        for ([_][]const u8{ "build.zig", "CMakeLists.txt" }) |graph| {
+            const path = try std.fs.path.join(allocator, &.{ repo_root, "tools", name, graph });
+            defer allocator.free(path);
+            const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch continue;
+            if (stat.kind != .file) continue;
+            try out.append(allocator, try allocator.dupe(u8, name));
+            break;
+        }
     }
     return out.toOwnedSlice(allocator);
 }
@@ -196,13 +196,13 @@ pub fn inventoryErrors(allocator: std.mem.Allocator, io: std.Io, repo_root: []co
     }
     const compiled = try compiledTools(allocator, io, repo_root);
     defer impl.freeStrings(allocator, compiled);
-    const managed = try cmakeTools(allocator, io, repo_root);
+    const managed = try buildGraphTools(allocator, io, repo_root);
     defer impl.freeStrings(allocator, managed);
     for (compiled) |name| {
         if (impl.containsString(managed, name)) continue;
         try out.append(allocator, try std.fmt.allocPrint(
             allocator,
-            "tools/{s}: compiled tool has no CMakeLists.txt",
+            "tools/{s}: compiled tool has no build.zig or CMakeLists.txt",
             .{name},
         ));
     }
@@ -328,7 +328,7 @@ pub fn dispatcherErrors(
         for (out.items) |item| allocator.free(item);
         out.deinit(allocator);
     }
-    const expected = try cmakeTools(allocator, io, repo_root);
+    const expected = try buildGraphTools(allocator, io, repo_root);
     defer impl.freeStrings(allocator, expected);
     for (expected) |name| {
         if (impl.containsString(listed, name)) continue;
@@ -518,7 +518,7 @@ pub fn selftest(allocator: std.mem.Allocator, io: std.Io, out: *std.Io.Writer, e
     {
         const errors = try inventoryErrors(allocator, io, tmp);
         defer impl.freeStrings(allocator, errors);
-        if (errors.len == 0) try failures.append(allocator, "compiled tool without CMake was accepted");
+        if (errors.len == 0) try failures.append(allocator, "compiled tool without a build graph was accepted");
     }
     try writeFixture(allocator, io, tmp, "tools/native/CMakeLists.txt", "project(native C)\n");
     {

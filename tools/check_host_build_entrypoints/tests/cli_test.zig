@@ -402,19 +402,23 @@ test "compiledTools: a tool root with no compiled source is not compiled" {
     try testing.expect(!anyContains(compiled, "notes"));
 }
 
-test "cmakeTools: a root carrying CMakeLists.txt is registered" {
+test "buildGraphTools registers both formats and counts each tool once" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
     var tree = try Tree.init(alloc);
     defer tree.deinit();
     try tree.write("tools/widget/CMakeLists.txt", "# registered\n");
+    try tree.write("tools/widget/build.zig", "// registered\n");
+    try tree.write("tools/other/build.zig", "// registered\n");
 
-    const registered = try cli.cmakeTools(alloc, testing.io, tree.root);
+    const registered = try cli.buildGraphTools(alloc, testing.io, tree.root);
     try testing.expect(anyContains(registered, "widget"));
+    try testing.expect(anyContains(registered, "other"));
+    try testing.expectEqual(@as(usize, 2), registered.len);
 }
 
-test "inventoryErrors: a compiled tool with no CMakeLists.txt is a finding" {
+test "inventoryErrors: a compiled tool with no build graph is a finding" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
