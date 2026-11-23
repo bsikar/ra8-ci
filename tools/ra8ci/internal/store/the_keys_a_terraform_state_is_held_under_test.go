@@ -75,7 +75,7 @@ func TestAStateRowLocksUnderItsOwnName(t *testing.T) {
 func aLock() TerraformStateLock {
 	return TerraformStateLock{
 		ID: terraformTestLockID, Operation: "OperationTypeApply",
-		Info: "", Who: "bsikar@lab-1", Version: "1.9.8", Created: "2026-09-29T21:00:00Z",
+		Info: "", Who: "operator@lab-1", Version: "1.9.8", Created: "2026-09-29T21:00:00Z",
 		Path: "runner-vm/terraform.tfstate",
 	}
 }
@@ -97,7 +97,7 @@ func TestLockInfoIsReadAsAClaim(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a whole lock was refused: %v", err)
 	}
-	if lock.ID != terraformTestLockID || lock.Operation != "OperationTypeApply" || lock.Who != "bsikar@lab-1" {
+	if lock.ID != terraformTestLockID || lock.Operation != "OperationTypeApply" || lock.Who != "operator@lab-1" {
 		t.Fatalf("a lock was read back as %+v", lock)
 	}
 
