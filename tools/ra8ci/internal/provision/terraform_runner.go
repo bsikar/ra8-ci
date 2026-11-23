@@ -407,21 +407,7 @@ func (p *TerraformRunnerProvisioner) Clone(ctx context.Context, action proxmox.A
 	if err := checkCloneTargetIsFree(ctx, p.Get, spec.Target); err != nil {
 		return proxmox.Result{}, err
 	}
-	spec.Target.RunID = fmt.Sprintf("%016x", uint64(vm.WorkflowRunID))
-	result, err := p.apply(ctx, action, vm, "clone", false, false)
-	if err != nil {
-		return proxmox.Result{}, err
-	}
-	protector, ok := p.observer.(interface {
-		ClearInheritedProtection(context.Context, proxmox.Identity) error
-	})
-	if !ok {
-		return proxmox.Result{}, errors.New("Proxmox API cannot clear inherited clone protection")
-	}
-	if err := protector.ClearInheritedProtection(ctx, spec.Target); err != nil {
-		return proxmox.Result{}, err
-	}
-	return result, nil
+	return p.apply(ctx, action, vm, "clone", false, false)
 }
 
 // Start connects only the isolated, reserved runner NIC while powering up.
@@ -806,6 +792,19 @@ func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID 
 	outcome, err := terraformLifecycleOutcome(kind, hasRunner, absent, observed.Status)
 	if err != nil {
 		return proxmox.Result{}, err
+	}
+	// Handle the inherited flag before settling a clone, including after a
+	// controller restart between Terraform apply and reconciliation.
+	if kind == "clone" && outcome == "succeeded" && observed.Protected {
+		protector, ok := p.observer.(interface {
+			ClearInheritedProtection(context.Context, proxmox.Identity) error
+		})
+		if !ok {
+			return proxmox.Result{}, errors.New("Proxmox API cannot clear inherited clone protection")
+		}
+		if err := protector.ClearInheritedProtection(ctx, identity); err != nil {
+			return proxmox.Result{}, err
+		}
 	}
 	if kind == "destroy" && outcome == "succeeded" {
 		if err := p.keys.Remove(vm.ID); err != nil {

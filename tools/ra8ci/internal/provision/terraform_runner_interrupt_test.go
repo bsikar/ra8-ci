@@ -114,7 +114,9 @@ func (l *interruptedRunnerLedger) settleObserved(operationID string, evidence *p
 
 type interruptedRunnerObserver struct {
 	policyObserver
-	gets int
+	gets      int
+	protected bool
+	cleared   bool
 }
 
 func (o *interruptedRunnerObserver) Get(_ context.Context, identity proxmox.Identity) (proxmox.VM, error) {
@@ -122,7 +124,13 @@ func (o *interruptedRunnerObserver) Get(_ context.Context, identity proxmox.Iden
 	if o.gets == 1 {
 		return proxmox.VM{}, proxmox.ErrNotFound
 	}
-	return proxmox.VM{Identity: identity, Status: "stopped", ConfigDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, nil
+	return proxmox.VM{Identity: identity, Status: "stopped", Protected: o.protected, ConfigDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, nil
+}
+
+func (o *interruptedRunnerObserver) ClearInheritedProtection(_ context.Context, _ proxmox.Identity) error {
+	o.protected = false
+	o.cleared = true
+	return nil
 }
 
 func (o *interruptedRunnerObserver) GetTemplate(context.Context, int) (proxmox.Template, error) {
@@ -167,7 +175,7 @@ func TestInterruptedTerraformCloneReconcilesToObservedStoppedGuest(t *testing.T)
 			Kind: "clone", Status: "unresolved", Generation: 1, ProviderKind: "proxmox"},
 		state: terraformTestState(vm),
 	}
-	observer := &interruptedRunnerObserver{}
+	observer := &interruptedRunnerObserver{protected: true}
 	keys := mustKeys(t)
 	config := reviewedConfig(t)
 	config.ModuleDirectory = moduleDirectory
@@ -203,6 +211,9 @@ func TestInterruptedTerraformCloneReconcilesToObservedStoppedGuest(t *testing.T)
 	if err != nil || result.TerraformEvidence == nil || result.TerraformEvidence.Outcome != "succeeded" ||
 		result.TerraformEvidence.VMStatus != "stopped" || !result.TerraformEvidence.StateHasVM {
 		t.Fatalf("reconcile did not settle to the observed stopped guest: result=%+v err=%v", result, err)
+	}
+	if !observer.cleared || observer.protected {
+		t.Fatal("reconciliation left inherited clone protection set")
 	}
 	if err := ledger.settleObserved(identity.CreationOperationID, result.TerraformEvidence); err != nil ||
 		ledger.vm.State != "stopped" || ledger.vm.UnknownOutcome || ledger.op.Status != "succeeded" {
