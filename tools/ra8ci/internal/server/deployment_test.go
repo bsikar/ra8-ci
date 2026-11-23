@@ -40,7 +40,7 @@ func TestDeploymentBoardRepositories(t *testing.T) {
 				t.Fatal("repository scope changed during parsing")
 			}
 			if tc.name == "disabled" && got == nil {
-				t.Fatal("empty declaration enables the legacy default")
+				t.Fatal("explicit empty declaration was not preserved")
 			}
 		})
 	}

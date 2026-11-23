@@ -70,8 +70,9 @@ targets:
 ```
 
 Each configured board uses its declared repository for grant checks. Boards
-omitted from the map are denied. An empty map disables board access. An unset
-variable keeps the legacy repository binding for existing deployments.
+omitted from the map are denied. An empty map or an unset variable disables
+board access. Before upgrading a deployment that uses boards, supply a mapping
+for each existing board ID and its current repository grant.
 Keep real board identities and credentials in your private deployment.
 
 The optional `targets` map records the emulator target and pinned debug

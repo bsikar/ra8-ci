@@ -28,8 +28,7 @@ type Deployment struct {
 }
 
 // LoadBoardRepositories reads an optional versioned deployment declaration.
-// An explicit empty map disables board access. An absent file setting preserves
-// legacy deployments during migration.
+// An absent file or an empty map disables board access.
 func LoadBoardRepositories(path string) (map[string]string, error) {
 	config, err := LoadDeployment(path)
 	return config.BoardRepositories, err
