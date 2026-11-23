@@ -588,8 +588,8 @@ def _selftest_network(run_id: str) -> None:
         ("recipe bridge", "bridge", "vmbr0"),
         ("recipe run marker", "run_id", "fedcba9876543210"),
         ("recipe firewall table", "firewall_table", "ra8_lab_ci_other"),
-        ("recipe bridge address", "address", "192.168.1.1/24"),
-        ("recipe subnet marker", "saved_subnet", "192.168.1.0/24"),
+        ("recipe bridge address", "address", "198.51.100.1/24"),
+        ("recipe subnet marker", "saved_subnet", "198.51.100.0/24"),
     ):
         broken = dict(network)
         broken[field] = value
