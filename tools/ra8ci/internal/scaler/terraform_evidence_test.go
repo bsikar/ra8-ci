@@ -100,3 +100,47 @@ func TestTerraformPreflightNoEffectClosesOnlyUnappliedOperation(t *testing.T) {
 			resolved, ledger.resolveCalls, err)
 	}
 }
+
+type terraformStartProvisioner struct {
+	Provisioner
+	ledger *memoryLedger
+}
+
+func (p terraformStartProvisioner) Start(_ context.Context, _ proxmox.Action, _ proxmox.Identity) (proxmox.Result, error) {
+	p.ledger.mu.Lock()
+	defer p.ledger.mu.Unlock()
+	now := time.Now()
+	p.ledger.op.ProviderKind = "terraform"
+	p.ledger.op.PlanSHA256 = strings.Repeat("a", 64)
+	p.ledger.op.StateIdentitySHA256 = strings.Repeat("b", 64)
+	p.ledger.op.TerraformApplyStartedAt = &now
+	return proxmox.Result{TerraformEvidence: &proxmox.TerraformEvidence{
+		Outcome: "succeeded", PlanSHA256: p.ledger.op.PlanSHA256,
+		StateIdentitySHA256:  p.ledger.op.StateIdentitySHA256,
+		ReconciliationSHA256: strings.Repeat("c", 64),
+		StateHasVM:           true, VMStatus: "running", ObservedAt: now,
+	}}, nil
+}
+
+func TestExecuteUsesPlanPersistedDuringTerraformStart(t *testing.T) {
+	handler, ledger, _, _, job := testHarness(t)
+	ctx := context.Background()
+	vm, err := handler.reservation(ctx, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm.State = "stopped"
+	ledger.mu.Lock()
+	ledger.vm = vm
+	ledger.mu.Unlock()
+	handler.vms = terraformStartProvisioner{Provisioner: handler.vms, ledger: ledger}
+
+	got, err := handler.execute(ctx, vm, "start", store.RunnerVMSafetyEvidence{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != "running" || got.UnknownOutcome || ledger.resolvedProof.Source != "terraform_state" {
+		t.Fatalf("start did not settle against the persisted plan: state=%s unknown=%t source=%s",
+			got.State, got.UnknownOutcome, ledger.resolvedProof.Source)
+	}
+}
