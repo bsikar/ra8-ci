@@ -5,7 +5,7 @@
 
 mod infra 'just/infra.just'
 
-benchci_revision := "581e120959d9b155d60aa400a443d5ed73d94ea3"
+benchci_revision := "382bb941fb1f0f2b6ecfc1c7e71603363a688494"
 
 # Show help menu
 default:
@@ -14,7 +14,6 @@ default:
     @echo "COMMANDS:"
     @echo "  just infra::list    List declared fleet hosts in infra/fleet.yml"
     @echo "  just check          Run every repository check (Go and Python)"
-    @echo "  just engine-source <archive>  Export standalone BenchCI source"
     @echo "  just engine-build <checkout> <output>  Build the pinned hosted engine"
     @echo "  just check-integration  Run the store integration tests (needs podman)"
     @echo "  just setup-python   Create .venv from uv.lock"
@@ -25,10 +24,6 @@ default:
 # Run report-only staleness report of pinned vs latest upstream versions
 staleness *args:
     go -C tools/ra8ci run . staleness {{ args }}
-
-# Export production Go source and licensing from the committed tree.
-engine-source archive:
-    git archive --format=tar --output={{ quote(archive) }} HEAD LICENSE tools/ra8ci ':(exclude)tools/ra8ci/catalog' ':(exclude)tools/ra8ci/internal/staleness/pins.json' ':(exclude,glob)tools/ra8ci/**/*_test.go' ':(exclude,glob)tools/ra8ci/**/*.golden'
 
 # Build the reviewed hosted engine from a private local clone (Linux).
 engine-build checkout output:
@@ -50,8 +45,8 @@ engine-build checkout output:
     }
     trap cleanup EXIT
     git -C "$checkout" worktree add --detach "$temp/source" "$revision"
-    GOWORK=off CGO_ENABLED=0 go -C "$temp/source/tools/ra8ci" build \
-        -trimpath -tags externalcatalog -o "$output" .
+    GOWORK=off CGO_ENABLED=0 go -C "$temp/source" build \
+        -trimpath -o "$output" .
 
 # Create or update .venv from uv.lock (the dev and infra dependency groups)
 setup-python:
