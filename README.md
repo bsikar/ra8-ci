@@ -63,9 +63,18 @@ version: 1
 board_repositories:
   board-a: example/firmware
   board-b: example/other-firmware
+targets:
+  board-a:
+    emulator_target: example-board
+    probe_serial: "EXAMPLE-001"
 ```
 
 Each configured board uses its declared repository for grant checks. Boards
 omitted from the map are denied. An empty map disables board access. An unset
 variable keeps the legacy repository binding for existing deployments.
 Keep real board identities and credentials in your private deployment.
+
+The optional `targets` map records the emulator target and pinned debug
+probe serial for each enrolled board. Each key must also appear in
+`board_repositories`. The server validates the declarations at startup.
+Physical probe verification and test dispatch require a separate integration.
