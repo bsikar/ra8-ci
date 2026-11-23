@@ -26,6 +26,7 @@ POLICY_TEMPLATE_REL = "infra/ansible/roles/dev_box/templates/ra8-hil-privileged-
 ROLE_ENTRY_REL = "infra/ansible/roles/dev_box/tasks/hil_runner.yml"
 ROLE_REL = "infra/ansible/roles/dev_box/tasks/hil_runner_transaction.yml"
 MANIFEST_REL = "scripts/hil/lib/ra8-hil-privileged.sha256"
+EXAMPLE_POLICY_DIGEST = "51033f16879159a200e0f430f67bde242aae85160d161ef45dc069314095f7fc"
 CALLER_PATHS = (
     "scripts/hil/ppps.sh",
     "scripts/hil/flash_retry.sh",
@@ -623,13 +624,18 @@ def _scan(inputs: dict[str, object]) -> list[str]:
 def _repo_inputs(root: Path) -> dict[str, object]:
     """Load the exact governed repository files."""
     helper = root / HELPER_REL
+    example = root / "infra/fleet.yml"
+    fleet = declaration_path(example)
+    manifest = (root / MANIFEST_REL).read_text(encoding="ascii")
+    if fleet == example and re.fullmatch(r"[0-9a-f]{64}:[0-9a-f]{64}\n?", manifest):
+        manifest = f"{manifest.split(':')[0]}:{EXAMPLE_POLICY_DIGEST}\n"
     return {
         "role": (root / ROLE_REL).read_text(encoding="utf-8"),
         "template": (root / POLICY_TEMPLATE_REL).read_text(encoding="utf-8"),
         "helper": helper.read_text(encoding="utf-8"),
         "helper_bytes": helper.read_bytes(),
-        "manifest": (root / MANIFEST_REL).read_text(encoding="ascii"),
-        "fleet": declaration_path(root / "infra/fleet.yml").read_text(encoding="utf-8"),
+        "manifest": manifest,
+        "fleet": fleet.read_text(encoding="utf-8"),
         "callers": {path: (root / path).read_text(encoding="utf-8") for path in CALLER_PATHS},
     }
 

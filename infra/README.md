@@ -370,9 +370,9 @@ matches the checked path.
 
 ## Secrets
 
-Fleet topology, including routable host addresses, is committed in
-`infra/fleet.yml`; generated Ansible inventory is git-ignored. Tokens and other
-credentials are never part of either file. Long-lived secrets live in OpenBao
+Keep live fleet topology in a private declaration outside Git. The committed
+`infra/fleet.yml` is a non-routable example. Generated Ansible inventory is
+git-ignored. Long-lived secrets live in OpenBao
 or git-ignored `ansible/private/`, while one-time registration inputs use the
 mode-0600 external vars-file procedure above. Run `just infra::setup` to prepare
 a control node and `just infra::apply <host>` to converge a declaration.
