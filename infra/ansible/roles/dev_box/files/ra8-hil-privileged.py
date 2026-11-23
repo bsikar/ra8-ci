@@ -612,7 +612,8 @@ def _network_prepare(path: Path, policy: dict[str, object], board_arg: str) -> N
     _save_state(path, state, policy)
     state["address_phase"] = "pending"
     _save_state(path, state, policy)
-    _run(["/usr/sbin/ip", "addr", "add", str(_test_interface(policy)), "dev", iface, "noprefixroute"])
+    test_address = str(_test_interface(policy))
+    _run(["/usr/sbin/ip", "addr", "add", test_address, "dev", iface, "noprefixroute"])
     if not _address_present(iface, policy):
         _fail("owned address add postcondition failed")
     state["address_phase"] = "applied"
