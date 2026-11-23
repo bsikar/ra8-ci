@@ -202,3 +202,24 @@ func TestACompletedEventMustMatchTheRowItFound(t *testing.T) {
 			fake.stopCalls, fake.deleteCalls)
 	}
 }
+
+func TestRunnerlessCancellationLeavesTheReservationForTheReaper(t *testing.T) {
+	h, ledger, fake, _, job := testHarness(t)
+	vm := expired(t, h, ledger, job)
+	canceled := completedJob(job)
+	canceled.Result = "canceled"
+	canceled.RunnerID, canceled.RunnerName = 0, ""
+	canceled.StartTime, canceled.FinishTime = time.Time{}, time.Time{}
+
+	ctx := context.Background()
+	if err := h.completed(ctx, canceled); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ledger.GetRunnerVM(ctx, vm.ID)
+	if err != nil || got != vm {
+		t.Fatalf("runnerless cancellation changed the reservation: state=%s err=%v", got.State, err)
+	}
+	if fake.stopCalls != 0 || fake.deleteCalls != 0 {
+		t.Fatal("runnerless cancellation changed the guest")
+	}
+}
