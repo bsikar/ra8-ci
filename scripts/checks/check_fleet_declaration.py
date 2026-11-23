@@ -357,6 +357,15 @@ def _hil_interface_mutations() -> dict[str, Any]:
         "HIL bench with invalid PHC identity": lambda d: d["hosts"]["bench"][
             "board_interface"
         ].update(phc_index=-1),
+        "HIL bench with a public test address": lambda d: d["hosts"]["bench"][
+            "board_interface"
+        ].update(test_address="8.8.8.8/24"),
+        "HIL bench with a network rather than host test address": lambda d: d["hosts"]["bench"][
+            "board_interface"
+        ].update(test_address="198.51.100.0/24"),
+        "HIL bench with an incorrect test prefix": lambda d: d["hosts"]["bench"][
+            "board_interface"
+        ].update(test_address="198.51.100.10/25"),
     }
 
 

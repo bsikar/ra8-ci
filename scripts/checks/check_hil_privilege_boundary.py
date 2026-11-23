@@ -583,7 +583,7 @@ def _fleet_policy(fleet_source: str) -> tuple[dict[str, object] | None, list[str
     except (yaml.YAMLError, KeyError, TypeError):
         return None, ["infra/fleet.yml: star board_interface declaration is missing"]
     keys = {"name", "mac", "sysfs_device", "phc_index"}
-    if not isinstance(interface, dict) or set(interface) != keys:
+    if not isinstance(interface, dict) or set(interface) - {"test_address"} != keys:
         return None, ["infra/fleet.yml: star board_interface schema is not exact"]
     policy = {
         "board_iface": interface["name"],
