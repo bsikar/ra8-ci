@@ -19,6 +19,7 @@
     - name: Authenticate the controller and immutable fleet bench payload
       delegate_to: localhost
       become: false
+      no_log: true
       ansible.builtin.command:
         argv:
           - "{{ playbook_dir }}/../../../.venv/bin/python3"
@@ -45,8 +46,16 @@
               'hil_bench_ref': hil_bench_ref,
               'hil_bench_repo_dir': hil_bench_repo_dir,
               'hil_bench_repo_url': hil_bench_repo_url,
-              'hil_bench_uv_cache': hil_bench_uv_cache
-            } | to_json }}
+              'hil_bench_uv_cache': hil_bench_uv_cache,
+              'hil_bench_tailscale_protected_cidrs': hil_bench_tailscale_protected_cidrs,
+              'hil_bench_tailscale_accept_routes': hil_bench_tailscale_accept_routes
+            } | combine({
+              'hil_bench_board_agent_enabled': hil_bench_board_agent_enabled,
+              'hil_bench_custodian_enabled': hil_bench_custodian_enabled,
+              'hil_bench_board_id': hil_bench_board_id,
+              'hil_bench_server_url': hil_bench_server_url,
+              'hil_bench_custodian_jlink_serial': hil_bench_custodian_jlink_serial
+            } if hil_bench_board_agent_enabled else {}) | to_json }}
           - "{{ hil_bench_maintenance_lock_id }}"
           - "{{ hil_bench_maintenance_holder_pid | string }}"
           - "{{ hil_bench_maintenance_holder_start_ticks | string }}"
