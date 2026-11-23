@@ -338,7 +338,7 @@ _BAD_FIXTURE = (
 _GOOD_FIXTURE = (
     "// The house rules live in CLAUDE.md, config under .claude/.\n"
     "// Uses the ra8_gpt3 channel and the GPT13 PWM timer.\n"
-    "// Co-Authored-By: Brighton Sikarskie <bsikar@tuta.io>\n"
+    "// Co-Authored-By: Example Maintainer <maintainer@example.invalid>\n"
     "// Names a banned token but carries a reason. AI-OK: quoting policy\n"
 )
 

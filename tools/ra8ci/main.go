@@ -287,10 +287,21 @@ func runLocalTask(ctx context.Context, args []string) int {
 	return result.ExitCode
 }
 
-func localSourceIdentity(ctx context.Context, root string) (spool.SourceIdentity, error) {
+func configuredRepository() (string, error) {
 	repository := os.Getenv("RA8CI_REPOSITORY")
 	if repository == "" {
-		repository = "bsikar/ra8-firmware"
+		repository = os.Getenv("GITHUB_REPOSITORY")
+	}
+	if repository == "" {
+		return "", errors.New("set RA8CI_REPOSITORY or GITHUB_REPOSITORY to owner/repository")
+	}
+	return repository, nil
+}
+
+func localSourceIdentity(ctx context.Context, root string) (spool.SourceIdentity, error) {
+	repository, err := configuredRepository()
+	if err != nil {
+		return spool.SourceIdentity{}, err
 	}
 	command := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "--verify", "HEAD")
 	output, err := command.Output()
@@ -347,9 +358,9 @@ func report(ctx context.Context, args []string) error {
 	if *limit < 1 || *limit > 500 {
 		return errors.New("report limit must be between 1 and 500")
 	}
-	repository := os.Getenv("RA8CI_REPOSITORY")
-	if repository == "" {
-		repository = "bsikar/ra8-firmware"
+	repository, err := configuredRepository()
+	if err != nil {
+		return err
 	}
 	rows, err := fetchSlowReport(ctx, repository, window, *limit)
 	if err != nil {

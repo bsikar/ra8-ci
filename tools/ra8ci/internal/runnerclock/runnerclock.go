@@ -27,7 +27,6 @@ const (
 	apiBaseURL       = "https://api.github.com"
 	apiVersion       = "2022-11-28"
 	maxBody          = 8 << 20
-	defaultRepo      = "bsikar/ra8-firmware"
 	defaultRuns      = 40
 	ciRuns           = 60
 	maxRunPage       = 100
@@ -88,7 +87,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	flags := flag.NewFlagSet("runner-clock", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	repo := flags.String("repo", defaultRepo, "owner/repository")
+	repo := flags.String("repo", "", "owner/repository")
 	runs := flags.Int("runs", defaultRuns, "completed runs to scan")
 	hours := flags.Int("hours", 0, "only runs started within N hours")
 	self := flags.Bool("selftest", false, "prove the detector, then exit")
@@ -97,14 +96,17 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: ra8ci runner-clock [--repo OWNER/REPO] [--runs N] [--hours N] | --selftest")
 		return 2
 	}
-	hoursProvided := false
+	hoursProvided, repoProvided := false, false
 	flags.Visit(func(item *flag.Flag) {
 		if item.Name == "hours" {
 			hoursProvided = true
 		}
+		if item.Name == "repo" {
+			repoProvided = true
+		}
 	})
 	if *self {
-		if *ciScan || *repo != defaultRepo || *runs != defaultRuns || hoursProvided {
+		if *ciScan || repoProvided || *runs != defaultRuns || hoursProvided {
 			fmt.Fprintln(stderr, "runner-clock: --selftest cannot be combined with scan options")
 			return 2
 		}
@@ -115,7 +117,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	limit := *runs
 	if *ciScan {
-		if *repo != defaultRepo || *runs != defaultRuns || hoursProvided {
+		if repoProvided || *runs != defaultRuns || hoursProvided {
 			fmt.Fprintln(stderr, "runner-clock: --ci-scan cannot be combined with other scan options")
 			return 2
 		}
@@ -134,8 +136,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "runner-clock: --hours cannot be negative")
 		return 2
 	}
+	if !repoProvided {
+		*repo = os.Getenv("RA8CI_REPOSITORY")
+		if *repo == "" {
+			*repo = os.Getenv("GITHUB_REPOSITORY")
+		}
+	}
 	if !validRepo(*repo) {
-		fmt.Fprintln(stderr, "runner-clock: --repo must be owner/repository using GitHub name characters")
+		fmt.Fprintln(stderr, "runner-clock: set --repo, RA8CI_REPOSITORY or GITHUB_REPOSITORY to owner/repository")
 		return 2
 	}
 	token, err := loadToken(ctx)
