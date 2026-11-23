@@ -128,13 +128,13 @@ type Catalog struct {
 	names  []string
 }
 
-// Load validates the operator-pinned catalog or the embedded default.
+// Load validates the required operator-pinned catalog.
 func Load() (*Catalog, error) {
 	_, configured, err := LoadExternal()
 	if err != nil || configured != nil {
 		return configured, err
 	}
-	return loadDefault()
+	return nil, fmt.Errorf("%w: configure RA8CI_CATALOG_FILE and RA8CI_CATALOG_SHA256", ErrInvalidCatalog)
 }
 
 // LoadExternal returns the validated manifest bytes for provisioning workers.
