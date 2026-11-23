@@ -126,7 +126,7 @@ func NewWithOptions(st *store.Store, cat *catalog.Catalog, verifier store.Neutra
 }
 
 // NewWithBoardRepositories binds each configured board to one authorization scope.
-// A nil map preserves the repository used by existing deployments.
+// A nil or empty map disables board access.
 func NewWithBoardRepositories(st *store.Store, cat *catalog.Catalog, verifier store.NeutralReceiptVerifier,
 	trustedAgentCommit string, boardRepositories map[string]string, readinessChecks ...func(context.Context) error) (*Server, error) {
 	if st == nil || cat == nil || cat.Digest() == "" {
@@ -164,15 +164,14 @@ func NewWithBoardRepositories(st *store.Store, cat *catalog.Catalog, verifier st
 	// actually answer one. A test double that cannot leaves the door closed
 	// at 503, which is the documented behaviour, rather than open with the
 	// estimate skipped.
+	if boardRepositories == nil {
+		boardRepositories = map[string]string{}
+	}
 	policy := BoardPolicy{Catalog: cat, TrustedCommit: trustedAgentCommit, Repositories: boardRepositories}
 	if budgetStore, ok := any(st).(YieldBudgetStore); ok {
 		policy.YieldBudget = NewStoreYieldBudget(budgetStore)
 	}
-	legacyRepository := ""
-	if boardRepositories == nil {
-		legacyRepository = "bsikar/ra8-firmware"
-	}
-	if err := RegisterBoardRoutes(s.mux, st, verifier, legacyRepository, policy); err != nil {
+	if err := RegisterBoardRoutes(s.mux, st, verifier, "", policy); err != nil {
 		return nil, fmt.Errorf("register board routes: %w", err)
 	}
 	return s, nil

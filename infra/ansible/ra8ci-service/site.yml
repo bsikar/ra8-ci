@@ -718,6 +718,17 @@
         mode: '0640'
       notify: Restart ra8ci server
 
+    - name: Install the private board deployment declaration
+      ansible.builtin.copy:
+        src: "{{ ra8ci_deployment_src }}"
+        dest: /etc/ra8ci/deployment.yml
+        owner: root
+        group: ra8ci_service
+        mode: '0640'
+      when: ra8ci_deployment_src | default('') | length > 0
+      no_log: true
+      notify: Restart ra8ci server
+
     - name: Install the encrypted Terraform state key
       ansible.builtin.copy:
         content: "{{ ra8ci_terraform_state_key_b64 }}"
