@@ -9,7 +9,7 @@
 # The problem this replaces:
 #   Several agents shared one working tree at ~/ra8-firmware. Each improvised
 #   its own isolation, leaving stray checkouts (~/ra8-296, ~/ra8-base,
-#   ~/ra8-fmt-work, ~/wt-land296, /home/bsikar/wt-296) scattered across home.
+#   ~/ra8-fmt-work, ~/wt-land296, /home/operator/wt-296) scattered across home.
 #   Two agents had their checkouts clobbered mid-run, corrupting a baseline
 #   measurement and an EIL run. A .gcda left behind by a build of a DIFFERENT
 #   branch made gcovr fail with no_working_dir_found -- a bogus coverage
