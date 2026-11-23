@@ -25,7 +25,7 @@
 # The root-owned privileged policy verifies that exact interface's permanent
 # MAC, canonical sysfs device, PHC, and non-uplink status. USB-Ethernet
 # adapters are intentionally rejected because they do not provide the required
-# hardware clock. The helper temporarily assigns 192.168.1.1/24 for the test
+# hardware clock. The helper temporarily assigns the policy test address for the test
 # and restores the prior state on exit.
 #
 # Usage:
@@ -124,8 +124,6 @@ if [[ "$-" == *p* ]]; then
     source "$_hil_dir/lib/bench_lock.sh"
     ra8_bench_require "hil ethernet tcp probe $*" 30m || exit $?
   fi
-  PI_IP="192.168.1.1"
-  PI_PREFIX="24"
 
   GREEN='\033[0;32m'
   RED='\033[0;31m'
@@ -221,14 +219,8 @@ if [[ "$-" == *p* ]]; then
     fi
   }
 
-  if [[ ! "$BOARD_IP" =~ ^192\.168\.1\.([0-9]{1,3})$ ]]; then
-    echo "--board-ip must be a host in the isolated 192.168.1.0/24 bench subnet" >&2
-    exit 2
-  fi
-  board_octet="${BASH_REMATCH[1]}"
-  if [[ ("$board_octet" == 0*) || ${#board_octet} -gt 3 ]] ||
-    ((10#$board_octet < 2 || 10#$board_octet > 254)); then
-    echo "--board-ip must be canonical and must not collide with 192.168.1.1" >&2
+  if [[ ! "$BOARD_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    echo "--board-ip must be an IPv4 address" >&2
     exit 2
   fi
   valid_uint_range "$PORT" 1 65535 "--port"
@@ -318,6 +310,7 @@ if [[ "$-" == *p* ]]; then
     exit $?
   fi
 
+  TEST_ADDRESS="$("$RA8_HIL_PRIVILEGED_HELPER" --validate-board-ip "$BOARD_IP")" || exit 2
   echo -e "${YELLOW}[HIL]${NC} app=${APP_NAME}  proto=${PROTO}  board=${BOARD_IP}:${PORT}"
 
   # ---- 1. Strip OFS sections ---------------------------------------------------
@@ -369,10 +362,10 @@ if [[ "$-" == *p* ]]; then
   }
   trap cleanup EXIT
 
-  # Assign 192.168.1.1/24 to the iface (idempotent).
+  # Assign the policy test address to the iface (idempotent).
   #
   # `noprefixroute` + an explicit host route to the board is load-bearing, not
-  # tidiness. The bench Pi's own LAN is 192.168.1.0/24 as well, so the connected
+  # tidiness. The bench Pi may also have an overlapping LAN, so the connected
   # route the kernel would otherwise install for this address takes the WHOLE of
   # that prefix and points it at the board-facing NIC, where nothing but the board
   # answers. Everything else on the LAN then disappears from the Pi -- including
@@ -510,7 +503,7 @@ JLINK
   fi
   if ((PING_OK == 0)); then
     echo -e "${RED}[HIL FAIL]${NC} ${APP_NAME}: no ICMP/ARP reply from ${BOARD_IP} within ${PROBE_TIMEOUT_S}s"
-    echo "    iface=${USB_ETH_IFACE} pi_ip=${PI_IP}/${PI_PREFIX}"
+    echo "    iface=${USB_ETH_IFACE} pi_ip=${TEST_ADDRESS}"
     ip -o addr show dev "$USB_ETH_IFACE" 2>&1 | sed 's/^/    /'
     echo "    packet capture unavailable: the HIL account intentionally has no"
     echo "    privileged capture executable; use an operator-owned diagnostic session"
@@ -537,7 +530,7 @@ iface = os.environ.get('USB_ETH_IFACE', '')
 
 def _bind_iface(s):
     # The HIL Pi runs Tailscale, whose policy routing (ip rule + a
-    # private table) otherwise captures the 192.168.x board subnet --
+    # private table) otherwise captures the isolated board subnet --
     # an unbound socket to the board would leave via tailscale0 and
     # fail with EHOSTUNREACH. Pin the socket to the fleet-declared
     # board-facing interface so probe traffic always uses the direct link.
