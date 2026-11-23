@@ -346,12 +346,14 @@ status_host() {
 }
 
 status_runners() {
+  local repo
   echo "GitHub runner fleet (one REST call):"
   command -v gh >/dev/null 2>&1 || {
     echo "  gh not on PATH -- skipping (this is the only quota-costing probe)"
     return 0
   }
-  gh api repos/bsikar/ra8-firmware/actions/runners --paginate \
+  repo="$(fleet runner-repository dev)" || return 1
+  gh api "repos/${repo}/actions/runners" --paginate \
     --jq '.runners[] | "  \(.name)  \(.status)  busy=\(.busy)  [\([.labels[].name] | join(","))]"' \
     2>/dev/null || echo "  could not read the runner list (quota, or no token scope)"
 }
