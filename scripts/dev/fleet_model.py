@@ -33,6 +33,7 @@ remote_shell = frm.remote_shell
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FLEET_FILE = REPO_ROOT / "infra" / "fleet.yml"
 ANSIBLE_DIR = REPO_ROOT / "infra" / "ansible"
+MAX_PROTECTED_CIDRS = 10
 
 
 def _inventory_path() -> Path:
@@ -201,7 +202,7 @@ def _check_route_guard(name: str, host: dict[str, Any]) -> list[str]:
     ):
         return [f"{name}: invalid route_guard declaration"]
     cidrs = policy["protected_cidrs"]
-    if not isinstance(cidrs, list) or not 1 <= len(cidrs) <= 10:
+    if not isinstance(cidrs, list) or not 1 <= len(cidrs) <= MAX_PROTECTED_CIDRS:
         return [f"{name}: route_guard requires between 1 and 10 protected CIDRs"]
     try:
         canonical = [str(IPv4Network(cidr)) for cidr in cidrs if isinstance(cidr, str)]
