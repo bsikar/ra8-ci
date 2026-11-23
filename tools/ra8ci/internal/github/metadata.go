@@ -30,6 +30,7 @@ type JobMetadata struct {
 	WorkflowAttempt int
 	CommitSHA       string
 	JobID           string
+	ActionsJobID    int64
 	WorkflowRunID   int64
 	Repository      string
 }
@@ -159,18 +160,19 @@ func (r *MetadataResolver) Resolve(ctx context.Context, job Job) (JobMetadata, e
 		!validCommitSHA(run.HeadSHA) {
 		return JobMetadata{}, errors.New("GitHub workflow metadata does not match the scale-set job")
 	}
-	jobFound, err := r.workflowJobExists(ctx, token, job, run, branch)
+	actionsJobID, err := r.findWorkflowJob(ctx, token, job, run, branch)
 	if err != nil {
 		return JobMetadata{}, err
 	}
-	if !jobFound {
+	if actionsJobID == 0 {
 		return JobMetadata{}, errors.New("GitHub workflow attempt does not contain the scale-set job")
 	}
 	return JobMetadata{WorkflowAttempt: run.RunAttempt, CommitSHA: strings.ToLower(run.HeadSHA),
-		JobID: job.JobID, WorkflowRunID: run.ID, Repository: run.Repository.FullName}, nil
+		JobID: job.JobID, ActionsJobID: actionsJobID, WorkflowRunID: run.ID, Repository: run.Repository.FullName}, nil
 }
 
-func (r *MetadataResolver) workflowJobExists(ctx context.Context, token string, job Job, run workflowRunResponse, branch string) (bool, error) {
+func (r *MetadataResolver) findWorkflowJob(ctx context.Context, token string, job Job, run workflowRunResponse, branch string) (int64, error) {
+	var found int64
 	for page := 1; page <= 10; page++ {
 		endpoint := *r.apiURL
 		endpoint.Path = path.Join(endpoint.Path, "repos", job.Owner, job.Repository, "actions", "runs", fmt.Sprint(run.ID), "attempts", fmt.Sprint(run.RunAttempt), "jobs")
@@ -180,39 +182,45 @@ func (r *MetadataResolver) workflowJobExists(ctx context.Context, token string, 
 		endpoint.RawQuery = query.Encode()
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
 		if err != nil {
-			return false, errors.New("build GitHub workflow jobs request")
+			return 0, errors.New("build GitHub workflow jobs request")
 		}
 		request.Header.Set("Accept", "application/vnd.github+json")
 		request.Header.Set("Authorization", "Bearer "+token)
 		request.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
 		response, err := r.client.Do(request)
 		if err != nil {
-			return false, fmt.Errorf("fetch GitHub workflow jobs: %w", err)
+			return 0, fmt.Errorf("fetch GitHub workflow jobs: %w", err)
 		}
 		if response.StatusCode != http.StatusOK {
 			response.Body.Close()
-			return false, fmt.Errorf("GitHub workflow jobs returned HTTP %d", response.StatusCode)
+			return 0, fmt.Errorf("GitHub workflow jobs returned HTTP %d", response.StatusCode)
 		}
 		body, readErr := io.ReadAll(io.LimitReader(response.Body, maxMetadataResponse+1))
 		response.Body.Close()
 		if readErr != nil || len(body) > maxMetadataResponse {
-			return false, errors.New("GitHub workflow jobs response is unreadable or too large")
+			return 0, errors.New("GitHub workflow jobs response is unreadable or too large")
 		}
 		var jobs workflowJobsResponse
 		if err := json.Unmarshal(body, &jobs); err != nil || jobs.TotalCount < 0 || jobs.TotalCount > 1000 || len(jobs.Jobs) > 100 {
-			return false, errors.New("GitHub workflow jobs response is invalid or exceeds supported bounds")
+			return 0, errors.New("GitHub workflow jobs response is invalid or exceeds supported bounds")
 		}
 		for _, candidate := range jobs.Jobs {
 			if candidate.ID > 0 && candidate.RunID == run.ID && candidate.Name == job.DisplayName &&
 				candidate.HeadBranch == branch && strings.EqualFold(candidate.HeadSHA, run.HeadSHA) {
-				return true, nil
+				if job.RunnerRequestID > 0 {
+					return candidate.ID, nil
+				}
+				if found != 0 && found != candidate.ID {
+					return 0, errors.New("direct scale-set job is ambiguous in its workflow attempt")
+				}
+				found = candidate.ID
 			}
 		}
 		if len(jobs.Jobs) == 0 || page*100 >= jobs.TotalCount {
-			return false, nil
+			return found, nil
 		}
 	}
-	return false, errors.New("GitHub workflow attempt has more than 1000 jobs")
+	return 0, errors.New("GitHub workflow attempt has more than 1000 jobs")
 }
 
 func parseWorkflowRef(ref, owner, repository string) (string, string, bool) {

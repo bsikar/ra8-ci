@@ -153,6 +153,12 @@ func TestIntegrationRunnerVMLifecycleAndNoRestartAfterDrain(t *testing.T) {
 	if _, err := s.MarkRunnerVMRegistered(ctx, "scaler", vm.ID, running.Generation, 7734, "runner-foreign"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("registration changed the recorded runner name: %v", err)
 	}
+	if err := s.RecordRunnerVMMintedRegistration(ctx, "scaler", vm.ID, running.Generation, runnerName, 7734); err != nil {
+		t.Fatalf("persist minted runner: %v", err)
+	}
+	if _, err := s.MarkRunnerVMRegistered(ctx, "scaler", vm.ID, running.Generation, 7735, runnerName); !errors.Is(err, ErrConflict) {
+		t.Fatalf("registration changed the minted runner ID: %v", err)
+	}
 	registered, err := s.MarkRunnerVMRegistered(ctx, "scaler", vm.ID, running.Generation, 7734, runnerName)
 	if err != nil || registered.State != "registered" || registered.ExternalRunnerID != 7734 {
 		t.Fatalf("runner registration: %+v %v", registered, err)
