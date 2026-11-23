@@ -296,6 +296,19 @@ func (h *Handler) execute(ctx context.Context, vm store.RunnerVM, kind string, p
 	if err != nil {
 		return store.RunnerVM{}, err // committed intent stays unknown; never auto-retry
 	}
+	// Terraform records its plan after BeginRunnerVMOperation. Validate
+	// returned evidence against that durable record before settling.
+	if result.TerraformEvidence != nil || result.TerraformPreflightNoEffect != nil {
+		current, err := h.ledger.GetRunnerVMOperation(ctx, op.ID)
+		if err != nil {
+			return store.RunnerVM{}, fmt.Errorf("read Terraform operation after provisioning: %w", err)
+		}
+		if current.ID != op.ID || current.RunnerVMID != vm.ID || current.Kind != kind ||
+			current.Generation != op.Generation || current.Status != "unresolved" {
+			return store.RunnerVM{}, errors.New("Terraform operation changed before resolution")
+		}
+		op = current
+	}
 	return h.resolveVerified(ctx, vm, op, result)
 }
 
