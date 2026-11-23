@@ -102,7 +102,7 @@ func lockFromJSON(raw []byte) (TerraformStateLock, error) {
 		return TerraformStateLock{}, ErrInvalid
 	}
 	var lock TerraformStateLock
-	if err := json.Unmarshal(raw, &lock); err != nil || !ValidID(lock.ID) || lock.Operation == "" || len(lock.Operation) > 128 || len(lock.Who) > 256 || len(lock.Version) > 64 || len(lock.Path) > 1024 {
+	if err := json.Unmarshal(raw, &lock); err != nil || !terraformLineagePattern.MatchString(lock.ID) || lock.Operation == "" || len(lock.Operation) > 128 || len(lock.Who) > 256 || len(lock.Version) > 64 || len(lock.Path) > 1024 {
 		return TerraformStateLock{}, fmt.Errorf("%w: invalid Terraform lock info", ErrInvalid)
 	}
 	return lock, nil
@@ -256,7 +256,7 @@ func (s *Store) UnlockRunnerVMTerraformState(ctx context.Context, actor, reserva
 }
 
 func (s *Store) updateRunnerVMTerraformState(ctx context.Context, actor, reservationID, lockID string, body []byte, remove bool) error {
-	if s == nil || s.pool == nil || actor == "" || !ValidID(reservationID) || !ValidID(lockID) {
+	if s == nil || s.pool == nil || actor == "" || !ValidID(reservationID) || !terraformLineagePattern.MatchString(lockID) {
 		return ErrInvalid
 	}
 	var header terraformStateHeader

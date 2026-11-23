@@ -21,6 +21,7 @@ import (
 	"github.com/bsikar/ra8ci/internal/catalog"
 	"github.com/bsikar/ra8ci/internal/store"
 	"github.com/bsikar/ra8ci/migrations"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -189,10 +190,7 @@ func (b *backend) callAs(t *testing.T, method, query string, body []byte, certif
 // terraformLock is a lock payload Terraform itself would send.
 func terraformLock(t *testing.T) (string, []byte) {
 	t.Helper()
-	id, err := store.NewID()
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := uuid.NewString()
 	raw, err := json.Marshal(map[string]string{
 		"ID": id, "Operation": "OperationTypeApply", "Who": "ra8ci@test",
 		"Version": "1.9.5", "Created": "2026-01-01T00:00:00Z", "Path": "ra8ci/runner",

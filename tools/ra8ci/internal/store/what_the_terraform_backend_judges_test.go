@@ -49,7 +49,7 @@ func unreachableSealingPlane(t *testing.T) *Store {
 
 // lockJSON is the existing helper in the_keys_a_terraform_state_is_held_under_test.go.
 func aStateLock() TerraformStateLock {
-	return TerraformStateLock{ID: doorOperation, Operation: "OperationTypeApply",
+	return TerraformStateLock{ID: terraformTestLockID, Operation: "OperationTypeApply",
 		Who: "terraform@lab-1", Version: "1.9.5", Path: "runner-vm/bench-one"}
 }
 
@@ -164,9 +164,9 @@ func TestAStateWriteNamesTheLockItIsWritingUnder(t *testing.T) {
 	sealing, ctx := unreachableSealingPlane(t), context.Background()
 
 	for _, c := range []struct{ name, actor, reservation, lockID string }{
-		{"no actor", "", doorReservation, doorOperation},
-		{"no reservation", "terraform", "", doorOperation},
-		{"a reservation that is a path", "terraform", "runner-vm/bench-one", doorOperation},
+		{"no actor", "", doorReservation, terraformTestLockID},
+		{"no reservation", "terraform", "", terraformTestLockID},
+		{"a reservation that is a path", "terraform", "runner-vm/bench-one", terraformTestLockID},
 		{"no lock", "terraform", doorReservation, ""},
 		{"a lock that is a name", "terraform", doorReservation, "lock-1"},
 	} {
@@ -180,7 +180,7 @@ func TestAStateWriteNamesTheLockItIsWritingUnder(t *testing.T) {
 	// the arguments alone; that is what makes the refusals above the
 	// argument check and not the parser.
 	reached(t, "a stated removal",
-		sealing.updateRunnerVMTerraformState(ctx, "terraform", doorReservation, doorOperation, nil, true))
+		sealing.updateRunnerVMTerraformState(ctx, "terraform", doorReservation, terraformTestLockID, nil, true))
 }
 
 // The pool itself is one term of every guard above, so a plane with no pool
