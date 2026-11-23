@@ -48,3 +48,19 @@ Runs gofmt, `go vet` (linux, windows, darwin) and `go test` for `tools/ra8ci`, t
 ## License
 
 MIT
+
+### Board repository bindings
+
+Set `RA8CI_DEPLOYMENT_FILE` on the server to load a versioned YAML file:
+
+```yaml
+version: 1
+board_repositories:
+  board-a: example/firmware
+  board-b: example/other-firmware
+```
+
+Each configured board uses its declared repository for grant checks. Boards
+omitted from the map are denied. An empty map disables board access. An unset
+variable keeps the legacy repository binding for existing deployments.
+Keep real board identities and credentials in your private deployment.
