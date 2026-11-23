@@ -207,27 +207,6 @@ _BASE_SHELL_POLICIES: dict[str, ShellPolicy] = {
         executable=True,
         source_requires_privileged_parent=False,
     ),
-    "scripts/builders/init_fuzz_corpora.sh": ShellPolicy(
-        ShellSecurity.PORTABLE,
-        ShellUsage.ENTRY,
-        ShellDialect.BASH,
-        executable=True,
-        source_requires_privileged_parent=False,
-    ),
-    "scripts/builders/lib/app_batch.sh": ShellPolicy(
-        ShellSecurity.PORTABLE,
-        ShellUsage.SOURCED_ONLY,
-        ShellDialect.BASH,
-        executable=False,
-        source_requires_privileged_parent=False,
-    ),
-    "scripts/builders/list_tests.sh": ShellPolicy(
-        ShellSecurity.PORTABLE,
-        ShellUsage.ENTRY,
-        ShellDialect.BASH,
-        executable=True,
-        source_requires_privileged_parent=False,
-    ),
     "scripts/checks/check_nsc_cmse.sh": ShellPolicy(
         ShellSecurity.PORTABLE,
         ShellUsage.ENTRY,
