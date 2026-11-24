@@ -11,7 +11,7 @@ from shell_entrypoint_policy import (
     ShellUsage,
 )
 
-INSTALL = "scripts/ci/install_unicorn.sh"
+INSTALL = "scripts/ci/devcontainer_image.sh"
 INFRA = "infra/network/ap_openwrt.sh"
 EXTENSIONLESS = "scripts/git/commit-msg"
 SOURCED = "scripts/hil/lib/bench_lock.sh"
@@ -265,9 +265,9 @@ SHELL_CASES = (
     (f"/usr/local/bin/bash {INSTALL}\n", 1, "/usr/local/bin/bash accepted"),
     (f'"/bin/bash" {INSTALL}\n', 1, "quoted weak Bash accepted"),
     (f"/bin/ba\\\nsh {INSTALL}\n", 1, "split weak Bash accepted"),
-    ("bash scripts/ci/\\\ninstall_unicorn.sh\n", 1, "split target accepted"),
+    ("bash scripts/ci/\\\ndevcontainer_image.sh\n", 1, "split target accepted"),
     (
-        f"/bin/bash -p {INSTALL}\nbash scripts/ci/\\\ninstall_unicorn.sh\n",
+        f"/bin/bash -p {INSTALL}\nbash scripts/ci/\\\ndevcontainer_image.sh\n",
         1,
         "exact plus weak child accepted",
     ),

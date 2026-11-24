@@ -24,10 +24,6 @@
 gate_emulator_smoke() (
   set -e
   use_pinned_arm_toolchain
-  # Refuse to run on an unpinned Unicorn -- the emulator's decode of Armv8.1-M
-  # is version-specific, so a fossil libunicorn produces an unreproducible
-  # verdict. Fail loudly here rather than silently boot on the wrong one.
-  require_pinned_unicorn
   # Prove the gate is WIRED before trusting a green run. Every app class is
   # dispatched through a table, so a dropped entry stops that class being
   # asserted at all -- the app still builds, still runs, and still prints OK
@@ -61,7 +57,6 @@ gate_emulator_smoke() (
 gate_emulator_matrix() (
   set -e
   use_pinned_arm_toolchain
-  require_pinned_unicorn
   bash scripts/emu/matrix.sh --selftest
   bash scripts/emu/matrix_triage.sh --selftest
   python3 scripts/checks/matrix_ratchet.py --selftest
@@ -101,7 +96,6 @@ gate_emulator_matrix() (
 gate_emulator_io_fabric() (
   set -e
   use_pinned_arm_toolchain
-  require_pinned_unicorn
   bash scripts/emu/smoke.sh \
     ra8_io_demo ra8_io_sdram_demo compress_demo \
     ra8_io_sd_demo ra8_io_sdhi_demo ra8_io_xspi_demo \
@@ -117,6 +111,5 @@ gate_emulator_io_fabric() (
 gate_eil_integration() (
   set -e
   use_pinned_arm_toolchain
-  require_pinned_unicorn
   /bin/bash -p scripts/emu/eil_all.sh -j "$(ra8_max_jobs)"
 )

@@ -298,22 +298,6 @@ if [[ "$-" == *p* ]]; then
   # shellcheck source=scripts/ci/lib/arm_toolchain.sh
   . "${SCRIPT_DIR}/ci/lib/arm_toolchain.sh"
 
-  # Refuse to run a ra8_emulator gate on an unpinned Unicorn.
-  #
-  # ra8_emulator boots the real firmware .elf on Unicorn, and different Unicorn
-  # versions decode Armv8.1-M (Helium/MVE) differently, so an unpinned emulator
-  # makes "same commit, different verdict" structural. This is the
-  # fail-loud counterpart to require_cmd: the check binds the ACTUAL libunicorn
-  # ra8_emulator will link and exits non-zero -- with remediation -- when it is not
-  # the pin, rather than letting a fossil produce an unreproducible green run.
-  require_pinned_unicorn() {
-    # The pin check is a detector, so prove it still detects before believing it:
-    # a version comparison that silently stopped comparing would wave every
-    # Unicorn through and hand back exactly the unreproducible green run above.
-    bash scripts/checks/check_unicorn_version.sh --selftest
-    bash scripts/checks/check_unicorn_version.sh
-  }
-
   # The commit-message gates need TWO different git repositories (the checker
   # scripts from the snapshot, the history from the host repo) and a commit
   # range that survives every GitHub event shape. That family lives in

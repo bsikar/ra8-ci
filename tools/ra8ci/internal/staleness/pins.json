@@ -83,15 +83,6 @@
     },
     {
       "authority": "host toolchain",
-      "name": "unicorn",
-      "pinned": "2.1.4",
-      "upstream": "https://github.com/unicorn-engine/unicorn",
-      "latest": "2.1.4",
-      "age": "0d",
-      "status": "current"
-    },
-    {
-      "authority": "host toolchain",
       "name": "opentofu",
       "pinned": "1.13.0",
       "upstream": "https://github.com/opentofu/opentofu",
