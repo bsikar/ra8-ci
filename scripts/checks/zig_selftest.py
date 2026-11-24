@@ -461,6 +461,29 @@ def _selftest_test_contract(failures: list[str]) -> None:
         _selftest_test_declaration_grammar(root, passing_source, contract, raw_contract, failures)
         _selftest_production_coverage(root, contract, raw_contract, failures)
 
+        nested_root = root / "vendor/lib"
+        nested_root.mkdir(parents=True)
+        (nested_root / "build.zig").write_text(
+            'const std = @import("std");\n', encoding="utf-8"
+        )
+        (nested_root / "inner.zig").write_text(
+            "pub const inner = true;\n", encoding="utf-8"
+        )
+        errors, _ = _test_contract_errors(root)
+        if any("orphan Zig source" in error for error in errors):
+            failures.append(
+                "  must-stay-quiet: outer build root orphaned a nested root's sources: "
+                f"{errors}"
+            )
+
+        raw_contract["covered_sources"].append("vendor/lib/inner.zig")
+        contract.write_text(json.dumps(raw_contract) + "\n", encoding="utf-8")
+        errors, _ = _test_contract_errors(root)
+        if not any("not a first-party Zig source" in error for error in errors):
+            failures.append(
+                "  must-fire: outer root claiming a nested build root's source was accepted"
+            )
+
         (root / TEST_CONTRACT_NAME).write_text(
             json.dumps(
                 {

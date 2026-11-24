@@ -353,6 +353,33 @@ def _build_step_errors(root: Path) -> list[str]:
     return errors
 
 
+def _root_owned_sources(root: Path) -> list[Path]:
+    """First-party Zig sources owned by `root`, stopping at nested build roots.
+
+    A subdirectory holding its own ``build.zig`` is a separate build root:
+    its sources belong to that root, never to an enclosing one, so the
+    walk stops at the boundary instead of claiming them (RA8CI-176).
+    """
+    owned: list[Path] = []
+    stack = [root]
+    while stack:
+        directory = stack.pop()
+        for path in sorted(directory.iterdir()):
+            if path.is_dir():
+                if is_build_output_path(str(path.relative_to(root))):
+                    continue
+                if (path / "build.zig").is_file():
+                    continue
+                stack.append(path)
+            elif (
+                path.suffix == ".zig"
+                and path.name != "build.zig"
+                and not is_build_output_path(str(path.relative_to(root)))
+            ):
+                owned.append(path)
+    return owned
+
+
 def _test_contract_errors(root: Path) -> tuple[list[str], int]:
     """Validate test-step wiring, source reachability, and the test floor."""
     errors = _build_step_errors(root)
@@ -371,11 +398,7 @@ def _test_contract_errors(root: Path) -> tuple[list[str], int]:
         if source.resolve() not in declared_sources
     )
 
-    owned = {
-        path.resolve()
-        for path in root.rglob("*.zig")
-        if path.name != "build.zig" and not is_build_output_path(str(path.relative_to(root)))
-    }
+    owned = {path.resolve() for path in _root_owned_sources(root)}
     orphaned = sorted(owned - declared_sources)
     errors.extend(
         f"orphan Zig source is not reachable from a declared test root: {source.relative_to(root)}"
