@@ -503,6 +503,34 @@
       "resource_hints": {}
     },
     {
+      "name": "portability-image-builds",
+      "version": 1,
+      "tier": "nightly",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "portability-gate",
+          "program": "ra8ci:portability",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
       "name": "since",
       "version": 1,
       "tier": "required",
