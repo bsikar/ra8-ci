@@ -957,6 +957,104 @@
         "max_attempts": 1
       },
       "resource_hints": {}
+    },
+    {
+      "name": "host-builds",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-write-working-tree",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 3600,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "host-tools",
+          "program": "bash",
+          "args": [
+            "scripts/builders/build_host_tools.sh",
+            "all"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "build-cross",
+      "version": 1,
+      "tier": "optional",
+      "scope": "safe-local-write-working-tree",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 14400,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "all-examples",
+          "program": "bash",
+          "args": [
+            "scripts/builders/all_examples.sh"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "test-suites",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-write-working-tree",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 3600,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "build-tests",
+          "program": "bash",
+          "args": [
+            "tests/build_tests.sh"
+          ]
+        },
+        {
+          "name": "run-tests",
+          "program": "bash",
+          "args": [
+            "tests/run_tests.sh"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
     }
   ]
 }
