@@ -62,6 +62,7 @@ var reviewedToolFlags = map[string][]string{
 	"ra8ci:no-unsafe-python-install":      {"selftest"},
 	"ra8ci:nsc-veneer-defs":               {"selftest"},
 	"ra8ci:pointer-boilerplate":           {"selftest"},
+	"ra8ci:portability":                   {"image-builds", "self-test"},
 	"ra8ci:runner-clock":                  {"ci-scan", "hours", "repo", "runs", "selftest"},
 	"ra8ci:since":                         {"all", "selftest"},
 	"ra8ci:stub-crypto-guard":             {"selftest"},
