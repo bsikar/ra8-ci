@@ -37,6 +37,7 @@ var reviewedToolPrograms = []string{
 	"ra8ci:ascii",
 	"ra8ci:assert-casts",
 	"ra8ci:driver-asm-guard",
+	"ra8ci:eil-digest",
 	"ra8ci:final-newline",
 	"ra8ci:gnu-attribute",
 	"ra8ci:header-file-placement",
