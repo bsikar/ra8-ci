@@ -37,13 +37,16 @@ import (
 // THE LIST IS THE REVIEW DECISION. The entries below are the firmware scripts
 // the catalog dispatches today: scripts/builders/build_host_tools.sh builds the
 // host tools, scripts/builders/all_examples.sh cross-builds the example set,
-// and tests/build_tests.sh with tests/run_tests.sh build and run the host test
-// suite. Adding a script is an engine change beside the tasks.json change that
-// dispatches it; keeping the two together is what stops a reviewed digest from
-// naming a script no runner ships.
+// scripts/emu/smoke.sh boots the built firmware ELFs on the board emulator
+// (the EIL entry point: it owns the app list, the per-app build and the
+// summary), and tests/build_tests.sh with tests/run_tests.sh build and run
+// the host test suite. Adding a script is an engine change beside the
+// tasks.json change that dispatches it; keeping the two together is what
+// stops a reviewed digest from naming a script no runner ships.
 var dispatchableScripts = []string{
 	"scripts/builders/build_host_tools.sh",
 	"scripts/builders/all_examples.sh",
+	"scripts/emu/smoke.sh",
 	"tests/build_tests.sh",
 	"tests/run_tests.sh",
 }
