@@ -901,8 +901,9 @@ def main() -> int:
         return 2
     if args.print_digests:
         for library in policy.get("libraries", []):
-            header = (ROOT / library["public_header"]).read_text(encoding="utf-8")
-            print(f"{library['name']} {_normalized_header_digest(header)}")
+            for row in _boundary_header_rows(library):
+                header = (ROOT / row["path"]).read_text(encoding="utf-8")
+                print(f"{library['name']} {_normalized_header_digest(header)}")
         return 0
     if not args.check:
         parser.error("choose --selftest, --check, or --print-digests")
