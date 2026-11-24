@@ -1078,6 +1078,13 @@
      "args": [
       "scripts/emu/smoke.sh"
      ]
+    },
+    {
+     "name": "eil-digest",
+     "program": "ra8ci:eil-digest",
+     "args": [
+      "examples/*/build/*.elf"
+     ]
     }
    ],
    "outputs": [],
