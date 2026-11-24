@@ -8,7 +8,6 @@
 #   1. apt-cacher-ng (Port 3142): Line-rate local caching proxy for Debian & Ubuntu .deb packages.
 #   2. Nginx Artifact Cache (Port 8080): Local HTTP cache serving pinned toolchains & binaries:
 #      - ARM GNU Toolchain 13.3.rel1 (x86_64 & aarch64)
-#      - Unicorn 2.1.4 release tarball
 #      - Doxygen 1.16.1 binary
 #      - Just 1.40.0 Windows binary
 #
@@ -184,11 +183,6 @@ fetch_pinned() {
 }
 
 echo "Pre-seeding pinned build dependencies into $CACHE_DIR..."
-
-# Unicorn 2.1.4
-fetch_pinned "unicorn-2.1.4.tar.gz" \
-  "https://codeload.github.com/unicorn-engine/unicorn/tar.gz/refs/tags/2.1.4" \
-  "ea8863f095a0136388694e5a6063afd9bb7650e30243dd6251af59c5ce5601f4" || true
 
 # Arm GNU Toolchain 13.3.rel1 x86_64
 fetch_pinned "arm-gnu-toolchain-13.3.rel1-x86_64-arm-none-eabi.tar.xz" \

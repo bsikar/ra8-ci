@@ -341,12 +341,11 @@ def _darwin_sysroot_args() -> list[str]:
     every OS/Xcode update. Measured effect on this tree: 86.6% call-site
     resolution without a sysroot, 99.9%+ with one.
 
-    ``tools/ra8_emulator`` includes ``<unicorn/unicorn.h>``, which on macOS
-    is a Homebrew package living outside any path clang searches by
-    default (unlike Linux, where the devcontainer installs it under
-    ``/usr/local/include``). Add the active Homebrew prefix's ``include/``
-    so that header, and any other Homebrew-installed header, resolves the
-    same way it does for a real local ``clang`` invocation.
+    Homebrew-installed headers live outside any path clang searches by
+    default on macOS (unlike Linux, where the devcontainer installs its
+    headers under ``/usr/local/include``). Add the active Homebrew prefix's
+    ``include/`` so that any Homebrew-installed header resolves the same
+    way it does for a real local ``clang`` invocation.
 
     A missing ``xcrun`` / ``brew`` (this checker also runs on Linux, where
     neither exists) degrades to an empty list rather than raising -- the

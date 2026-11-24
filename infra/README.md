@@ -234,9 +234,8 @@ therefore takes tens of minutes; re-runs skip the build once the pinned
 version is present.
 
 The role reads the *other* pins rather than restating them -- lint and format
-versions from `.devcontainer/Dockerfile`, the Unicorn pin from
-`scripts/ci/unicorn_pin.sh`, and the two systemd units from the scripts that
-generate them -- and finishes on `check_tool_versions.py --all`, the exact
+versions from `.devcontainer/Dockerfile`, and the two systemd units from
+the scripts that generate them -- and finishes on `check_tool_versions.py --all`, the exact
 assertion the `toolchain-parity` gate makes. A box that cannot reach parity
 fails the play.
 
