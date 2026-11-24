@@ -12,6 +12,7 @@ import (
 	"benchci/internal/assertcasts"
 	"benchci/internal/committerms"
 	"benchci/internal/driverasmguard"
+	"benchci/internal/eildigest"
 	"benchci/internal/gnuattribute"
 	"benchci/internal/gotosetjmp"
 	"benchci/internal/headerplacement"
@@ -50,6 +51,7 @@ var gateDispatch = map[string]gateCall{
 	"ra8ci:ascii":                 asciigate.Run,
 	"ra8ci:assert-casts":          assertcasts.Run,
 	"ra8ci:driver-asm-guard":      driverasmguard.Run,
+	"ra8ci:eil-digest":            eildigest.Run,
 	"ra8ci:final-newline":         newlinegate.Run,
 	"ra8ci:gnu-attribute":         gnuattribute.Run,
 	"ra8ci:header-file-placement": headerplacement.Run,
