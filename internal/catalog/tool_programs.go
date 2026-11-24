@@ -39,6 +39,7 @@ var reviewedToolPrograms = []string{
 	"ra8ci:driver-asm-guard",
 	"ra8ci:final-newline",
 	"ra8ci:gnu-attribute",
+	"ra8ci:header-file-placement",
 	"ra8ci:inclusive-terminology-commits",
 	"ra8ci:legacy-make",
 	"ra8ci:no-goto-setjmp",

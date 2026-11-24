@@ -14,6 +14,7 @@ import (
 	"benchci/internal/driverasmguard"
 	"benchci/internal/gnuattribute"
 	"benchci/internal/gotosetjmp"
+	"benchci/internal/headerplacement"
 	"benchci/internal/legacymake"
 	"benchci/internal/newlinegate"
 	"benchci/internal/nscveneers"
@@ -45,11 +46,12 @@ type gateCall func(ctx context.Context, root string, args []string, stdout, stde
 // here, and name it in catalog.reviewedToolPrograms so a task may be reviewed
 // against it. The pin in reviewed_tools_test.go holds the two together.
 var gateDispatch = map[string]gateCall{
-	"ra8ci:ascii":            asciigate.Run,
-	"ra8ci:assert-casts":     assertcasts.Run,
-	"ra8ci:driver-asm-guard": driverasmguard.Run,
-	"ra8ci:final-newline":    newlinegate.Run,
-	"ra8ci:gnu-attribute":    gnuattribute.Run,
+	"ra8ci:ascii":                 asciigate.Run,
+	"ra8ci:assert-casts":          assertcasts.Run,
+	"ra8ci:driver-asm-guard":      driverasmguard.Run,
+	"ra8ci:final-newline":         newlinegate.Run,
+	"ra8ci:gnu-attribute":         gnuattribute.Run,
+	"ra8ci:header-file-placement": headerplacement.Run,
 	"ra8ci:inclusive-terminology-commits": func(ctx context.Context, _ string, args []string, stdout, stderr io.Writer) int {
 		return committerms.Run(ctx, args, os.Stdin, stdout, stderr)
 	},
