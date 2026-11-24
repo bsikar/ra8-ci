@@ -18,6 +18,8 @@ default:
     @echo "  just check-integration  Run the store integration tests (needs podman)"
     @echo "  just setup-python   Create .venv from uv.lock"
     @echo "  just setup-ansible  Install pinned Ansible Galaxy collections"
+    @echo "  just catalog-regen  Regenerate catalog/tasks.json + digest, validate, print review checklist"
+    @echo "  just catalog-regen  Regenerate catalog/tasks.json + digest, validate, print review checklist"
     @echo ""
     @echo "Run 'just --list' or 'just infra' for available commands."
 
@@ -47,6 +49,40 @@ engine-build checkout output:
     git -C "$checkout" worktree add --detach "$temp/source" "$revision"
     GOWORK=off CGO_ENABLED=0 go -C "$temp/source" build \
         -trimpath -o "$output" .
+
+# Regenerate the external catalog manifest and its review digest, validate the
+# manifest with the engine, and print the review checklist for the change.
+# RA8CI_ENGINE may name a built engine binary; without it the in-tree engine
+# under tools/ra8ci runs the check. See docs/CATALOG.md for the review flow.
+catalog-regen:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bundled="tools/ra8ci/catalog/tasks.json"
+    manifest="catalog/tasks.json"
+    digestfile="catalog/sha256.txt"
+    if [ -f "$bundled" ] && ! cmp -s "$bundled" "$manifest"; then
+        cp "$bundled" "$manifest"
+        echo "regenerated $manifest from $bundled"
+    fi
+    digest="$(go run scripts/catalog/canonical_digest.go "$manifest")"
+    if [ ! -f "$digestfile" ] || [ "$(cat "$digestfile")" != "$digest" ]; then
+        printf '%s\n' "$digest" > "$digestfile"
+        echo "re-pinned $digestfile to $digest"
+    fi
+    if [ -n "${RA8CI_ENGINE:-}" ]; then
+        engine_cmd=("$RA8CI_ENGINE")
+    else
+        engine_cmd=(go -C tools/ra8ci run .)
+    fi
+    count="$(RA8CI_CATALOG_FILE="$PWD/$manifest" RA8CI_CATALOG_SHA256="$digest" \
+        "${engine_cmd[@]}" tasks | wc -l)"
+    echo "manifest validates: $count tasks at digest $digest"
+    if [ -f "$bundled" ] && ! cmp -s "$bundled" "$manifest"; then
+        echo "WARNING: $manifest and $bundled diverge; regenerate from the bundled manifest"
+    fi
+    echo ""
+    echo "REVIEW CHECKLIST for the catalog change:"
+    python3 scripts/catalog/review_checklist.py
 
 # Create or update .venv from uv.lock (the dev and infra dependency groups)
 setup-python:
