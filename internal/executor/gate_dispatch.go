@@ -20,6 +20,7 @@ import (
 	"benchci/internal/nscveneers"
 	"benchci/internal/nullgate"
 	"benchci/internal/pointerboilerplate"
+	"benchci/internal/portability"
 	"benchci/internal/runnerclock"
 	"benchci/internal/sincegate"
 	"benchci/internal/stubcryptoguard"
@@ -61,6 +62,7 @@ var gateDispatch = map[string]gateCall{
 	"ra8ci:no-unsafe-python-install": unsafeinstall.Run,
 	"ra8ci:nsc-veneer-defs":          nscveneers.Run,
 	"ra8ci:pointer-boilerplate":      pointerboilerplate.Run,
+	"ra8ci:portability":              portability.Run,
 	"ra8ci:runner-clock": func(ctx context.Context, _ string, args []string, stdout, stderr io.Writer) int {
 		return runnerclock.Run(ctx, args, stdout, stderr)
 	},

@@ -47,6 +47,7 @@ var reviewedToolPrograms = []string{
 	"ra8ci:no-unsafe-python-install",
 	"ra8ci:nsc-veneer-defs",
 	"ra8ci:pointer-boilerplate",
+	"ra8ci:portability",
 	"ra8ci:runner-clock",
 	"ra8ci:since",
 	"ra8ci:stub-crypto-guard",
