@@ -200,13 +200,6 @@ _BASE_SHELL_POLICIES: dict[str, ShellPolicy] = {
         executable=True,
         source_requires_privileged_parent=False,
     ),
-    "scripts/checks/check_unicorn_version.sh": ShellPolicy(
-        ShellSecurity.PORTABLE,
-        ShellUsage.ENTRY,
-        ShellDialect.BASH,
-        executable=True,
-        source_requires_privileged_parent=False,
-    ),
     "scripts/checks/format_code.sh": ShellPolicy(
         ShellSecurity.PORTABLE,
         ShellUsage.ENTRY,

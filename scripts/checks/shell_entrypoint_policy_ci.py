@@ -76,7 +76,6 @@ CI_POLICY_ROWS: tuple[ShellPolicyRow, ...] = (
     ("scripts/ci/gates/lint.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/gates/manual.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/gates/tests.sh", "portable", "sourced-only", "bash", False, False),
-    ("scripts/ci/install_unicorn.sh", "privileged", "entry", "bash", True, False),
     ("scripts/ci/lib/abort.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/lib/arm_toolchain.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/lib/container.sh", "portable", "sourced-only", "bash", False, False),
@@ -90,5 +89,4 @@ CI_POLICY_ROWS: tuple[ShellPolicyRow, ...] = (
     ("scripts/ci/lib/native_host_gates.sh", "portable", "dual-use", "bash", True, False),
     ("scripts/ci/lib/snapshot.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/lib/tool_env.sh", "portable", "dual-use", "bash", False, False),
-    ("scripts/ci/unicorn_pin.sh", "portable", "sourced-only", "bash", False, False),
 )

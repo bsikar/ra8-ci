@@ -142,7 +142,7 @@ dev_box_image_lock_dir: /var/cache/ra8-devcontainer-image-lock
 #
 # EVERY script and pin this role consumes is staged here, out of the checkout
 # the operator ran `just infra::apply` in, and read from here -- the Dockerfile
-# ARGs, install_unicorn.sh, provision_dev_box_toolchain.sh,
+# ARGs, provision_dev_box_toolchain.sh,
 # devcontainer_image.sh, check_tool_versions.py,
 # and the .devcontainer build context itself.
 #

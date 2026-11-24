@@ -7,9 +7,8 @@
 #
 # This role is AUTHORITATIVE for what the dev box carries. Where a pinned
 # version already has a home in the tree it is READ from there, never restated:
-# Python lint/format pins come from uv.lock, the Unicorn pin comes out
-# of scripts/ci/unicorn_pin.sh, and the systemd units out of the scripts that
-# generate them. The role ends on check_tool_versions.py --all -- the exact
+# Python lint/format pins come from uv.lock, and the systemd units come
+# out of the scripts that generate them. The role ends on check_tool_versions.py --all -- the exact
 # assertion the `toolchain-parity` gate makes -- so a run that cannot reach
 # parity fails loudly instead of reporting a false success.
 
@@ -434,35 +433,6 @@
       builds different firmware from identical sources.
     success_msg: "{{ dev_box_arm_installed.stdout_lines | first | trim }}"
 
-# --- Unicorn (pin owned by scripts/ci/unicorn_pin.sh) -----------------------
-
-- name: Install the pinned Unicorn from the repo's own installer
-  # Not reimplemented here. install_unicorn.sh reads scripts/ci/unicorn_pin.sh,
-  # is idempotent by design, and is the same script the devcontainer runs -- so
-  # the emulator decodes Armv8.1-M identically on this box, in the container and
-  # on the runners. A second copy of the recipe in YAML would be a second
-  # thing to drift.
-  become: true
-  ansible.builtin.command:
-    argv:
-      - /bin/bash
-      - -p
-      - scripts/ci/install_unicorn.sh
-    chdir: "{{ dev_box_context_dir }}"
-  register: dev_box_unicorn
-  changed_when: "'already installed' not in dev_box_unicorn.stdout"
-
-- name: Assert the pinned Unicorn headers are installed
-  ansible.builtin.command:
-    argv:
-      - /bin/bash
-      - -p
-      - scripts/checks/check_unicorn_version.sh
-    chdir: "{{ dev_box_context_dir }}"
-  register: dev_box_unicorn_check
-  changed_when: false
-  check_mode: false
-
 # --- Python and release tools, via the dev-box provisioner -----------------
 
 - name: Audit the Python lint and format tools without applying drift
@@ -719,8 +689,7 @@
     msg: >-
       dev box ready: {{ dev_box_parity.stdout_lines | last | trim }}
       gcc {{ dev_box_gcc_version }} (source),
-      {{ dev_box_arm_installed.stdout_lines | first | trim }},
-      {{ dev_box_unicorn_check.stdout_lines | last | default('unicorn pinned') | trim }};
+      {{ dev_box_arm_installed.stdout_lines | first | trim }};
       {{ dev_box_ci_image }} built;
       shared ccache at {{ dev_box_ccache_dir }}
       ({{ dev_box_ccache_max_size }}), workspaces at

@@ -63,17 +63,6 @@ SENSITIVE_BOUNDARY_LINES = (
             ("/bin/bash -p scripts/dev/monitor.sh", 1),
         ),
     ),
-    ("just/emu.just", (("/bin/bash -p scripts/emu/setup_macos.sh", 1),)),
-    (
-        "scripts/emu/setup_macos.sh",
-        (
-            ('/bin/bash -p "${installer}"', 1),
-            (
-                'RA8_UNICORN_PREFIX="$prefix" /bin/bash -p "$root/scripts/ci/install_unicorn.sh"',
-                1,
-            ),
-        ),
-    ),
     (
         "scripts/builders/docs.sh",
         (('DOXYGEN_BIN="$(/bin/bash -p "${SCRIPT_DIR}/provision_doxygen.sh")"', 1),),
