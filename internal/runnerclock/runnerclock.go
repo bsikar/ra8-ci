@@ -5,6 +5,7 @@
 package runnerclock
 
 import (
+	"benchci/internal/envnames"
 	"context"
 	"encoding/json"
 	"errors"
@@ -137,13 +138,13 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if !repoProvided {
-		*repo = os.Getenv("RA8CI_REPOSITORY")
+		*repo = envnames.Get("REPOSITORY")
 		if *repo == "" {
 			*repo = os.Getenv("GITHUB_REPOSITORY")
 		}
 	}
 	if !validRepo(*repo) {
-		fmt.Fprintln(stderr, "runner-clock: set --repo, RA8CI_REPOSITORY or GITHUB_REPOSITORY to owner/repository")
+		fmt.Fprintln(stderr, "runner-clock: set --repo, BENCHCI_REPOSITORY (RA8CI_REPOSITORY is accepted) or GITHUB_REPOSITORY to owner/repository")
 		return 2
 	}
 	token, err := loadToken(ctx)
