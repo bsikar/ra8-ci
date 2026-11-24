@@ -25,7 +25,7 @@
 
 # The unprivileged user agents work as. Its ~/.local/bin, ~/opt and ~/ra8-ws
 # are what the workspace machinery uses.
-dev_box_user: "{{ ansible_user | default('bsikar') }}"
+dev_box_user: "{{ ansible_user | default('operator') }}"
 dev_box_home: "/home/{{ dev_box_user }}"
 
 # --- LLVM apt repository ----------------------------------------------------
