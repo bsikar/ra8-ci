@@ -127,8 +127,9 @@ hil_bench_custodian_renesas_boot_pids:
 # Legacy bench access paths retired when custodian authority is enabled.
 hil_bench_legacy_ssh_user: ra8-hil
 hil_bench_legacy_ssh_home: /var/lib/ra8-hil-client
-hil_bench_legacy_runner_units:
-  - "actions.runner.bsikar-ra8d2-firmware.pi5-star-hil.service"
+# Real unit names name the operator's bench, so they stay out of the checkout:
+# set hil_bench_legacy_runner_units in the git-ignored group_vars/all.yml.
+hil_bench_legacy_runner_units: []
 
 # Persistent board-agent service running as the bench custodian over mTLS.
 hil_bench_board_agent_enabled: false
