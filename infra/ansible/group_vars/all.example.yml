@@ -11,3 +11,9 @@
 #   {{ lookup('community.hashi_vault.vault_kv2_get',
 #             'ra8/example',
 #             engine_mount_point='secret').secret.value }}
+
+# Legacy GitHub Actions runner units stopped when custodian authority takes
+# over the bench. The real unit names carry the operator's host naming, so
+# they live in group_vars/all.yml (git-ignored); this shows the shape only.
+# hil_bench_legacy_runner_units:
+#   - "actions.runner.<operator>-<host>-firmware.<bench-node>-hil.service"
