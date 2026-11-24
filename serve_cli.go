@@ -16,6 +16,7 @@ import (
 
 	"benchci/internal/boardsweep"
 	"benchci/internal/catalog"
+	"benchci/internal/envnames"
 	"benchci/internal/mtls"
 	"benchci/internal/neutral"
 	"benchci/internal/server"
@@ -33,7 +34,7 @@ func serve(ctx context.Context) error {
 	if dsn == "" || certPath == "" || keyPath == "" || caPath == "" || listenAddress == "" || stateKeyPath == "" {
 		return errors.New("server requires RA8CI_DATABASE_URL, RA8CI_TLS_CERT, RA8CI_TLS_KEY, RA8CI_CLIENT_CA, RA8CI_LISTEN_ADDR, and RA8CI_TERRAFORM_STATE_KEY_FILE")
 	}
-	boardRepositories, err := server.LoadBoardRepositories(os.Getenv("RA8CI_DEPLOYMENT_FILE"))
+	boardRepositories, err := server.LoadBoardRepositories(envnames.Get("DEPLOYMENT_FILE"))
 	if err != nil {
 		return fmt.Errorf("load deployment configuration: %w", err)
 	}

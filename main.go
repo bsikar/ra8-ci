@@ -20,6 +20,7 @@ import (
 	"benchci/internal/asciigate"
 	"benchci/internal/catalog"
 	"benchci/internal/committerms"
+	"benchci/internal/envnames"
 	"benchci/internal/executor"
 	"benchci/internal/newlinegate"
 	"benchci/internal/runnerclock"
@@ -288,12 +289,12 @@ func runLocalTask(ctx context.Context, args []string) int {
 }
 
 func configuredRepository() (string, error) {
-	repository := os.Getenv("RA8CI_REPOSITORY")
+	repository := envnames.Get("REPOSITORY")
 	if repository == "" {
 		repository = os.Getenv("GITHUB_REPOSITORY")
 	}
 	if repository == "" {
-		return "", errors.New("set RA8CI_REPOSITORY or GITHUB_REPOSITORY to owner/repository")
+		return "", errors.New("set BENCHCI_REPOSITORY (or the deprecated RA8CI_REPOSITORY) or GITHUB_REPOSITORY to owner/repository")
 	}
 	return repository, nil
 }

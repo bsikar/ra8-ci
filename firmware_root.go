@@ -9,18 +9,20 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"benchci/internal/envnames"
 )
 
 const (
-	firmwareRootEnv = "RA8CI_FIRMWARE_ROOT"
-	checkoutRootEnv = "BENCHCI_CHECKOUT"
+	checkoutRootEnv  = "BENCHCI_CHECKOUT"
+	firmwareRootName = "BENCHCI_FIRMWARE_ROOT"
 )
 
 func findCheckoutRoot() (string, error) {
 	if value, set := os.LookupEnv(checkoutRootEnv); set {
 		return resolveCheckoutRoot(checkoutRootEnv, value)
 	}
-	if os.Getenv(firmwareRootEnv) != "" {
+	if envnames.Get("FIRMWARE_ROOT") != "" {
 		return findFirmwareRoot()
 	}
 	return "", fmt.Errorf("configure %s with the absolute path of a Git checkout", checkoutRootEnv)
@@ -28,20 +30,21 @@ func findCheckoutRoot() (string, error) {
 
 // findFirmwareRoot resolves the ra8-firmware checkout root directory.
 // The HIL commands read examples/.../hil.conf from the ra8-firmware checkout,
-// which is no longer the repository ra8ci sits in. The operator therefore names
-// it with RA8CI_FIRMWARE_ROOT.
+// which is no longer the repository BenchCI sits in. The operator therefore
+// names it with BENCHCI_FIRMWARE_ROOT; the pre-rename RA8CI_FIRMWARE_ROOT
+// remains accepted as a deprecated alias.
 func findFirmwareRoot() (string, error) {
-	value := os.Getenv(firmwareRootEnv)
+	value := envnames.Get("FIRMWARE_ROOT")
 	if strings.TrimSpace(value) == "" {
-		return "", errors.New("ra8ci requires RA8CI_FIRMWARE_ROOT naming an ra8-firmware checkout")
+		return "", errors.New("set BENCHCI_FIRMWARE_ROOT (RA8CI_FIRMWARE_ROOT is accepted) naming an ra8-firmware checkout")
 	}
-	resolved, err := resolveCheckoutRoot(firmwareRootEnv, value)
+	resolved, err := resolveCheckoutRoot(firmwareRootName, value)
 	if err != nil {
 		return "", err
 	}
 	info, err := os.Stat(filepath.Join(resolved, "examples"))
 	if err != nil || !info.IsDir() {
-		return "", errors.New("RA8CI_FIRMWARE_ROOT has no examples directory")
+		return "", errors.New("BENCHCI_FIRMWARE_ROOT has no examples directory")
 	}
 	return resolved, nil
 }

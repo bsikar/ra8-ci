@@ -5,6 +5,7 @@
 package catalog
 
 import (
+	"benchci/internal/envnames"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -134,19 +135,19 @@ func Load() (*Catalog, error) {
 	if err != nil || configured != nil {
 		return configured, err
 	}
-	return nil, fmt.Errorf("%w: configure RA8CI_CATALOG_FILE and RA8CI_CATALOG_SHA256", ErrInvalidCatalog)
+	return nil, fmt.Errorf("%w: configure BENCHCI_CATALOG_FILE and BENCHCI_CATALOG_SHA256", ErrInvalidCatalog)
 }
 
 // LoadExternal returns the validated manifest bytes for provisioning workers.
 // With no external configuration it returns nil bytes and a nil catalog.
 func LoadExternal() ([]byte, *Catalog, error) {
-	filename := os.Getenv("RA8CI_CATALOG_FILE")
-	digest := os.Getenv("RA8CI_CATALOG_SHA256")
+	filename := envnames.Get("CATALOG_FILE")
+	digest := envnames.Get("CATALOG_SHA256")
 	if filename == "" && digest == "" {
 		return nil, nil, nil
 	}
 	if !filepath.IsAbs(filename) || digest == "" {
-		return nil, nil, fmt.Errorf("%w: configure an absolute RA8CI_CATALOG_FILE and RA8CI_CATALOG_SHA256 together", ErrInvalidCatalog)
+		return nil, nil, fmt.Errorf("%w: configure an absolute BENCHCI_CATALOG_FILE and BENCHCI_CATALOG_SHA256 together", ErrInvalidCatalog)
 	}
 	if _, err := parseDigest(digest); err != nil {
 		return nil, nil, err
