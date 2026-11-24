@@ -1,0 +1,962 @@
+{
+  "schema_version": 1,
+  "tasks": [
+    {
+      "name": "ascii",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "ascii-selftest",
+          "program": "ra8ci:ascii",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "ascii-scan",
+          "program": "ra8ci:ascii",
+          "args": [
+            "--check",
+            "--all"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "ascii-rewrite",
+      "version": 1,
+      "tier": "optional",
+      "scope": "safe-local-write-working-tree",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [
+          "path"
+        ],
+        "flags": []
+      },
+      "deadline_seconds": 300,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "rewrite-path",
+          "program": "ra8ci:ascii",
+          "args": [
+            "--checkout"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "assert-casts",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "assert-casts-selftest",
+          "program": "ra8ci:assert-casts",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "assert-casts-scan",
+          "program": "ra8ci:assert-casts",
+          "args": [
+            "--all"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "driver-asm-guard",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "driver-asm-guard-selftest",
+          "program": "ra8ci:driver-asm-guard",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "driver-asm-guard-scan",
+          "program": "ra8ci:driver-asm-guard",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "final-newline",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "final-newline-selftest",
+          "program": "ra8ci:final-newline",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "final-newline-scan",
+          "program": "ra8ci:final-newline",
+          "args": [
+            "--all"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "format-check",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 900,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "format-tree-check",
+          "program": "zig",
+          "args": [
+            "fmt",
+            "--check",
+            "."
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "gnu-attribute",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "gnu-attribute-selftest",
+          "program": "ra8ci:gnu-attribute",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "gnu-attribute-scan",
+          "program": "ra8ci:gnu-attribute",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "inclusive-terminology-commits",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "inclusive-terminology-commits-selftest",
+          "program": "ra8ci:inclusive-terminology-commits",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "inclusive-terminology-commits-scan",
+          "program": "ra8ci:inclusive-terminology-commits",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "legacy-make",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "legacy-make-selftest",
+          "program": "ra8ci:legacy-make",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "legacy-make-scan",
+          "program": "ra8ci:legacy-make",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "no-goto-setjmp",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "no-goto-setjmp-selftest",
+          "program": "ra8ci:no-goto-setjmp",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "no-goto-setjmp-scan",
+          "program": "ra8ci:no-goto-setjmp",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "no-null",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "no-null-selftest",
+          "program": "ra8ci:no-null",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "no-null-scan",
+          "program": "ra8ci:no-null",
+          "args": [
+            "--all"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "no-unsafe-python-install",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "no-unsafe-python-install-selftest",
+          "program": "ra8ci:no-unsafe-python-install",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "no-unsafe-python-install-scan",
+          "program": "ra8ci:no-unsafe-python-install",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "nsc-veneer-defs",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "nsc-veneer-defs-selftest",
+          "program": "ra8ci:nsc-veneer-defs",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "nsc-veneer-defs-scan",
+          "program": "ra8ci:nsc-veneer-defs",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "pointer-boilerplate",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "pointer-boilerplate-selftest",
+          "program": "ra8ci:pointer-boilerplate",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "pointer-boilerplate-scan",
+          "program": "ra8ci:pointer-boilerplate",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "portability-image-builds",
+      "version": 1,
+      "tier": "nightly",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "portability-gate",
+          "program": "ra8ci:portability",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "since",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "since-selftest",
+          "program": "ra8ci:since",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "since-scan",
+          "program": "ra8ci:since",
+          "args": [
+            "--all"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "stub-crypto-guard",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "stub-crypto-guard-selftest",
+          "program": "ra8ci:stub-crypto-guard",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "stub-crypto-guard-scan",
+          "program": "ra8ci:stub-crypto-guard",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "tests-readme",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "tests-readme-selftest",
+          "program": "ra8ci:tests-readme",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "tests-readme-scan",
+          "program": "ra8ci:tests-readme",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "tz-boundary-discard",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "tz-boundary-discard-selftest",
+          "program": "ra8ci:tz-boundary-discard",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "tz-boundary-discard-scan",
+          "program": "ra8ci:tz-boundary-discard",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "wave-references",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux",
+        "windows"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "wave-references-selftest",
+          "program": "ra8ci:wave-references",
+          "args": [
+            "--selftest"
+          ]
+        },
+        {
+          "name": "wave-references-scan",
+          "program": "ra8ci:wave-references",
+          "args": []
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "zig-abi",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "abi",
+          "program": "zig",
+          "args": [
+            "build",
+            "abi"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "zig-arm",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 3600,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "arm",
+          "program": "zig",
+          "args": [
+            "build",
+            "arm"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "zig-parity",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 900,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "parity",
+          "program": "zig",
+          "args": [
+            "build",
+            "parity"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "zig-shapes",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 900,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "shapes",
+          "program": "zig",
+          "args": [
+            "build",
+            "shapes"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "zig-test",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 3600,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "test",
+          "program": "zig",
+          "args": [
+            "build",
+            "test"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "zig-test-c",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "test-c",
+          "program": "zig",
+          "args": [
+            "build",
+            "test-c"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "zig-test-zig",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "test-zig",
+          "program": "zig",
+          "args": [
+            "build",
+            "test-zig"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    },
+    {
+      "name": "zig-txm-module-check",
+      "version": 1,
+      "tier": "required",
+      "scope": "safe-local-read-only",
+      "os": [
+        "linux"
+      ],
+      "capabilities": [],
+      "args_schema": {
+        "positional": [],
+        "flags": []
+      },
+      "deadline_seconds": 1800,
+      "board_policy": "none",
+      "steps": [
+        {
+          "name": "txm-module-check",
+          "program": "zig",
+          "args": [
+            "build",
+            "txm-module-check"
+          ]
+        }
+      ],
+      "outputs": [],
+      "retry": {
+        "max_attempts": 1
+      },
+      "resource_hints": {}
+    }
+  ]
+}
