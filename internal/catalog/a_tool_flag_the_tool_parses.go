@@ -53,6 +53,7 @@ var reviewedToolFlags = map[string][]string{
 	"ra8ci:ascii":                         {"all", "check", "checkout", "selftest"},
 	"ra8ci:assert-casts":                  {"all", "selftest"},
 	"ra8ci:driver-asm-guard":              {"selftest"},
+	"ra8ci:eil-digest":                    {},
 	"ra8ci:final-newline":                 {"all", "selftest"},
 	"ra8ci:gnu-attribute":                 {"selftest"},
 	"ra8ci:inclusive-terminology-commits": {"selftest"},
