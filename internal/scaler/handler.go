@@ -101,19 +101,12 @@ type RunnerObservation struct {
 	RunnerDeregistered bool
 }
 
-// Provisioner is injected. The production implementation must use approved
-// run-scoped Terraform state and Ansible readiness; direct Proxmox control is
-// exercised only by test fixtures pending a separate safety review.
-// Its current UPID/evidence shape is a migration boundary, not a production
-// Terraform interface.
-type Provisioner interface {
-	Get(context.Context, scaleset.Identity) (scaleset.VM, error)
-	Clone(context.Context, scaleset.Action, scaleset.CloneSpec) (scaleset.Result, error)
-	Start(context.Context, scaleset.Action, scaleset.Identity) (scaleset.Result, error)
-	Stop(context.Context, scaleset.Action, scaleset.Identity, scaleset.IdleProof) (scaleset.Result, error)
-	Destroy(context.Context, scaleset.Action, scaleset.Identity, scaleset.DestroyProof) (scaleset.Result, error)
-	Reconcile(context.Context, string, scaleset.Identity, string, string) (scaleset.Result, error)
-}
+// Provisioner is injected: the engine's scale-set seam. The production
+// implementation must use approved run-scoped Terraform state and Ansible
+// readiness; direct Proxmox control is exercised only by test fixtures
+// pending a separate safety review. Its current UPID/evidence shape is a
+// migration boundary, not a production Terraform interface.
+type Provisioner = scaleset.Provider
 
 // Ledger commits each operation intent before VMClient is invoked. Store
 // implements this interface; tests use the same CAS and replay contract.
