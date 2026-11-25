@@ -36,6 +36,10 @@ Usage:
     check_zig_parallel_trees.py
     check_zig_parallel_trees.py --root <path>
     check_zig_parallel_trees.py --selftest
+
+The allow-list lives in this repo's .github/ (it moved here during the CI
+split, RA8CI-51 / RA8FW-956); scanning a tree whose own .github/ has none
+falls back to this copy.
 """
 
 from __future__ import annotations
@@ -51,6 +55,7 @@ ALLOWLIST_NAME = "zig-parallel-tree-allowlist.tsv"
 ALLOWLIST_FIELDS = 3
 MIN_REASON_CHARS = 20
 TEST_DIR = "tests"
+CACHE_DIRS = frozenset({".zig-cache", "zig-pkg"})
 
 
 class ParallelTreeError(Exception):
@@ -91,13 +96,22 @@ def migrated_libs(libs_dir: Path) -> list[Path]:
 
 
 def stray_c_files(lib: Path) -> list[str]:
-    """Return .c paths inside one library, excluding test fixtures."""
+    """Return .c paths inside one library, excluding fixtures and vendored caches.
+
+    A library's .zig-cache/ and zig-pkg/ trees hold the Zig build's fetched or
+    compiled dependencies, including whatever C those dependencies carry. That
+    C is not the library's own implementation, so it is neither a parallel tree
+    nor something a row should have to describe: listing every cache artifact
+    would let a cache regeneration silently grow the allow-list.
+    """
     out = []
     for c in sorted(lib.rglob("*.c")):
-        rel = c.relative_to(lib).as_posix()
-        if rel.split("/")[0] == TEST_DIR:
+        parts = c.relative_to(lib).parts
+        if parts[0] == TEST_DIR:
             continue
-        out.append(rel)
+        if any(part in CACHE_DIRS for part in parts):
+            continue
+        out.append("/".join(parts))
     return out
 
 
@@ -118,9 +132,30 @@ def stale_rows(allowed: dict[tuple[str, str], str], libs: list[Path]) -> list[st
     return out
 
 
-def audit(root: Path) -> tuple[list[str], int, int]:
+def resolve_allowlist(root: Path) -> Path:
+    """Find the allow-list: the scanned root's .github, else this repo's.
+
+    The CI split (RA8CI-51 / RA8FW-956) moved the allow-list out of
+    ra8-firmware into this repo, so scanning ra8-firmware has to fall back to
+    the copy beside this check instead of demanding one the scanned tree no
+    longer carries. A root that does have its own copy keeps winning.
+    """
+    at_root = root / ".github" / ALLOWLIST_NAME
+    if at_root.is_file():
+        return at_root
+    fallback = REPO_ROOT / ".github" / ALLOWLIST_NAME
+    if fallback.is_file():
+        return fallback
+    msg = f"no allow-list at {at_root} or {fallback}; cannot report a pass"
+    raise ParallelTreeError(msg)
+
+
+def audit(
+    root: Path, allowlist_path: Path | None = None
+) -> tuple[list[str], int, int]:
     """Return (errors, migrated library count, allowed-C count)."""
-    allowlist_path = root / ".github" / ALLOWLIST_NAME
+    if allowlist_path is None:
+        allowlist_path = resolve_allowlist(root)
     if not allowlist_path.is_file():
         msg = f"{allowlist_path} is missing; cannot report a pass"
         raise ParallelTreeError(msg)
@@ -229,6 +264,41 @@ def _check_stale_rows(record: Callable[[str, bool], None]) -> None:
         record("a row for an existing test fixture is not stale", errors == [])
 
 
+def _check_fallback_and_caches(record: Callable[[str, bool], None]) -> None:
+    """Vendored cache trees need no rows and an explicit allow-list path wins."""
+    with tempfile.TemporaryDirectory() as td:
+        tmp = _scaffold(Path(td))
+        _lib(
+            tmp,
+            "ra8_thing",
+            migrated=True,
+            files=(
+                "src/thing.zig",
+                ".zig-cache/p/1715ba6d/vendored.c",
+                "zig-pkg/12206f0a59655b7ce39a416d9d5dd8384e7f754c9e6e356f51f8b2c9eb709c1b/src/dep.c",
+            ),
+        )
+        errors, _, kept = audit(tmp)
+        record("a vendored .zig-cache/zig-pkg C file needs no row", errors == [] and kept == 0)
+
+    with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as td2:
+        root = Path(td)
+        (root / "libs").mkdir()
+        home = Path(td2)
+        (home / ".github").mkdir()
+        (home / ".github" / ALLOWLIST_NAME).write_text(f"ra8_thing\tsrc/thing.c\t{REASON}\n")
+        lib = root / "libs" / "ra8_thing"
+        lib.mkdir()
+        (lib / "build.zig").write_text("")
+        (lib / "src").mkdir()
+        (lib / "src" / "thing.c").write_text("")
+        errors, libs, kept = audit(root, allowlist_path=home / ".github" / ALLOWLIST_NAME)
+        record(
+            "an explicit allow-list path is honoured on a root with no .github",
+            errors == [] and libs == 1 and kept == 1,
+        )
+
+
 def _check_refusals(record: Callable[[str, bool], None]) -> None:
     """Malformed input and a missing tree must error, never pass."""
 
@@ -262,6 +332,7 @@ def selftest() -> int:
     _check_src_c(record)
     _check_exemptions(record)
     _check_stale_rows(record)
+    _check_fallback_and_caches(record)
     _check_refusals(record)
 
     print(f"selftest: {len(failures)} failure(s)")
