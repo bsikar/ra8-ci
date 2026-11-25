@@ -22,6 +22,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from zig_abi_inventory import _boundary_header_rows
+
 ROOT = Path(__file__).resolve().parents[2]
 
 MIN_NM_SYMBOL_FIELDS = 3
@@ -60,9 +62,19 @@ def _c_compile_findings(
     includes = library.get("c_include_dirs")
     if not isinstance(includes, list) or not includes:
         return [f"{library['name']}: missing C include directories"]
+    headers = [
+        row["path"]
+        for row in _boundary_header_rows(library)
+        if isinstance(row.get("path"), str)
+    ]
+    if not headers:
+        return [f"{library['name']}: missing public header"]
     probe = output / "abi_header_probe.c"
     probe.parent.mkdir(parents=True, exist_ok=True)
-    probe.write_text(f'#include "{Path(library["public_header"]).name}"\n', encoding="utf-8")
+    probe.write_text(
+        "".join(f'#include "{Path(header).name}"\n' for header in headers),
+        encoding="utf-8",
+    )
     command = [
         zig,
         "cc",
@@ -113,6 +125,35 @@ def _archive_symbols(
     if proc.returncode != 0:
         return [f"{name} symbol scan failed: {proc.stderr.strip()}"], set()
     return [], _archive_symbol_names(proc.stdout, bundle_compiler_rt=bundle_compiler_rt)
+
+
+def _freestanding_target(target: str, arguments: list[str]) -> bool:
+    """Say whether one catalog scan target is a freestanding Zig target."""
+    if target == "host":
+        return False
+    if target == "ra8":
+        return True
+    return any("freestanding" in argument for argument in arguments)
+
+
+def _bundles_compiler_rt(build_source: str, target: str, arguments: list[str]) -> bool:
+    """Resolve the build script's bundle_compiler_rt assignment for one scan target.
+
+    The assignment is either the literal ``true`` or a dynamic freestanding
+    guard such as ``library.root_module.resolved_target.?.result.os.tag !=
+    .freestanding``, which bundles the compiler runtime on hosted targets
+    only, so a host archive scan has to exclude the runtime member while a
+    freestanding scan keeps counting it.
+    """
+    match = re.search(r"\blibrary\.bundle_compiler_rt\s*=\s*([^;]+);", build_source)
+    if match is None:
+        return False
+    value = match.group(1).strip()
+    if value == "true":
+        return True
+    if "os.tag != .freestanding" in value:
+        return not _freestanding_target(target, arguments)
+    return False
 
 
 def _archive_symbol_names(output: str, *, bundle_compiler_rt: bool = False) -> set[str]:
@@ -200,9 +241,7 @@ def _compiled_findings(
             build_source = (repository_root / library["build_root"] / "build.zig").read_text(
                 encoding="utf-8"
             )
-            bundle_compiler_rt = bool(
-                re.search(r"\blibrary\.bundle_compiler_rt\s*=\s*true\s*;", build_source)
-            )
+            bundle_compiler_rt = _bundles_compiler_rt(build_source, target, arguments)
             symbol_findings, actual = _archive_symbols(
                 nm,
                 archive,
