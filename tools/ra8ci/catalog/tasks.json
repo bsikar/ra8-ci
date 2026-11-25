@@ -1092,6 +1092,66 @@
     "max_attempts": 1
    },
    "resource_hints": {}
+  },
+  {
+   "name": "emulator-suites",
+   "version": 1,
+   "tier": "required",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 3600,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "emulator-suites-run",
+     "program": "bash",
+     "args": [
+      "tools/validation/suites.sh"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
+   "name": "emulator-windows",
+   "version": 1,
+   "tier": "required",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "windows"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 1800,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "emulator-windows-run",
+     "program": "bash",
+     "args": [
+      "tools/validation/windows_suites.sh"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
   }
  ]
 }
