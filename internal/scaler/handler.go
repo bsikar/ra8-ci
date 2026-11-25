@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"benchci/internal/github"
-	"benchci/internal/proxmox"
+	"benchci/internal/scaleset"
 	"benchci/internal/store"
 )
 
@@ -107,12 +107,12 @@ type RunnerObservation struct {
 // Its current UPID/evidence shape is a migration boundary, not a production
 // Terraform interface.
 type Provisioner interface {
-	Get(context.Context, proxmox.Identity) (proxmox.VM, error)
-	Clone(context.Context, proxmox.Action, proxmox.CloneSpec) (proxmox.Result, error)
-	Start(context.Context, proxmox.Action, proxmox.Identity) (proxmox.Result, error)
-	Stop(context.Context, proxmox.Action, proxmox.Identity, proxmox.IdleProof) (proxmox.Result, error)
-	Destroy(context.Context, proxmox.Action, proxmox.Identity, proxmox.DestroyProof) (proxmox.Result, error)
-	Reconcile(context.Context, string, proxmox.Identity, string, string) (proxmox.Result, error)
+	Get(context.Context, scaleset.Identity) (scaleset.VM, error)
+	Clone(context.Context, scaleset.Action, scaleset.CloneSpec) (scaleset.Result, error)
+	Start(context.Context, scaleset.Action, scaleset.Identity) (scaleset.Result, error)
+	Stop(context.Context, scaleset.Action, scaleset.Identity, scaleset.IdleProof) (scaleset.Result, error)
+	Destroy(context.Context, scaleset.Action, scaleset.Identity, scaleset.DestroyProof) (scaleset.Result, error)
+	Reconcile(context.Context, string, scaleset.Identity, string, string) (scaleset.Result, error)
 }
 
 // Ledger commits each operation intent before VMClient is invoked. Store
@@ -262,12 +262,12 @@ func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
 	return nil
 }
 
-func (h *Handler) identity(vm store.RunnerVM) (proxmox.Identity, error) {
+func (h *Handler) identity(vm store.RunnerVM) (scaleset.Identity, error) {
 	if vm.ScaleSetID != h.config.ScaleSetID || vm.Node != h.config.Node || vm.Pool != h.config.Pool || vm.Storage != h.config.Storage ||
 		vm.TemplateVMID != h.config.TemplateVMID || vm.TemplateName != h.config.TemplateName || vm.TemplateDigest != h.config.TemplateDigest || !containsID(h.config.VMIDs, vm.VMID) {
-		return proxmox.Identity{}, errors.New("durable VM identity differs from current approvals")
+		return scaleset.Identity{}, errors.New("durable VM identity differs from current approvals")
 	}
-	return proxmox.Identity{
+	return scaleset.Identity{
 		VMID: vm.VMID, Node: vm.Node, Pool: vm.Pool, Storage: vm.Storage,
 		Name: vm.Name, ReservationID: vm.ID, CreationOperationID: vm.CreationOperationID,
 		RunID: fmt.Sprintf("%016x", uint64(vm.WorkflowRunID)),

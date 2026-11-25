@@ -24,18 +24,20 @@ import (
 
 	"benchci/internal/mtls"
 	"benchci/internal/privatefile"
+	"benchci/internal/scaleset"
 )
 
 const maxResponseBytes = 1 << 20
 
+// The scale-set seam sentinels moved to internal/scaleset (RA8CI-143).
 var (
-	ErrInvalid        = errors.New("invalid Proxmox client input")
-	ErrDenied         = errors.New("Proxmox access denied")
-	ErrNotFound       = errors.New("Proxmox VM not found")
-	ErrConflict       = errors.New("Proxmox VM identity conflict")
-	ErrUnavailable    = errors.New("Proxmox API unavailable")
-	ErrUnknownOutcome = errors.New("Proxmox mutation outcome unknown; reconcile before retry")
-	ErrProtocol       = errors.New("invalid Proxmox API response")
+	ErrInvalid        = scaleset.ErrInvalid
+	ErrDenied         = scaleset.ErrDenied
+	ErrNotFound       = scaleset.ErrNotFound
+	ErrConflict       = scaleset.ErrConflict
+	ErrUnavailable    = scaleset.ErrUnavailable
+	ErrUnknownOutcome = scaleset.ErrUnknownOutcome
+	ErrProtocol       = scaleset.ErrProtocol
 )
 
 var (
