@@ -1,8 +1,17 @@
 # BenchCI
 
 BenchCI runs reviewed CI tasks, manages job attempts, and coordinates access to
-shared test hardware. The Go module, CLI, and database migrations live at the
-repository root.
+shared test hardware.
+
+## Layout
+
+The repository root holds the build entry and the module: `main.go` hands
+`os.Args` to the command surface and nothing else. The command surface
+(dispatch table, usage line, and every top-level command, including the local
+task path) lives in `internal/cli`. The engine packages it dispatches to
+(catalog, server, agent, store, and the gates and helpers) live in
+`internal/`, database migrations in `migrations/`, and reference material in
+`docs/` and `examples/`. The command surface is Linux-only.
 
 ## Build
 
@@ -13,26 +22,34 @@ go build -trimpath -o benchci .
 go test ./...
 ```
 
-Set `RA8CI_CATALOG_FILE` to the absolute path of a reviewed task manifest and
-`RA8CI_CATALOG_SHA256` to the SHA-256 of its canonical JSON. Supply the same
-manifest and pin to the server, workers, and operator commands.
+## Configuration
 
-```sh
-export RA8CI_CATALOG_FILE=/absolute/path/tasks.json
-export RA8CI_CATALOG_SHA256="$catalog_digest"
-./benchci tasks --json
-```
+Environment names are `BENCHCI_*`: `internal/envnames` reads `BENCHCI_<NAME>`
+first and accepts the pre-rename `RA8CI_<NAME>` spelling as a deprecated
+alias. Name a configuration knob by its `BENCHCI_` spelling:
 
-Set `BENCHCI_CHECKOUT` to the absolute path of the Git checkout you want to
-run or submit tasks against. Set `RA8CI_REPOSITORY` to its owner and repository name
-when you need verified local results or server dispatch.
+- `BENCHCI_CATALOG_FILE`: the absolute path of a reviewed task manifest, and
+  `BENCHCI_CATALOG_SHA256`: the SHA-256 of its canonical JSON. Supply the same
+  manifest and pin to the server, workers, and operator commands.
+- `BENCHCI_CHECKOUT`: the absolute path of the Git checkout to run or submit
+  tasks against. `BENCHCI_REPOSITORY`: its owner and repository name, when
+  verified local results or server dispatch are needed.
+- `BENCHCI_DEPLOYMENT_FILE`: the optional YAML file the server reads
+  board-to-repository bindings from.
 
-The server reads board-to-repository bindings from the optional YAML file named
-in `RA8CI_DEPLOYMENT_FILE`. The staleness report accepts a pin inventory through
-`--inventory`.
+The staleness report accepts a pin inventory through `--inventory`.
+
+## Downstream integration
+
+The engine is generic; an integration checkout supplies the project-specific
+side. A downstream integration (for RA8, the `ra8-ci` checkout) supplies:
+
+- its task catalog, pinned through `BENCHCI_CATALOG_FILE` and
+  `BENCHCI_CATALOG_SHA256`;
+- its deployment file, the board-to-repository bindings, through
+  `BENCHCI_DEPLOYMENT_FILE`;
+- its lab scripts and OpenTofu environment, located by the controller
+  configuration's `repository_root`.
 
 The current GitHub ephemeral-runner listener and reaper use the RA8 Proxmox
-adapter. The controller configuration's `repository_root` points to the
-integration checkout that supplies the OpenTofu environment and lab scripts.
-The RA8 integration also supplies its firmware task catalog and private fleet
-configuration.
+adapter inside the engine.
