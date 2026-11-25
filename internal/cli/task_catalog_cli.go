@@ -17,11 +17,11 @@ import (
 // records on an attempt, a HIL claim and a local spool entry, and it is how a
 // person reconciles a row against the binary in front of them.
 //
-// `ra8ci tasks` printed names and nothing else, so neither the contract nor
+// `benchci tasks` printed names and nothing else, so neither the contract nor
 // the digest could be read from the binary that carries them. Reading the
 // manifest out of the source tree is not the same answer: the tree is what
 // review changed, the binary is what ran.
-const tasksUsage = "usage: ra8ci tasks [--digest|--json]"
+const tasksUsage = "usage: benchci tasks [--digest|--json]"
 
 // errTasksUsage marks a refusal the caller should report as misuse rather than
 // as a failure to read the catalog. The two exit differently.
@@ -72,7 +72,7 @@ func tasksCommand(out io.Writer, definitions *catalog.Catalog, args []string) er
 }
 
 // writeCatalogReport emits one compact JSON document, the shape every other
-// ra8ci verb emits. Tasks keep manifest order, the order review reads them in.
+// benchci verb emits. Tasks keep manifest order, the order review reads them in.
 func writeCatalogReport(out io.Writer, definitions *catalog.Catalog) error {
 	names := definitions.Names()
 	report := catalogReport{

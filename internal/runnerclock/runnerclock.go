@@ -94,7 +94,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	self := flags.Bool("selftest", false, "prove the detector, then exit")
 	ciScan := flags.Bool("ci-scan", false, "workflow scan with RA8_CLOCK_SCAN_RUNS default")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: ra8ci runner-clock [--repo OWNER/REPO] [--runs N] [--hours N] | --selftest")
+		fmt.Fprintln(stderr, "usage: benchci runner-clock [--repo OWNER/REPO] [--runs N] [--hours N] | --selftest")
 		return 2
 	}
 	hoursProvided, repoProvided := false, false

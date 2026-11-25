@@ -82,7 +82,7 @@ func githubUsage() string {
 	for _, subcommand := range subcommands {
 		named = append(named, subcommand.Name)
 	}
-	return "usage: ra8ci github " + strings.Join(named, "|")
+	return "usage: benchci github " + strings.Join(named, "|")
 }
 
 // githubCommand dispatches the GitHub subcommands. check, shadow,

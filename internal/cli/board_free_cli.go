@@ -110,7 +110,7 @@ func resolveNeutralProducer(lookup func(string) string) (boardclient.NeutralRece
 
 func boardFreeCommand(ctx context.Context, args []string) error {
 	if len(args) != 1 || !validBoardIDArgument(args[0]) {
-		return errors.New("usage: ra8ci board free <board-id>")
+		return errors.New("usage: benchci board free <board-id>")
 	}
 	directory, err := currentBoardLeaseDirectory()
 	if err != nil {
@@ -141,7 +141,7 @@ func boardFreeCommand(ctx context.Context, args []string) error {
 
 func boardFinishRecoveryCommand(ctx context.Context, args []string) error {
 	if len(args) != 1 || !validBoardIDArgument(args[0]) {
-		return errors.New("usage: ra8ci board finish-recovery <board-id>")
+		return errors.New("usage: benchci board finish-recovery <board-id>")
 	}
 	producer, err := resolveNeutralProducer(os.Getenv)
 	if err != nil {

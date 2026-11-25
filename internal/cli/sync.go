@@ -53,6 +53,6 @@ func syncLocalRuns(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "ra8ci: synced %d local runs; %d legacy records need manual review\n", report.Synced, report.Quarantined)
+	fmt.Fprintf(os.Stderr, "benchci: synced %d local runs; %d legacy records need manual review\n", report.Synced, report.Quarantined)
 	return nil
 }

@@ -106,7 +106,7 @@ Pin the digest and validate:
 ```console
 $ BENCHCI_CATALOG_FILE=$PWD/examples/integration/catalog.json \
   BENCHCI_CATALOG_SHA256=6bf281f8c104bbc2e26b90e70a14cbd019511189353775edfedc8957097c01b4 \
-  ra8ci tasks --digest
+  benchci tasks --digest
 ```
 
 The engine re-canonicalizes the catalog, checks the SHA-256, and refuses a

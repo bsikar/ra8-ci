@@ -155,7 +155,7 @@ func serve(ctx context.Context) error {
 					// they are reported before the error is, and a
 					// quiet bench prints nothing.
 					if swept.Notable() {
-						fmt.Fprintln(os.Stderr, "ra8ci:", swept)
+						fmt.Fprintln(os.Stderr, "benchci:", swept)
 					}
 					if maintenanceErr != nil {
 						maintenanceErr = fmt.Errorf("reclaim expired board leases: %w", maintenanceErr)

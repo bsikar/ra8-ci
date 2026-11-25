@@ -61,7 +61,7 @@ func hilUsageError() error {
 	for _, subcommand := range subcommands {
 		stated = append(stated, subcommand.Usage)
 	}
-	return errors.New("usage: ra8ci hil " + strings.Join(stated, " | hil "))
+	return errors.New("usage: benchci hil " + strings.Join(stated, " | hil "))
 }
 
 func hilCommand(ctx context.Context, args []string) error {
@@ -87,11 +87,11 @@ func hilBudgetCommand(ctx context.Context, args []string) error {
 	restoreText := flags.String("flash-restore-bound", "", "reserved board flash/restore time")
 	safetyText := flags.String("safety-maximum", "", "optional fixture safety cap")
 	if err := flags.Parse(args); err != nil {
-		return fmt.Errorf("usage: ra8ci hil budget: %w", err)
+		return fmt.Errorf("usage: benchci hil budget: %w", err)
 	}
 	if flags.NArg() != 0 || *boardID == "" || *manifest == "" || !validHILLabel(*boardModel) ||
 		!validHILLabel(*programFamily) || *restoreText == "" {
-		return errors.New("usage: ra8ci hil budget --board-id ID --manifest examples/.../hil.conf --board-model MODEL --program-family NAME --flash-restore-bound DURATION [--safety-maximum DURATION]")
+		return errors.New("usage: benchci hil budget --board-id ID --manifest examples/.../hil.conf --board-model MODEL --program-family NAME --flash-restore-bound DURATION [--safety-maximum DURATION]")
 	}
 	restoreBound, err := time.ParseDuration(*restoreText)
 	if err != nil || restoreBound <= 0 || restoreBound > time.Hour {

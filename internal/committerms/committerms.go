@@ -42,7 +42,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			}
 			return 1
 		}
-		fmt.Fprintln(stderr, "usage: ra8ci inclusive-terminology-commits [--selftest] < commit-messages")
+		fmt.Fprintln(stderr, "usage: benchci inclusive-terminology-commits [--selftest] < commit-messages")
 		return 2
 	}
 	text, err := io.ReadAll(stdin)

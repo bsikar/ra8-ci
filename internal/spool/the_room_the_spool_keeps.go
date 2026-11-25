@@ -59,7 +59,7 @@ func (s *Spool) checkRoomForARun() error {
 		return err
 	}
 	if count >= MaxUnsyncedRuns {
-		return fmt.Errorf("%w: %d runs are waiting to sync, the most it keeps; run ra8ci sync first", ErrSpoolFull, count)
+		return fmt.Errorf("%w: %d runs are waiting to sync, the most it keeps; run benchci sync first", ErrSpoolFull, count)
 	}
 	return nil
 }

@@ -96,7 +96,7 @@ type gateBranchInput struct {
 // one branch today, as exactly the document `required-checks` reads, so the two
 // compose:
 //
-//	ra8ci github gate <<<'{"branch":"main"}' | ra8ci github required-checks
+//	benchci github gate <<<'{"branch":"main"}' | ra8ci github required-checks
 //
 // It reads GitHub and changes nothing there. Fetching lives in its own
 // subcommand so that `required-checks`, the command whose output an operator
