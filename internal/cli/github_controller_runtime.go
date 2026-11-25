@@ -29,6 +29,7 @@ import (
 	"benchci/internal/provision"
 	"benchci/internal/proxmox"
 	"benchci/internal/scaler"
+	"benchci/internal/scaleset"
 	"benchci/internal/store"
 )
 
@@ -63,15 +64,15 @@ func (o *labRunnerObserver) setActive(vmid int, runID string) {
 	o.mu.Unlock()
 }
 
-func (o *labRunnerObserver) Get(ctx context.Context, identity proxmox.Identity) (proxmox.VM, error) {
+func (o *labRunnerObserver) Get(ctx context.Context, identity scaleset.Identity) (scaleset.VM, error) {
 	return o.inner.Get(ctx, identity)
 }
 
-func (o *labRunnerObserver) ClearInheritedProtection(ctx context.Context, identity proxmox.Identity) error {
+func (o *labRunnerObserver) ClearInheritedProtection(ctx context.Context, identity scaleset.Identity) error {
 	return o.inner.ClearInheritedProtection(ctx, identity)
 }
 
-func (o *labRunnerObserver) GetTemplate(ctx context.Context, vmid int) (proxmox.Template, error) {
+func (o *labRunnerObserver) GetTemplate(ctx context.Context, vmid int) (scaleset.Template, error) {
 	return o.inner.GetTemplate(ctx, vmid)
 }
 
@@ -115,30 +116,30 @@ type labNetworkProvisioner struct {
 
 var _ scaler.Provisioner = (*labNetworkProvisioner)(nil)
 
-func (p *labNetworkProvisioner) Get(ctx context.Context, identity proxmox.Identity) (proxmox.VM, error) {
+func (p *labNetworkProvisioner) Get(ctx context.Context, identity scaleset.Identity) (scaleset.VM, error) {
 	p.observer.setActive(identity.VMID, identity.RunID)
 	return p.base.Get(ctx, identity)
 }
 
-func (p *labNetworkProvisioner) Clone(ctx context.Context, action proxmox.Action, spec proxmox.CloneSpec) (proxmox.Result, error) {
+func (p *labNetworkProvisioner) Clone(ctx context.Context, action scaleset.Action, spec scaleset.CloneSpec) (scaleset.Result, error) {
 	p.observer.setActive(spec.Target.VMID, spec.Target.RunID)
 	if err := ensureLabNetworkUp(ctx, p.repositoryRoot, spec.Target.RunID, spec.Target.VMID); err != nil {
-		return proxmox.Result{}, err
+		return scaleset.Result{}, err
 	}
 	return p.base.Clone(ctx, action, spec)
 }
 
-func (p *labNetworkProvisioner) Start(ctx context.Context, action proxmox.Action, identity proxmox.Identity) (proxmox.Result, error) {
+func (p *labNetworkProvisioner) Start(ctx context.Context, action scaleset.Action, identity scaleset.Identity) (scaleset.Result, error) {
 	p.observer.setActive(identity.VMID, identity.RunID)
 	return p.base.Start(ctx, action, identity)
 }
 
-func (p *labNetworkProvisioner) Stop(ctx context.Context, action proxmox.Action, identity proxmox.Identity, proof proxmox.IdleProof) (proxmox.Result, error) {
+func (p *labNetworkProvisioner) Stop(ctx context.Context, action scaleset.Action, identity scaleset.Identity, proof scaleset.IdleProof) (scaleset.Result, error) {
 	p.observer.setActive(identity.VMID, identity.RunID)
 	return p.base.Stop(ctx, action, identity, proof)
 }
 
-func (p *labNetworkProvisioner) Destroy(ctx context.Context, action proxmox.Action, identity proxmox.Identity, proof proxmox.DestroyProof) (proxmox.Result, error) {
+func (p *labNetworkProvisioner) Destroy(ctx context.Context, action scaleset.Action, identity scaleset.Identity, proof scaleset.DestroyProof) (scaleset.Result, error) {
 	p.observer.setActive(identity.VMID, identity.RunID)
 	result, err := p.base.Destroy(ctx, action, identity, proof)
 	if err != nil {
@@ -155,7 +156,7 @@ func (p *labNetworkProvisioner) Destroy(ctx context.Context, action proxmox.Acti
 	return result, nil
 }
 
-func (p *labNetworkProvisioner) Reconcile(ctx context.Context, operationID string, identity proxmox.Identity, kind, upid string) (proxmox.Result, error) {
+func (p *labNetworkProvisioner) Reconcile(ctx context.Context, operationID string, identity scaleset.Identity, kind, upid string) (scaleset.Result, error) {
 	p.observer.setActive(identity.VMID, identity.RunID)
 	result, err := p.base.Reconcile(ctx, operationID, identity, kind, upid)
 	if err != nil {
