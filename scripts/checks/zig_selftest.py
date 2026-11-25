@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import cast
 
 from check_zig import (
+    _test_root_compiled,
     HOST_TARGET_CONTRACT_NAME,
     HOST_TARGET_HELPER,
     TEST_CONTRACT_NAME,
@@ -423,6 +424,29 @@ def _selftest_host_target_rule(failures: list[str]) -> None:
         contract.write_text(json.dumps({"rule": "host_default"}) + "\n", encoding="utf-8")
         if not any("RA8FW-330" in error for error in _host_target_errors(root)):
             failures.append('  must-fire: declared "host_default" without the wiring was accepted')
+
+
+def _selftest_test_root_matching(failures: list[str]) -> None:
+    """Prove the verbose-output matcher reads every Zig 0.17 spelling.
+
+    The build prints the module name build-root-relative (quoted when the
+    path needs it) and a warm .zig-cache prints only `compile test ... cached`
+    instead of any -Mroot line; all of those mean the root was built, and an
+    output that names no root must still be rejected.
+    """
+    root = Path("/build")
+    path = root / "tests" / "eval_test.zig"
+    spellings = {
+        "resolved path": f"-Mroot={path.resolve()}",
+        "build-root-relative": "-Mroot=tests/eval_test.zig",
+        "quoted build-root-relative": '-Mroot="tests/eval_test.zig"',
+        "cached test step": "compile test debug native cached",
+    }
+    for label, combined in spellings.items():
+        if not _test_root_compiled(path, root, combined):
+            failures.append(f"  must-have-matched: {label} test root spelling was rejected")
+    if _test_root_compiled(path, root, "nothing relevant in this output"):
+        failures.append("  must-fire: absent test root spelling was accepted")
 
 
 def _selftest_test_contract(failures: list[str]) -> None:
