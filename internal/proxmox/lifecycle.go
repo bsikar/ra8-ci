@@ -15,7 +15,33 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"benchci/internal/scaleset"
 )
+
+// The scale-set seam types moved to internal/scaleset (RA8CI-143); these
+// aliases keep the adapter and its callers on the same identities.
+type (
+	Action                     = scaleset.Action
+	CloneSpec                  = scaleset.CloneSpec
+	DestroyProof               = scaleset.DestroyProof
+	IdleProof                  = scaleset.IdleProof
+	Identity                   = scaleset.Identity
+	Result                     = scaleset.Result
+	TerraformEvidence          = scaleset.TerraformEvidence
+	TerraformPreflightNoEffect = scaleset.TerraformPreflightNoEffect
+	Template                   = scaleset.Template
+	UnknownOutcomeError        = scaleset.UnknownOutcomeError
+	VM                         = scaleset.VM
+)
+
+func identityMarker(i Identity) string {
+	marker := "RA8CI_RESERVATION=" + i.ReservationID + ";RA8CI_OPERATION=" + i.CreationOperationID
+	if i.RunID != "" {
+		marker += ";RA8_LAB_RUN=" + i.RunID
+	}
+	return marker
+}
 
 var (
 	diskKeyPattern   = regexp.MustCompile(`^(scsi|virtio|sata)[0-9]+$`)
@@ -24,64 +50,12 @@ var (
 	runMarkerPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
-// Identity is the exact VM reservation. The creation operation marker is
-// written through the clone API and must match on every later observation.
-type Identity struct {
-	VMID                int
-	Node                string
-	Pool                string
-	Storage             string
-	Name                string
-	ReservationID       string
-	CreationOperationID string
-	RunID               string
-}
-
-func (i Identity) marker() string {
-	marker := "RA8CI_RESERVATION=" + i.ReservationID + ";RA8CI_OPERATION=" + i.CreationOperationID
-	if i.RunID != "" {
-		marker += ";RA8_LAB_RUN=" + i.RunID
-	}
-	return marker
-}
-
 func (c *Client) validateIdentity(i Identity) error {
 	if _, ok := c.allowedVMIDs[i.VMID]; !ok || i.VMID < 9000 || i.Node != c.node || i.Pool != c.pool || i.Storage != c.storage || !namePattern.MatchString(i.Name) || !idPattern.MatchString(i.ReservationID) || !idPattern.MatchString(i.CreationOperationID) || (i.RunID != "" && !runMarkerPattern.MatchString(i.RunID)) {
 		return fmt.Errorf("%w: VM reservation outside approved identity", ErrInvalid)
 	}
 	return nil
 }
-
-// Action describes one durable external-operation intent. The caller must
-// persist it before issuing a request; a prior attempt must be reconciled.
-type Action struct {
-	ID                 string
-	PriorRequestIssued bool
-}
-
-func validateAction(a Action) error {
-	if !idPattern.MatchString(a.ID) {
-		return fmt.Errorf("%w: operation ID must be a canonical UUID", ErrInvalid)
-	}
-	if a.PriorRequestIssued {
-		return &UnknownOutcomeError{OperationID: a.ID, Cause: errors.New("prior request requires reconciliation")}
-	}
-	return nil
-}
-
-// UnknownOutcomeError never authorizes a retry. UPID is populated when the
-// API accepted a mutation but its eventual result could not be verified.
-type UnknownOutcomeError struct {
-	OperationID string
-	UPID        string
-	Cause       error
-}
-
-func (e *UnknownOutcomeError) Error() string {
-	return fmt.Sprintf("%s (operation %s, task %s): %v", ErrUnknownOutcome, e.OperationID, e.UPID, e.Cause)
-}
-
-func (e *UnknownOutcomeError) Unwrap() error { return ErrUnknownOutcome }
 
 type resource struct {
 	VMID     int             `json:"vmid"`
@@ -93,55 +67,14 @@ type resource struct {
 	Template json.RawMessage `json:"template"`
 }
 
-// VM is a verified observation, not proof that a particular request caused it.
-type VM struct {
-	Identity     Identity
-	Status       string
-	ConfigDigest string
-	Protected    bool
-	Locked       bool
-	Lock         string
-}
-
-// Template is an independently read cluster/config observation used before a
-// Terraform clone. A ledger's recorded template identity is not proof that the
-// configured source remains a protected, stopped template.
-type Template struct {
-	VMID         int
-	Node         string
-	Pool         string
-	Name         string
-	Status       string
-	Template     bool
-	ConfigDigest string
-}
-
-// Result distinguishes an accepted/verified task from an already-satisfied
-// state; callers must not record the latter as an executed external action.
-type TerraformEvidence struct {
-	Outcome              string
-	PlanSHA256           string
-	StateIdentitySHA256  string
-	ReconciliationSHA256 string
-	StateHasVM           bool
-	VMAbsent             bool
-	VMStatus             string
-	ObservedAt           time.Time
-}
-
-// TerraformPreflightNoEffect proves no durable apply intent was committed.
-type TerraformPreflightNoEffect struct {
-	PlanSHA256          string
-	StateIdentitySHA256 string
-	ObservedAt          time.Time
-}
-
-type Result struct {
-	VM                         *VM
-	UPID                       string
-	TerraformEvidence          *TerraformEvidence
-	TerraformPreflightNoEffect *TerraformPreflightNoEffect
-	AlreadySatisfied           bool
+func validateAction(a Action) error {
+	if !idPattern.MatchString(a.ID) {
+		return fmt.Errorf("%w: operation ID must be a canonical UUID", ErrInvalid)
+	}
+	if a.PriorRequestIssued {
+		return &UnknownOutcomeError{OperationID: a.ID, Cause: errors.New("prior request requires reconciliation")}
+	}
+	return nil
 }
 
 // List reports only explicitly allowlisted IDs in the configured pool, and it
@@ -368,7 +301,7 @@ func (c *Client) inspect(ctx context.Context, identity Identity, r resource) (VM
 		return VM{}, err
 	}
 	description, err := stringField(config, "description")
-	if err != nil || description != identity.marker() {
+	if err != nil || description != identityMarker(identity) {
 		return VM{}, fmt.Errorf("%w: reservation marker mismatch", ErrConflict)
 	}
 	name, err := stringField(config, "name")
@@ -502,14 +435,6 @@ func flagRaw(raw json.RawMessage) (bool, error) {
 	}
 }
 
-// CloneSpec selects an exact pre-reviewed source template, never an image URL.
-type CloneSpec struct {
-	Target         Identity
-	TemplateVMID   int
-	TemplateName   string
-	TemplateDigest string
-}
-
 // Clone sends at most one full-clone request for a durable operation intent.
 // An existing exact marker is an idempotent observation, not a second clone.
 func (c *Client) Clone(ctx context.Context, action Action, spec CloneSpec) (Result, error) {
@@ -570,7 +495,7 @@ func (c *Client) Clone(ctx context.Context, action Action, spec CloneSpec) (Resu
 	form := url.Values{
 		"newid":       {strconv.Itoa(spec.Target.VMID)},
 		"name":        {spec.Target.Name},
-		"description": {spec.Target.marker()},
+		"description": {identityMarker(spec.Target)},
 		"full":        {"1"},
 		"pool":        {c.pool},
 		"storage":     {c.storage},
@@ -596,17 +521,6 @@ func (c *Client) Start(ctx context.Context, action Action, identity Identity) (R
 		return Result{VM: &vm, AlreadySatisfied: true}, nil
 	}
 	return c.mutateAndVerify(opCtx, action, http.MethodPost, vmPath(c.node, identity.VMID)+"/status/start", url.Values{}, identity, "start")
-}
-
-// IdleProof must come from a durable drain/capacity decision, not a guest.
-// The client checks freshness but cannot prove GitHub will not assign a job.
-type IdleProof struct {
-	VMID          int
-	ReservationID string
-	EvidenceID    string
-	ObservedAt    time.Time
-	Drained       bool
-	NoActiveJob   bool
 }
 
 func validateIdleProof(identity Identity, proof IdleProof, now time.Time) error {
@@ -644,17 +558,6 @@ func (c *Client) Stop(ctx context.Context, action Action, identity Identity, pro
 		return Result{}, err
 	}
 	return c.mutateAndVerify(opCtx, action, http.MethodPost, vmPath(c.node, identity.VMID)+"/status/stop", url.Values{}, identity, "stop")
-}
-
-// DestroyProof represents a separately reviewed cleanup decision. Proxmox
-// DELETE has no digest/CAS parameter, so an operator must also enforce an
-// exclusive reservation and reconcile any concurrent external mutation.
-type DestroyProof struct {
-	IdleProof
-	ApprovalID           string
-	ExpectedConfigDigest string
-	RunnerDeregistered   bool
-	StateReconciled      bool
 }
 
 // Destroy refuses templates, running/protected/locked guests, stale evidence,

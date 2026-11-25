@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"benchci/internal/github"
-	"benchci/internal/proxmox"
+	"benchci/internal/scaleset"
 	"benchci/internal/store"
 )
 
@@ -285,25 +285,25 @@ func (h *Handler) execute(ctx context.Context, vm store.RunnerVM, kind string, p
 	if op.PriorRequestIssued {
 		return h.reconcileOperation(ctx, vm, op)
 	}
-	action := proxmox.Action{ID: op.ID}
-	var result proxmox.Result
+	action := scaleset.Action{ID: op.ID}
+	var result scaleset.Result
 	switch kind {
 	case "clone":
-		result, err = h.vms.Clone(ctx, action, proxmox.CloneSpec{Target: identity, TemplateVMID: vm.TemplateVMID, TemplateName: vm.TemplateName, TemplateDigest: vm.TemplateDigest})
+		result, err = h.vms.Clone(ctx, action, scaleset.CloneSpec{Target: identity, TemplateVMID: vm.TemplateVMID, TemplateName: vm.TemplateName, TemplateDigest: vm.TemplateDigest})
 	case "start":
 		result, err = h.vms.Start(ctx, action, identity)
 	case "stop":
-		result, err = h.vms.Stop(ctx, action, identity, proxmox.IdleProof{VMID: vm.VMID, ReservationID: vm.ID,
+		result, err = h.vms.Stop(ctx, action, identity, scaleset.IdleProof{VMID: vm.VMID, ReservationID: vm.ID,
 			EvidenceID: proof.EvidenceID, ObservedAt: proof.ObservedAt, Drained: proof.Drained, NoActiveJob: proof.NoActiveJob})
 	case "destroy":
-		result, err = h.vms.Destroy(ctx, action, identity, proxmox.DestroyProof{IdleProof: proxmox.IdleProof{VMID: vm.VMID, ReservationID: vm.ID,
+		result, err = h.vms.Destroy(ctx, action, identity, scaleset.DestroyProof{IdleProof: scaleset.IdleProof{VMID: vm.VMID, ReservationID: vm.ID,
 			EvidenceID: proof.EvidenceID, ObservedAt: proof.ObservedAt, Drained: proof.Drained, NoActiveJob: proof.NoActiveJob},
 			ApprovalID: proof.ApprovalID, ExpectedConfigDigest: proof.ExpectedConfigDigest,
 			RunnerDeregistered: proof.RunnerDeregistered, StateReconciled: true})
 	default:
 		return store.RunnerVM{}, errors.New("unsupported VM operation")
 	}
-	var unknown *proxmox.UnknownOutcomeError
+	var unknown *scaleset.UnknownOutcomeError
 	if errors.As(err, &unknown) && unknown.UPID != "" {
 		if recordErr := h.ledger.RecordRunnerVMUPID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, unknown.UPID); recordErr != nil {
 			return store.RunnerVM{}, fmt.Errorf("mutation unknown and UPID not durable: %w", recordErr)
@@ -357,7 +357,7 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 	return h.resolveVerified(ctx, vm, op, result)
 }
 
-func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op store.RunnerVMOperation, result proxmox.Result) (store.RunnerVM, error) {
+func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op store.RunnerVMOperation, result scaleset.Result) (store.RunnerVM, error) {
 	if proof := result.TerraformPreflightNoEffect; proof != nil {
 		now := time.Now()
 		if result.TerraformEvidence != nil || result.UPID != "" ||

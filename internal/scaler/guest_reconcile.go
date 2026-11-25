@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"sort"
 
-	"benchci/internal/proxmox"
+	"benchci/internal/scaleset"
 	"benchci/internal/store"
 )
 
@@ -31,7 +31,7 @@ import (
 // UnaccountedGuest is a guest Proxmox reports at a reserved VMID that no
 // reservation in the compared set names.
 type UnaccountedGuest struct {
-	Identity proxmox.Identity
+	Identity scaleset.Identity
 	Status   string
 }
 
@@ -40,8 +40,8 @@ type UnaccountedGuest struct {
 type GuestIdentityDrift struct {
 	VMID          int
 	ReservationID string
-	Observed      proxmox.Identity
-	Recorded      proxmox.Identity
+	Observed      scaleset.Identity
+	Recorded      scaleset.Identity
 }
 
 // GuestReconciliation is one comparison. Counts and lists describe the inputs
@@ -93,7 +93,7 @@ var ErrGuestSetUnusable = errors.New("observed guest names no usable VMID")
 // choice is the whole meaning of the result. A read narrower than "every
 // reservation that could own a guest right now" reports live guests as
 // unaccounted.
-func ReconcileObservedGuests(observed []proxmox.VM, reservations []store.RunnerVM) (GuestReconciliation, error) {
+func ReconcileObservedGuests(observed []scaleset.VM, reservations []store.RunnerVM) (GuestReconciliation, error) {
 	claims := make(map[int]store.RunnerVM, len(reservations))
 	report := GuestReconciliation{}
 	for _, vm := range reservations {
@@ -124,7 +124,7 @@ func ReconcileObservedGuests(observed []proxmox.VM, reservations []store.RunnerV
 				UnaccountedGuest{Identity: guest.Identity, Status: guest.Status})
 			continue
 		}
-		recorded := proxmox.Identity{VMID: claim.VMID, Node: claim.Node, Pool: claim.Pool, Name: claim.Name}
+		recorded := scaleset.Identity{VMID: claim.VMID, Node: claim.Node, Pool: claim.Pool, Name: claim.Name}
 		if !listedIdentityMatches(guest.Identity, recorded) {
 			report.Drifted = append(report.Drifted, GuestIdentityDrift{
 				VMID: guest.Identity.VMID, ReservationID: claim.ID,
@@ -150,7 +150,7 @@ func ReconcileObservedGuests(observed []proxmox.VM, reservations []store.RunnerV
 // Storage, ReservationID and CreationOperationID are deliberately not compared:
 // Client.List leaves them empty, so comparing them would report every guest as
 // drifted and say nothing true.
-func listedIdentityMatches(observed, recorded proxmox.Identity) bool {
+func listedIdentityMatches(observed, recorded scaleset.Identity) bool {
 	return observed.VMID == recorded.VMID && observed.Node == recorded.Node &&
 		observed.Pool == recorded.Pool && observed.Name == recorded.Name
 }
