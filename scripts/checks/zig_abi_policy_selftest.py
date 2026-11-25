@@ -28,6 +28,7 @@ from check_zig_abi_policy import (
 )
 from zig_abi_compile import (
     _archive_symbol_names,
+    _bundles_compiler_rt,
     _compiled_findings,
     _matrix_jobs,
     _mode_test_policy_findings,
@@ -423,6 +424,37 @@ def _selftest_archive_symbols() -> str | None:
     return None
 
 
+def _selftest_bundles_compiler_rt() -> str | None:
+    """Prove the build-script bundle_compiler_rt resolver covers both spellings.
+
+    The literal assignment bundles on every target; the dynamic freestanding
+    guard bundles only on hosted targets, so a host scan excludes the runtime
+    member and a freestanding scan keeps counting it. An unrelated expression
+    must not silently read as a bundle.
+    """
+    guard_source = (
+        "library.bundle_compiler_rt = library.root_module.resolved_target.?"
+        ".result.os.tag != .freestanding;\n"
+    )
+    literal = _bundles_compiler_rt("library.bundle_compiler_rt = true;\n", "host", [])
+    hosted_guard = _bundles_compiler_rt(guard_source, "host", [])
+    freestanding_guard = _bundles_compiler_rt(
+        guard_source,
+        "ra8",
+        ["-Dtarget=thumb-freestanding-eabihf", "-Dcpu=cortex_m85+fp_armv8-d32-fp64"],
+    )
+    absent = _bundles_compiler_rt("library.link_libc = true;\n", "host", [])
+    unrecognised = _bundles_compiler_rt("library.bundle_compiler_rt = something.else;\n", "host", [])
+    if not (literal and hosted_guard) or freestanding_guard or absent or unrecognised:
+        return (
+            "bundle_compiler_rt resolution was not exact: "
+            f"literal={literal}, hosted_guard={hosted_guard}, "
+            f"freestanding_guard={freestanding_guard}, absent={absent}, "
+            f"unrecognised={unrecognised}"
+        )
+    return None
+
+
 def _selftest() -> int:
     """Prove every advertised policy finding fires and compliant input stays quiet."""
     header = """typedef struct { unsigned value; } demo_config_t;
@@ -447,6 +479,7 @@ static_assert(sizeof(demo_config_t) == 4U, "layout");
             _selftest_layout_assertions,
             lambda: _selftest_source_inventory(root, base),
             _selftest_archive_symbols,
+            _selftest_bundles_compiler_rt,
         )
         for check in checks:
             if error := check():
