@@ -54,14 +54,14 @@ func runUsage() string {
 
 func runCommand(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: ra8ci " + runUsage())
+		return errors.New("usage: benchci " + runUsage())
 	}
 	for _, subcommand := range runSubcommands() {
 		if subcommand.Name == args[0] {
 			return subcommand.Run(ctx, args[1:])
 		}
 	}
-	return errors.New("usage: ra8ci " + runUsage())
+	return errors.New("usage: benchci " + runUsage())
 }
 
 func showRunLogs(ctx context.Context, args []string) error {
@@ -70,7 +70,7 @@ func showRunLogs(ctx context.Context, args []string) error {
 	after := flags.Int64("after", 0, "resume after this global log sequence")
 	limit := flags.Int("limit", store.MaxLogPageSize, "chunks per API page")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 2 {
-		return errors.New("usage: ra8ci run logs [--after SEQ] [--limit 1..8] RUN_ID ATTEMPT_ID")
+		return errors.New("usage: benchci run logs [--after SEQ] [--limit 1..8] RUN_ID ATTEMPT_ID")
 	}
 	client, err := newRunClient()
 	if err != nil {
@@ -108,7 +108,7 @@ func showRunLogs(ctx context.Context, args []string) error {
 
 // submitUsage is the one place the submit grammar is stated. Arguments follow
 // the task they belong to, so several parameterised tasks fit in one run.
-const submitUsage = "usage: ra8ci run submit --idempotency-key KEY TASK [NAME=VALUE...] [TASK [NAME=VALUE...]]..."
+const submitUsage = "usage: benchci run submit --idempotency-key KEY TASK [NAME=VALUE...] [TASK [NAME=VALUE...]]..."
 
 func submitRun(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("run submit", flag.ContinueOnError)
@@ -196,7 +196,7 @@ func showRunEvents(ctx context.Context, args []string) error {
 	after := flags.Int64("after", 0, "resume after this run event sequence")
 	limit := flags.Int("limit", store.MaxEventPageSize, "events per API page")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 1 || !store.ValidID(flags.Arg(0)) {
-		return errors.New("usage: ra8ci run events [--after SEQ] [--limit 1..50] RUN_ID")
+		return errors.New("usage: benchci run events [--after SEQ] [--limit 1..50] RUN_ID")
 	}
 	client, err := newRunClient()
 	if err != nil {
@@ -226,7 +226,7 @@ func showRunEvents(ctx context.Context, args []string) error {
 
 func cancelRun(ctx context.Context, args []string) error {
 	if len(args) != 1 || !store.ValidID(args[0]) {
-		return errors.New("usage: ra8ci run cancel RUN_ID")
+		return errors.New("usage: benchci run cancel RUN_ID")
 	}
 	client, err := newRunClient()
 	if err != nil {
@@ -242,7 +242,7 @@ func cancelRun(ctx context.Context, args []string) error {
 
 func showRun(ctx context.Context, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: ra8ci run status RUN_ID")
+		return errors.New("usage: benchci run status RUN_ID")
 	}
 	client, err := newRunClient()
 	if err != nil {

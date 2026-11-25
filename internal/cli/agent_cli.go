@@ -50,7 +50,7 @@ func parseAgentArgs(args []string) (string, error) {
 	flags.SetOutput(io.Discard)
 	reservation := flags.String("reservation", "", "guest reservation UUIDv7")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *reservation == "" {
-		return "", errors.New("usage: ra8ci agent [--reservation <id>]")
+		return "", errors.New("usage: benchci agent [--reservation <id>]")
 	}
 	if !protocol.ValidID(*reservation) {
 		return "", errors.New("agent --reservation must be a canonical lowercase UUIDv7")
@@ -95,7 +95,7 @@ func runAgent(ctx context.Context) error {
 func runReservationAgent(ctx context.Context, reservationID string) int {
 	client, err := newConfiguredAgent(os.Getenv)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ra8ci:", err)
+		fmt.Fprintln(os.Stderr, "benchci:", err)
 		return exitAgentClaimRefused
 	}
 	outcome, err := client.RunReservation(ctx, reservationID)
@@ -105,9 +105,9 @@ func runReservationAgent(ctx context.Context, reservationID string) int {
 func reservationExitStatus(outcome agent.ReservationOutcome, err error, stderr io.Writer) int {
 	if !outcome.ReceiptAccepted || err != nil {
 		if err != nil {
-			fmt.Fprintln(stderr, "ra8ci:", err)
+			fmt.Fprintln(stderr, "benchci:", err)
 		} else {
-			fmt.Fprintln(stderr, "ra8ci: terminal receipt was not accepted")
+			fmt.Fprintln(stderr, "benchci: terminal receipt was not accepted")
 		}
 		return exitAgentClaimRefused
 	}
@@ -115,17 +115,17 @@ func reservationExitStatus(outcome agent.ReservationOutcome, err error, stderr i
 	case "succeeded":
 		return exitAgentSucceeded
 	case "timed_out":
-		fmt.Fprintln(stderr, "ra8ci: task deadline exceeded")
+		fmt.Fprintln(stderr, "benchci: task deadline exceeded")
 		return exitAgentTimedOut
 	case "cancelled":
-		fmt.Fprintln(stderr, "ra8ci: task cancelled")
+		fmt.Fprintln(stderr, "benchci: task cancelled")
 		return exitAgentCancelled
 	default:
 		if !outcome.EvidenceComplete {
-			fmt.Fprintf(stderr, "ra8ci: task %s ended with incomplete evidence\n", outcome.TaskName)
+			fmt.Fprintf(stderr, "benchci: task %s ended with incomplete evidence\n", outcome.TaskName)
 			return exitAgentClaimRefused
 		}
-		fmt.Fprintf(stderr, "ra8ci: task %s failed (exit %d)\n", outcome.TaskName, outcome.ExitCode)
+		fmt.Fprintf(stderr, "benchci: task %s failed (exit %d)\n", outcome.TaskName, outcome.ExitCode)
 		return exitAgentTaskFailed
 	}
 }

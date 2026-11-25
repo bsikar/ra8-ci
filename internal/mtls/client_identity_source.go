@@ -14,7 +14,7 @@ import (
 //
 // LoadClientIdentity decides the question once, at construction: is this a
 // usable client certificate now. That is the whole story for a command that
-// makes one request and exits, which is what ra8ci sync and ra8ci report slow
+// makes one request and exits, which is what benchci sync and benchci report slow
 // are. It is half the story for the three processes that hold their client
 // open: the agent polls until cancelled, the board client polls on an
 // interval, and the run client is built once per command but reused across a

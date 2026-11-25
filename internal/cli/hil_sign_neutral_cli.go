@@ -66,7 +66,7 @@ func hilSignNeutralCommand(ctx context.Context, args []string) error {
 }
 
 func parseSignNeutralArgs(args []string) (string, string, string, error) {
-	const usage = "usage: ra8ci hil sign-neutral --profile FILE --key-id ID --key-file FILE"
+	const usage = "usage: benchci hil sign-neutral --profile FILE --key-id ID --key-file FILE"
 	flags := flag.NewFlagSet("hil sign-neutral", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	profilePath := flags.String("profile", "", "neutral fixture profile JSON path")

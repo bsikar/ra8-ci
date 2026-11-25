@@ -21,11 +21,11 @@ func runDBPrune(ctx context.Context, args []string, out io.Writer) error {
 	case 0:
 	case 1:
 		if args[0] != "--dry-run" {
-			return errors.New("usage: ra8ci db migrate | ra8ci db prune [--dry-run]")
+			return errors.New("usage: benchci db migrate | ra8ci db prune [--dry-run]")
 		}
 		dryRun = true
 	default:
-		return errors.New("usage: ra8ci db migrate | ra8ci db prune [--dry-run]")
+		return errors.New("usage: benchci db migrate | ra8ci db prune [--dry-run]")
 	}
 
 	dsn := os.Getenv("RA8CI_MIGRATION_DATABASE_URL")
