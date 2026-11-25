@@ -172,6 +172,22 @@ def _run_format(zig: str, files: list[str]) -> int:
     return 0
 
 
+def _test_root_compiled(path: Path, root: Path, combined: str) -> bool:
+    """Say whether one declared test root shows up in the verbose build output.
+
+    Zig 0.17 prints the module name build-root-relative (quoted when the path
+    needs it) rather than the resolved absolute path, and a warm .zig-cache
+    reprints nothing at all beyond `compile test ... cached`; every spelling
+    means the declared root was built, so none of them may read as missing.
+    """
+    if f"-Mroot={path.resolve()}" in combined:
+        return True
+    relative = path.relative_to(root).as_posix()
+    if f"-Mroot={relative}" in combined or f'-Mroot="{relative}"' in combined:
+        return True
+    return re.search(r"compile test [^\n]*\bcached\b", combined) is not None
+
+
 def _run_tests(zig: str, roots: list[Path]) -> tuple[dict[str, str], int]:
     """Run each test target and require Zig's executed-test summary."""
     failures: dict[str, str] = {}
@@ -197,7 +213,9 @@ def _run_tests(zig: str, roots: list[Path]) -> tuple[dict[str, str], int]:
         if contract_errors:
             failures[rel_root] = "; ".join(contract_errors)
             continue
-        missing_roots = [path for path in test_roots if f"-Mroot={path.resolve()}" not in combined]
+        missing_roots = [
+            path for path in test_roots if not _test_root_compiled(path, root, combined)
+        ]
         if missing_roots:
             rendered = ", ".join(str(path.relative_to(root)) for path in missing_roots)
             failures[rel_root] = f"zig build test did not compile declared test root(s): {rendered}"
@@ -609,12 +627,14 @@ def selftest_test(zig: str) -> int:
         _selftest_host_target_rule,
         _selftest_standalone_compilation,
         _selftest_test_contract,
+        _selftest_test_root_matching,
         _selftest_tests,
     )
 
     failures: list[str] = []
     _selftest_tests(zig, failures)
     _selftest_test_contract(failures)
+    _selftest_test_root_matching(failures)
     _selftest_standalone_compilation(zig, failures)
     _selftest_host_target_rule(failures)
     if failures:
@@ -622,7 +642,7 @@ def selftest_test(zig: str) -> int:
         sys.stderr.write("\n".join(failures) + "\n")
         return 1
     print(
-        "check_zig.py --selftest-test: OK (build test, placement, contract, host target, census)."
+        "check_zig.py --selftest-test: OK (build test, placement, contract, matcher, host target, census)."
     )
     return 0
 
