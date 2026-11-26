@@ -444,7 +444,9 @@ def _selftest_bundles_compiler_rt() -> str | None:
         ["-Dtarget=thumb-freestanding-eabihf", "-Dcpu=cortex_m85+fp_armv8-d32-fp64"],
     )
     absent = _bundles_compiler_rt("library.link_libc = true;\n", "host", [])
-    unrecognised = _bundles_compiler_rt("library.bundle_compiler_rt = something.else;\n", "host", [])
+    unrecognised = _bundles_compiler_rt(
+        "library.bundle_compiler_rt = something.else;\n", "host", []
+    )
     if not (literal and hosted_guard) or freestanding_guard or absent or unrecognised:
         return (
             "bundle_compiler_rt resolution was not exact: "
