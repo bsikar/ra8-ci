@@ -299,7 +299,7 @@ func (s *Store) BeginRunnerVMTerraformApply(ctx context.Context, actor, reservat
 	return true, nil
 }
 
-// RecordRunnerVMUPID binds the Proxmox task ID to the one unresolved intent.
+// RecordRunnerVMUPID binds the provider task ID to the one unresolved intent.
 // A lost UPID leaves the operation unknown rather than authorizing a retry.
 // currentOperationIs reports whether a reservation's current operation is
 // the named one. A resolved reservation holds NULL there, which must read
@@ -418,7 +418,7 @@ func validateVMResolution(now time.Time, op RunnerVMOperation, proof RunnerVMRes
 }
 
 // validTerraformObservedState requires the runtime's parsed Terraform state and
-// independent Proxmox observation to agree with both the operation and outcome.
+// independent provider observation to agree with both the operation and outcome.
 func validTerraformObservedState(kind, outcome string, stateHasVM, vmAbsent bool, vmStatus string) bool {
 	switch kind {
 	case "clone":
@@ -759,7 +759,7 @@ func (s *Store) MarkRunnerVMDraining(ctx context.Context, actor, reservationID s
 
 // MarkRunnerVMClaimed records that a job actually took this runner, which
 // ends the reaper's interest in it for good. It is deliberately not a
-// generation-fenced transition: claiming is not a Proxmox mutation, and
+// generation-fenced transition: claiming is not a provider mutation, and
 // bumping the generation here would invalidate an in-flight operation CAS
 // that has nothing to do with the job starting.
 //
@@ -837,7 +837,7 @@ func (s *Store) ListExpiredUnclaimedRunnerVMs(ctx context.Context, scaleSetID in
 }
 
 // ListUnresolvedRunnerVMs is the restart queue. Every row needs explicit
-// Proxmox reconciliation before a new mutation can be issued.
+// provider reconciliation before a new mutation can be issued.
 func (s *Store) ListUnresolvedRunnerVMs(ctx context.Context, scaleSetID int64, limit int) ([]RunnerVM, error) {
 	if s == nil || s.pool == nil || scaleSetID <= 0 || limit < 1 || limit > 1000 {
 		return nil, ErrInvalid

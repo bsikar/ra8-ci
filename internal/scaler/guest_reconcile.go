@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"sort"
 
-	"benchci/scaleset"
 	"benchci/internal/store"
+	"benchci/scaleset"
 )
 
-// Comparing what Proxmox actually holds against what the ledger accounts for.
+// Comparing what the provider actually holds against what the ledger accounts for.
 //
 // Every cleanup path in this package starts from a durable row: the reaper
 // takes its queue from ListExpiredUnclaimedRunnerVMs, and all four undo steps
@@ -28,7 +28,7 @@ import (
 // cannot explain is exactly the operation that most deserves a human, and the
 // reporting half is what makes that judgement possible at all.
 
-// UnaccountedGuest is a guest Proxmox reports at a reserved VMID that no
+// UnaccountedGuest is a guest the provider reports at a reserved VMID that no
 // reservation in the compared set names.
 type UnaccountedGuest struct {
 	Identity scaleset.Identity
@@ -57,7 +57,7 @@ type GuestReconciliation struct {
 	// Unassigned is how many reservations named no VMID. Such a row
 	// accounts for no guest, and saying so is more useful than dropping it.
 	Unassigned int
-	// Absent is how many reservations named a VMID Proxmox did not report.
+	// Absent is how many reservations named a VMID the provider did not report.
 	// This is NOT a leak and often not a fault: a reservation recorded
 	// before its clone, or after its destroy, is absent and correct.
 	Absent int
@@ -72,14 +72,14 @@ var ErrGuestSetAmbiguous = errors.New("guest reconciliation input is ambiguous")
 // ErrGuestSetUnusable is an observed record that names no guest anything can
 // address. A reservation naming no VMID is ordinary and is counted as
 // Unassigned above, because a row exists before its clone and after its
-// destroy. A guest is not the same case: Proxmox gives every guest a VMID, so
+// destroy. A guest is not the same case: the provider gives every guest a VMID, so
 // a record without one is not a guest caught early, it is a record no path in
 // this package can act on. Reporting it as unaccounted would send an operator
 // hunting a leak at a VMID that cannot exist, and dropping it quietly would
 // hide a listing this pass could not read.
 var ErrGuestSetUnusable = errors.New("observed guest names no usable VMID")
 
-// ReconcileObservedGuests compares the guests Proxmox reports against the
+// ReconcileObservedGuests compares the guests the provider reports against the
 // reservations the ledger holds.
 //
 // It compares only VMID, node, pool and name, because those are the fields
