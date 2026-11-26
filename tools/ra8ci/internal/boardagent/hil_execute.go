@@ -88,6 +88,18 @@ func (a *Agent) RunHILAttempt(ctx context.Context, token boardclient.LeaseToken,
 	if executionErr == nil && decision.ValidityWindow > assignment.Attempt.DeadlineAt.Sub(assignment.Attempt.StartedAt) {
 		executionErr = fmt.Errorf("%w: HIL observation budget exceeds persisted attempt deadline", ErrInvalidAgent)
 	}
+	// The pinned artifact is fetched and verified before any step runs, so
+	// the flash step can never execute against bytes nobody pinned. The
+	// verified identity travels with the completion as evidence.
+	if executionErr == nil {
+		executionErr = a.fetchAndPinArtifact(attemptCtx, checkoutRoot, assignment)
+	}
+	if executionErr == nil {
+		completion.ArtifactAttemptID = assignment.ArtifactAttemptID
+		completion.ArtifactPath = assignment.ArtifactPath
+		completion.ArtifactSHA256 = assignment.ArtifactSHA256
+		completion.ArtifactTotalBytes = assignment.ArtifactTotalBytes
+	}
 	if executionErr != nil {
 		now := time.Now().UTC()
 		if now.Before(assignment.Attempt.StartedAt) {

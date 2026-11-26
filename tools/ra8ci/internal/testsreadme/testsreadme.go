@@ -50,7 +50,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 	flags.SetOutput(io.Discard)
 	self := flags.Bool("selftest", false, "prove both drift directions, the floor, and gitignore behavior")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: ra8ci tests-readme [--selftest]")
+		fmt.Fprintln(stderr, "usage: benchci tests-readme [--selftest]")
 		return 2
 	}
 	if *self {

@@ -26,7 +26,7 @@ import (
 //	  echo "ci.sh: --container selects how --gate runs; it needs a gate name."
 //	  exit 2
 //
-// So ra8ci's shell step `bash scripts/ci.sh --container` is admitted by
+// So benchci's shell step `bash scripts/ci.sh --container` is admitted by
 // review, digested, shipped, dispatched into a guest, and answers exit 2 on
 // every runner forever, having built nothing and run nothing. The script's own
 // message says why: --container is not a mode, it selects HOW --gate runs, and

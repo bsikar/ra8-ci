@@ -20,8 +20,9 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/proxmox"
 	"benchci/internal/store"
+	"benchci/labsupply"
+	"benchci/scaleset"
 )
 
 var terraformRunnerVersionPattern = regexp.MustCompile("^[0-9]+[.][0-9]+[.][0-9]+$")
@@ -32,12 +33,17 @@ var terraformRunnerVersionPattern = regexp.MustCompile("^[0-9]+[.][0-9]+[.][0-9]
 var terraformRunnerLineagePattern = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 var terraformRunnerConfigDigestPattern = regexp.MustCompile("^[0-9a-f]{40}$")
 var terraformRunnerNodePattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+// The Terraform module's resource identity and endpoint variable name are the
+// integration's own Terraform contract; the runner takes both from config.
+var terraformRunnerResourceTypePattern = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_.-]{0,127}$")
+var terraformRunnerVariableNamePattern = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 var terraformRunnerRunIDPattern = regexp.MustCompile("^[0-9a-f]{16}$")
 
 const windowsLifecycleVMID = 9021
 
 func validLifecycleVMID(vmid int) bool {
-	return proxmox.LifecycleVMIDAllowed(vmid)
+	return labsupply.VMIDAllowed != nil && labsupply.VMIDAllowed(vmid)
 }
 
 const (
@@ -48,7 +54,7 @@ const (
 
 // reviewedRunnerBridges is the closed set of guest bridges a Terraform runner
 // profile may name. It stays a literal here, and it is deliberately NOT read
-// from operator configuration the way proxmox.Config.Bridges is.
+// from operator configuration.
 //
 // The two checks look alike and answer different questions. This one is an
 // admission rule over a reviewed module: a profile is written by review, and
@@ -126,7 +132,7 @@ type TerraformRunnerLedger interface {
 // TerraformRunnerProfile contains only reviewed, fixed guest-network settings.
 // A GitHub payload can never select or alter one of these profiles. Bridge is
 // checked against reviewedRunnerBridges, not against whatever guest bridges the
-// Proxmox client was configured with; see that variable for why the two rules
+// provider was configured with; see that variable for why the two rules
 // stay separate.
 type TerraformRunnerProfile struct {
 	TemplateVMID int
@@ -145,17 +151,22 @@ type TerraformRunnerProfile struct {
 // TerraformRunnerConfig contains operator-controlled infrastructure identity
 // and one profile for each explicitly allowed disposable VMID.
 type TerraformRunnerConfig struct {
-	Actor             string
-	ProxmoxEndpoint   string
-	OpenBaoAddress    string
-	OpenBaoKVMount    string
-	OpenBaoSecretPath string
-	Profiles          map[int]TerraformRunnerProfile
-	ModuleDirectory   string
+	Actor            string
+	ProviderEndpoint string
+	// The Terraform module's VM resource and the variable carrying the
+	// provider endpoint, both supplied by the integration checkout.
+	VMResourceType       string
+	VMResourceName       string
+	EndpointVariableName string
+	OpenBaoAddress       string
+	OpenBaoKVMount       string
+	OpenBaoSecretPath    string
+	Profiles             map[int]TerraformRunnerProfile
+	ModuleDirectory      string
 }
 
 // TerraformRunnerProvisioner runs the fixed Terraform module and reconciles
-// results against both encrypted PostgreSQL state and independent Proxmox facts.
+// results against both encrypted PostgreSQL state and independent provider facts.
 type TerraformRunnerProvisioner struct {
 	runtime interface {
 		WithSession(context.Context, string, func(*TerraformSession) error) error
@@ -163,8 +174,8 @@ type TerraformRunnerProvisioner struct {
 	}
 	ledger   TerraformRunnerLedger
 	observer interface {
-		Get(context.Context, proxmox.Identity) (proxmox.VM, error)
-		GetTemplate(context.Context, int) (proxmox.Template, error)
+		Get(context.Context, scaleset.Identity) (scaleset.VM, error)
+		GetTemplate(context.Context, int) (scaleset.Template, error)
 		BridgePresent(context.Context, string) (bool, error)
 		OccupiedVMIDs(context.Context) ([]int, error)
 	}
@@ -176,12 +187,12 @@ type TerraformRunnerProvisioner struct {
 
 // NewTerraformRunnerProvisioner rejects incomplete or unapproved runtime wiring.
 type terraformVMProvisioner interface {
-	Get(context.Context, proxmox.Identity) (proxmox.VM, error)
-	Clone(context.Context, proxmox.Action, proxmox.CloneSpec) (proxmox.Result, error)
-	Start(context.Context, proxmox.Action, proxmox.Identity) (proxmox.Result, error)
-	Stop(context.Context, proxmox.Action, proxmox.Identity, proxmox.IdleProof) (proxmox.Result, error)
-	Destroy(context.Context, proxmox.Action, proxmox.Identity, proxmox.DestroyProof) (proxmox.Result, error)
-	Reconcile(context.Context, string, proxmox.Identity, string, string) (proxmox.Result, error)
+	Get(context.Context, scaleset.Identity) (scaleset.VM, error)
+	Clone(context.Context, scaleset.Action, scaleset.CloneSpec) (scaleset.Result, error)
+	Start(context.Context, scaleset.Action, scaleset.Identity) (scaleset.Result, error)
+	Stop(context.Context, scaleset.Action, scaleset.Identity, scaleset.IdleProof) (scaleset.Result, error)
+	Destroy(context.Context, scaleset.Action, scaleset.Identity, scaleset.DestroyProof) (scaleset.Result, error)
+	Reconcile(context.Context, string, scaleset.Identity, string, string) (scaleset.Result, error)
 }
 
 var _ terraformVMProvisioner = (*TerraformRunnerProvisioner)(nil)
@@ -191,16 +202,19 @@ func NewTerraformRunnerProvisioner(runtime interface {
 	runnerConfig() TerraformConfig
 }, ledger TerraformRunnerLedger,
 	observer interface {
-		Get(context.Context, proxmox.Identity) (proxmox.VM, error)
-		GetTemplate(context.Context, int) (proxmox.Template, error)
+		Get(context.Context, scaleset.Identity) (scaleset.VM, error)
+		GetTemplate(context.Context, int) (scaleset.Template, error)
 		BridgePresent(context.Context, string) (bool, error)
 		OccupiedVMIDs(context.Context) ([]int, error)
 	}, keys *SSHAccessStore, config TerraformRunnerConfig) (*TerraformRunnerProvisioner, error) {
-	endpoint, err := validateTerraformOrigin(config.ProxmoxEndpoint)
+	endpoint, err := validateTerraformOrigin(config.ProviderEndpoint)
 	if runtime == nil || ledger == nil || observer == nil || keys == nil || err != nil ||
 		config.Actor == "" || len(config.Actor) > 256 ||
 		strings.TrimSpace(config.OpenBaoAddress) == "" ||
 		config.OpenBaoKVMount == "" || config.OpenBaoSecretPath == "" ||
+		!terraformRunnerResourceTypePattern.MatchString(config.VMResourceType) ||
+		!terraformRunnerResourceTypePattern.MatchString(config.VMResourceName) ||
+		!terraformRunnerVariableNamePattern.MatchString(config.EndpointVariableName) ||
 		!filepath.IsAbs(config.ModuleDirectory) || len(config.Profiles) == 0 {
 		return nil, errors.New("invalid Terraform runner provisioner configuration")
 	}
@@ -242,7 +256,7 @@ func NewTerraformRunnerProvisioner(runtime interface {
 		profiles[baseVMID] = profile
 	}
 	config.Profiles = profiles
-	config.ProxmoxEndpoint = endpoint
+	config.ProviderEndpoint = endpoint
 	for vmid, profile := range config.Profiles {
 		if !validLifecycleVMID(vmid) || profile.TemplateVMID != 9001 || profile.TemplateName != "ra8-lab-debian-template" || vmid == profile.TemplateVMID ||
 			profile.Node != "pve1" || !terraformRunnerNodePattern.MatchString(profile.Node) || profile.Pool != "ra8-tf-lab" ||
@@ -270,7 +284,7 @@ func NewTerraformRunnerProvisioner(runtime interface {
 
 func validateTerraformOrigin(raw string) (string, error) {
 	if strings.TrimSpace(raw) != raw || raw == "" {
-		return "", errors.New("empty Terraform Proxmox endpoint")
+		return "", errors.New("empty Terraform provider endpoint")
 	}
 	// HTTPBackendEnvironment applies the same strict HTTPS-origin policy to its
 	// endpoint. Reuse its parser with no credentials by validating URL fields here.
@@ -278,7 +292,7 @@ func validateTerraformOrigin(raw string) (string, error) {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.Port() == "" ||
 		u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" ||
 		personalNetworkHost(u.Hostname()) {
-		return "", errors.New("Terraform Proxmox endpoint must be a reviewed HTTPS origin")
+		return "", errors.New("Terraform provider endpoint must be a reviewed HTTPS origin")
 	}
 	return u.String(), nil
 }
@@ -299,10 +313,10 @@ func validRunnerIPv4(address, gateway string) bool {
 	return true
 }
 
-// Get provides read-only, identity-checked Proxmox observations.
-func (p *TerraformRunnerProvisioner) Get(ctx context.Context, identity proxmox.Identity) (proxmox.VM, error) {
+// Get provides read-only, identity-checked provider observations.
+func (p *TerraformRunnerProvisioner) Get(ctx context.Context, identity scaleset.Identity) (scaleset.VM, error) {
 	if p == nil || p.observer == nil || ctx == nil || !p.validIdentity(identity) {
-		return proxmox.VM{}, proxmox.ErrInvalid
+		return scaleset.VM{}, scaleset.ErrInvalid
 	}
 	return p.observer.Get(ctx, identity)
 }
@@ -370,110 +384,110 @@ func (p *TerraformRunnerProvisioner) Reserve(ctx context.Context, input store.Ru
 }
 
 // Clone creates one immutable Terraform plan and consumes its one-way apply intent.
-func (p *TerraformRunnerProvisioner) Clone(ctx context.Context, action proxmox.Action, spec proxmox.CloneSpec) (proxmox.Result, error) {
+func (p *TerraformRunnerProvisioner) Clone(ctx context.Context, action scaleset.Action, spec scaleset.CloneSpec) (scaleset.Result, error) {
 	profile, ok := p.config.Profiles[spec.Target.VMID]
 	if !ok {
-		return proxmox.Result{}, proxmox.ErrInvalid
+		return scaleset.Result{}, scaleset.ErrInvalid
 	}
 	present, err := p.observer.BridgePresent(ctx, profile.Bridge)
 	if err != nil {
-		return proxmox.Result{}, fmt.Errorf("check runner bridge %s on %s before clone: %w", profile.Bridge, profile.Node, err)
+		return scaleset.Result{}, fmt.Errorf("check runner bridge %s on %s before clone: %w", profile.Bridge, profile.Node, err)
 	}
 	if !present {
-		return proxmox.Result{}, fmt.Errorf("bridge %s is absent on %s; nothing was cloned", profile.Bridge, profile.Node)
+		return scaleset.Result{}, fmt.Errorf("bridge %s is absent on %s; nothing was cloned", profile.Bridge, profile.Node)
 	}
 	if spec.Target.CreationOperationID != action.ID {
-		return proxmox.Result{}, fmt.Errorf("%w: clone action is not the reservation's creation operation", proxmox.ErrInvalid)
+		return scaleset.Result{}, fmt.Errorf("%w: clone action is not the reservation's creation operation", scaleset.ErrInvalid)
 	}
 	if spec.Target.VMID == spec.TemplateVMID {
-		return proxmox.Result{}, fmt.Errorf("%w: clone target VMID equals the template VMID", proxmox.ErrInvalid)
+		return scaleset.Result{}, fmt.Errorf("%w: clone target VMID equals the template VMID", scaleset.ErrInvalid)
 	}
 	vm, err := p.reservation(ctx, spec.Target)
 	if err != nil || vm.TemplateVMID != spec.TemplateVMID ||
 		vm.TemplateName != spec.TemplateName || vm.TemplateDigest != spec.TemplateDigest {
-		return proxmox.Result{}, proxmox.ErrConflict
+		return scaleset.Result{}, scaleset.ErrConflict
 	}
 	template, err := p.observer.GetTemplate(ctx, spec.TemplateVMID)
 	if err != nil || template.VMID != 9001 || template.Name != "ra8-lab-debian-template" ||
 		!template.Template || template.Status != "stopped" || template.Node != "pve1" ||
 		template.Pool != "ra8-tf-lab" || template.ConfigDigest != spec.TemplateDigest ||
 		spec.TemplateName != template.Name {
-		return proxmox.Result{}, errors.New("runner clone requires the stopped, protected Debian template 9001")
+		return scaleset.Result{}, errors.New("runner clone requires the stopped, protected Debian template 9001")
 	}
 	// Last before the apply intent is consumed, and the only observation in
-	// this method: the other three lifecycle steps each read Proxmox and
+	// this method: the other three lifecycle steps each read the provider and
 	// refuse on what they see, and a clone into an occupied VMID has to be
 	// refused here rather than found by Terraform with the intent spent.
 	if err := checkCloneTargetIsFree(ctx, p.Get, spec.Target); err != nil {
-		return proxmox.Result{}, err
+		return scaleset.Result{}, err
 	}
 	return p.apply(ctx, action, vm, "clone", false, false)
 }
 
 // Start connects only the isolated, reserved runner NIC while powering up.
-func (p *TerraformRunnerProvisioner) Start(ctx context.Context, action proxmox.Action, identity proxmox.Identity) (proxmox.Result, error) {
+func (p *TerraformRunnerProvisioner) Start(ctx context.Context, action scaleset.Action, identity scaleset.Identity) (scaleset.Result, error) {
 	vm, err := p.reservation(ctx, identity)
 	if err != nil {
-		return proxmox.Result{}, err
+		return scaleset.Result{}, err
 	}
 	observed, err := p.Get(ctx, identity)
 	if err != nil || observed.Status != "stopped" || observed.Locked || observed.Protected {
-		return proxmox.Result{}, errors.New("runner must be stopped, unlocked, and unprotected before start")
+		return scaleset.Result{}, errors.New("runner must be stopped, unlocked, and unprotected before start")
 	}
 	return p.apply(ctx, action, vm, "start", true, true)
 }
 
 // Stop requires fresh cooperative-drain evidence before disconnecting and stopping.
-func (p *TerraformRunnerProvisioner) Stop(ctx context.Context, action proxmox.Action, identity proxmox.Identity, proof proxmox.IdleProof) (proxmox.Result, error) {
+func (p *TerraformRunnerProvisioner) Stop(ctx context.Context, action scaleset.Action, identity scaleset.Identity, proof scaleset.IdleProof) (scaleset.Result, error) {
 	// The same rule Destroy applies, from the same place. Stop and Destroy
 	// are the two doors that read cooperative drain evidence, and they used
 	// to state the rule separately in terms identical down to the second; two
 	// copies of one rule only ever agree until one of them is edited.
 	if !validTerraformIdleProof(identity, proof) {
-		return proxmox.Result{}, errors.New("Terraform stop requires fresh cooperative drain evidence")
+		return scaleset.Result{}, errors.New("Terraform stop requires fresh cooperative drain evidence")
 	}
 	vm, err := p.reservation(ctx, identity)
 	if err != nil {
-		return proxmox.Result{}, err
+		return scaleset.Result{}, err
 	}
 	observed, err := p.Get(ctx, identity)
 	if err != nil || observed.Status != "running" || observed.Locked || observed.Protected {
-		return proxmox.Result{}, errors.New("runner must be running, unlocked, and unprotected before stop")
+		return scaleset.Result{}, errors.New("runner must be running, unlocked, and unprotected before stop")
 	}
 	return p.apply(ctx, action, vm, "stop", false, false)
 }
 
 // Destroy requires deregistration, state reconciliation, idle proof, and separate approval.
-func (p *TerraformRunnerProvisioner) Destroy(ctx context.Context, action proxmox.Action, identity proxmox.Identity, proof proxmox.DestroyProof) (proxmox.Result, error) {
+func (p *TerraformRunnerProvisioner) Destroy(ctx context.Context, action scaleset.Action, identity scaleset.Identity, proof scaleset.DestroyProof) (scaleset.Result, error) {
 	if !validTerraformIdleProof(identity, proof.IdleProof) || !store.ValidID(proof.ApprovalID) ||
 		!proof.RunnerDeregistered || !proof.StateReconciled ||
 		!terraformRunnerConfigDigestPattern.MatchString(proof.ExpectedConfigDigest) {
-		return proxmox.Result{}, errors.New("Terraform destroy requires reviewed runner cleanup evidence")
+		return scaleset.Result{}, errors.New("Terraform destroy requires reviewed runner cleanup evidence")
 	}
 	observed, err := p.Get(ctx, identity)
 	if err != nil {
-		return proxmox.Result{}, fmt.Errorf("read runner before Terraform destroy: %w", err)
+		return scaleset.Result{}, fmt.Errorf("read runner before Terraform destroy: %w", err)
 	}
 	if observed.Protected {
-		return proxmox.Result{}, errors.New("runner protection flag is enabled before Terraform destroy")
+		return scaleset.Result{}, errors.New("runner protection flag is enabled before Terraform destroy")
 	}
 	if observed.Locked {
-		return proxmox.Result{}, fmt.Errorf("runner lock %q is held before destroy", observed.Lock)
+		return scaleset.Result{}, fmt.Errorf("runner lock %q is held before destroy", observed.Lock)
 	}
 	if observed.Status != "stopped" {
-		return proxmox.Result{}, fmt.Errorf("runner is %s before destroy, not stopped", observed.Status)
+		return scaleset.Result{}, fmt.Errorf("runner is %s before destroy, not stopped", observed.Status)
 	}
 	if observed.ConfigDigest != proof.ExpectedConfigDigest {
-		return proxmox.Result{}, errors.New("runner configuration changed before Terraform destroy")
+		return scaleset.Result{}, errors.New("runner configuration changed before Terraform destroy")
 	}
 	vm, err := p.reservation(ctx, identity)
 	if err != nil {
-		return proxmox.Result{}, err
+		return scaleset.Result{}, err
 	}
 	return p.apply(ctx, action, vm, "destroy", false, false)
 }
 
-func validTerraformIdleProof(identity proxmox.Identity, proof proxmox.IdleProof) bool {
+func validTerraformIdleProof(identity scaleset.Identity, proof scaleset.IdleProof) bool {
 	now := time.Now()
 	return proof.VMID == identity.VMID && proof.ReservationID == identity.ReservationID &&
 		store.ValidID(proof.EvidenceID) && proof.Drained && proof.NoActiveJob &&
@@ -481,9 +495,9 @@ func validTerraformIdleProof(identity proxmox.Identity, proof proxmox.IdleProof)
 		now.Sub(proof.ObservedAt) <= 10*time.Second
 }
 
-func (p *TerraformRunnerProvisioner) reservation(ctx context.Context, identity proxmox.Identity) (store.RunnerVM, error) {
+func (p *TerraformRunnerProvisioner) reservation(ctx context.Context, identity scaleset.Identity) (store.RunnerVM, error) {
 	if p == nil || ctx == nil || !p.validIdentity(identity) {
-		return store.RunnerVM{}, proxmox.ErrInvalid
+		return store.RunnerVM{}, scaleset.ErrInvalid
 	}
 	vm, err := p.ledger.GetRunnerVM(ctx, identity.ReservationID)
 	if err != nil {
@@ -493,7 +507,7 @@ func (p *TerraformRunnerProvisioner) reservation(ctx context.Context, identity p
 		vm.Pool != identity.Pool || vm.Storage != identity.Storage || vm.Name != identity.Name ||
 		vm.CreationOperationID != identity.CreationOperationID ||
 		identity.RunID != fmt.Sprintf("%016x", uint64(vm.WorkflowRunID)) {
-		return store.RunnerVM{}, proxmox.ErrConflict
+		return store.RunnerVM{}, scaleset.ErrConflict
 	}
 	profile, ok := p.config.Profiles[vm.VMID]
 	if !ok || profile.Node != vm.Node || profile.Pool != vm.Pool || profile.DatastoreID != vm.Storage ||
@@ -503,7 +517,7 @@ func (p *TerraformRunnerProvisioner) reservation(ctx context.Context, identity p
 	return vm, nil
 }
 
-func (p *TerraformRunnerProvisioner) validIdentity(identity proxmox.Identity) bool {
+func (p *TerraformRunnerProvisioner) validIdentity(identity scaleset.Identity) bool {
 	profile, ok := p.config.Profiles[identity.VMID]
 	return ok && validLifecycleVMID(identity.VMID) &&
 		identity.Name == fmt.Sprintf("ra8-lab-ci-%d", identity.VMID) && identity.Node == profile.Node &&
@@ -513,23 +527,23 @@ func (p *TerraformRunnerProvisioner) validIdentity(identity proxmox.Identity) bo
 		len(identity.Name) > 0 && len(identity.Name) <= 64
 }
 
-func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action proxmox.Action,
-	vm store.RunnerVM, kind string, started, networkEnabled bool) (proxmox.Result, error) {
+func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action scaleset.Action,
+	vm store.RunnerVM, kind string, started, networkEnabled bool) (scaleset.Result, error) {
 	if ctx == nil || action.PriorRequestIssued || !store.ValidID(action.ID) ||
 		vm.CurrentOperationID != action.ID || !vm.UnknownOutcome {
-		return proxmox.Result{}, &proxmox.UnknownOutcomeError{OperationID: action.ID, Cause: errors.New("operation is not a new durable intent")}
+		return scaleset.Result{}, &scaleset.UnknownOutcomeError{OperationID: action.ID, Cause: errors.New("operation is not a new durable intent")}
 	}
 	op, err := p.ledger.GetRunnerVMOperation(ctx, action.ID)
 	if err != nil {
-		return proxmox.Result{}, err
+		return scaleset.Result{}, err
 	}
 	if op.RunnerVMID != vm.ID || op.Kind != kind || op.Status != "unresolved" ||
-		op.ProviderKind != "proxmox" || op.UPID != "" {
-		return proxmox.Result{}, store.ErrConflict
+		op.ProviderKind != store.ProviderKindDirect || op.ProviderTaskID != "" {
+		return scaleset.Result{}, store.ErrConflict
 	}
 	runtimeConfig := p.runtime.runnerConfig()
 	if filepath.Base(runtimeConfig.EnvironmentDirectory) != "ra8ci-runner" {
-		return proxmox.Result{}, errors.New("Terraform runner lifecycle must use the ra8ci-runner environment")
+		return scaleset.Result{}, errors.New("Terraform runner lifecycle must use the ra8ci-runner environment")
 	}
 	var key SSHAccessKey
 	if kind == "clone" {
@@ -538,15 +552,15 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action proxmox.A
 		key, err = p.keys.Load(vm.ID)
 	}
 	if err != nil {
-		return proxmox.Result{}, err
+		return scaleset.Result{}, err
 	}
 	profile := p.config.Profiles[vm.VMID]
 	variables := map[string]any{
-		"runner_enabled":      true,
-		"proxmox_endpoint":    p.config.ProxmoxEndpoint,
-		"openbao_address":     p.config.OpenBaoAddress,
-		"openbao_kv_mount":    p.config.OpenBaoKVMount,
-		"openbao_secret_path": p.config.OpenBaoSecretPath,
+		"runner_enabled":              true,
+		p.config.EndpointVariableName: p.config.ProviderEndpoint,
+		"openbao_address":             p.config.OpenBaoAddress,
+		"openbao_kv_mount":            p.config.OpenBaoKVMount,
+		"openbao_secret_path":         p.config.OpenBaoSecretPath,
 		"runner": map[string]any{
 			"reservation_id":        vm.ID,
 			"creation_operation_id": vm.CreationOperationID,
@@ -570,7 +584,7 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action proxmox.A
 	}
 	input, err := json.Marshal(variables)
 	if err != nil {
-		return proxmox.Result{}, errors.New("encode fixed Terraform runner inputs")
+		return scaleset.Result{}, errors.New("encode fixed Terraform runner inputs")
 	}
 	defer clear(input)
 	stateIdentity := terraformRunnerStateIdentity(vm.ID)
@@ -619,20 +633,20 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action proxmox.A
 		return session.Apply(ctx, planFile, digest)
 	})
 	if err != nil {
-		return proxmox.Result{}, &proxmox.UnknownOutcomeError{OperationID: action.ID, Cause: err}
+		return scaleset.Result{}, &scaleset.UnknownOutcomeError{OperationID: action.ID, Cause: err}
 	}
-	return p.reconcileAfterApply(ctx, action.ID, proxmox.Identity{
+	return p.reconcileAfterApply(ctx, action.ID, scaleset.Identity{
 		VMID: vm.VMID, Node: vm.Node, Pool: vm.Pool, Storage: vm.Storage,
 		Name: vm.Name, ReservationID: vm.ID, CreationOperationID: vm.CreationOperationID,
 		RunID: fmt.Sprintf("%016x", uint64(vm.WorkflowRunID)),
 	}, kind)
 }
 
-// reconcileAfterApply waits out Proxmox pvestatd's ~10-second /cluster/resources
+// reconcileAfterApply waits out the provider's eventual-consistency window
 // broadcast lag after a synchronous QEMU task completes, without retrying Apply
 // or relaxing any permanent marker, pool, node, storage, or bridge refusal.
 func (p *TerraformRunnerProvisioner) reconcileAfterApply(ctx context.Context,
-	operationID string, identity proxmox.Identity, kind string) (proxmox.Result, error) {
+	operationID string, identity scaleset.Identity, kind string) (scaleset.Result, error) {
 	timeout := p.postApplySettleTimeout
 	if timeout <= 0 {
 		timeout = 15 * time.Second
@@ -648,37 +662,28 @@ func (p *TerraformRunnerProvisioner) reconcileAfterApply(ctx context.Context,
 			return result, nil
 		}
 		if !transientPostApplyLag(err) || !time.Now().Before(deadline) {
-			if errors.Is(err, proxmox.ErrUnknownOutcome) {
-				return proxmox.Result{}, err
+			if errors.Is(err, scaleset.ErrUnknownOutcome) {
+				return scaleset.Result{}, err
 			}
-			return proxmox.Result{}, &proxmox.UnknownOutcomeError{OperationID: operationID, Cause: err}
+			return scaleset.Result{}, &scaleset.UnknownOutcomeError{OperationID: operationID, Cause: err}
 		}
 		timer := time.NewTimer(poll)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return proxmox.Result{}, &proxmox.UnknownOutcomeError{OperationID: operationID, Cause: ctx.Err()}
+			return scaleset.Result{}, &scaleset.UnknownOutcomeError{OperationID: operationID, Cause: ctx.Err()}
 		case <-timer.C:
 		}
 	}
 }
 
 func transientPostApplyLag(err error) bool {
-	if errors.Is(err, proxmox.ErrUnavailable) {
-		return true
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "inconsistent VM status") ||
-		strings.Contains(msg, "guest name differs from reservation") ||
-		strings.Contains(msg, "Proxmox guest remains locked") ||
-		strings.Contains(msg, "while Proxmox reports it absent") ||
-		strings.Contains(msg, "while Proxmox still reports the runner VM") ||
-		strings.Contains(msg, "Terraform start did not reach running state") ||
-		strings.Contains(msg, "Terraform stop did not reach stopped state")
+	return errors.Is(err, scaleset.ErrUnavailable) ||
+		errors.Is(err, scaleset.ErrSettling)
 }
 
 // LowestAvailableVMID selects the first reviewed slot absent from both the
-// Proxmox cluster and the durable active-reservation ledger. The caller must
+// the provider's cluster and the durable active-reservation ledger. The caller must
 // persist the reservation before invoking Clone; the ledger's unique active
 // VMID index is the final collision fence if two allocators race.
 func (p *TerraformRunnerProvisioner) LowestAvailableVMID(ctx context.Context) (int, error) {
@@ -720,48 +725,48 @@ func (p *TerraformRunnerProvisioner) LowestAvailableVMID(ctx context.Context) (i
 }
 
 // Reconcile never repeats Terraform Apply. It requires the one-way apply intent
-// plus unlocked encrypted state and a matching independent Proxmox observation.
+// plus unlocked encrypted state and a matching independent provider observation.
 func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID string,
-	identity proxmox.Identity, kind, upid string) (proxmox.Result, error) {
-	if ctx == nil || upid != "" || !store.ValidID(operationID) {
-		return proxmox.Result{}, errors.New("invalid Terraform reconciliation request")
+	identity scaleset.Identity, kind, providerTaskID string) (scaleset.Result, error) {
+	if ctx == nil || providerTaskID != "" || !store.ValidID(operationID) {
+		return scaleset.Result{}, errors.New("invalid Terraform reconciliation request")
 	}
 	vm, err := p.reservation(ctx, identity)
 	if err != nil {
-		return proxmox.Result{}, err
+		return scaleset.Result{}, err
 	}
 	op, err := p.ledger.GetRunnerVMOperation(ctx, operationID)
 	if err != nil {
-		return proxmox.Result{}, err
+		return scaleset.Result{}, err
 	}
 	if op.RunnerVMID != vm.ID || op.Kind != kind || op.Status != "unresolved" {
-		return proxmox.Result{}, store.ErrConflict
+		return scaleset.Result{}, store.ErrConflict
 	}
 	if op.TerraformApplyStartedAt == nil {
-		if op.ProviderKind == "proxmox" && op.PlanSHA256 == "" {
-			return proxmox.Result{TerraformPreflightNoEffect: &proxmox.TerraformPreflightNoEffect{ObservedAt: time.Now()}}, nil
+		if op.ProviderKind == store.ProviderKindDirect && op.PlanSHA256 == "" {
+			return scaleset.Result{TerraformPreflightNoEffect: &scaleset.TerraformPreflightNoEffect{ObservedAt: time.Now()}}, nil
 		}
-		if op.ProviderKind == "terraform" && op.PlanSHA256 != "" &&
+		if op.ProviderKind == store.ProviderKindTerraform && op.PlanSHA256 != "" &&
 			op.StateIdentitySHA256 == terraformRunnerStateIdentity(vm.ID) {
-			return proxmox.Result{TerraformPreflightNoEffect: &proxmox.TerraformPreflightNoEffect{
+			return scaleset.Result{TerraformPreflightNoEffect: &scaleset.TerraformPreflightNoEffect{
 				PlanSHA256: op.PlanSHA256, StateIdentitySHA256: op.StateIdentitySHA256, ObservedAt: time.Now()}}, nil
 		}
-		return proxmox.Result{}, errors.New("Terraform apply status is not safely reconcilable")
+		return scaleset.Result{}, errors.New("Terraform apply status is not safely reconcilable")
 	}
-	if op.ProviderKind != "terraform" || op.PlanSHA256 == "" ||
+	if op.ProviderKind != store.ProviderKindTerraform || op.PlanSHA256 == "" ||
 		op.StateIdentitySHA256 != terraformRunnerStateIdentity(vm.ID) {
-		return proxmox.Result{}, errors.New("Terraform operation evidence differs from this reservation")
+		return scaleset.Result{}, errors.New("Terraform operation evidence differs from this reservation")
 	}
 	locked, err := p.ledger.RunnerVMTerraformStateLocked(ctx, vm.ID)
 	if err != nil || locked {
 		if err != nil {
-			return proxmox.Result{}, err
+			return scaleset.Result{}, err
 		}
-		return proxmox.Result{}, errors.New("Terraform state lock is still held; outcome remains unknown")
+		return scaleset.Result{}, errors.New("Terraform state lock is still held; outcome remains unknown")
 	}
 	state, hasState, err := p.ledger.ReadRunnerVMTerraformState(ctx, vm.ID)
 	if err != nil {
-		return proxmox.Result{}, err
+		return scaleset.Result{}, err
 	}
 	stateHash := sha256.Sum256([]byte("ra8ci-no-state"))
 	hasRunner := false
@@ -772,46 +777,46 @@ func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID 
 			clear(state)
 			inspectState, err = p.pullDecryptedState(ctx, vm.ID)
 			if err != nil {
-				return proxmox.Result{}, err
+				return scaleset.Result{}, err
 			}
 		}
-		hasRunner, err = terraformStateHasRunner(inspectState, vm)
+		hasRunner, err = terraformStateHasRunner(inspectState, vm, p.config.VMResourceType, p.config.VMResourceName)
 		clear(inspectState)
 		if err != nil {
-			return proxmox.Result{}, err
+			return scaleset.Result{}, err
 		}
 	}
 	observed, observeErr := p.observer.Get(ctx, identity)
-	absent := errors.Is(observeErr, proxmox.ErrNotFound)
+	absent := errors.Is(observeErr, scaleset.ErrNotFound)
 	if observeErr != nil && !absent {
-		return proxmox.Result{}, observeErr
+		return scaleset.Result{}, observeErr
 	}
 	if !absent && observed.Locked {
-		return proxmox.Result{}, errors.New("Proxmox guest remains locked; outcome is not yet reconcilable")
+		return scaleset.Result{}, fmt.Errorf("%w: guest remains locked; outcome is not yet reconcilable", scaleset.ErrSettling)
 	}
 	outcome, err := terraformLifecycleOutcome(kind, hasRunner, absent, observed.Status)
 	if err != nil {
-		return proxmox.Result{}, err
+		return scaleset.Result{}, err
 	}
 	// Handle the inherited flag before settling a clone, including after a
 	// controller restart between Terraform apply and reconciliation.
 	if kind == "clone" && outcome == "succeeded" && observed.Protected {
 		protector, ok := p.observer.(interface {
-			ClearInheritedProtection(context.Context, proxmox.Identity) error
+			ClearInheritedProtection(context.Context, scaleset.Identity) error
 		})
 		if !ok {
-			return proxmox.Result{}, errors.New("Proxmox API cannot clear inherited clone protection")
+			return scaleset.Result{}, errors.New("provider API cannot clear inherited clone protection")
 		}
 		if err := protector.ClearInheritedProtection(ctx, identity); err != nil {
-			return proxmox.Result{}, err
+			return scaleset.Result{}, err
 		}
 	}
 	if kind == "destroy" && outcome == "succeeded" {
 		if err := p.keys.Remove(vm.ID); err != nil {
-			return proxmox.Result{}, err
+			return scaleset.Result{}, err
 		}
 	}
-	return proxmox.Result{TerraformEvidence: &proxmox.TerraformEvidence{
+	return scaleset.Result{TerraformEvidence: &scaleset.TerraformEvidence{
 		Outcome: outcome, PlanSHA256: op.PlanSHA256,
 		StateIdentitySHA256:  op.StateIdentitySHA256,
 		ReconciliationSHA256: hex.EncodeToString(stateHash[:]),

@@ -14,8 +14,8 @@ import (
 	"path/filepath"
 	"sort"
 
-	"benchci/internal/privatefile"
 	"benchci/internal/store"
+	"benchci/privatefile"
 )
 
 func terraformLifecycleOutcome(kind string, hasStateRunner, vmAbsent bool, vmStatus string) (string, error) {
@@ -49,7 +49,7 @@ func terraformLifecycleOutcome(kind string, hasStateRunner, vmAbsent bool, vmSta
 			return "failed", nil
 		}
 	}
-	return "", errors.New("Terraform state and independent Proxmox observation are inconsistent")
+	return "", errors.New("Terraform state and independent provider observation are inconsistent")
 }
 
 func terraformRunnerStateIdentity(reservationID string) string {
@@ -183,11 +183,11 @@ func validateTerraformStateHeader(state map[string]json.RawMessage) error {
 	return nil
 }
 
-func verifyTerraformRunnerResource(resource map[string]json.RawMessage, vm store.RunnerVM) (bool, error) {
-	var resourceType, resourceName string
-	_ = json.Unmarshal(resource["type"], &resourceType)
-	_ = json.Unmarshal(resource["name"], &resourceName)
-	if resourceType != "proxmox_virtual_environment_vm" || resourceName != "runner" {
+func verifyTerraformRunnerResource(resource map[string]json.RawMessage, vm store.RunnerVM, resourceType, resourceName string) (bool, error) {
+	var actualType, actualName string
+	_ = json.Unmarshal(resource["type"], &actualType)
+	_ = json.Unmarshal(resource["name"], &actualName)
+	if actualType != resourceType || actualName != resourceName {
 		return false, nil
 	}
 	var instances []json.RawMessage
@@ -219,7 +219,7 @@ func verifyTerraformRunnerResource(resource map[string]json.RawMessage, vm store
 	return true, nil
 }
 
-func visitTerraformRunnerModule(module map[string]json.RawMessage, vm store.RunnerVM, count *int) error {
+func visitTerraformRunnerModule(module map[string]json.RawMessage, vm store.RunnerVM, count *int, resourceType, resourceName string) error {
 	var resources []json.RawMessage
 	if raw := module["resources"]; len(raw) > 0 {
 		if err := json.Unmarshal(raw, &resources); err != nil {
@@ -231,7 +231,7 @@ func visitTerraformRunnerModule(module map[string]json.RawMessage, vm store.Runn
 		if json.Unmarshal(raw, &resource) != nil {
 			return errors.New("Terraform resource state is malformed")
 		}
-		matched, err := verifyTerraformRunnerResource(resource, vm)
+		matched, err := verifyTerraformRunnerResource(resource, vm, resourceType, resourceName)
 		if err != nil {
 			return err
 		}
@@ -250,14 +250,14 @@ func visitTerraformRunnerModule(module map[string]json.RawMessage, vm store.Runn
 		if json.Unmarshal(raw, &child) != nil {
 			return errors.New("Terraform child module state is malformed")
 		}
-		if err := visitTerraformRunnerModule(child, vm, count); err != nil {
+		if err := visitTerraformRunnerModule(child, vm, count, resourceType, resourceName); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func terraformStateHasRunner(body []byte, vm store.RunnerVM) (bool, error) {
+func terraformStateHasRunner(body []byte, vm store.RunnerVM, expectedType, expectedName string) (bool, error) {
 	if len(body) == 0 || len(body) > maxTerraformStateBytes {
 		return false, errors.New("Terraform state is empty or exceeds its bound")
 	}
@@ -269,7 +269,7 @@ func terraformStateHasRunner(body []byte, vm store.RunnerVM) (bool, error) {
 		return false, err
 	}
 	count := 0
-	if err := visitTerraformRunnerModule(state, vm, &count); err != nil {
+	if err := visitTerraformRunnerModule(state, vm, &count, expectedType, expectedName); err != nil {
 		return false, err
 	}
 	if count > 1 {

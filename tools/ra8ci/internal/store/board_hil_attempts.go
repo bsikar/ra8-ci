@@ -155,6 +155,15 @@ type BoardHILAssignment struct {
 	SourceAlgorithm string             `json:"source_algorithm"`
 	CatalogSHA256   string             `json:"catalog_sha256"`
 	HILTiming       *HILTimingEvidence `json:"hil_timing"`
+
+	// The produced artifact this flash is pinned to, resolved from the
+	// run's own task edges to the producer's closed agent artifact row.
+	// A HIL claim that cannot resolve exactly one such row refuses, so
+	// every assignment carries the digest its bytes must verify against.
+	ArtifactAttemptID  string `json:"artifact_attempt_id"`
+	ArtifactPath       string `json:"artifact_path"`
+	ArtifactSHA256     string `json:"artifact_sha256"`
+	ArtifactTotalBytes int64  `json:"artifact_total_bytes"`
 }
 
 // ClaimNextBoardHILAttempt selects the oldest eligible HIL task for the
@@ -228,6 +237,14 @@ func (s *Store) ClaimNextBoardHILAttempt(ctx context.Context, actor BoardActor, 
 		if json.Unmarshal(existingTimingRaw, &timing) != nil || !validateHILTimingEvidence(timing, *definition.HIL, definition.DeadlineSeconds) {
 			return nil, fmt.Errorf("%w: active HIL attempt has no valid pinned timing evidence", ErrConflict)
 		}
+		pinned, err := readPinnedArtifactRows(ctx, tx, existing.RunID, existing.TaskID, definition.HIL.Artifact.FromTask)
+		if err != nil {
+			return nil, err
+		}
+		chosen, err := pinArtifactResolution(pinned, definition.HIL.Artifact)
+		if err != nil {
+			return nil, err
+		}
 		if err := tx.Commit(ctx); err != nil {
 			return nil, fmt.Errorf("%w: close idempotent HIL claim: %v", ErrUnavailable, err)
 		}
@@ -235,7 +252,9 @@ func (s *Store) ClaimNextBoardHILAttempt(ctx context.Context, actor BoardActor, 
 			Args: append([]string(nil), persisted.Args...), RunID: existing.RunID,
 			Repository: existing.Repository, Branch: existing.Branch, CommitSHA: existingCommit,
 			SnapshotSHA256: existingSnapshot, SourceAlgorithm: source.Algorithm,
-			CatalogSHA256: existingCatalog}, nil
+			CatalogSHA256:     existingCatalog,
+			ArtifactAttemptID: chosen.AttemptID, ArtifactPath: chosen.Path,
+			ArtifactSHA256: chosen.SHA256, ArtifactTotalBytes: chosen.TotalBytes}, nil
 	} else if err != pgx.ErrNoRows {
 		return nil, fmt.Errorf("%w: read existing HIL assignment: %v", ErrUnavailable, err)
 	}
@@ -278,6 +297,14 @@ func (s *Store) ClaimNextBoardHILAttempt(ctx context.Context, actor BoardActor, 
 	if argumentsErr != nil {
 		return nil, fmt.Errorf("%w: persisted HIL contract differs from catalog: %v", ErrConflict, argumentsErr)
 	}
+	pinned, err := readPinnedArtifactRows(ctx, tx, selected.RunID, taskID, definition.HIL.Artifact.FromTask)
+	if err != nil {
+		return nil, err
+	}
+	chosen, err := pinArtifactResolution(pinned, definition.HIL.Artifact)
+	if err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("%w: close HIL selection: %v", ErrUnavailable, err)
 	}
@@ -304,7 +331,68 @@ func (s *Store) ClaimNextBoardHILAttempt(ctx context.Context, actor BoardActor, 
 		return nil, fmt.Errorf("%w: persisted HIL timing evidence is invalid", ErrConflict)
 	}
 	selected.HILTiming = &timing
+	selected.ArtifactAttemptID, selected.ArtifactPath = chosen.AttemptID, chosen.Path
+	selected.ArtifactSHA256, selected.ArtifactTotalBytes = chosen.SHA256, chosen.TotalBytes
 	return &selected, nil
+}
+
+// pinnedArtifactRow is one closed agent_artifacts row the run's own task
+// edges put behind this HIL task's declared producer.
+type pinnedArtifactRow struct {
+	AttemptID  string
+	Path       string
+	SHA256     string
+	TotalBytes int64
+}
+
+// pinArtifactResolution decides which closed artifact row this HIL claim
+// pins its flash to, with no SQL in it. The declaration names one concrete
+// file: exactly one closed row at that path may sit behind the succeeded
+// producer. Zero rows leaves the flash without a pinned digest, and two
+// name bytes the claim cannot tell apart, so both refuse. A HIL attempt
+// without one pinned digest never starts, let alone flashes.
+func pinArtifactResolution(rows []pinnedArtifactRow, artifact catalog.HILArtifact) (pinnedArtifactRow, error) {
+	var matched []pinnedArtifactRow
+	for _, row := range rows {
+		if row.Path == artifact.Path {
+			matched = append(matched, row)
+		}
+	}
+	if len(matched) != 1 {
+		return pinnedArtifactRow{}, fmt.Errorf("%w: pinned artifact %q: %d closed rows on the producing attempt",
+			ErrConflict, artifact.Path, len(matched))
+	}
+	return matched[0], nil
+}
+
+// readPinnedArtifactRows reads the closed agent artifacts the run's own
+// task edges put behind this HIL task's declared producer. The claim's
+// dependency rule already guarantees the producer succeeded, so the read
+// returns either the pinned evidence or the contradiction that refuses
+// the claim.
+func readPinnedArtifactRows(ctx context.Context, tx pgx.Tx, runID, taskID, fromTask string) ([]pinnedArtifactRow, error) {
+	rows, err := tx.Query(ctx, `SELECT a.id::text,ar.path,ar.sha256,ar.total_bytes
+		FROM task_edges e
+		JOIN tasks p ON p.run_id=e.run_id AND p.id=e.depends_on_task_id AND p.task_key=$3
+		JOIN task_attempts a ON a.task_id=p.id AND a.state='succeeded'
+		JOIN agent_artifacts ar ON ar.attempt_id=a.id AND ar.closed_at IS NOT NULL
+		WHERE e.run_id=$1 AND e.task_id=$2`, runID, taskID, fromTask)
+	if err != nil {
+		return nil, fmt.Errorf("%w: read pinned artifact: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+	var pinned []pinnedArtifactRow
+	for rows.Next() {
+		var row pinnedArtifactRow
+		if err := rows.Scan(&row.AttemptID, &row.Path, &row.SHA256, &row.TotalBytes); err != nil {
+			return nil, fmt.Errorf("%w: scan pinned artifact: %v", ErrUnavailable, err)
+		}
+		pinned = append(pinned, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: stream pinned artifacts: %v", ErrUnavailable, err)
+	}
+	return pinned, nil
 }
 
 type TaskHILAttempt struct {

@@ -31,7 +31,7 @@ import (
 	"benchci/internal/protocol"
 	"benchci/internal/source"
 
-	"benchci/internal/mtls"
+	"benchci/mtls"
 )
 
 const (

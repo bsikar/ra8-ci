@@ -55,7 +55,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 	}
 	all := len(args) == 0 || (len(args) == 1 && args[0] == "--all")
 	if !all && contains(args, "--all") {
-		fmt.Fprintln(stderr, "usage: ra8ci final-newline [--all|FILE ...] | --selftest")
+		fmt.Fprintln(stderr, "usage: benchci final-newline [--all|FILE ...] | --selftest")
 		return 2
 	}
 	var targets []string

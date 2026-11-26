@@ -16,7 +16,7 @@ import (
 	"regexp"
 	"strings"
 
-	"benchci/internal/privatefile"
+	"benchci/privatefile"
 )
 
 const (

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Brighton Sikarskie
 
 // Package scaler turns approved GitHub scale-set events into fenced,
-// auditable Proxmox VM lifecycle operations. It never executes job content.
+// auditable provider VM lifecycle operations. It never executes job content.
 package scaler
 
 import (
@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"benchci/internal/github"
-	"benchci/internal/proxmox"
 	"benchci/internal/store"
+	"benchci/scaleset"
 )
 
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -101,19 +101,12 @@ type RunnerObservation struct {
 	RunnerDeregistered bool
 }
 
-// Provisioner is injected. The production implementation must use approved
-// run-scoped Terraform state and Ansible readiness; direct Proxmox control is
-// exercised only by test fixtures pending a separate safety review.
-// Its current UPID/evidence shape is a migration boundary, not a production
-// Terraform interface.
-type Provisioner interface {
-	Get(context.Context, proxmox.Identity) (proxmox.VM, error)
-	Clone(context.Context, proxmox.Action, proxmox.CloneSpec) (proxmox.Result, error)
-	Start(context.Context, proxmox.Action, proxmox.Identity) (proxmox.Result, error)
-	Stop(context.Context, proxmox.Action, proxmox.Identity, proxmox.IdleProof) (proxmox.Result, error)
-	Destroy(context.Context, proxmox.Action, proxmox.Identity, proxmox.DestroyProof) (proxmox.Result, error)
-	Reconcile(context.Context, string, proxmox.Identity, string, string) (proxmox.Result, error)
-}
+// Provisioner is injected: the engine's scale-set seam. The production
+// implementation must use approved run-scoped Terraform state and Ansible
+// readiness; direct provider control is exercised only by test fixtures
+// pending a separate safety review. Its current task id/evidence shape is a
+// migration boundary, not a production Terraform interface.
+type Provisioner = scaleset.Provider
 
 // Ledger commits each operation intent before VMClient is invoked. Store
 // implements this interface; tests use the same CAS and replay contract.
@@ -123,7 +116,7 @@ type Ledger interface {
 	GetRunnerVMOperation(context.Context, string) (store.RunnerVMOperation, error)
 	ReserveRunnerVM(context.Context, string, store.RunnerVMInput, time.Time) (store.RunnerVM, bool, error)
 	BeginRunnerVMOperation(context.Context, string, string, int64, string, store.RunnerVMSafetyEvidence) (store.RunnerVMOperation, error)
-	RecordRunnerVMUPID(context.Context, string, string, int64, string, string) error
+	RecordRunnerVMProviderTaskID(context.Context, string, string, int64, string, string) error
 	ResolveRunnerVMOperation(context.Context, string, string, int64, string, store.RunnerVMResolution) (store.RunnerVM, error)
 	MarkRunnerVMRegistered(context.Context, string, string, int64, int64, string) (store.RunnerVM, error)
 	MarkRunnerVMClaimed(context.Context, string, string) (store.RunnerVM, error)
@@ -245,7 +238,7 @@ func (h *Handler) canonicalDirectJob(ctx context.Context, job github.Job) (githu
 }
 
 // Reconcile never invents a successful mutation from a desired VM state. It
-// only revisits previously committed intents and their Proxmox task/marker.
+// only revisits previously committed intents and their provider task/marker.
 func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
 	if h == nil {
 		return errors.New("unconfigured scaler")
@@ -262,12 +255,12 @@ func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
 	return nil
 }
 
-func (h *Handler) identity(vm store.RunnerVM) (proxmox.Identity, error) {
+func (h *Handler) identity(vm store.RunnerVM) (scaleset.Identity, error) {
 	if vm.ScaleSetID != h.config.ScaleSetID || vm.Node != h.config.Node || vm.Pool != h.config.Pool || vm.Storage != h.config.Storage ||
 		vm.TemplateVMID != h.config.TemplateVMID || vm.TemplateName != h.config.TemplateName || vm.TemplateDigest != h.config.TemplateDigest || !containsID(h.config.VMIDs, vm.VMID) {
-		return proxmox.Identity{}, errors.New("durable VM identity differs from current approvals")
+		return scaleset.Identity{}, errors.New("durable VM identity differs from current approvals")
 	}
-	return proxmox.Identity{
+	return scaleset.Identity{
 		VMID: vm.VMID, Node: vm.Node, Pool: vm.Pool, Storage: vm.Storage,
 		Name: vm.Name, ReservationID: vm.ID, CreationOperationID: vm.CreationOperationID,
 		RunID: fmt.Sprintf("%016x", uint64(vm.WorkflowRunID)),

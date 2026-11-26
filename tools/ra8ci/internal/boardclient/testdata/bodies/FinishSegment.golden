@@ -1,2 +1,0 @@
-POST /v1/boards/ek-ra8d2/segments/01996f90-3415-7cfe-8ff1-600058131b00/finish
-{"lease_id":"01996f90-3415-7cfe-8ff1-600058131afe","generation":1,"attempt_id":"01996f90-3415-7cfe-8ff1-600058131aff","outcome":"completed"}

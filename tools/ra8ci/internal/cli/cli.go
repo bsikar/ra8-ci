@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brighton Sikarskie
+
+// Package cli implements the benchci command surface: the dispatch table, the
+// usage line, and every top-level command the controller serves, including
+// the local task path. The controller is Linux-only; the repository root's
+// main.go is the thin build entry that hands os.Args[1:] here (RA8CI-140).
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"benchci/internal/asciigate"
+	"benchci/internal/catalog"
+	"benchci/internal/committerms"
+	"benchci/internal/envnames"
+	"benchci/internal/executor"
+	"benchci/internal/newlinegate"
+	"benchci/internal/runnerclock"
+	"benchci/internal/sincegate"
+	"benchci/internal/source"
+	"benchci/internal/spool"
+	"benchci/internal/staleness"
+	"benchci/internal/testsreadme"
+	"benchci/migrations"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Main is the program entry: the root main.go hands os.Args[1:] here. It
+// installs the interrupt handlers run expects and answers with the exit
+// status.
+func Main(args []string) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return run(ctx, args)
+}
+
+// usageLine is the front door: everything benchci dispatches, named once.
+//
+// It is built from the dispatch table rather than restated here. It was
+// restated and it drifted, twice over: the GitHub half named ten subcommands
+// while sixteen were dispatched (#1628), and the top-level half never named
+// board-agent at all.
+func usageLine() string {
+	commands := topLevelCommands()
+	named := make([]string, 0, len(commands)+1)
+	named = append(named, "<task>")
+	for _, command := range commands {
+		named = append(named, command.Usage)
+	}
+	return "usage: benchci " + strings.Join(named, "|")
+}
+
+// githubUsageNames states each GitHub subcommand the way it is typed.
+func githubUsageNames() []string {
+	subcommands := githubSubcommands()
+	named := make([]string, 0, len(subcommands))
+	for _, subcommand := range subcommands {
+		named = append(named, "github "+subcommand.Name)
+	}
+	return named
+}
+
+// topLevelCommand is one thing benchci dispatches, named the way it is typed.
+//
+// Usage states the command with its arguments, as the front door prints it,
+// and begins with Name: a command cannot be dispatched under one name and
+// stated under another.
+type topLevelCommand struct {
+	Name  string
+	Usage string
+	Run   func(ctx context.Context, args []string) int
+}
+
+// topLevelCommands is the one list: what run dispatches and what the usage
+// states. The order is the order an operator meets these, deliberately not
+// alphabetical.
+//
+// Run is handed the arguments after the command name, and answers with the
+// exit status, so a command that ends in an error states it through
+// reportError rather than through a tail the table cannot see.
+func topLevelCommands() []topLevelCommand {
+	return []topLevelCommand{
+		{Name: "tasks", Usage: "tasks [--digest|--json]", Run: func(_ context.Context, args []string) int {
+			cat, err := catalog.Load()
+			if err != nil {
+				return reportError(err)
+			}
+			err = tasksCommand(os.Stdout, cat, args)
+			if errors.Is(err, errTasksUsage) {
+				return usageError(err.Error())
+			}
+			return reportError(err)
+		}},
+		{Name: "server", Usage: "server", Run: func(ctx context.Context, args []string) int {
+			if len(args) != 0 {
+				return usageError("server takes no arguments")
+			}
+			return reportError(serve(ctx))
+		}},
+		{Name: "agent", Usage: "agent [--reservation <id>]", Run: func(ctx context.Context, args []string) int {
+			return agentCommand(ctx, args)
+		}},
+		{Name: "board-agent", Usage: "board-agent", Run: func(ctx context.Context, args []string) int {
+			if len(args) != 0 {
+				return usageError("board-agent takes no arguments")
+			}
+			return reportError(runBoardAgent(ctx))
+		}},
+		{Name: "sync", Usage: "sync", Run: func(ctx context.Context, args []string) int {
+			if len(args) != 0 {
+				return usageError("sync takes no arguments")
+			}
+			return reportError(syncLocalRuns(ctx))
+		}},
+		{Name: "github", Usage: strings.Join(githubUsageNames(), "|"), Run: func(ctx context.Context, args []string) int {
+			return reportError(githubCommand(ctx, args))
+		}},
+		{Name: "board", Usage: boardUsage(), Run: func(ctx context.Context, args []string) int {
+			return reportError(boardCommand(ctx, args))
+		}},
+		{Name: "hil", Usage: hilUsage(), Run: func(ctx context.Context, args []string) int {
+			return reportError(hilCommand(ctx, args))
+		}},
+		{Name: "ascii", Usage: "ascii [--check] [--all|PATH]", Run: func(ctx context.Context, args []string) int {
+			return runCheckoutGate(ctx, "ascii", args, asciigate.Run)
+		}},
+		{Name: "since", Usage: "since [--all|FILE...]", Run: func(ctx context.Context, args []string) int {
+			return runCheckoutGate(ctx, "since", args, sincegate.Run)
+		}},
+		{Name: "final-newline", Usage: "final-newline [FILE...]", Run: func(ctx context.Context, args []string) int {
+			return runCheckoutGate(ctx, "final-newline", args, newlinegate.Run)
+		}},
+		{Name: "runner-clock", Usage: "runner-clock [--repo OWNER/REPO] [--runs N] [--hours N]", Run: func(ctx context.Context, args []string) int {
+			if len(args) == 0 {
+				return runLocalTask(ctx, []string{"runner-clock"})
+			}
+			return runnerclock.Run(ctx, args, os.Stdout, os.Stderr)
+		}},
+		{Name: "tests-readme", Usage: "tests-readme [--selftest]", Run: func(ctx context.Context, args []string) int {
+			return runCheckoutGate(ctx, "tests-readme", args, testsreadme.Run)
+		}},
+		{Name: "staleness", Usage: "staleness [--inventory PATH] [--json] [--authority NAME] [--only-stale] [--selftest]", Run: func(ctx context.Context, args []string) int {
+			return staleness.Run(ctx, args, os.Stdout, os.Stderr)
+		}},
+		{Name: "inclusive-terminology-commits", Usage: "inclusive-terminology-commits [--selftest]", Run: func(ctx context.Context, args []string) int {
+			if len(args) == 0 {
+				return runLocalTask(ctx, []string{"inclusive-terminology-commits"})
+			}
+			return committerms.Run(ctx, args, os.Stdin, os.Stdout, os.Stderr)
+		}},
+		{Name: "db", Usage: "db migrate | db prune [--dry-run]", Run: func(ctx context.Context, args []string) int {
+			if len(args) == 1 && args[0] == "migrate" {
+				return reportError(migrate(ctx))
+			}
+			if len(args) >= 1 && args[0] == "prune" {
+				return reportError(runDBPrune(ctx, args[1:], os.Stdout))
+			}
+			return usageError("usage: benchci db migrate | ra8ci db prune [--dry-run]")
+		}},
+		{Name: "report", Usage: "report slow", Run: func(ctx context.Context, args []string) int {
+			return reportError(report(ctx, args))
+		}},
+		{Name: "run", Usage: runUsage(), Run: func(ctx context.Context, args []string) int {
+			return reportError(runCommand(ctx, args))
+		}},
+	}
+}
+
+// topLevelCommandNamed finds the command typed as name.
+func topLevelCommandNamed(name string) (topLevelCommand, bool) {
+	for _, command := range topLevelCommands() {
+		if command.Name == name {
+			return command, true
+		}
+	}
+	return topLevelCommand{}, false
+}
+
+// runCheckoutGate runs a gate that reads the checkout, or, when the gate is
+// given no arguments of its own, the catalog task of the same name.
+func runCheckoutGate(ctx context.Context, name string, args []string, gate func(context.Context, string, []string, io.Writer, io.Writer) int) int {
+	if len(args) == 0 {
+		return runLocalTask(ctx, []string{name})
+	}
+	root, err := findCheckoutRoot()
+	if err != nil {
+		return reportError(err)
+	}
+	return gate(ctx, root, args, os.Stdout, os.Stderr)
+}
+
+// reportError states an error the way benchci states every error, and answers
+// with the exit status that goes with it.
+func reportError(err error) int {
+	if err == nil {
+		return 0
+	}
+	fmt.Fprintln(os.Stderr, "benchci:", err)
+	return 1
+}
+
+func run(ctx context.Context, args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, usageLine())
+		return 2
+	}
+	if command, ok := topLevelCommandNamed(args[0]); ok {
+		return command.Run(ctx, args[1:])
+	}
+	return runLocalTask(ctx, args)
+}
+
+func runLocalTask(ctx context.Context, args []string) int {
+	cat, err := catalog.Load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "benchci:", err)
+		return 1
+	}
+	task, ok := cat.Task(args[0])
+	if !ok {
+		return usageError("unknown task " + args[0])
+	}
+	values, err := taskArgumentValues(task, args[1:])
+	if err != nil {
+		return usageError(err.Error())
+	}
+	bound, err := task.BindArguments(values)
+	if err != nil {
+		return usageError(err.Error())
+	}
+	if !task.IsSafeLocal() {
+		return usageError("task requires server dispatch")
+	}
+	root, err := findCheckoutRoot()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "benchci:", err)
+		return 1
+	}
+	stateDirectory, err := spool.DefaultDirectory()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "benchci:", err)
+		return 1
+	}
+	localSpool, err := spool.Open(stateDirectory)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "benchci:", err)
+		return 1
+	}
+	metadata := spool.Metadata{Tier: task.Tier, Scope: task.Scope,
+		DeadlineSeconds: task.DeadlineSeconds, Args: append([]string(nil), bound...)}
+	metadata.Source, err = localSourceIdentity(ctx, root)
+	var started spool.Entry
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "benchci: source identity unavailable; local result will remain unverified:", err)
+		started, err = localSpool.Begin(task.Name, cat.Digest())
+	} else {
+		started, err = localSpool.BeginWithMetadata(task.Name, cat.Digest(), metadata)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "benchci:", err)
+		return 1
+	}
+	result, err := executor.RunWithArguments(ctx, root, task, values, os.Stdout, os.Stderr)
+	finished, recordErr := localSpool.Finish(started, result, err)
+	if recordErr != nil {
+		fmt.Fprintln(os.Stderr, "benchci: unable to persist local result:", recordErr)
+		return 1
+	}
+	fmt.Fprintln(os.Stderr, "benchci: local run", finished.ID, "unsynced")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "benchci:", err)
+		return 1
+	}
+	if result.TimedOut {
+		fmt.Fprintln(os.Stderr, "benchci: task deadline exceeded")
+		return 124
+	}
+	if result.Cancelled {
+		fmt.Fprintln(os.Stderr, "benchci: task cancelled")
+		return 130
+	}
+	return result.ExitCode
+}
+
+func configuredRepository() (string, error) {
+	repository := envnames.Get("REPOSITORY")
+	if repository == "" {
+		repository = os.Getenv("GITHUB_REPOSITORY")
+	}
+	if repository == "" {
+		return "", errors.New("set BENCHCI_REPOSITORY (or the deprecated RA8CI_REPOSITORY) or GITHUB_REPOSITORY to owner/repository")
+	}
+	return repository, nil
+}
+
+func localSourceIdentity(ctx context.Context, root string) (spool.SourceIdentity, error) {
+	repository, err := configuredRepository()
+	if err != nil {
+		return spool.SourceIdentity{}, err
+	}
+	command := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "--verify", "HEAD")
+	output, err := command.Output()
+	if err != nil {
+		return spool.SourceIdentity{}, fmt.Errorf("read local commit: %w", err)
+	}
+	identity := spool.SourceIdentity{Repository: repository,
+		CommitSHA: strings.TrimSpace(string(output)), Verification: "unverified"}
+	branchCommand := exec.CommandContext(ctx, "git", "-C", root, "symbolic-ref", "--short", "-q", "HEAD")
+	if branch, branchErr := branchCommand.Output(); branchErr == nil {
+		identity.Branch = strings.TrimSpace(string(branch))
+	}
+	snapshotContext, stop := context.WithTimeout(ctx, 30*time.Second)
+	defer stop()
+	if snapshot, snapshotErr := source.Snapshot(snapshotContext, root); snapshotErr == nil &&
+		snapshot.RootCommit == identity.CommitSHA {
+		identity.SnapshotSHA256 = snapshot.Digest
+		identity.Verification = "verified"
+	}
+	return identity, nil
+}
+
+func migrate(ctx context.Context) error {
+	dsn := os.Getenv("RA8CI_MIGRATION_DATABASE_URL")
+	if dsn == "" {
+		return errors.New("RA8CI_MIGRATION_DATABASE_URL is required")
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	return migrations.Apply(ctx, pool)
+}
+
+func report(ctx context.Context, args []string) error {
+	if len(args) == 0 || args[0] != "slow" {
+		return errors.New("usage: benchci report slow [--window 168h] [--limit 25]")
+	}
+	flags := flag.NewFlagSet("report slow", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	windowText := flags.String("window", "168h", "report window")
+	limit := flags.Int("limit", 25, "maximum rows")
+	if err := flags.Parse(args[1:]); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("report slow accepts no positional arguments")
+	}
+	window, err := time.ParseDuration(*windowText)
+	if err != nil || window <= 0 || window > 365*24*time.Hour {
+		return errors.New("report window must be a positive duration no longer than one year")
+	}
+	if *limit < 1 || *limit > 500 {
+		return errors.New("report limit must be between 1 and 500")
+	}
+	repository, err := configuredRepository()
+	if err != nil {
+		return err
+	}
+	rows, err := fetchSlowReport(ctx, repository, window, *limit)
+	if err != nil {
+		return err
+	}
+
+	return json.NewEncoder(os.Stdout).Encode(rows)
+}
+
+func usageError(message string) int {
+	fmt.Fprintln(os.Stderr, "benchci:", message)
+	return 2
+}

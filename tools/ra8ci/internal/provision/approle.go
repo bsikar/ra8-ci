@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/mtls"
+	"benchci/mtls"
 )
 
 const maxAppRoleResponseBytes = 64 << 10
