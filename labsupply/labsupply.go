@@ -34,3 +34,17 @@ var New func(ctx context.Context, spec Spec) (scaleset.Controller, error)
 // VMIDAllowed reports whether a VMID sits inside the adapter's approved
 // lifecycle range. The integration sets it alongside the adapter.
 var VMIDAllowed func(vmid int) bool
+
+// GatherInput names the engine-provided locations the adapter's spec gathering
+// reads and writes.
+type GatherInput struct {
+	RepositoryRoot   string
+	WrapperHome      string
+	RuntimeDirectory string
+}
+
+// Gather builds the adapter construction inputs from the environment the
+// controller runs in and returns a cleanup that releases whatever the gather
+// step started, a loopback proxy or a token directory. The integration sets it
+// alongside the adapter; the engine never gathers adapter inputs itself.
+var Gather func(ctx context.Context, in GatherInput) (Spec, func(), error)
