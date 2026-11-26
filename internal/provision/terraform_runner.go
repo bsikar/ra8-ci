@@ -20,9 +20,9 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/proxmox"
-	"benchci/scaleset"
 	"benchci/internal/store"
+	"benchci/labsupply"
+	"benchci/scaleset"
 )
 
 var terraformRunnerVersionPattern = regexp.MustCompile("^[0-9]+[.][0-9]+[.][0-9]+$")
@@ -38,7 +38,7 @@ var terraformRunnerRunIDPattern = regexp.MustCompile("^[0-9a-f]{16}$")
 const windowsLifecycleVMID = 9021
 
 func validLifecycleVMID(vmid int) bool {
-	return proxmox.LifecycleVMIDAllowed(vmid)
+	return labsupply.VMIDAllowed != nil && labsupply.VMIDAllowed(vmid)
 }
 
 const (

@@ -25,16 +25,16 @@ import (
 
 	"benchci/internal/catalog"
 	"benchci/internal/github"
-	"benchci/privatefile"
 	"benchci/internal/provision"
-	"benchci/internal/proxmox"
 	"benchci/internal/scaler"
-	"benchci/scaleset"
 	"benchci/internal/store"
+	"benchci/labsupply"
+	"benchci/privatefile"
+	"benchci/scaleset"
 )
 
 type controllerStack struct {
-	pveClient      *proxmox.Client
+	pveClient      scaleset.Controller
 	sshKeys        *provision.SSHAccessStore
 	observer       *labRunnerObserver
 	provisioner    *labNetworkProvisioner
@@ -49,7 +49,7 @@ func (s *controllerStack) Close() {
 }
 
 type labRunnerObserver struct {
-	inner          *proxmox.Client
+	inner          scaleset.Controller
 	repositoryRoot string
 	mu             sync.Mutex
 	active         map[int]string
@@ -275,7 +275,10 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 	}
 	defer func() { _ = os.RemoveAll(tokenDir) }()
 
-	pveClient, err := proxmox.New(proxmox.Config{
+	if labsupply.New == nil {
+		return nil, errors.New("no lab controller supplier registered; the integration supplies it")
+	}
+	pveClient, err := labsupply.New(ctx, labsupply.Spec{
 		Endpoint:         apiEndpoint,
 		CAFile:           apiCAFile,
 		TokenFile:        tokenFile,
@@ -289,7 +292,7 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 	})
 	_ = os.RemoveAll(tokenDir)
 	if err != nil {
-		return nil, fmt.Errorf("open Proxmox client: %w", err)
+		return nil, fmt.Errorf("open lab scale-set controller: %w", err)
 	}
 	tpl, err := pveClient.GetTemplate(ctx, cfg.TemplateVMID)
 	if err != nil {
