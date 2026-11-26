@@ -15,9 +15,19 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// The persisted runner-VM operation kinds. ProviderKindTerraform marks
+// operations the Terraform runner performs. ProviderKindDirect marks
+// operations the registered scale-set adapter performs outside Terraform; the
+// kind label itself is the integration's persisted value, so the engine
+// matches it as data and holds no adapter behavior behind the name.
+const (
+	ProviderKindDirect    = "proxmox"
+	ProviderKindTerraform = "terraform"
+)
+
 // BeginRunnerVMOperation commits the external mutation intent first. If an
 // unresolved operation already exists it returns the same ID with
-// PriorRequestIssued=true; the caller must reconcile, never call Proxmox again.
+// PriorRequestIssued=true; the caller must reconcile, never call the provider again.
 func (s *Store) BeginRunnerVMOperation(ctx context.Context, actor, reservationID string, expectedGeneration int64, kind string, proof RunnerVMSafetyEvidence) (RunnerVMOperation, error) {
 	if s == nil || s.pool == nil || actor == "" || len(actor) > 256 || !ValidID(reservationID) || expectedGeneration < 1 {
 		return RunnerVMOperation{}, ErrInvalid
@@ -185,7 +195,7 @@ func (s *Store) RecordRunnerVMTerraformPlan(ctx context.Context, actor, reservat
 	if op.RunnerVMID != reservationID || op.Status != "unresolved" || op.Generation != generation {
 		return ErrConflict
 	}
-	if op.ProviderKind == "terraform" {
+	if op.ProviderKind == ProviderKindTerraform {
 		if op.TerraformVersion == evidence.TerraformVersion && op.PlanSHA256 == evidence.PlanSHA256 &&
 			op.ModuleSHA256 == evidence.ModuleSHA256 && op.InputSHA256 == evidence.InputSHA256 &&
 			op.ProviderLockSHA256 == evidence.ProviderLockSHA256 && op.StateIdentitySHA256 == evidence.StateIdentitySHA256 {
@@ -193,7 +203,7 @@ func (s *Store) RecordRunnerVMTerraformPlan(ctx context.Context, actor, reservat
 		}
 		return fmt.Errorf("%w: Terraform plan evidence changed for operation", ErrConflict)
 	}
-	if op.ProviderKind != "proxmox" || op.UPID != "" {
+	if op.ProviderKind != ProviderKindDirect || op.UPID != "" {
 		return ErrConflict
 	}
 	var databaseNow time.Time
@@ -258,7 +268,7 @@ func (s *Store) BeginRunnerVMTerraformApply(ctx context.Context, actor, reservat
 		return false, err
 	}
 	if op.RunnerVMID != reservationID || op.Generation != generation || op.Status != "unresolved" ||
-		op.ProviderKind != "terraform" || op.PlanSHA256 != planSHA256 || op.PlanSHA256 == "" {
+		op.ProviderKind != ProviderKindTerraform || op.PlanSHA256 != planSHA256 || op.PlanSHA256 == "" {
 		return false, ErrConflict
 	}
 	if op.TerraformApplyStartedAt != nil {
@@ -334,8 +344,8 @@ func (s *Store) RecordRunnerVMUPID(ctx context.Context, actor, reservationID str
 	if err != nil {
 		return fmt.Errorf("%w: read current UPID: %v", ErrUnavailable, err)
 	}
-	if providerKind != "proxmox" {
-		return fmt.Errorf("%w: UPID is only valid for Proxmox operations", ErrConflict)
+	if providerKind != ProviderKindDirect {
+		return fmt.Errorf("%w: UPID is only valid for direct operations", ErrConflict)
 	}
 	if previous.Valid {
 		if previous.String != upid {
@@ -366,11 +376,11 @@ func validateVMResolution(now time.Time, op RunnerVMOperation, proof RunnerVMRes
 	}
 	switch proof.Source {
 	case "upid":
-		if op.ProviderKind != "proxmox" || op.UPID == "" {
+		if op.ProviderKind != ProviderKindDirect || op.UPID == "" {
 			return ErrDenied
 		}
 	case "clone_marker":
-		if op.ProviderKind != "proxmox" || op.Kind != "clone" {
+		if op.ProviderKind != ProviderKindDirect || op.Kind != "clone" {
 			return ErrDenied
 		}
 	case "operator":
@@ -381,7 +391,7 @@ func validateVMResolution(now time.Time, op RunnerVMOperation, proof RunnerVMRes
 			return ErrDenied
 		}
 	case "terraform_state":
-		if op.ProviderKind != "terraform" || op.TerraformApplyStartedAt == nil || proof.PlanSHA256 != op.PlanSHA256 ||
+		if op.ProviderKind != ProviderKindTerraform || op.TerraformApplyStartedAt == nil || proof.PlanSHA256 != op.PlanSHA256 ||
 			proof.StateIdentitySHA256 != op.StateIdentitySHA256 ||
 			!runnerVMHexSHA256.MatchString(proof.ReconciliationSHA256) {
 			return ErrDenied
@@ -391,14 +401,14 @@ func validateVMResolution(now time.Time, op RunnerVMOperation, proof RunnerVMRes
 			return ErrDenied
 		}
 	case "terraform_preflight":
-		if proof.Outcome != "failed" || (op.ProviderKind != "proxmox" && op.ProviderKind != "terraform") ||
+		if proof.Outcome != "failed" || (op.ProviderKind != ProviderKindDirect && op.ProviderKind != ProviderKindTerraform) ||
 			op.UPID != "" || op.TerraformApplyStartedAt != nil || proof.ReconciliationSHA256 != "" {
 			return ErrDenied
 		}
-		if op.ProviderKind == "proxmox" && (op.PlanSHA256 != "" || proof.PlanSHA256 != "" || proof.StateIdentitySHA256 != "") {
+		if op.ProviderKind == ProviderKindDirect && (op.PlanSHA256 != "" || proof.PlanSHA256 != "" || proof.StateIdentitySHA256 != "") {
 			return ErrDenied
 		}
-		if op.ProviderKind == "terraform" && (op.PlanSHA256 == "" || proof.PlanSHA256 != op.PlanSHA256 || proof.StateIdentitySHA256 != op.StateIdentitySHA256) {
+		if op.ProviderKind == ProviderKindTerraform && (op.PlanSHA256 == "" || proof.PlanSHA256 != op.PlanSHA256 || proof.StateIdentitySHA256 != op.StateIdentitySHA256) {
 			return ErrDenied
 		}
 	default:
