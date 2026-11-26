@@ -399,9 +399,13 @@ func ValidateTask(task Task) error {
 	if err := ValidateArgsSchema(task.ArgsSchema); err != nil {
 		return fmt.Errorf("%w: task %q argument schema: %v", ErrInvalidCatalog, task.Name, err)
 	}
-	if task.Retry.MaxAttempts != 1 || len(task.Outputs) != 0 ||
-		len(task.Capabilities) != 0 {
+	if task.Retry.MaxAttempts != 1 || len(task.Capabilities) != 0 {
 		return fmt.Errorf("%w: unsupported v1 behavior for %q", ErrInvalidCatalog, task.Name)
+	}
+	for _, output := range task.Outputs {
+		if !ValidOutputPattern(output) {
+			return fmt.Errorf("%w: task %q declares an invalid output %q", ErrInvalidCatalog, task.Name, output)
+		}
 	}
 	if task.Scope == "hil" {
 		if task.BoardPolicy != "exclusive" || task.HIL == nil || validateHILTask(*task.HIL, task.Steps) != nil {

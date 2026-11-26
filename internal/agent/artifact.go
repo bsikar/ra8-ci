@@ -13,8 +13,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"benchci/internal/catalog"
 	"benchci/internal/protocol"
 )
 
@@ -65,18 +67,57 @@ func (collector *ArtifactCollector) Collect(ctx context.Context, stepName string
 	}
 	manifests := make([]protocol.ArtifactManifest, 0, len(outputs))
 	for _, output := range outputs {
-		manifest, collected, err := collector.collectOne(ctx, stepName, output)
+		matches, err := collector.expandOutput(output)
 		if err != nil {
 			return nil, err
 		}
-		if collected {
-			manifests = append(manifests, manifest)
+		for _, match := range matches {
+			manifest, collected, err := collector.collectOne(ctx, stepName, match)
+			if err != nil {
+				return nil, err
+			}
+			if collected {
+				manifests = append(manifests, manifest)
+			}
 		}
 	}
 	if err := protocol.ValidateArtifactSet(manifests); err != nil {
 		return nil, fmt.Errorf("%w: collected set exceeds the attempt contract", ErrUnsafeArtifact)
 	}
 	return manifests, nil
+}
+
+// expandOutput resolves one declared output entry to the concrete files it
+// names. A plain entry is itself; a glob entry is its matches under the
+// checkout, in the sorted order filepath.Glob returns, so the manifest set
+// is reproducible. A glob that matches nothing names nothing, which Collect
+// treats the way it treats a plain output that was not produced: not an
+// error. The pattern is re-judged here against the same rules the catalog
+// applies, because the collector is the door that actually opens, and a
+// checkout the catalog never saw must not widen what an entry can reach.
+func (collector *ArtifactCollector) expandOutput(output string) ([]string, error) {
+	if !catalog.ValidOutputPattern(output) {
+		return nil, fmt.Errorf("%w: %q", ErrUnsafeArtifact, output)
+	}
+	if !catalog.IsOutputGlob(output) {
+		return []string{output}, nil
+	}
+	hits, err := filepath.Glob(filepath.Join(collector.root, filepath.FromSlash(output)))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q is not a valid glob: %v", ErrUnsafeArtifact, output, err)
+	}
+	matches := make([]string, 0, len(hits))
+	for _, hit := range hits {
+		rel, err := filepath.Rel(collector.root, hit)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %q: %v", ErrUnsafeArtifact, output, err)
+		}
+		if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return nil, fmt.Errorf("%w: %q matched %q outside the checkout", ErrUnsafeArtifact, output, rel)
+		}
+		matches = append(matches, filepath.ToSlash(rel))
+	}
+	return matches, nil
 }
 
 func (collector *ArtifactCollector) collectOne(ctx context.Context, stepName, output string) (protocol.ArtifactManifest, bool, error) {
