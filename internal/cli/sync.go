@@ -11,9 +11,9 @@ import (
 	"os"
 	"time"
 
-	"benchci/mtls"
 	"benchci/internal/spool"
 	"benchci/internal/syncclient"
+	"benchci/mtls"
 )
 
 // syncLocalRuns reports historical evidence. It cannot schedule a task, and

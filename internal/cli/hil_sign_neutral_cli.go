@@ -18,8 +18,8 @@ import (
 	"strings"
 
 	"benchci/internal/neutral"
-	"benchci/privatefile"
 	"benchci/internal/store"
+	"benchci/privatefile"
 )
 
 const (

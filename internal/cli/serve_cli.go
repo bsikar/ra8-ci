@@ -17,10 +17,10 @@ import (
 	"benchci/internal/boardsweep"
 	"benchci/internal/catalog"
 	"benchci/internal/envnames"
-	"benchci/mtls"
 	"benchci/internal/neutral"
 	"benchci/internal/server"
 	"benchci/internal/store"
+	"benchci/mtls"
 )
 
 func serve(ctx context.Context) error {
