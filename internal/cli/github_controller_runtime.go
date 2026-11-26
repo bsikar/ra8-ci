@@ -317,7 +317,7 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 		EnvironmentDirectory: filepath.Join(cfg.RepositoryRoot, "infra", "terraform", "environments", "ra8ci-runner"),
 		StateDirectory:       stateDir,
 		PluginCacheDirectory: pluginDir,
-		ProxmoxCAFile:        apiCAFile,
+		ProviderCAFile:       apiCAFile,
 		OperationTimeout:     20 * time.Minute,
 		Backend: provision.HTTPBackendConfig{
 			ServerURL:             cfg.StateBackend.ServerURL,
@@ -341,7 +341,7 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 	}
 	tfProv, err := provision.NewTerraformRunnerProvisioner(tfRuntime, st, observer, sshKeys, provision.TerraformRunnerConfig{
 		Actor:             cfg.Actor,
-		ProxmoxEndpoint:   apiEndpoint,
+		ProviderEndpoint:  apiEndpoint,
 		OpenBaoAddress:    baoAddr,
 		OpenBaoKVMount:    cfg.OpenBaoKVMount,
 		OpenBaoSecretPath: cfg.OpenBaoSecretPath,

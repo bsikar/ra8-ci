@@ -49,7 +49,7 @@ const (
 
 // reviewedRunnerBridges is the closed set of guest bridges a Terraform runner
 // profile may name. It stays a literal here, and it is deliberately NOT read
-// from operator configuration the way proxmox.Config.Bridges is.
+// from operator configuration.
 //
 // The two checks look alike and answer different questions. This one is an
 // admission rule over a reviewed module: a profile is written by review, and
@@ -127,7 +127,7 @@ type TerraformRunnerLedger interface {
 // TerraformRunnerProfile contains only reviewed, fixed guest-network settings.
 // A GitHub payload can never select or alter one of these profiles. Bridge is
 // checked against reviewedRunnerBridges, not against whatever guest bridges the
-// Proxmox client was configured with; see that variable for why the two rules
+// provider was configured with; see that variable for why the two rules
 // stay separate.
 type TerraformRunnerProfile struct {
 	TemplateVMID int
@@ -147,7 +147,7 @@ type TerraformRunnerProfile struct {
 // and one profile for each explicitly allowed disposable VMID.
 type TerraformRunnerConfig struct {
 	Actor             string
-	ProxmoxEndpoint   string
+	ProviderEndpoint  string
 	OpenBaoAddress    string
 	OpenBaoKVMount    string
 	OpenBaoSecretPath string
@@ -197,7 +197,7 @@ func NewTerraformRunnerProvisioner(runtime interface {
 		BridgePresent(context.Context, string) (bool, error)
 		OccupiedVMIDs(context.Context) ([]int, error)
 	}, keys *SSHAccessStore, config TerraformRunnerConfig) (*TerraformRunnerProvisioner, error) {
-	endpoint, err := validateTerraformOrigin(config.ProxmoxEndpoint)
+	endpoint, err := validateTerraformOrigin(config.ProviderEndpoint)
 	if runtime == nil || ledger == nil || observer == nil || keys == nil || err != nil ||
 		config.Actor == "" || len(config.Actor) > 256 ||
 		strings.TrimSpace(config.OpenBaoAddress) == "" ||
@@ -243,7 +243,7 @@ func NewTerraformRunnerProvisioner(runtime interface {
 		profiles[baseVMID] = profile
 	}
 	config.Profiles = profiles
-	config.ProxmoxEndpoint = endpoint
+	config.ProviderEndpoint = endpoint
 	for vmid, profile := range config.Profiles {
 		if !validLifecycleVMID(vmid) || profile.TemplateVMID != 9001 || profile.TemplateName != "ra8-lab-debian-template" || vmid == profile.TemplateVMID ||
 			profile.Node != "pve1" || !terraformRunnerNodePattern.MatchString(profile.Node) || profile.Pool != "ra8-tf-lab" ||
@@ -271,7 +271,7 @@ func NewTerraformRunnerProvisioner(runtime interface {
 
 func validateTerraformOrigin(raw string) (string, error) {
 	if strings.TrimSpace(raw) != raw || raw == "" {
-		return "", errors.New("empty Terraform Proxmox endpoint")
+		return "", errors.New("empty Terraform provider endpoint")
 	}
 	// HTTPBackendEnvironment applies the same strict HTTPS-origin policy to its
 	// endpoint. Reuse its parser with no credentials by validating URL fields here.
@@ -279,7 +279,7 @@ func validateTerraformOrigin(raw string) (string, error) {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.Port() == "" ||
 		u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" ||
 		personalNetworkHost(u.Hostname()) {
-		return "", errors.New("Terraform Proxmox endpoint must be a reviewed HTTPS origin")
+		return "", errors.New("Terraform provider endpoint must be a reviewed HTTPS origin")
 	}
 	return u.String(), nil
 }
@@ -544,7 +544,7 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action scaleset.
 	profile := p.config.Profiles[vm.VMID]
 	variables := map[string]any{
 		"runner_enabled":      true,
-		"proxmox_endpoint":    p.config.ProxmoxEndpoint,
+		"proxmox_endpoint":    p.config.ProviderEndpoint,
 		"openbao_address":     p.config.OpenBaoAddress,
 		"openbao_kv_mount":    p.config.OpenBaoKVMount,
 		"openbao_secret_path": p.config.OpenBaoSecretPath,
