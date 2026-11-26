@@ -13,7 +13,6 @@ import (
 
 var runnerVMName = regexp.MustCompile(`^ra8-lab-[a-z0-9][a-z0-9-]{0,54}$`)
 var runnerVMNode = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-var runnerVMUPID = regexp.MustCompile(`^UPID:[A-Za-z0-9_.-]+:[A-Za-z0-9:@!_.-]+$`)
 var runnerVMTerraformVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var runnerVMHexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -67,7 +66,7 @@ type RunnerVMOperation struct {
 	PendingState            string
 	Generation              int64
 	Status                  string
-	UPID                    string
+	ProviderTaskID          string
 	ProviderKind            string
 	TerraformVersion        string
 	PlanSHA256              string

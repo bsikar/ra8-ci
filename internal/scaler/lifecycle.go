@@ -304,9 +304,9 @@ func (h *Handler) execute(ctx context.Context, vm store.RunnerVM, kind string, p
 		return store.RunnerVM{}, errors.New("unsupported VM operation")
 	}
 	var unknown *scaleset.UnknownOutcomeError
-	if errors.As(err, &unknown) && unknown.UPID != "" {
-		if recordErr := h.ledger.RecordRunnerVMUPID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, unknown.UPID); recordErr != nil {
-			return store.RunnerVM{}, fmt.Errorf("mutation unknown and UPID not durable: %w", recordErr)
+	if errors.As(err, &unknown) && unknown.ProviderTaskID != "" {
+		if recordErr := h.ledger.RecordRunnerVMProviderTaskID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, unknown.ProviderTaskID); recordErr != nil {
+			return store.RunnerVM{}, fmt.Errorf("mutation unknown and provider task id not durable: %w", recordErr)
 		}
 	}
 	if err != nil {
@@ -350,7 +350,7 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 	if err != nil {
 		return store.RunnerVM{}, err
 	}
-	result, err := h.vms.Reconcile(ctx, op.ID, identity, op.Kind, op.UPID)
+	result, err := h.vms.Reconcile(ctx, op.ID, identity, op.Kind, op.ProviderTaskID)
 	if err != nil {
 		return store.RunnerVM{}, err
 	}
@@ -360,9 +360,9 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op store.RunnerVMOperation, result scaleset.Result) (store.RunnerVM, error) {
 	if proof := result.TerraformPreflightNoEffect; proof != nil {
 		now := time.Now()
-		if result.TerraformEvidence != nil || result.UPID != "" ||
+		if result.TerraformEvidence != nil || result.ProviderTaskID != "" ||
 			(op.ProviderKind != store.ProviderKindDirect && op.ProviderKind != store.ProviderKindTerraform) ||
-			op.UPID != "" || op.TerraformApplyStartedAt != nil ||
+			op.ProviderTaskID != "" || op.TerraformApplyStartedAt != nil ||
 			proof.ObservedAt.IsZero() || proof.ObservedAt.After(now.Add(time.Second)) ||
 			now.Sub(proof.ObservedAt) > 30*time.Second {
 			return store.RunnerVM{}, errors.New("invalid or stale Terraform preflight no-effect evidence")
@@ -386,7 +386,7 @@ func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op sto
 	}
 	if evidence := result.TerraformEvidence; evidence != nil {
 		now := time.Now()
-		if result.UPID != "" || (evidence.Outcome != "succeeded" && evidence.Outcome != "failed") ||
+		if result.ProviderTaskID != "" || (evidence.Outcome != "succeeded" && evidence.Outcome != "failed") ||
 			op.ProviderKind != store.ProviderKindTerraform || evidence.PlanSHA256 != op.PlanSHA256 ||
 			evidence.StateIdentitySHA256 != op.StateIdentitySHA256 ||
 			!sha256Pattern.MatchString(evidence.PlanSHA256) ||
@@ -415,10 +415,11 @@ func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op sto
 		}
 		return resolved, nil
 	}
+	// The persisted resolution_source name predates the seam rename; it stays.
 	source := "upid"
-	if result.UPID != "" {
-		if err := h.ledger.RecordRunnerVMUPID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, result.UPID); err != nil {
-			return store.RunnerVM{}, fmt.Errorf("verified provider task UPID not durable: %w", err)
+	if result.ProviderTaskID != "" {
+		if err := h.ledger.RecordRunnerVMProviderTaskID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, result.ProviderTaskID); err != nil {
+			return store.RunnerVM{}, fmt.Errorf("verified provider task id not durable: %w", err)
 		}
 	} else if op.Kind == "clone" && result.AlreadySatisfied && result.VM != nil {
 		source = "clone_marker"

@@ -57,12 +57,12 @@ type Action struct {
 	PriorRequestIssued bool
 }
 
-// UnknownOutcomeError never authorizes a retry. UPID is populated when the
+// UnknownOutcomeError never authorizes a retry. ProviderTaskID is populated when the
 // API accepted a mutation but its eventual result could not be verified.
 type UnknownOutcomeError struct {
-	OperationID string
-	UPID        string
-	Cause       error
+	OperationID    string
+	ProviderTaskID string
+	Cause          error
 }
 
 // VM is a verified observation, not proof that a particular request caused it.
@@ -110,7 +110,7 @@ type TerraformPreflightNoEffect struct {
 
 type Result struct {
 	VM                         *VM
-	UPID                       string
+	ProviderTaskID             string
 	TerraformEvidence          *TerraformEvidence
 	TerraformPreflightNoEffect *TerraformPreflightNoEffect
 	AlreadySatisfied           bool
@@ -147,7 +147,7 @@ type DestroyProof struct {
 }
 
 func (e *UnknownOutcomeError) Error() string {
-	return fmt.Sprintf("%s (operation %s, task %s): %v", ErrUnknownOutcome, e.OperationID, e.UPID, e.Cause)
+	return fmt.Sprintf("%s (operation %s, task %s): %v", ErrUnknownOutcome, e.OperationID, e.ProviderTaskID, e.Cause)
 }
 
 func (e *UnknownOutcomeError) Unwrap() error { return ErrUnknownOutcome }

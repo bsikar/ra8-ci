@@ -104,7 +104,7 @@ type RunnerObservation struct {
 // Provisioner is injected: the engine's scale-set seam. The production
 // implementation must use approved run-scoped Terraform state and Ansible
 // readiness; direct provider control is exercised only by test fixtures
-// pending a separate safety review. Its current UPID/evidence shape is a
+// pending a separate safety review. Its current task id/evidence shape is a
 // migration boundary, not a production Terraform interface.
 type Provisioner = scaleset.Provider
 
@@ -116,7 +116,7 @@ type Ledger interface {
 	GetRunnerVMOperation(context.Context, string) (store.RunnerVMOperation, error)
 	ReserveRunnerVM(context.Context, string, store.RunnerVMInput, time.Time) (store.RunnerVM, bool, error)
 	BeginRunnerVMOperation(context.Context, string, string, int64, string, store.RunnerVMSafetyEvidence) (store.RunnerVMOperation, error)
-	RecordRunnerVMUPID(context.Context, string, string, int64, string, string) error
+	RecordRunnerVMProviderTaskID(context.Context, string, string, int64, string, string) error
 	ResolveRunnerVMOperation(context.Context, string, string, int64, string, store.RunnerVMResolution) (store.RunnerVM, error)
 	MarkRunnerVMRegistered(context.Context, string, string, int64, int64, string) (store.RunnerVM, error)
 	MarkRunnerVMClaimed(context.Context, string, string) (store.RunnerVM, error)

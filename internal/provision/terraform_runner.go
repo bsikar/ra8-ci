@@ -525,7 +525,7 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action scaleset.
 		return scaleset.Result{}, err
 	}
 	if op.RunnerVMID != vm.ID || op.Kind != kind || op.Status != "unresolved" ||
-		op.ProviderKind != store.ProviderKindDirect || op.UPID != "" {
+		op.ProviderKind != store.ProviderKindDirect || op.ProviderTaskID != "" {
 		return scaleset.Result{}, store.ErrConflict
 	}
 	runtimeConfig := p.runtime.runnerConfig()
@@ -714,8 +714,8 @@ func (p *TerraformRunnerProvisioner) LowestAvailableVMID(ctx context.Context) (i
 // Reconcile never repeats Terraform Apply. It requires the one-way apply intent
 // plus unlocked encrypted state and a matching independent provider observation.
 func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID string,
-	identity scaleset.Identity, kind, upid string) (scaleset.Result, error) {
-	if ctx == nil || upid != "" || !store.ValidID(operationID) {
+	identity scaleset.Identity, kind, providerTaskID string) (scaleset.Result, error) {
+	if ctx == nil || providerTaskID != "" || !store.ValidID(operationID) {
 		return scaleset.Result{}, errors.New("invalid Terraform reconciliation request")
 	}
 	vm, err := p.reservation(ctx, identity)
