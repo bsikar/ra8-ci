@@ -112,6 +112,19 @@ case "$bao_address" in
     ;;
 esac
 
+if [[ "${1:-}" == --check-openbao-health && $# -eq 1 ]]; then
+  if ! status="$(curl --disable --silent --output /dev/null --write-out '%{http_code}' \
+    --connect-timeout 5 --max-time 10 -- "${bao_address%/}/v1/sys/health")"; then
+    printf '%s\n' 'error: configured OpenBao health endpoint is unreachable.' >&2
+    exit 1
+  fi
+  if [[ "$status" != 200 ]]; then
+    printf 'error: configured OpenBao is not ready (HTTP %s).\n' "$status" >&2
+    exit 1
+  fi
+  exit 0
+fi
+
 if [[ "$host_os" == Darwin ]]; then
   terraform_role_id="$(security find-generic-password \
     -s 'ra8-firmware/openbao/terraform-proxmox-role' \
