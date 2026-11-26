@@ -33,6 +33,11 @@ var terraformRunnerVersionPattern = regexp.MustCompile("^[0-9]+[.][0-9]+[.][0-9]
 var terraformRunnerLineagePattern = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 var terraformRunnerConfigDigestPattern = regexp.MustCompile("^[0-9a-f]{40}$")
 var terraformRunnerNodePattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+// The Terraform module's resource identity and endpoint variable name are the
+// integration's own Terraform contract; the runner takes both from config.
+var terraformRunnerResourceTypePattern = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_.-]{0,127}$")
+var terraformRunnerVariableNamePattern = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 var terraformRunnerRunIDPattern = regexp.MustCompile("^[0-9a-f]{16}$")
 
 const windowsLifecycleVMID = 9021
@@ -146,13 +151,18 @@ type TerraformRunnerProfile struct {
 // TerraformRunnerConfig contains operator-controlled infrastructure identity
 // and one profile for each explicitly allowed disposable VMID.
 type TerraformRunnerConfig struct {
-	Actor             string
-	ProviderEndpoint  string
-	OpenBaoAddress    string
-	OpenBaoKVMount    string
-	OpenBaoSecretPath string
-	Profiles          map[int]TerraformRunnerProfile
-	ModuleDirectory   string
+	Actor            string
+	ProviderEndpoint string
+	// The Terraform module's VM resource and the variable carrying the
+	// provider endpoint, both supplied by the integration checkout.
+	VMResourceType       string
+	VMResourceName       string
+	EndpointVariableName string
+	OpenBaoAddress       string
+	OpenBaoKVMount       string
+	OpenBaoSecretPath    string
+	Profiles             map[int]TerraformRunnerProfile
+	ModuleDirectory      string
 }
 
 // TerraformRunnerProvisioner runs the fixed Terraform module and reconciles
@@ -202,6 +212,9 @@ func NewTerraformRunnerProvisioner(runtime interface {
 		config.Actor == "" || len(config.Actor) > 256 ||
 		strings.TrimSpace(config.OpenBaoAddress) == "" ||
 		config.OpenBaoKVMount == "" || config.OpenBaoSecretPath == "" ||
+		!terraformRunnerResourceTypePattern.MatchString(config.VMResourceType) ||
+		!terraformRunnerResourceTypePattern.MatchString(config.VMResourceName) ||
+		!terraformRunnerVariableNamePattern.MatchString(config.EndpointVariableName) ||
 		!filepath.IsAbs(config.ModuleDirectory) || len(config.Profiles) == 0 {
 		return nil, errors.New("invalid Terraform runner provisioner configuration")
 	}
@@ -543,11 +556,11 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action scaleset.
 	}
 	profile := p.config.Profiles[vm.VMID]
 	variables := map[string]any{
-		"runner_enabled":      true,
-		"proxmox_endpoint":    p.config.ProviderEndpoint,
-		"openbao_address":     p.config.OpenBaoAddress,
-		"openbao_kv_mount":    p.config.OpenBaoKVMount,
-		"openbao_secret_path": p.config.OpenBaoSecretPath,
+		"runner_enabled":              true,
+		p.config.EndpointVariableName: p.config.ProviderEndpoint,
+		"openbao_address":             p.config.OpenBaoAddress,
+		"openbao_kv_mount":            p.config.OpenBaoKVMount,
+		"openbao_secret_path":         p.config.OpenBaoSecretPath,
 		"runner": map[string]any{
 			"reservation_id":        vm.ID,
 			"creation_operation_id": vm.CreationOperationID,
@@ -767,7 +780,7 @@ func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID 
 				return scaleset.Result{}, err
 			}
 		}
-		hasRunner, err = terraformStateHasRunner(inspectState, vm)
+		hasRunner, err = terraformStateHasRunner(inspectState, vm, p.config.VMResourceType, p.config.VMResourceName)
 		clear(inspectState)
 		if err != nil {
 			return scaleset.Result{}, err
