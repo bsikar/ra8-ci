@@ -1,2 +1,0 @@
-POST /v1/boards/ek-ra8d2/agent/ack
-{"expected_version":1,"generation":1,"installed_generation":1,"lease_id":"01996f90-3415-7cfe-8ff1-600058131afe"}

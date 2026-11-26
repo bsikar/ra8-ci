@@ -52,6 +52,7 @@ import (
 var toolsReadingFileArguments = map[string]bool{
 	"ra8ci:ascii":               true, // parseOptions takes one target path unless --all
 	"ra8ci:assert-casts":        true, // scans the files on argv, or --all
+	"ra8ci:eil-digest":          true, // the glob patterns come from argv, resolved against the checkout
 	"ra8ci:final-newline":       true, // explicitTargets(root, args)
 	"ra8ci:gnu-attribute":       true, // files := args, discovering only when argv is empty
 	"ra8ci:no-null":             true, // candidates come from argv unless --all

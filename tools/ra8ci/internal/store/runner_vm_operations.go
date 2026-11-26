@@ -15,9 +15,21 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// The persisted runner-VM operation kinds. ProviderKindTerraform marks
+// operations the Terraform runner performs. ProviderKindDirect marks
+// operations the registered scale-set adapter performs outside Terraform; the
+// kind label itself is the integration's persisted value, so the engine
+// matches it as data and holds no adapter behavior behind the name.
+const (
+	// ProviderKindDirect historically persisted as "proxmox"; new rows write
+	// the neutral value (migration 0031).
+	ProviderKindDirect    = "direct"
+	ProviderKindTerraform = "terraform"
+)
+
 // BeginRunnerVMOperation commits the external mutation intent first. If an
 // unresolved operation already exists it returns the same ID with
-// PriorRequestIssued=true; the caller must reconcile, never call Proxmox again.
+// PriorRequestIssued=true; the caller must reconcile, never call the provider again.
 func (s *Store) BeginRunnerVMOperation(ctx context.Context, actor, reservationID string, expectedGeneration int64, kind string, proof RunnerVMSafetyEvidence) (RunnerVMOperation, error) {
 	if s == nil || s.pool == nil || actor == "" || len(actor) > 256 || !ValidID(reservationID) || expectedGeneration < 1 {
 		return RunnerVMOperation{}, ErrInvalid
@@ -109,15 +121,15 @@ func (s *Store) BeginRunnerVMOperation(ctx context.Context, actor, reservationID
 
 func getRunnerVMOperation(ctx context.Context, tx pgx.Tx, operationID string) (RunnerVMOperation, error) {
 	var op RunnerVMOperation
-	var upid, providerKind, terraformVersion, planSHA, moduleSHA, inputSHA, providerLockSHA, stateIdentitySHA, reconciliationSHA sql.NullString
+	var providerTaskID, providerKind, terraformVersion, planSHA, moduleSHA, inputSHA, providerLockSHA, stateIdentitySHA, reconciliationSHA sql.NullString
 	var terraformApplyStartedAt sql.NullTime
 	err := tx.QueryRow(ctx, `SELECT id::text,runner_vm_id::text,kind,from_state,pending_state,
-		generation,status,upid,provider_kind,terraform_version,plan_sha256,module_sha256,input_sha256,
+		generation,provider_task_id,provider_kind,terraform_version,plan_sha256,module_sha256,input_sha256,
 		provider_lock_sha256,state_identity_sha256,reconciliation_sha256,terraform_apply_started_at FROM runner_vm_operations WHERE id=$1`, operationID).
 		Scan(&op.ID, &op.RunnerVMID, &op.Kind, &op.FromState, &op.PendingState,
-			&op.Generation, &op.Status, &upid, &providerKind, &terraformVersion, &planSHA,
+			&op.Generation, &op.Status, &providerTaskID, &providerKind, &terraformVersion, &planSHA,
 			&moduleSHA, &inputSHA, &providerLockSHA, &stateIdentitySHA, &reconciliationSHA, &terraformApplyStartedAt)
-	op.UPID = upid.String
+	op.ProviderTaskID = providerTaskID.String
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RunnerVMOperation{}, ErrNotFound
 	}
@@ -185,7 +197,7 @@ func (s *Store) RecordRunnerVMTerraformPlan(ctx context.Context, actor, reservat
 	if op.RunnerVMID != reservationID || op.Status != "unresolved" || op.Generation != generation {
 		return ErrConflict
 	}
-	if op.ProviderKind == "terraform" {
+	if op.ProviderKind == ProviderKindTerraform {
 		if op.TerraformVersion == evidence.TerraformVersion && op.PlanSHA256 == evidence.PlanSHA256 &&
 			op.ModuleSHA256 == evidence.ModuleSHA256 && op.InputSHA256 == evidence.InputSHA256 &&
 			op.ProviderLockSHA256 == evidence.ProviderLockSHA256 && op.StateIdentitySHA256 == evidence.StateIdentitySHA256 {
@@ -193,7 +205,7 @@ func (s *Store) RecordRunnerVMTerraformPlan(ctx context.Context, actor, reservat
 		}
 		return fmt.Errorf("%w: Terraform plan evidence changed for operation", ErrConflict)
 	}
-	if op.ProviderKind != "proxmox" || op.UPID != "" {
+	if op.ProviderKind != ProviderKindDirect || op.ProviderTaskID != "" {
 		return ErrConflict
 	}
 	var databaseNow time.Time
@@ -206,7 +218,7 @@ func (s *Store) RecordRunnerVMTerraformPlan(ctx context.Context, actor, reservat
 	_, err = tx.Exec(ctx, `UPDATE runner_vm_operations SET provider_kind='terraform',
 		terraform_version=$2,plan_sha256=$3,module_sha256=$4,input_sha256=$5,
 		provider_lock_sha256=$6,state_identity_sha256=$7
-		WHERE id=$1 AND status='unresolved' AND provider_kind='proxmox' AND upid IS NULL`,
+		WHERE id=$1 AND status='unresolved' AND provider_kind IN ('direct','proxmox') AND provider_task_id IS NULL`,
 		operationID, evidence.TerraformVersion, evidence.PlanSHA256, evidence.ModuleSHA256,
 		evidence.InputSHA256, evidence.ProviderLockSHA256, evidence.StateIdentitySHA256)
 	if err != nil {
@@ -258,7 +270,7 @@ func (s *Store) BeginRunnerVMTerraformApply(ctx context.Context, actor, reservat
 		return false, err
 	}
 	if op.RunnerVMID != reservationID || op.Generation != generation || op.Status != "unresolved" ||
-		op.ProviderKind != "terraform" || op.PlanSHA256 != planSHA256 || op.PlanSHA256 == "" {
+		op.ProviderKind != ProviderKindTerraform || op.PlanSHA256 != planSHA256 || op.PlanSHA256 == "" {
 		return false, ErrConflict
 	}
 	if op.TerraformApplyStartedAt != nil {
@@ -289,8 +301,8 @@ func (s *Store) BeginRunnerVMTerraformApply(ctx context.Context, actor, reservat
 	return true, nil
 }
 
-// RecordRunnerVMUPID binds the Proxmox task ID to the one unresolved intent.
-// A lost UPID leaves the operation unknown rather than authorizing a retry.
+// RecordRunnerVMProviderTaskID binds the provider task id to the one unresolved intent.
+// A lost provider task id leaves the operation unknown rather than authorizing a retry.
 // currentOperationIs reports whether a reservation's current operation is
 // the named one. A resolved reservation holds NULL there, which must read
 // as "some other operation" (a conflict the caller can act on), never as a
@@ -299,14 +311,17 @@ func currentOperationIs(current sql.NullString, operationID string) bool {
 	return current.Valid && current.String == operationID
 }
 
-func (s *Store) RecordRunnerVMUPID(ctx context.Context, actor, reservationID string, expectedGeneration int64, operationID, upid string) error {
+func (s *Store) RecordRunnerVMProviderTaskID(ctx context.Context, actor, reservationID string, expectedGeneration int64, operationID, providerTaskID string) error {
 	if s == nil || s.pool == nil || actor == "" || len(actor) > 256 || !ValidID(reservationID) ||
-		!ValidID(operationID) || expectedGeneration < 1 || len(upid) > 512 || !runnerVMUPID.MatchString(upid) {
+		// The provider task id is opaque here; only the persisted length bound
+		// (the runner_vms table CHECK) is mirrored. Format validation lives with
+		// the adapter that produced it.
+		!ValidID(operationID) || expectedGeneration < 1 || len(providerTaskID) < 6 || len(providerTaskID) > 512 {
 		return ErrInvalid
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("%w: begin UPID record: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: begin provider task id record: %v", ErrUnavailable, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var generation int64
@@ -319,40 +334,42 @@ func (s *Store) RecordRunnerVMUPID(ctx context.Context, actor, reservationID str
 		return ErrNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("%w: lock VM for UPID: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: lock VM for provider task id: %v", ErrUnavailable, err)
 	}
 	if generation != expectedGeneration || !unknown || !currentOperationIs(currentID, operationID) {
 		return ErrConflict
 	}
 	var previous sql.NullString
 	var providerKind string
-	err = tx.QueryRow(ctx, `SELECT upid,provider_kind FROM runner_vm_operations
+	err = tx.QueryRow(ctx, `SELECT provider_task_id,provider_kind FROM runner_vm_operations
 		WHERE id=$1 AND runner_vm_id=$2 AND status='unresolved' FOR UPDATE`, operationID, reservationID).Scan(&previous, &providerKind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrConflict
 	}
 	if err != nil {
-		return fmt.Errorf("%w: read current UPID: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: read current provider task id: %v", ErrUnavailable, err)
 	}
-	if providerKind != "proxmox" {
-		return fmt.Errorf("%w: UPID is only valid for Proxmox operations", ErrConflict)
+	if providerKind != ProviderKindDirect {
+		return fmt.Errorf("%w: provider task id is only valid for direct operations", ErrConflict)
 	}
 	if previous.Valid {
-		if previous.String != upid {
-			return fmt.Errorf("%w: UPID changed for same operation", ErrConflict)
+		if previous.String != providerTaskID {
+			return fmt.Errorf("%w: provider task id changed for same operation", ErrConflict)
 		}
 		return nil
 	}
-	_, err = tx.Exec(ctx, `UPDATE runner_vm_operations SET upid=$2 WHERE id=$1 AND upid IS NULL`, operationID, upid)
+	_, err = tx.Exec(ctx, `UPDATE runner_vm_operations SET provider_task_id=$2 WHERE id=$1 AND provider_task_id IS NULL`, operationID, providerTaskID)
 	if err != nil {
-		return fmt.Errorf("%w: record UPID: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: record provider task id: %v", ErrUnavailable, err)
 	}
-	if err := appendAudit(ctx, tx, actor, "runner_vm.operation.upid_recorded", "runner_vm", reservationID,
-		"unresolved", "", "", "", map[string]any{"operation_id": operationID, "upid": upid}); err != nil {
-		return fmt.Errorf("%w: audit UPID: %v", ErrUnavailable, err)
+	// The audit key upid_recorded is the historical name; new events use the
+	// provider-neutral one.
+	if err := appendAudit(ctx, tx, actor, "runner_vm.operation.provider_task_id_recorded", "runner_vm", reservationID,
+		"unresolved", "", "", "", map[string]any{"operation_id": operationID, "provider_task_id": providerTaskID}); err != nil {
+		return fmt.Errorf("%w: audit provider task id: %v", ErrUnavailable, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("%w: commit UPID: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: commit provider task id: %v", ErrUnavailable, err)
 	}
 	return nil
 }
@@ -365,12 +382,14 @@ func validateVMResolution(now time.Time, op RunnerVMOperation, proof RunnerVMRes
 		return ErrDenied
 	}
 	switch proof.Source {
-	case "upid":
-		if op.ProviderKind != "proxmox" || op.UPID == "" {
+	// Historical rows carry the persisted value "upid"; proofs in flight
+	// since 0030 use the provider-neutral name.
+	case "provider_task_id":
+		if op.ProviderKind != ProviderKindDirect || op.ProviderTaskID == "" {
 			return ErrDenied
 		}
 	case "clone_marker":
-		if op.ProviderKind != "proxmox" || op.Kind != "clone" {
+		if op.ProviderKind != ProviderKindDirect || op.Kind != "clone" {
 			return ErrDenied
 		}
 	case "operator":
@@ -381,7 +400,7 @@ func validateVMResolution(now time.Time, op RunnerVMOperation, proof RunnerVMRes
 			return ErrDenied
 		}
 	case "terraform_state":
-		if op.ProviderKind != "terraform" || op.TerraformApplyStartedAt == nil || proof.PlanSHA256 != op.PlanSHA256 ||
+		if op.ProviderKind != ProviderKindTerraform || op.TerraformApplyStartedAt == nil || proof.PlanSHA256 != op.PlanSHA256 ||
 			proof.StateIdentitySHA256 != op.StateIdentitySHA256 ||
 			!runnerVMHexSHA256.MatchString(proof.ReconciliationSHA256) {
 			return ErrDenied
@@ -391,14 +410,14 @@ func validateVMResolution(now time.Time, op RunnerVMOperation, proof RunnerVMRes
 			return ErrDenied
 		}
 	case "terraform_preflight":
-		if proof.Outcome != "failed" || (op.ProviderKind != "proxmox" && op.ProviderKind != "terraform") ||
-			op.UPID != "" || op.TerraformApplyStartedAt != nil || proof.ReconciliationSHA256 != "" {
+		if proof.Outcome != "failed" || (op.ProviderKind != ProviderKindDirect && op.ProviderKind != ProviderKindTerraform) ||
+			op.ProviderTaskID != "" || op.TerraformApplyStartedAt != nil || proof.ReconciliationSHA256 != "" {
 			return ErrDenied
 		}
-		if op.ProviderKind == "proxmox" && (op.PlanSHA256 != "" || proof.PlanSHA256 != "" || proof.StateIdentitySHA256 != "") {
+		if op.ProviderKind == ProviderKindDirect && (op.PlanSHA256 != "" || proof.PlanSHA256 != "" || proof.StateIdentitySHA256 != "") {
 			return ErrDenied
 		}
-		if op.ProviderKind == "terraform" && (op.PlanSHA256 == "" || proof.PlanSHA256 != op.PlanSHA256 || proof.StateIdentitySHA256 != op.StateIdentitySHA256) {
+		if op.ProviderKind == ProviderKindTerraform && (op.PlanSHA256 == "" || proof.PlanSHA256 != op.PlanSHA256 || proof.StateIdentitySHA256 != op.StateIdentitySHA256) {
 			return ErrDenied
 		}
 	default:
@@ -408,7 +427,7 @@ func validateVMResolution(now time.Time, op RunnerVMOperation, proof RunnerVMRes
 }
 
 // validTerraformObservedState requires the runtime's parsed Terraform state and
-// independent Proxmox observation to agree with both the operation and outcome.
+// independent provider observation to agree with both the operation and outcome.
 func validTerraformObservedState(kind, outcome string, stateHasVM, vmAbsent bool, vmStatus string) bool {
 	switch kind {
 	case "clone":
@@ -749,7 +768,7 @@ func (s *Store) MarkRunnerVMDraining(ctx context.Context, actor, reservationID s
 
 // MarkRunnerVMClaimed records that a job actually took this runner, which
 // ends the reaper's interest in it for good. It is deliberately not a
-// generation-fenced transition: claiming is not a Proxmox mutation, and
+// generation-fenced transition: claiming is not a provider mutation, and
 // bumping the generation here would invalidate an in-flight operation CAS
 // that has nothing to do with the job starting.
 //
@@ -827,7 +846,7 @@ func (s *Store) ListExpiredUnclaimedRunnerVMs(ctx context.Context, scaleSetID in
 }
 
 // ListUnresolvedRunnerVMs is the restart queue. Every row needs explicit
-// Proxmox reconciliation before a new mutation can be issued.
+// provider reconciliation before a new mutation can be issued.
 func (s *Store) ListUnresolvedRunnerVMs(ctx context.Context, scaleSetID int64, limit int) ([]RunnerVM, error) {
 	if s == nil || s.pool == nil || scaleSetID <= 0 || limit < 1 || limit > 1000 {
 		return nil, ErrInvalid

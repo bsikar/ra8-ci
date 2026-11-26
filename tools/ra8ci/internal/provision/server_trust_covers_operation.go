@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/internal/mtls"
+	"benchci/mtls"
 )
 
 // checkServerTrustCoversOperation holds the state server CA bundle this

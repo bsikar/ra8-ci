@@ -19,9 +19,9 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/mtls"
-	"benchci/internal/privatefile"
 	"benchci/internal/store"
+	"benchci/mtls"
+	"benchci/privatefile"
 )
 
 const (
