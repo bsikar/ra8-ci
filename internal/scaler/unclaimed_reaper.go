@@ -24,8 +24,8 @@ import (
 // be holding, then the attempt row that still says work is outstanding.
 //
 // This file owns the order and the accounting. Each step's actual write is a
-// seam, because the four of them live in three different systems (the forge,
-// Proxmox and the ledger) and the reaper has no business knowing how any of
+// seam, because the four of them live in three different systems (the forge, the
+// provider and the ledger) and the reaper has no business knowing how any of
 // them commits.
 
 // Reaper steps, in the order they must happen.

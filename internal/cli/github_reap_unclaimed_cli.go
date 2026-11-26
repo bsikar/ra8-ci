@@ -37,7 +37,7 @@ func (refusingUnclaimedBootstrapper) Prepare(context.Context, store.RunnerVM) (s
 
 func validateReapSessionConfig(config github.SessionConfig, lookup func(string) string) error {
 	if config.MaxRunners > pveSingleRunnerCap && environmentValue(lookup, envAllowMultiRunner) != "1" {
-		return fmt.Errorf("refusing %s=%d on single-host Proxmox node; set %s=1 or set %s=1 to override",
+		return fmt.Errorf("refusing %s=%d on single-host provider node; set %s=1 or set %s=1 to override",
 			github.EnvMaxRunners, config.MaxRunners, github.EnvMaxRunners, envAllowMultiRunner)
 	}
 	return nil

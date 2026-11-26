@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Brighton Sikarskie
 
 // Package scaler turns approved GitHub scale-set events into fenced,
-// auditable Proxmox VM lifecycle operations. It never executes job content.
+// auditable provider VM lifecycle operations. It never executes job content.
 package scaler
 
 import (
@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"benchci/internal/github"
-	"benchci/scaleset"
 	"benchci/internal/store"
+	"benchci/scaleset"
 )
 
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -103,7 +103,7 @@ type RunnerObservation struct {
 
 // Provisioner is injected: the engine's scale-set seam. The production
 // implementation must use approved run-scoped Terraform state and Ansible
-// readiness; direct Proxmox control is exercised only by test fixtures
+// readiness; direct provider control is exercised only by test fixtures
 // pending a separate safety review. Its current UPID/evidence shape is a
 // migration boundary, not a production Terraform interface.
 type Provisioner = scaleset.Provider
@@ -238,7 +238,7 @@ func (h *Handler) canonicalDirectJob(ctx context.Context, job github.Job) (githu
 }
 
 // Reconcile never invents a successful mutation from a desired VM state. It
-// only revisits previously committed intents and their Proxmox task/marker.
+// only revisits previously committed intents and their provider task/marker.
 func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
 	if h == nil {
 		return errors.New("unconfigured scaler")

@@ -18,7 +18,7 @@ var runnerVMTerraformVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var runnerVMHexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // RunnerVMInput identifies one GitHub job attempt and an exact, pre-approved
-// Proxmox target/template. It contains no runner token or API credential.
+// provider target/template. It contains no runner token or API credential.
 type RunnerVMInput struct {
 	ScaleSetID      int64
 	JobID           string
@@ -58,7 +58,7 @@ type RunnerVM struct {
 
 // RunnerVMOperation is a committed intent. PriorRequestIssued is false only
 // for the process that created that intent; a replay must reconcile before
-// asking Proxmox to mutate anything.
+// asking the provider to mutate anything.
 type RunnerVMOperation struct {
 	ID                      string
 	RunnerVMID              string
@@ -188,7 +188,7 @@ func (s *Store) RecordRunnerVMBootstrapEvidence(ctx context.Context, actor strin
 }
 
 // RunnerVMResolution must be produced after independent provider observation
-// (Proxmox task/config evidence or Terraform state reconciliation). A boolean
+// (provider task/config evidence or Terraform state reconciliation). A boolean
 // claim without source-specific evidence cannot close an unknown operation.
 type RunnerVMResolution struct {
 	Outcome              string // succeeded or failed (verified no effect)
