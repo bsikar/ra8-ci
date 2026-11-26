@@ -1115,12 +1115,14 @@
      "name": "eil-digest",
      "program": "ra8ci:eil-digest",
      "args": [
-      "examples/*/build/*.elf"
+      "examples/ek_ra8d2/*/*/build/*.elf",
+      "examples/ek_ra8d2/*/*/*/build/*.elf"
      ]
     }
    ],
    "outputs": [
-    "examples/*/build/*.elf"
+    "examples/ek_ra8d2/*/*/build/*.elf",
+    "examples/ek_ra8d2/*/*/*/build/*.elf"
    ],
    "retry": {
     "max_attempts": 1
