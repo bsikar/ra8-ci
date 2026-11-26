@@ -30,14 +30,15 @@ The playbook requires these out-of-band inputs:
   `ra8ci_tls_key_src`, `ra8ci_client_ca_src`, and `ra8ci_listen_addr` are
   controller-supplied reviewed artifacts/settings. The binary is hashed both
   before and after transfer. `ra8ci_agent_trusted_commit` must be the exact
-  lowercase 40-character source commit SHA stamped into the agent binary as
-  `vcs.revision`. It is installed as `RA8CI_AGENT_TRUSTED_COMMIT`; guests do not receive
-  server credentials. The listener must bind the approved management address;
+  lowercase 40-character commit SHA of the approved task checkout. The server
+  uses `RA8CI_AGENT_TRUSTED_COMMIT` to match the submitted run's source revision.
+  One server configuration permits one such revision. Guests receive their own
+  credentials. The listener must bind the approved management address, and
   host/firewall policy must limit 8443 (or the chosen port) to
   authorized mTLS clients.
 - Build the standalone release with `just engine-build /path/to/benchci /absolute/path/to/ra8ci`.
-  Supply that executable as `ra8ci_binary_src` and take the source revision from
-  `go version -m` on the artifact. Run Ansible on a controller that can execute
+  Supply that executable as `ra8ci_binary_src` and verify its build revision
+  separately with `go version -m`. Run Ansible on a controller that can execute
   the server artifact. The preflight runs its read-only `tasks --digest` command
   before making changes to the VM.
 - For a standalone BenchCI binary, provide `ra8ci_catalog_src` as the absolute
