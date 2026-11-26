@@ -18,8 +18,8 @@ import (
 
 	"benchci/internal/board"
 	"benchci/internal/boardapi"
-	"benchci/privatefile"
 	"benchci/internal/store"
+	"benchci/privatefile"
 
 	"benchci/mtls"
 )

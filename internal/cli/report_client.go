@@ -16,8 +16,8 @@ import (
 	"os"
 	"time"
 
-	"benchci/mtls"
 	"benchci/internal/store"
+	"benchci/mtls"
 )
 
 type slowReportPayload struct {
