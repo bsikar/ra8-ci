@@ -28,6 +28,13 @@ type BoardHILCompletion struct {
 	EvidenceComplete bool      `json:"evidence_complete"`
 	Reason           string    `json:"reason,omitempty"`
 	Steps            []HILStep `json:"steps"`
+	// Artifact evidence: the pinned artifact identity the agent fetched,
+	// verified against the pin, and flashed. Set only when verification
+	// held; a completion without it never claims a verified flash.
+	ArtifactAttemptID  string `json:"artifact_attempt_id,omitempty"`
+	ArtifactPath       string `json:"artifact_path,omitempty"`
+	ArtifactSHA256     string `json:"artifact_sha256,omitempty"`
+	ArtifactTotalBytes int64  `json:"artifact_total_bytes,omitempty"`
 }
 
 // HILStep contains measured timing and terminal status, never command text.
@@ -149,6 +156,34 @@ func (s *Store) CompleteBoardHILAttempt(ctx context.Context, actor BoardActor,
 	}
 	if !wasClaimed {
 		return fmt.Errorf("%w: board agent did not claim this HIL attempt", ErrDenied)
+	}
+	if in.Result == "succeeded" && in.ArtifactSHA256 == "" {
+		return fmt.Errorf("%w: successful HIL completion carries no artifact evidence", ErrInvalid)
+	}
+	if in.ArtifactSHA256 != "" || in.ArtifactPath != "" || in.ArtifactAttemptID != "" {
+		if in.ArtifactSHA256 == "" || in.ArtifactPath == "" || in.ArtifactAttemptID == "" || in.ArtifactTotalBytes <= 0 {
+			return fmt.Errorf("%w: HIL artifact evidence is incomplete", ErrInvalid)
+		}
+		if definition.HIL == nil || definition.HIL.Artifact.Path != in.ArtifactPath {
+			return fmt.Errorf("%w: recorded HIL artifact does not match the catalog pin", ErrConflict)
+		}
+		rows, err := readPinnedArtifactRows(ctx, tx, runID, taskID, definition.HIL.Artifact.FromTask)
+		if err != nil {
+			return err
+		}
+		chosen, err := pinArtifactResolution(rows, definition.HIL.Artifact)
+		if err != nil {
+			return err
+		}
+		if chosen.AttemptID != in.ArtifactAttemptID || chosen.SHA256 != in.ArtifactSHA256 ||
+			chosen.TotalBytes != in.ArtifactTotalBytes {
+			return fmt.Errorf("%w: recorded HIL artifact does not match the pinned one", ErrConflict)
+		}
+		if err := appendAudit(ctx, tx, actor.id, "board.hil.artifact_verified", "run", runID,
+			"ok", "", "", runID, map[string]any{"sha256": in.ArtifactSHA256, "path": in.ArtifactPath,
+				"artifact_attempt_id": in.ArtifactAttemptID}); err != nil {
+			return fmt.Errorf("%w: audit HIL artifact verification: %v", ErrUnavailable, err)
+		}
 	}
 	if in.Result == "succeeded" && len(in.Steps) != len(definition.Steps) {
 		return fmt.Errorf("%w: successful HIL completion lacks step evidence", ErrInvalid)
