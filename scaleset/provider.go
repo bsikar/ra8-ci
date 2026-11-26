@@ -3,8 +3,7 @@
 
 // Package scaleset is the engine's scale-set provider seam. The Provider
 // interface and its value types are engine-owned and lab-agnostic; a lab
-// adapter (today the Proxmox client and the Terraform runner) implements
-// Provider behind it.
+// adapter implements Provider behind it.
 package scaleset
 
 import (
@@ -17,13 +16,13 @@ import (
 // Sentinels every provider shares. Adapters wrap or return these directly;
 // callers match with errors.Is, never on wording.
 var (
-	ErrInvalid        = errors.New("invalid Proxmox client input")
-	ErrDenied         = errors.New("Proxmox access denied")
-	ErrNotFound       = errors.New("Proxmox VM not found")
-	ErrConflict       = errors.New("Proxmox VM identity conflict")
-	ErrUnavailable    = errors.New("Proxmox API unavailable")
-	ErrUnknownOutcome = errors.New("Proxmox mutation outcome unknown; reconcile before retry")
-	ErrProtocol       = errors.New("invalid Proxmox API response")
+	ErrInvalid        = errors.New("invalid provider input")
+	ErrDenied         = errors.New("provider access denied")
+	ErrNotFound       = errors.New("provider VM not found")
+	ErrConflict       = errors.New("provider VM identity conflict")
+	ErrUnavailable    = errors.New("provider API unavailable")
+	ErrUnknownOutcome = errors.New("provider mutation outcome unknown; reconcile before retry")
+	ErrProtocol       = errors.New("invalid provider API response")
 )
 
 // Provider is the scale-set seam: the guest lifecycle the scaler and reaper
@@ -135,8 +134,8 @@ type IdleProof struct {
 	NoActiveJob   bool
 }
 
-// DestroyProof represents a separately reviewed cleanup decision. Proxmox
-// DELETE has no digest/CAS parameter, so an operator must also enforce an
+// DestroyProof represents a separately reviewed cleanup decision. A
+// provider DELETE can lack a digest/CAS parameter, so an operator must also enforce an
 // exclusive reservation and reconcile any concurrent external mutation.
 type DestroyProof struct {
 	IdleProof
