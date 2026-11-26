@@ -120,12 +120,14 @@
       ansible.builtin.command:
         argv: [readlink, -f, "{{ ra8ci_data_device }}"]
       register: ra8ci_resolved_device
+      check_mode: false
       changed_when: false
 
     - name: Inspect only the approved block device
       ansible.builtin.command:
         argv: [lsblk, -dn, -o, 'TYPE,SERIAL,FSTYPE', "{{ ra8ci_resolved_device.stdout }}"]
       register: ra8ci_disk_identity
+      check_mode: false
       changed_when: false
 
     - name: Reject an unexpected or already occupied block device
@@ -141,6 +143,7 @@
       ansible.builtin.command:
         argv: [lsblk, -nr, -o, TYPE, "{{ ra8ci_resolved_device.stdout }}"]
       register: ra8ci_disk_children
+      check_mode: false
       changed_when: false
 
     - name: Refuse an occupied or partitioned data disk
@@ -152,18 +155,21 @@
       ansible.builtin.command:
         argv: [findmnt, -n, -o, SOURCE, /]
       register: ra8ci_root_source
+      check_mode: false
       changed_when: false
 
     - name: Inspect root device ancestry before disk initialization
       ansible.builtin.command:
         argv: [lsblk, -s, -n, -r, -o, PATH, "{{ ra8ci_root_source.stdout }}"]
       register: ra8ci_root_chain
+      check_mode: false
       changed_when: false
 
     - name: Verify the separate data disk capacity
       ansible.builtin.command:
         argv: [lsblk, -d, -n, -b, -o, SIZE, "{{ ra8ci_resolved_device.stdout }}"]
       register: ra8ci_data_capacity
+      check_mode: false
       changed_when: false
 
     - name: Reject the root disk and unexpected data capacity
@@ -179,11 +185,12 @@
         argv:
           - wipefs
           - --no-act
-          - --no-headings
+          - --noheadings
           - --output
           - TYPE
           - "{{ ra8ci_resolved_device.stdout }}"
       register: ra8ci_disk_signatures
+      check_mode: false
       changed_when: false
 
     - name: Require explicit initialization approval for a blank disk
@@ -201,6 +208,7 @@
       ansible.builtin.command:
         argv: [blkid, -s, UUID, -o, value, "{{ ra8ci_resolved_device.stdout }}"]
       register: ra8ci_existing_data_uuid
+      check_mode: false
       changed_when: false
       failed_when: ra8ci_existing_data_uuid.rc not in [0, 2]
 
@@ -219,12 +227,14 @@
       ansible.builtin.command:
         argv: [lsblk, -d, -n, -r, -o, 'MAJ:MIN', "{{ ra8ci_resolved_device.stdout }}"]
       register: ra8ci_data_kernel_id
+      check_mode: false
       changed_when: false
 
     - name: Inspect an existing exact data mount point
       ansible.builtin.command:
         argv: [findmnt, -n, -o, 'MAJ:MIN', --mountpoint, "{{ ra8ci_data_mount }}"]
       register: ra8ci_existing_mount_id
+      check_mode: false
       changed_when: false
       failed_when: ra8ci_existing_mount_id.rc not in [0, 1]
 
@@ -232,13 +242,16 @@
       ansible.builtin.command:
         argv: [lsblk, --json, -d, -o, MOUNTPOINTS, "{{ ra8ci_resolved_device.stdout }}"]
       register: ra8ci_existing_data_mounts
+      check_mode: false
       changed_when: false
 
     - name: Refuse a foreign mount or a data disk mounted elsewhere
       ansible.builtin.assert:
         that:
-          - ra8ci_data_kernel_id.stdout is match('^[0-9]+:[0-9]+$')
-          - ra8ci_existing_mount_id.rc == 1 or ra8ci_existing_mount_id.stdout == ra8ci_data_kernel_id.stdout
+          - ra8ci_data_kernel_id.stdout | trim is match('^[0-9]+:[0-9]+$')
+          - >-
+            ra8ci_existing_mount_id.rc == 1 or
+            ra8ci_existing_mount_id.stdout | trim == ra8ci_data_kernel_id.stdout | trim
           - (ra8ci_existing_data_mounts.stdout | from_json).blockdevices | length == 1
           - ((ra8ci_existing_data_mounts.stdout | from_json).blockdevices[0].mountpoints | default([], true) | difference([none, ra8ci_data_mount])) | length == 0
 
@@ -264,6 +277,7 @@
       ansible.builtin.command:
         argv: [blkid, -s, UUID, -o, value, "{{ ra8ci_resolved_device.stdout }}"]
       register: ra8ci_data_uuid
+      check_mode: false
       changed_when: false
 
     - name: Require an ext4 UUID before mounting
@@ -291,6 +305,7 @@
       ansible.builtin.command:
         argv: [findmnt, --noheadings, --output, UUID, --target, "{{ ra8ci_data_mount }}"]
       register: ra8ci_mounted_uuid
+      check_mode: false
       changed_when: false
 
     - name: Refuse a mount mismatch
@@ -302,6 +317,7 @@
       ansible.builtin.command:
         argv: [pg_lsclusters, -h]
       register: ra8ci_clusters_before
+      check_mode: false
       changed_when: false
 
     - name: Refuse an existing non-ra8ci PostgreSQL cluster
@@ -336,6 +352,7 @@
       ansible.builtin.command:
         argv: [pg_lsclusters, -h]
       register: ra8ci_clusters_after
+      check_mode: false
       changed_when: false
 
     - name: Verify the package did not create an unrelated cluster
@@ -530,6 +547,7 @@
       ansible.builtin.assert:
         that:
           - ra8ci_installed_binary.stat.checksum == ra8ci_binary_sha256
+      when: not ansible_check_mode
 
     - name: Apply forward-only migrations under the owner identity
       ansible.builtin.command:
