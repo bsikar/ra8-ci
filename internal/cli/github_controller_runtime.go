@@ -153,9 +153,9 @@ func (p *labNetworkProvisioner) Destroy(ctx context.Context, action scaleset.Act
 	return result, nil
 }
 
-func (p *labNetworkProvisioner) Reconcile(ctx context.Context, operationID string, identity scaleset.Identity, kind, upid string) (scaleset.Result, error) {
+func (p *labNetworkProvisioner) Reconcile(ctx context.Context, operationID string, identity scaleset.Identity, kind, providerTaskID string) (scaleset.Result, error) {
 	p.observer.setActive(identity.VMID, identity.RunID)
-	result, err := p.base.Reconcile(ctx, operationID, identity, kind, upid)
+	result, err := p.base.Reconcile(ctx, operationID, identity, kind, providerTaskID)
 	if err != nil {
 		return result, err
 	}

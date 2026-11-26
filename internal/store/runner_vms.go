@@ -192,7 +192,7 @@ func (s *Store) RecordRunnerVMBootstrapEvidence(ctx context.Context, actor strin
 type RunnerVMResolution struct {
 	Outcome              string // succeeded or failed (verified no effect)
 	EvidenceID           string
-	Source               string // upid, clone_marker, operator, or terraform_state
+	Source               string // provider_task_id (historically "upid"), clone_marker, operator, terraform_state, or terraform_preflight
 	ObservedAt           time.Time
 	PostStateVerified    bool
 	OperatorApprovalID   string
