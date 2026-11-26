@@ -622,7 +622,7 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity Ide
 		return Result{}, err
 	}
 	if err := c.waitTask(opCtx, upid, identity.VMID, kind); err != nil {
-		return Result{}, &UnknownOutcomeError{OperationID: operationID, UPID: upid, Cause: err}
+		return Result{}, &UnknownOutcomeError{OperationID: operationID, ProviderTaskID: upid, Cause: err}
 	}
 	return c.verifyAfterTask(opCtx, operationID, upid, identity, kind)
 }
@@ -640,7 +640,7 @@ func (c *Client) mutateAndVerify(ctx context.Context, action Action, method, pat
 		return Result{}, &UnknownOutcomeError{OperationID: action.ID, Cause: fmt.Errorf("%w: %v", ErrProtocol, taskErr)}
 	}
 	if err := c.waitTask(ctx, upid, identity.VMID, kind); err != nil {
-		return Result{}, &UnknownOutcomeError{OperationID: action.ID, UPID: upid, Cause: err}
+		return Result{}, &UnknownOutcomeError{OperationID: action.ID, ProviderTaskID: upid, Cause: err}
 	}
 	return c.verifyAfterTask(ctx, action.ID, upid, identity, kind)
 }
@@ -649,21 +649,21 @@ func (c *Client) verifyAfterTask(ctx context.Context, operationID, upid string, 
 	if kind == "destroy" {
 		resources, err := c.resources(ctx)
 		if err != nil {
-			return Result{}, &UnknownOutcomeError{OperationID: operationID, UPID: upid, Cause: err}
+			return Result{}, &UnknownOutcomeError{OperationID: operationID, ProviderTaskID: upid, Cause: err}
 		}
 		if _, exists := resources[identity.VMID]; exists {
-			return Result{}, &UnknownOutcomeError{OperationID: operationID, UPID: upid, Cause: ErrConflict}
+			return Result{}, &UnknownOutcomeError{OperationID: operationID, ProviderTaskID: upid, Cause: ErrConflict}
 		}
-		return Result{UPID: upid}, nil
+		return Result{ProviderTaskID: upid}, nil
 	}
 	vm, err := c.Get(ctx, identity)
 	if err != nil {
-		return Result{}, &UnknownOutcomeError{OperationID: operationID, UPID: upid, Cause: err}
+		return Result{}, &UnknownOutcomeError{OperationID: operationID, ProviderTaskID: upid, Cause: err}
 	}
 	if (kind == "start" && vm.Status != "running") || (kind == "stop" && vm.Status != "stopped") || (kind == "clone" && vm.Status != "stopped") {
-		return Result{}, &UnknownOutcomeError{OperationID: operationID, UPID: upid, Cause: ErrConflict}
+		return Result{}, &UnknownOutcomeError{OperationID: operationID, ProviderTaskID: upid, Cause: ErrConflict}
 	}
-	return Result{VM: &vm, UPID: upid}, nil
+	return Result{VM: &vm, ProviderTaskID: upid}, nil
 }
 
 func (c *Client) waitTask(ctx context.Context, upid string, vmid int, kind string) error {
