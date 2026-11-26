@@ -642,7 +642,8 @@ def selftest_test(zig: str) -> int:
         sys.stderr.write("\n".join(failures) + "\n")
         return 1
     print(
-        "check_zig.py --selftest-test: OK (build test, placement, contract, matcher, host target, census)."
+        "check_zig.py --selftest-test: OK "
+        "(build test, placement, contract, matcher, host target, census)."
     )
     return 0
 

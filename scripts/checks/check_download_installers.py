@@ -9,7 +9,6 @@ import argparse
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(
@@ -410,7 +409,8 @@ def selftest() -> int:
         for failure in failures:
             print(f"  {failure}", file=sys.stderr)
         return 1
-    print("check_download_installers.py --selftest: PASS (Dockerfile + provisioner both-direction cases)")
+    print("check_download_installers.py --selftest: PASS "
+          "(Dockerfile + provisioner both-direction cases)")
     return 0
 
 
