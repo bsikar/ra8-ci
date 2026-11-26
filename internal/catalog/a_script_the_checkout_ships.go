@@ -40,7 +40,11 @@ import (
 // scripts/emu/smoke.sh boots the built firmware ELFs on the board emulator
 // (the EIL entry point: it owns the app list, the per-app build and the
 // summary), and tests/build_tests.sh with tests/run_tests.sh build and run
-// the host test suite. Adding a script is an engine change beside the
+// the host test suite. tools/validation/suites.sh with
+// tools/validation/windows_suites.sh run the emulator's validation suites
+// (RA8CI-169 mapped the validation workflow's two jobs onto them; the
+// wrappers live in the emulator checkout the tasks run against). Adding a
+// script is an engine change beside the
 // tasks.json change that dispatches it; keeping the two together is what
 // stops a reviewed digest from naming a script no runner ships.
 var dispatchableScripts = []string{
@@ -49,6 +53,8 @@ var dispatchableScripts = []string{
 	"scripts/emu/smoke.sh",
 	"tests/build_tests.sh",
 	"tests/run_tests.sh",
+	"tools/validation/suites.sh",
+	"tools/validation/windows_suites.sh",
 }
 
 // ReviewedScriptPaths returns every script a reviewed step may dispatch.
