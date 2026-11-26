@@ -18,7 +18,7 @@ import (
 	"strings"
 
 	"benchci/internal/neutral"
-	"benchci/internal/privatefile"
+	"benchci/privatefile"
 	"benchci/internal/store"
 )
 

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 
-	"benchci/internal/privatefile"
+	"benchci/privatefile"
 )
 
 // The spool is a private outbox and says so at every door it has opened so

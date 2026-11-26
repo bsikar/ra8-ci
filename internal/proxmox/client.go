@@ -22,9 +22,9 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/mtls"
-	"benchci/internal/privatefile"
-	"benchci/internal/scaleset"
+	"benchci/mtls"
+	"benchci/privatefile"
+	"benchci/scaleset"
 )
 
 const maxResponseBytes = 1 << 20

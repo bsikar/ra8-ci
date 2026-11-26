@@ -6,7 +6,7 @@ package mtls
 import (
 	"fmt"
 
-	"benchci/internal/privatefile"
+	"benchci/privatefile"
 )
 
 // checkPrivateKeyFileAccess refuses a key whose underlying file is not

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/scaleset"
+	"benchci/scaleset"
 )
 
 // The scale-set seam types moved to internal/scaleset (RA8CI-143); these

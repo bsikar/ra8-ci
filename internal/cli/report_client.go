@@ -16,7 +16,7 @@ import (
 	"os"
 	"time"
 
-	"benchci/internal/mtls"
+	"benchci/mtls"
 	"benchci/internal/store"
 )
 

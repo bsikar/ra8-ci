@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"benchci/internal/privatefile"
+	"benchci/privatefile"
 )
 
 var (

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"sort"
 
-	"benchci/internal/scaleset"
+	"benchci/scaleset"
 	"benchci/internal/store"
 )
 

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/privatefile"
+	"benchci/privatefile"
 	"github.com/actions/scaleset"
 	"github.com/actions/scaleset/listener"
 )

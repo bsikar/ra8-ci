@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"benchci/internal/privatefile"
+	"benchci/privatefile"
 	"benchci/internal/store"
 )
 

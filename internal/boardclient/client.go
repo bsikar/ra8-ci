@@ -18,10 +18,10 @@ import (
 
 	"benchci/internal/board"
 	"benchci/internal/boardapi"
-	"benchci/internal/privatefile"
+	"benchci/privatefile"
 	"benchci/internal/store"
 
-	"benchci/internal/mtls"
+	"benchci/mtls"
 )
 
 const maxResponseBytes = 1 << 20

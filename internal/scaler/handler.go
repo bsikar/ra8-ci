@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"benchci/internal/github"
-	"benchci/internal/scaleset"
+	"benchci/scaleset"
 	"benchci/internal/store"
 )
 
