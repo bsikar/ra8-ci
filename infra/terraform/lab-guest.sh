@@ -381,6 +381,7 @@ finish() {
 
 create_guest() {
   [[ ! -e "$STATE_DIR" && ! -L "$STATE_DIR" ]] || say_error "lifecycle state already exists; inspect it before reuse"
+  RA8_TOFU_ENV=lab-guest "$TF_WRAPPER" --check-openbao-health
   policy check-absent >/dev/null
   run_id="$(new_run_id)"
   validate_hex_id "$run_id"
