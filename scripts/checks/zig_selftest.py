@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import cast
 
 from check_zig import (
-    _test_root_compiled,
     HOST_TARGET_CONTRACT_NAME,
     HOST_TARGET_HELPER,
     TEST_CONTRACT_NAME,
@@ -32,6 +31,7 @@ from check_zig import (
     _run_lint,
     _run_tests,
     _test_contract_errors,
+    _test_root_compiled,
 )
 
 
