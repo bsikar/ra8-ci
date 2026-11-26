@@ -21,7 +21,9 @@ import (
 // kind label itself is the integration's persisted value, so the engine
 // matches it as data and holds no adapter behavior behind the name.
 const (
-	ProviderKindDirect    = "proxmox"
+	// ProviderKindDirect historically persisted as "proxmox"; new rows write
+	// the neutral value (migration 0031).
+	ProviderKindDirect    = "direct"
 	ProviderKindTerraform = "terraform"
 )
 
@@ -216,7 +218,7 @@ func (s *Store) RecordRunnerVMTerraformPlan(ctx context.Context, actor, reservat
 	_, err = tx.Exec(ctx, `UPDATE runner_vm_operations SET provider_kind='terraform',
 		terraform_version=$2,plan_sha256=$3,module_sha256=$4,input_sha256=$5,
 		provider_lock_sha256=$6,state_identity_sha256=$7
-		WHERE id=$1 AND status='unresolved' AND provider_kind='proxmox' AND provider_task_id IS NULL`,
+		WHERE id=$1 AND status='unresolved' AND provider_kind IN ('direct','proxmox') AND provider_task_id IS NULL`,
 		operationID, evidence.TerraformVersion, evidence.PlanSHA256, evidence.ModuleSHA256,
 		evidence.InputSHA256, evidence.ProviderLockSHA256, evidence.StateIdentitySHA256)
 	if err != nil {
