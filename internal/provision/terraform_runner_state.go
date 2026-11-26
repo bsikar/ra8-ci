@@ -49,7 +49,7 @@ func terraformLifecycleOutcome(kind string, hasStateRunner, vmAbsent bool, vmSta
 			return "failed", nil
 		}
 	}
-	return "", errors.New("Terraform state and independent Proxmox observation are inconsistent")
+	return "", errors.New("Terraform state and independent provider observation are inconsistent")
 }
 
 func terraformRunnerStateIdentity(reservationID string) string {

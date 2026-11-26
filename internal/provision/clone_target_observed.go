@@ -14,7 +14,7 @@ import (
 // checkCloneTargetIsFree observes the VMID a clone is about to create before
 // the apply intent is consumed.
 //
-// Start, Stop and Destroy each read Proxmox through the provisioner's observer
+// Start, Stop and Destroy each read the provider through the provisioner's observer
 // and refuse on what they see: Start wants the guest stopped, unlocked and
 // unprotected, Stop wants it running, Destroy wants it stopped with the
 // configuration digest the approval named. Clone was the one lifecycle step
