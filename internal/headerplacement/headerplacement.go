@@ -233,6 +233,7 @@ func isExcluded(path, repoRoot string) bool {
 // relativeTo is Path.relative_to(REPO_ROOT) when the path is under the root,
 // else the path unchanged.
 func relativeTo(path, repoRoot string) string {
+	path, repoRoot = filepath.ToSlash(path), filepath.ToSlash(repoRoot)
 	if repoRoot == "" {
 		return path
 	}
@@ -247,6 +248,7 @@ func relativeTo(path, repoRoot string) string {
 }
 
 func joinPath(left, right string) string {
+	left, right = filepath.ToSlash(left), filepath.ToSlash(right)
 	if left == "" {
 		return right
 	}
@@ -325,11 +327,12 @@ func collectRecursive(dirPath, repoRoot string, out *[]string) {
 // or not it exists; everything else is dropped. With no list, the scan roots
 // are walked. Every hit passes the exclusion filter.
 func enumerateTargets(repoRoot string, paths []string) []string {
+	repoRoot = filepath.ToSlash(repoRoot)
 	var out []string
 	if len(paths) != 0 {
 		for _, raw := range paths {
-			resolved := raw
-			if !(len(raw) != 0 && raw[0] == '/') {
+			resolved := filepath.ToSlash(raw)
+			if !filepath.IsAbs(raw) && !strings.HasPrefix(resolved, "/") {
 				resolved = joinPath(repoRoot, raw)
 			}
 			info, err := os.Stat(resolved)

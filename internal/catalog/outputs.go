@@ -3,10 +3,7 @@
 
 package catalog
 
-import (
-	"path/filepath"
-	"strings"
-)
+import "strings"
 
 // ValidOutputPattern judges one declared output entry. A plain entry is a
 // checkout-relative artifact path; a glob entry adds the metacharacters Go's
@@ -19,7 +16,7 @@ import (
 // inside the directory level it declares.
 func ValidOutputPattern(pattern string) bool {
 	if pattern == "" || len(pattern) > 512 ||
-		filepath.IsAbs(pattern) || strings.Contains(pattern, "\\") {
+		strings.HasPrefix(pattern, "/") || strings.Contains(pattern, "\\") {
 		return false
 	}
 	for _, char := range pattern {
