@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 
-	"benchci/internal/scaleset"
+	"benchci/scaleset"
 )
 
 // checkCloneTargetIsFree observes the VMID a clone is about to create before

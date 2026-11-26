@@ -17,7 +17,7 @@ import (
 	"benchci/internal/boardsweep"
 	"benchci/internal/catalog"
 	"benchci/internal/envnames"
-	"benchci/internal/mtls"
+	"benchci/mtls"
 	"benchci/internal/neutral"
 	"benchci/internal/server"
 	"benchci/internal/store"

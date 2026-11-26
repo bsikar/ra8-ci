@@ -25,11 +25,11 @@ import (
 
 	"benchci/internal/catalog"
 	"benchci/internal/github"
-	"benchci/internal/privatefile"
+	"benchci/privatefile"
 	"benchci/internal/provision"
 	"benchci/internal/proxmox"
 	"benchci/internal/scaler"
-	"benchci/internal/scaleset"
+	"benchci/scaleset"
 	"benchci/internal/store"
 )
 

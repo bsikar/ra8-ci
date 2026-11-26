@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"benchci/internal/proxmox"
-	"benchci/internal/scaleset"
+	"benchci/scaleset"
 	"benchci/internal/store"
 )
 

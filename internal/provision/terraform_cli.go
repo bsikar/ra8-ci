@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/privatefile"
+	"benchci/privatefile"
 	"benchci/internal/store"
 )
 

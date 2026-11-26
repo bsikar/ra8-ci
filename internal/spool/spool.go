@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"benchci/internal/executor"
-	"benchci/internal/privatefile"
+	"benchci/privatefile"
 )
 
 const schemaVersion = 2

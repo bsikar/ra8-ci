@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	"benchci/internal/mtls"
+	"benchci/mtls"
 	"benchci/internal/spool"
 	"benchci/internal/syncclient"
 )

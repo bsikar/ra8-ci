@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/privatefile"
+	"benchci/privatefile"
 	"benchci/internal/proxmox"
 	"benchci/internal/store"
 )
