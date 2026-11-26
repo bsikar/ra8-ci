@@ -1087,7 +1087,9 @@
      ]
     }
    ],
-   "outputs": [],
+   "outputs": [
+    "examples/*/build/*.elf"
+   ],
    "retry": {
     "max_attempts": 1
    },
