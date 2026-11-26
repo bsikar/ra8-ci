@@ -38,6 +38,7 @@ var (
 	ErrUnavailable    = scaleset.ErrUnavailable
 	ErrUnknownOutcome = scaleset.ErrUnknownOutcome
 	ErrProtocol       = scaleset.ErrProtocol
+	ErrSettling       = scaleset.ErrSettling
 )
 
 var (

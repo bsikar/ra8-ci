@@ -291,7 +291,7 @@ func (c *Client) inspect(ctx context.Context, identity Identity, r resource) (VM
 		return VM{}, fmt.Errorf("%w: guest pool differs from reservation", ErrConflict)
 	}
 	if r.Name != identity.Name {
-		return VM{}, fmt.Errorf("%w: guest name differs from reservation", ErrConflict)
+		return VM{}, fmt.Errorf("%w: guest name differs from reservation: %w", ErrSettling, ErrConflict)
 	}
 	if resourceTemplate {
 		return VM{}, fmt.Errorf("%w: target is a template", ErrConflict)
@@ -344,7 +344,7 @@ func (c *Client) inspect(ctx context.Context, identity Identity, r resource) (VM
 		return VM{}, err
 	}
 	if state.VMID != identity.VMID || (state.Status != "running" && state.Status != "stopped") || (r.Status != "" && r.Status != state.Status) {
-		return VM{}, fmt.Errorf("%w: inconsistent VM status", ErrProtocol)
+		return VM{}, fmt.Errorf("%w: inconsistent VM status: %w", ErrSettling, ErrProtocol)
 	}
 	return VM{
 		Identity: identity, Status: state.Status, ConfigDigest: digest,
