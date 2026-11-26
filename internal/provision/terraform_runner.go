@@ -156,7 +156,7 @@ type TerraformRunnerConfig struct {
 }
 
 // TerraformRunnerProvisioner runs the fixed Terraform module and reconciles
-// results against both encrypted PostgreSQL state and independent Proxmox facts.
+// results against both encrypted PostgreSQL state and independent provider facts.
 type TerraformRunnerProvisioner struct {
 	runtime interface {
 		WithSession(context.Context, string, func(*TerraformSession) error) error
@@ -300,7 +300,7 @@ func validRunnerIPv4(address, gateway string) bool {
 	return true
 }
 
-// Get provides read-only, identity-checked Proxmox observations.
+// Get provides read-only, identity-checked provider observations.
 func (p *TerraformRunnerProvisioner) Get(ctx context.Context, identity scaleset.Identity) (scaleset.VM, error) {
 	if p == nil || p.observer == nil || ctx == nil || !p.validIdentity(identity) {
 		return scaleset.VM{}, scaleset.ErrInvalid
@@ -402,7 +402,7 @@ func (p *TerraformRunnerProvisioner) Clone(ctx context.Context, action scaleset.
 		return scaleset.Result{}, errors.New("runner clone requires the stopped, protected Debian template 9001")
 	}
 	// Last before the apply intent is consumed, and the only observation in
-	// this method: the other three lifecycle steps each read Proxmox and
+	// this method: the other three lifecycle steps each read the provider and
 	// refuse on what they see, and a clone into an occupied VMID has to be
 	// refused here rather than found by Terraform with the intent spent.
 	if err := checkCloneTargetIsFree(ctx, p.Get, spec.Target); err != nil {
@@ -670,7 +670,7 @@ func transientPostApplyLag(err error) bool {
 }
 
 // LowestAvailableVMID selects the first reviewed slot absent from both the
-// Proxmox cluster and the durable active-reservation ledger. The caller must
+// the provider's cluster and the durable active-reservation ledger. The caller must
 // persist the reservation before invoking Clone; the ledger's unique active
 // VMID index is the final collision fence if two allocators race.
 func (p *TerraformRunnerProvisioner) LowestAvailableVMID(ctx context.Context) (int, error) {
@@ -712,7 +712,7 @@ func (p *TerraformRunnerProvisioner) LowestAvailableVMID(ctx context.Context) (i
 }
 
 // Reconcile never repeats Terraform Apply. It requires the one-way apply intent
-// plus unlocked encrypted state and a matching independent Proxmox observation.
+// plus unlocked encrypted state and a matching independent provider observation.
 func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID string,
 	identity scaleset.Identity, kind, upid string) (scaleset.Result, error) {
 	if ctx == nil || upid != "" || !store.ValidID(operationID) {
@@ -792,7 +792,7 @@ func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID 
 			ClearInheritedProtection(context.Context, scaleset.Identity) error
 		})
 		if !ok {
-			return scaleset.Result{}, errors.New("Proxmox API cannot clear inherited clone protection")
+			return scaleset.Result{}, errors.New("provider API cannot clear inherited clone protection")
 		}
 		if err := protector.ClearInheritedProtection(ctx, identity); err != nil {
 			return scaleset.Result{}, err
