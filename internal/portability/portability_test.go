@@ -5,9 +5,10 @@ package portability
 
 import (
 	"context"
+	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -32,19 +33,52 @@ const fixtureTable = "## Portability\n\n" +
 	"| `ra8_clean` | portable | test |\n" +
 	"| `ra8_hal` | RA8-only | test |\n"
 
-// writeStubZig writes an executable shell script and points RA8_ZIG at it.
-// The script's body decides what every zig invocation in the gate does, so
-// the subprocess phases are tested without a real toolchain.
-func writeStubZig(t *testing.T, script string) {
+// TestMain also serves as the Zig subprocess when selected by writeStubZig.
+func TestMain(m *testing.M) {
+	exit, fixture := os.LookupEnv("BENCHCI_TEST_ZIG_EXIT")
+	if !fixture {
+		os.Exit(m.Run())
+	}
+	code, err := strconv.Atoi(exit)
+	if err != nil {
+		panic(err)
+	}
+	if path := os.Getenv("BENCHCI_TEST_ZIG_ARGS"); path != "" {
+		file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			panic(err)
+		}
+		_, err = fmt.Fprintln(file, strings.Join(os.Args[1:], " "))
+		closeErr := file.Close()
+		if err != nil {
+			panic(err)
+		}
+		if closeErr != nil {
+			panic(closeErr)
+		}
+	}
+	if os.Getenv("BENCHCI_TEST_ZIG_PRINT_LINES") == "1" {
+		for line := 1; line <= 15; line++ {
+			fmt.Printf("line%d\n", line)
+		}
+	}
+	os.Exit(code)
+}
+
+func writeStubZig(t *testing.T, exit int, argsFile string, printLines bool) {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "zig")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+	executable, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := exec.Command("chmod", "+x", p).Run(); err != nil {
-		t.Fatal(err)
+	t.Setenv("RA8_ZIG", executable)
+	t.Setenv("BENCHCI_TEST_ZIG_EXIT", strconv.Itoa(exit))
+	t.Setenv("BENCHCI_TEST_ZIG_ARGS", argsFile)
+	lines := "0"
+	if printLines {
+		lines = "1"
 	}
-	t.Setenv("RA8_ZIG", p)
+	t.Setenv("BENCHCI_TEST_ZIG_PRINT_LINES", lines)
 }
 
 func TestParseTableReadsClassificationRows(t *testing.T) {
@@ -440,7 +474,7 @@ func TestRunGateNamesAnUnknownImageBuildLibrary(t *testing.T) {
 }
 
 func TestRunGateAstCheckFailureIsRecorded(t *testing.T) {
-	writeStubZig(t, "exit 1\n")
+	writeStubZig(t, 1, "", false)
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
 		"libs/README.md":         fixtureTable,
@@ -478,7 +512,7 @@ func TestRunGateAMissingToolchainIsExitTwo(t *testing.T) {
 
 func TestRunGateCCompilePassesTheRealFlags(t *testing.T) {
 	argsFile := filepath.Join(t.TempDir(), "args.log")
-	writeStubZig(t, "echo \"$@\" >> "+argsFile+"\nexit 0\n")
+	writeStubZig(t, 0, argsFile, false)
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
 		"libs/README.md":                       fixtureTable,
@@ -532,7 +566,7 @@ func TestRunGateCCompilePassesTheRealFlags(t *testing.T) {
 }
 
 func TestRunGateCCompileFailureIsRecorded(t *testing.T) {
-	writeStubZig(t, "exit 4\n")
+	writeStubZig(t, 4, "", false)
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
 		"libs/README.md":       fixtureTable,
@@ -550,7 +584,7 @@ func TestRunGateCCompileFailureIsRecorded(t *testing.T) {
 }
 
 func TestImageBuildPhaseCarriesTheLastDozenLines(t *testing.T) {
-	writeStubZig(t, "i=1\nwhile [ $i -le 15 ]; do echo line$i; i=$((i+1)); done\nexit 3\n")
+	writeStubZig(t, 3, "", true)
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
 		"libs/README.md":         fixtureTable,
@@ -576,7 +610,7 @@ func TestImageBuildPhaseCarriesTheLastDozenLines(t *testing.T) {
 }
 
 func TestImageBuildPhaseCleanRunsDefaultToEveryBuildZigLib(t *testing.T) {
-	writeStubZig(t, "exit 0\n")
+	writeStubZig(t, 0, "", false)
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
 		"libs/README.md":           fixtureTable,
@@ -609,7 +643,7 @@ func TestImageBuildPhaseCleanRunsDefaultToEveryBuildZigLib(t *testing.T) {
 
 func TestImageBuildPhaseExplicitSubsetRunsInCliOrder(t *testing.T) {
 	argsFile := filepath.Join(t.TempDir(), "image.log")
-	writeStubZig(t, "echo \"$@\" >> "+argsFile+"\nexit 0\n")
+	writeStubZig(t, 0, argsFile, false)
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
 		"libs/README.md":           fixtureTable,
