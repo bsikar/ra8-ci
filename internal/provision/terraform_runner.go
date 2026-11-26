@@ -525,7 +525,7 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action scaleset.
 		return scaleset.Result{}, err
 	}
 	if op.RunnerVMID != vm.ID || op.Kind != kind || op.Status != "unresolved" ||
-		op.ProviderKind != "proxmox" || op.UPID != "" {
+		op.ProviderKind != store.ProviderKindDirect || op.UPID != "" {
 		return scaleset.Result{}, store.ErrConflict
 	}
 	runtimeConfig := p.runtime.runnerConfig()
@@ -739,17 +739,17 @@ func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID 
 		return scaleset.Result{}, store.ErrConflict
 	}
 	if op.TerraformApplyStartedAt == nil {
-		if op.ProviderKind == "proxmox" && op.PlanSHA256 == "" {
+		if op.ProviderKind == store.ProviderKindDirect && op.PlanSHA256 == "" {
 			return scaleset.Result{TerraformPreflightNoEffect: &scaleset.TerraformPreflightNoEffect{ObservedAt: time.Now()}}, nil
 		}
-		if op.ProviderKind == "terraform" && op.PlanSHA256 != "" &&
+		if op.ProviderKind == store.ProviderKindTerraform && op.PlanSHA256 != "" &&
 			op.StateIdentitySHA256 == terraformRunnerStateIdentity(vm.ID) {
 			return scaleset.Result{TerraformPreflightNoEffect: &scaleset.TerraformPreflightNoEffect{
 				PlanSHA256: op.PlanSHA256, StateIdentitySHA256: op.StateIdentitySHA256, ObservedAt: time.Now()}}, nil
 		}
 		return scaleset.Result{}, errors.New("Terraform apply status is not safely reconcilable")
 	}
-	if op.ProviderKind != "terraform" || op.PlanSHA256 == "" ||
+	if op.ProviderKind != store.ProviderKindTerraform || op.PlanSHA256 == "" ||
 		op.StateIdentitySHA256 != terraformRunnerStateIdentity(vm.ID) {
 		return scaleset.Result{}, errors.New("Terraform operation evidence differs from this reservation")
 	}

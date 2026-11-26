@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"benchci/internal/github"
-	"benchci/scaleset"
 	"benchci/internal/store"
+	"benchci/scaleset"
 )
 
 func (h *Handler) assigned(ctx context.Context, job github.Job) error {
@@ -361,14 +361,14 @@ func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op sto
 	if proof := result.TerraformPreflightNoEffect; proof != nil {
 		now := time.Now()
 		if result.TerraformEvidence != nil || result.UPID != "" ||
-			(op.ProviderKind != "proxmox" && op.ProviderKind != "terraform") ||
+			(op.ProviderKind != store.ProviderKindDirect && op.ProviderKind != store.ProviderKindTerraform) ||
 			op.UPID != "" || op.TerraformApplyStartedAt != nil ||
 			proof.ObservedAt.IsZero() || proof.ObservedAt.After(now.Add(time.Second)) ||
 			now.Sub(proof.ObservedAt) > 30*time.Second {
 			return store.RunnerVM{}, errors.New("invalid or stale Terraform preflight no-effect evidence")
 		}
-		if (op.ProviderKind == "proxmox" && (op.PlanSHA256 != "" || proof.PlanSHA256 != "" || proof.StateIdentitySHA256 != "")) ||
-			(op.ProviderKind == "terraform" && (op.PlanSHA256 == "" || proof.PlanSHA256 != op.PlanSHA256 || proof.StateIdentitySHA256 != op.StateIdentitySHA256)) {
+		if (op.ProviderKind == store.ProviderKindDirect && (op.PlanSHA256 != "" || proof.PlanSHA256 != "" || proof.StateIdentitySHA256 != "")) ||
+			(op.ProviderKind == store.ProviderKindTerraform && (op.PlanSHA256 == "" || proof.PlanSHA256 != op.PlanSHA256 || proof.StateIdentitySHA256 != op.StateIdentitySHA256)) {
 			return store.RunnerVM{}, errors.New("Terraform preflight evidence does not match the durable plan")
 		}
 		evidenceID, err := store.NewID()
@@ -387,7 +387,7 @@ func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op sto
 	if evidence := result.TerraformEvidence; evidence != nil {
 		now := time.Now()
 		if result.UPID != "" || (evidence.Outcome != "succeeded" && evidence.Outcome != "failed") ||
-			op.ProviderKind != "terraform" || evidence.PlanSHA256 != op.PlanSHA256 ||
+			op.ProviderKind != store.ProviderKindTerraform || evidence.PlanSHA256 != op.PlanSHA256 ||
 			evidence.StateIdentitySHA256 != op.StateIdentitySHA256 ||
 			!sha256Pattern.MatchString(evidence.PlanSHA256) ||
 			!sha256Pattern.MatchString(evidence.StateIdentitySHA256) ||
@@ -418,12 +418,12 @@ func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op sto
 	source := "upid"
 	if result.UPID != "" {
 		if err := h.ledger.RecordRunnerVMUPID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, result.UPID); err != nil {
-			return store.RunnerVM{}, fmt.Errorf("verified Proxmox UPID not durable: %w", err)
+			return store.RunnerVM{}, fmt.Errorf("verified provider task UPID not durable: %w", err)
 		}
 	} else if op.Kind == "clone" && result.AlreadySatisfied && result.VM != nil {
 		source = "clone_marker"
 	} else {
-		return store.RunnerVM{}, errors.New("VM state matched without a verifiable Proxmox task; operator reconciliation required")
+		return store.RunnerVM{}, errors.New("VM state matched without a verifiable provider task; operator reconciliation required")
 	}
 	evidenceID, err := store.NewID()
 	if err != nil {
