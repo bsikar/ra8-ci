@@ -21,8 +21,8 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/privatefile"
 	"benchci/internal/store"
+	"benchci/privatefile"
 )
 
 const (
@@ -49,12 +49,12 @@ type TerraformConfig struct {
 	OperationTimeout     time.Duration
 	Backend              HTTPBackendConfig
 	AppRole              AppRoleConfig
-	// ProxmoxCAFile is the Proxmox cluster CA bundle the Go client already
+	// ProviderCAFile is the cluster CA bundle the Go client already
 	// pins. On a Linux controller, every tofu command except init gets it
-	// as SSL_CERT_FILE, because the Proxmox provider has no CA option and
+	// as SSL_CERT_FILE, because the OpenTofu provider has no CA option and
 	// otherwise trusts only system roots. Empty leaves the child's trust
 	// store alone.
-	ProxmoxCAFile string
+	ProviderCAFile string
 
 	// DiagnosticDirectory is empty in production, where OpenTofu's stderr
 	// is always discarded. An operator-run acceptance test may set it to an
@@ -114,9 +114,9 @@ func OpenTerraformRuntime(ctx context.Context, config TerraformConfig) (*Terrafo
 		return nil, errors.New("Terraform operation timeout is outside bounded policy")
 	}
 	config.OperationTimeout = timeout
-	if config.ProxmoxCAFile != "" {
-		if err := checkProxmoxCAFile(config.ProxmoxCAFile, time.Now()); err != nil {
-			return nil, fmt.Errorf("invalid Proxmox CA for the OpenTofu provider: %w", err)
+	if config.ProviderCAFile != "" {
+		if err := checkProviderCAFile(config.ProviderCAFile, time.Now()); err != nil {
+			return nil, fmt.Errorf("invalid provider CA for the OpenTofu runtime: %w", err)
 		}
 	}
 	binaryDigest, err := fileSHA256(config.BinaryPath, maxTerraformBinaryBytes)

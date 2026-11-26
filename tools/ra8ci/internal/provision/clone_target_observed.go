@@ -8,13 +8,13 @@ import (
 	"errors"
 	"fmt"
 
-	"benchci/internal/proxmox"
+	"benchci/scaleset"
 )
 
 // checkCloneTargetIsFree observes the VMID a clone is about to create before
 // the apply intent is consumed.
 //
-// Start, Stop and Destroy each read Proxmox through the provisioner's observer
+// Start, Stop and Destroy each read the provider through the provisioner's observer
 // and refuse on what they see: Start wants the guest stopped, unlocked and
 // unprotected, Stop wants it running, Destroy wants it stopped with the
 // configuration digest the approval named. Clone was the one lifecycle step
@@ -45,12 +45,12 @@ import (
 // answers, so the refusal is an ordinary error rather than an unknown outcome:
 // nothing durable happened and the caller may decide again later.
 func checkCloneTargetIsFree(ctx context.Context,
-	observe func(context.Context, proxmox.Identity) (proxmox.VM, error), target proxmox.Identity) error {
+	observe func(context.Context, scaleset.Identity) (scaleset.VM, error), target scaleset.Identity) error {
 	if observe == nil {
 		return errors.New("clone requires an independent observation of its target VMID")
 	}
 	_, err := observe(ctx, target)
-	if err == nil || errors.Is(err, proxmox.ErrNotFound) {
+	if err == nil || errors.Is(err, scaleset.ErrNotFound) {
 		return nil
 	}
 	return fmt.Errorf("clone target VMID %d is not free for reservation %s: %w",

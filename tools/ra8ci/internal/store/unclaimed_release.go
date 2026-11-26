@@ -14,7 +14,7 @@ import (
 
 // The last step of the unclaimed-runner sequence: the write that actually
 // takes a reservation out of the reaper's queue. The three steps before it
-// live in other systems (the forge, Proxmox, the bench), so each of them can
+// live in other systems (the forge, the provider, the bench), so each of them can
 // fail and be retried without the ledger knowing. This one is the commit
 // point, and it is the only step that must never run early: while the row is
 // still unreleased the next pass finds it again and walks the sequence from
@@ -30,7 +30,7 @@ import (
 //     its own finished work is the normal case, not a conflict.
 //   - claimed: ErrConflict. The job took the runner between the queue read
 //     and the lock, and releasing now would tear down live work.
-//   - unknown outcome: ErrConflict. A Proxmox operation is in flight against
+//   - unknown outcome: ErrConflict. A provider operation is in flight against
 //     this reservation; releasing underneath it would strand the guest the
 //     operation is about to report on.
 func unclaimedRelease(vm RunnerVM) (done bool, err error) {

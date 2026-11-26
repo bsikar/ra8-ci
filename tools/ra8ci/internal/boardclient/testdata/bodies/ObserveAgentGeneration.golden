@@ -1,2 +1,0 @@
-POST /v1/boards/ek-ra8d2/agent/observe
-{"expected_version":2,"high_water":1}

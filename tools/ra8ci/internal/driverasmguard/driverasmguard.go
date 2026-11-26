@@ -35,7 +35,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 		return selfTest(stdout, stderr)
 	}
 	if len(args) != 0 {
-		fmt.Fprintln(stderr, "usage: ra8ci driver-asm-guard [--selftest]")
+		fmt.Fprintln(stderr, "usage: benchci driver-asm-guard [--selftest]")
 		return 2
 	}
 	dir := filepath.Join(root, "libs", "ra8_hal", "src")

@@ -34,13 +34,28 @@ import (
 // does not travel with the digest. What travels is the list, and the list is
 // the review decision.
 //
-// DELIBERATELY EMPTY UNTIL A FIRMWARE SCRIPT IS REVIEWED. scripts/ci.sh and
-// scripts/checks/format_tree.sh belonged to the pre-split CMake/GitHub Actions
-// runner and do not exist in an ra8-firmware checkout; firmware checks now run
-// through reviewed `zig` subcommands and `ra8ci:` gates. Keeping this list
-// empty fails closed on any `bash` step until a real firmware script is added
-// here and in tasks.json together.
-var dispatchableScripts []string = nil
+// THE LIST IS THE REVIEW DECISION. The entries below are the firmware scripts
+// the catalog dispatches today: scripts/builders/build_host_tools.sh builds the
+// host tools, scripts/builders/all_examples.sh cross-builds the example set,
+// scripts/emu/smoke.sh boots the built firmware ELFs on the board emulator
+// (the EIL entry point: it owns the app list, the per-app build and the
+// summary), and tests/build_tests.sh with tests/run_tests.sh build and run
+// the host test suite. tools/validation/suites.sh with
+// tools/validation/windows_suites.sh run the emulator's validation suites
+// (RA8CI-169 mapped the validation workflow's two jobs onto them; the
+// wrappers live in the emulator checkout the tasks run against). Adding a
+// script is an engine change beside the
+// tasks.json change that dispatches it; keeping the two together is what
+// stops a reviewed digest from naming a script no runner ships.
+var dispatchableScripts = []string{
+	"scripts/builders/build_host_tools.sh",
+	"scripts/builders/all_examples.sh",
+	"scripts/emu/smoke.sh",
+	"tests/build_tests.sh",
+	"tests/run_tests.sh",
+	"tools/validation/suites.sh",
+	"tools/validation/windows_suites.sh",
+}
 
 // ReviewedScriptPaths returns every script a reviewed step may dispatch.
 func ReviewedScriptPaths() []string {

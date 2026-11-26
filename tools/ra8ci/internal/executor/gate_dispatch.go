@@ -12,13 +12,16 @@ import (
 	"benchci/internal/assertcasts"
 	"benchci/internal/committerms"
 	"benchci/internal/driverasmguard"
+	"benchci/internal/eildigest"
 	"benchci/internal/gnuattribute"
 	"benchci/internal/gotosetjmp"
+	"benchci/internal/headerplacement"
 	"benchci/internal/legacymake"
 	"benchci/internal/newlinegate"
 	"benchci/internal/nscveneers"
 	"benchci/internal/nullgate"
 	"benchci/internal/pointerboilerplate"
+	"benchci/internal/portability"
 	"benchci/internal/runnerclock"
 	"benchci/internal/sincegate"
 	"benchci/internal/stubcryptoguard"
@@ -45,11 +48,13 @@ type gateCall func(ctx context.Context, root string, args []string, stdout, stde
 // here, and name it in catalog.reviewedToolPrograms so a task may be reviewed
 // against it. The pin in reviewed_tools_test.go holds the two together.
 var gateDispatch = map[string]gateCall{
-	"ra8ci:ascii":            asciigate.Run,
-	"ra8ci:assert-casts":     assertcasts.Run,
-	"ra8ci:driver-asm-guard": driverasmguard.Run,
-	"ra8ci:final-newline":    newlinegate.Run,
-	"ra8ci:gnu-attribute":    gnuattribute.Run,
+	"ra8ci:ascii":                 asciigate.Run,
+	"ra8ci:assert-casts":          assertcasts.Run,
+	"ra8ci:driver-asm-guard":      driverasmguard.Run,
+	"ra8ci:eil-digest":            eildigest.Run,
+	"ra8ci:final-newline":         newlinegate.Run,
+	"ra8ci:gnu-attribute":         gnuattribute.Run,
+	"ra8ci:header-file-placement": headerplacement.Run,
 	"ra8ci:inclusive-terminology-commits": func(ctx context.Context, _ string, args []string, stdout, stderr io.Writer) int {
 		return committerms.Run(ctx, args, os.Stdin, stdout, stderr)
 	},
@@ -59,6 +64,7 @@ var gateDispatch = map[string]gateCall{
 	"ra8ci:no-unsafe-python-install": unsafeinstall.Run,
 	"ra8ci:nsc-veneer-defs":          nscveneers.Run,
 	"ra8ci:pointer-boilerplate":      pointerboilerplate.Run,
+	"ra8ci:portability":              portability.Run,
 	"ra8ci:runner-clock": func(ctx context.Context, _ string, args []string, stdout, stderr io.Writer) int {
 		return runnerclock.Run(ctx, args, stdout, stderr)
 	},

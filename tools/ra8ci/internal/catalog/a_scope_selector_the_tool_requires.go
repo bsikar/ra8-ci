@@ -33,15 +33,15 @@ import (
 //	ascii             parseOptions errors with "pass one target path,
 //	                  optionally with --checkout, or pass --all" whenever
 //	                  --all is absent and NArg() != 1. Exit 2.
-//	assert-casts      len(args) == 0 prints "usage: ra8ci assert-casts <file>
-//	                  [...] or ra8ci assert-casts --all". Exit 1, not 2, which
+//	assert-casts      len(args) == 0 prints "usage: benchci assert-casts <file>
+//	                  [...] or benchci assert-casts --all". Exit 1, not 2, which
 //	                  is worth knowing: an operator reads exit 1 as a gate
 //	                  FINDING rather than a misuse, so this one lies about the
 //	                  tree as well as failing.
 //	no-null           len(args) == 0 prints the check_no_null.py usage. Exit 2.
 //	since             neither the --all branch nor the path branch matches an
 //	                  empty argv, so Run falls to the else and prints
-//	                  "usage: ra8ci since FILE [FILE ...] | --all | --selftest".
+//	                  "usage: benchci since FILE [FILE ...] | --all | --selftest".
 //	                  Exit 2.
 //
 // So a reviewed step naming ra8ci:no-null with no arguments was admitted by

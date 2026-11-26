@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brighton Sikarskie
+
+// Package scaleset is the engine's scale-set provider seam. The Provider
+// interface and its value types are engine-owned and lab-agnostic; a lab
+// adapter implements Provider behind it.
+package scaleset
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// Sentinels every provider shares. Adapters wrap or return these directly;
+// callers match with errors.Is, never on wording.
+var (
+	ErrInvalid        = errors.New("invalid provider input")
+	ErrDenied         = errors.New("provider access denied")
+	ErrNotFound       = errors.New("provider VM not found")
+	ErrConflict       = errors.New("provider VM identity conflict")
+	ErrUnavailable    = errors.New("provider API unavailable")
+	ErrSettling       = errors.New("provider state is still settling; retry after a short wait")
+	ErrUnknownOutcome = errors.New("provider mutation outcome unknown; reconcile before retry")
+	ErrProtocol       = errors.New("invalid provider API response")
+)
+
+// Provider is the scale-set seam: the guest lifecycle the scaler and reaper
+// drive, regardless of which lab adapter implements it.
+type Provider interface {
+	Get(context.Context, Identity) (VM, error)
+	Clone(context.Context, Action, CloneSpec) (Result, error)
+	Start(context.Context, Action, Identity) (Result, error)
+	Stop(context.Context, Action, Identity, IdleProof) (Result, error)
+	Destroy(context.Context, Action, Identity, DestroyProof) (Result, error)
+	Reconcile(context.Context, string, Identity, string, string) (Result, error)
+}
+
+// Identity is the exact VM reservation. The creation operation marker is
+// written through the clone API and must match on every later observation.
+type Identity struct {
+	VMID                int
+	Node                string
+	Pool                string
+	Storage             string
+	Name                string
+	ReservationID       string
+	CreationOperationID string
+	RunID               string
+}
+
+// Action describes one durable external-operation intent. The caller must
+// persist it before issuing a request; a prior attempt must be reconciled.
+type Action struct {
+	ID                 string
+	PriorRequestIssued bool
+}
+
+// UnknownOutcomeError never authorizes a retry. ProviderTaskID is populated when the
+// API accepted a mutation but its eventual result could not be verified.
+type UnknownOutcomeError struct {
+	OperationID    string
+	ProviderTaskID string
+	Cause          error
+}
+
+// VM is a verified observation, not proof that a particular request caused it.
+type VM struct {
+	Identity     Identity
+	Status       string
+	ConfigDigest string
+	Protected    bool
+	Locked       bool
+	Lock         string
+}
+
+// Template is an independently read cluster/config observation used before a
+// Terraform clone. A ledger's recorded template identity is not proof that the
+// configured source remains a protected, stopped template.
+type Template struct {
+	VMID         int
+	Node         string
+	Pool         string
+	Name         string
+	Status       string
+	Template     bool
+	ConfigDigest string
+}
+
+// Result distinguishes an accepted/verified task from an already-satisfied
+// state; callers must not record the latter as an executed external action.
+type TerraformEvidence struct {
+	Outcome              string
+	PlanSHA256           string
+	StateIdentitySHA256  string
+	ReconciliationSHA256 string
+	StateHasVM           bool
+	VMAbsent             bool
+	VMStatus             string
+	ObservedAt           time.Time
+}
+
+// TerraformPreflightNoEffect proves no durable apply intent was committed.
+type TerraformPreflightNoEffect struct {
+	PlanSHA256          string
+	StateIdentitySHA256 string
+	ObservedAt          time.Time
+}
+
+type Result struct {
+	VM                         *VM
+	ProviderTaskID             string
+	TerraformEvidence          *TerraformEvidence
+	TerraformPreflightNoEffect *TerraformPreflightNoEffect
+	AlreadySatisfied           bool
+}
+
+// CloneSpec selects an exact pre-reviewed source template, never an image URL.
+type CloneSpec struct {
+	Target         Identity
+	TemplateVMID   int
+	TemplateName   string
+	TemplateDigest string
+}
+
+// IdleProof must come from a durable drain/capacity decision, not a guest.
+// The client checks freshness but cannot prove GitHub will not assign a job.
+type IdleProof struct {
+	VMID          int
+	ReservationID string
+	EvidenceID    string
+	ObservedAt    time.Time
+	Drained       bool
+	NoActiveJob   bool
+}
+
+// DestroyProof represents a separately reviewed cleanup decision. A
+// provider DELETE can lack a digest/CAS parameter, so an operator must also enforce an
+// exclusive reservation and reconcile any concurrent external mutation.
+type DestroyProof struct {
+	IdleProof
+	ApprovalID           string
+	ExpectedConfigDigest string
+	RunnerDeregistered   bool
+	StateReconciled      bool
+}
+
+func (e *UnknownOutcomeError) Error() string {
+	return fmt.Sprintf("%s (operation %s, task %s): %v", ErrUnknownOutcome, e.OperationID, e.ProviderTaskID, e.Cause)
+}
+
+func (e *UnknownOutcomeError) Unwrap() error { return ErrUnknownOutcome }

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"benchci/internal/github"
-	"benchci/internal/proxmox"
 	"benchci/internal/store"
+	"benchci/scaleset"
 )
 
 func (h *Handler) assigned(ctx context.Context, job github.Job) error {
@@ -285,28 +285,28 @@ func (h *Handler) execute(ctx context.Context, vm store.RunnerVM, kind string, p
 	if op.PriorRequestIssued {
 		return h.reconcileOperation(ctx, vm, op)
 	}
-	action := proxmox.Action{ID: op.ID}
-	var result proxmox.Result
+	action := scaleset.Action{ID: op.ID}
+	var result scaleset.Result
 	switch kind {
 	case "clone":
-		result, err = h.vms.Clone(ctx, action, proxmox.CloneSpec{Target: identity, TemplateVMID: vm.TemplateVMID, TemplateName: vm.TemplateName, TemplateDigest: vm.TemplateDigest})
+		result, err = h.vms.Clone(ctx, action, scaleset.CloneSpec{Target: identity, TemplateVMID: vm.TemplateVMID, TemplateName: vm.TemplateName, TemplateDigest: vm.TemplateDigest})
 	case "start":
 		result, err = h.vms.Start(ctx, action, identity)
 	case "stop":
-		result, err = h.vms.Stop(ctx, action, identity, proxmox.IdleProof{VMID: vm.VMID, ReservationID: vm.ID,
+		result, err = h.vms.Stop(ctx, action, identity, scaleset.IdleProof{VMID: vm.VMID, ReservationID: vm.ID,
 			EvidenceID: proof.EvidenceID, ObservedAt: proof.ObservedAt, Drained: proof.Drained, NoActiveJob: proof.NoActiveJob})
 	case "destroy":
-		result, err = h.vms.Destroy(ctx, action, identity, proxmox.DestroyProof{IdleProof: proxmox.IdleProof{VMID: vm.VMID, ReservationID: vm.ID,
+		result, err = h.vms.Destroy(ctx, action, identity, scaleset.DestroyProof{IdleProof: scaleset.IdleProof{VMID: vm.VMID, ReservationID: vm.ID,
 			EvidenceID: proof.EvidenceID, ObservedAt: proof.ObservedAt, Drained: proof.Drained, NoActiveJob: proof.NoActiveJob},
 			ApprovalID: proof.ApprovalID, ExpectedConfigDigest: proof.ExpectedConfigDigest,
 			RunnerDeregistered: proof.RunnerDeregistered, StateReconciled: true})
 	default:
 		return store.RunnerVM{}, errors.New("unsupported VM operation")
 	}
-	var unknown *proxmox.UnknownOutcomeError
-	if errors.As(err, &unknown) && unknown.UPID != "" {
-		if recordErr := h.ledger.RecordRunnerVMUPID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, unknown.UPID); recordErr != nil {
-			return store.RunnerVM{}, fmt.Errorf("mutation unknown and UPID not durable: %w", recordErr)
+	var unknown *scaleset.UnknownOutcomeError
+	if errors.As(err, &unknown) && unknown.ProviderTaskID != "" {
+		if recordErr := h.ledger.RecordRunnerVMProviderTaskID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, unknown.ProviderTaskID); recordErr != nil {
+			return store.RunnerVM{}, fmt.Errorf("mutation unknown and provider task id not durable: %w", recordErr)
 		}
 	}
 	if err != nil {
@@ -350,25 +350,25 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 	if err != nil {
 		return store.RunnerVM{}, err
 	}
-	result, err := h.vms.Reconcile(ctx, op.ID, identity, op.Kind, op.UPID)
+	result, err := h.vms.Reconcile(ctx, op.ID, identity, op.Kind, op.ProviderTaskID)
 	if err != nil {
 		return store.RunnerVM{}, err
 	}
 	return h.resolveVerified(ctx, vm, op, result)
 }
 
-func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op store.RunnerVMOperation, result proxmox.Result) (store.RunnerVM, error) {
+func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op store.RunnerVMOperation, result scaleset.Result) (store.RunnerVM, error) {
 	if proof := result.TerraformPreflightNoEffect; proof != nil {
 		now := time.Now()
-		if result.TerraformEvidence != nil || result.UPID != "" ||
-			(op.ProviderKind != "proxmox" && op.ProviderKind != "terraform") ||
-			op.UPID != "" || op.TerraformApplyStartedAt != nil ||
+		if result.TerraformEvidence != nil || result.ProviderTaskID != "" ||
+			(op.ProviderKind != store.ProviderKindDirect && op.ProviderKind != store.ProviderKindTerraform) ||
+			op.ProviderTaskID != "" || op.TerraformApplyStartedAt != nil ||
 			proof.ObservedAt.IsZero() || proof.ObservedAt.After(now.Add(time.Second)) ||
 			now.Sub(proof.ObservedAt) > 30*time.Second {
 			return store.RunnerVM{}, errors.New("invalid or stale Terraform preflight no-effect evidence")
 		}
-		if (op.ProviderKind == "proxmox" && (op.PlanSHA256 != "" || proof.PlanSHA256 != "" || proof.StateIdentitySHA256 != "")) ||
-			(op.ProviderKind == "terraform" && (op.PlanSHA256 == "" || proof.PlanSHA256 != op.PlanSHA256 || proof.StateIdentitySHA256 != op.StateIdentitySHA256)) {
+		if (op.ProviderKind == store.ProviderKindDirect && (op.PlanSHA256 != "" || proof.PlanSHA256 != "" || proof.StateIdentitySHA256 != "")) ||
+			(op.ProviderKind == store.ProviderKindTerraform && (op.PlanSHA256 == "" || proof.PlanSHA256 != op.PlanSHA256 || proof.StateIdentitySHA256 != op.StateIdentitySHA256)) {
 			return store.RunnerVM{}, errors.New("Terraform preflight evidence does not match the durable plan")
 		}
 		evidenceID, err := store.NewID()
@@ -386,8 +386,8 @@ func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op sto
 	}
 	if evidence := result.TerraformEvidence; evidence != nil {
 		now := time.Now()
-		if result.UPID != "" || (evidence.Outcome != "succeeded" && evidence.Outcome != "failed") ||
-			op.ProviderKind != "terraform" || evidence.PlanSHA256 != op.PlanSHA256 ||
+		if result.ProviderTaskID != "" || (evidence.Outcome != "succeeded" && evidence.Outcome != "failed") ||
+			op.ProviderKind != store.ProviderKindTerraform || evidence.PlanSHA256 != op.PlanSHA256 ||
 			evidence.StateIdentitySHA256 != op.StateIdentitySHA256 ||
 			!sha256Pattern.MatchString(evidence.PlanSHA256) ||
 			!sha256Pattern.MatchString(evidence.StateIdentitySHA256) ||
@@ -415,15 +415,17 @@ func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op sto
 		}
 		return resolved, nil
 	}
-	source := "upid"
-	if result.UPID != "" {
-		if err := h.ledger.RecordRunnerVMUPID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, result.UPID); err != nil {
-			return store.RunnerVM{}, fmt.Errorf("verified Proxmox UPID not durable: %w", err)
+	// The resolution_source value "upid" is the historical persisted name;
+	// new resolutions write the provider-neutral one (migration 0030).
+	source := "provider_task_id"
+	if result.ProviderTaskID != "" {
+		if err := h.ledger.RecordRunnerVMProviderTaskID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, result.ProviderTaskID); err != nil {
+			return store.RunnerVM{}, fmt.Errorf("verified provider task id not durable: %w", err)
 		}
 	} else if op.Kind == "clone" && result.AlreadySatisfied && result.VM != nil {
 		source = "clone_marker"
 	} else {
-		return store.RunnerVM{}, errors.New("VM state matched without a verifiable Proxmox task; operator reconciliation required")
+		return store.RunnerVM{}, errors.New("VM state matched without a verifiable provider task; operator reconciliation required")
 	}
 	evidenceID, err := store.NewID()
 	if err != nil {

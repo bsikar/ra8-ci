@@ -13,12 +13,11 @@ import (
 
 var runnerVMName = regexp.MustCompile(`^ra8-lab-[a-z0-9][a-z0-9-]{0,54}$`)
 var runnerVMNode = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-var runnerVMUPID = regexp.MustCompile(`^UPID:[A-Za-z0-9_.-]+:[A-Za-z0-9:@!_.-]+$`)
 var runnerVMTerraformVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var runnerVMHexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // RunnerVMInput identifies one GitHub job attempt and an exact, pre-approved
-// Proxmox target/template. It contains no runner token or API credential.
+// provider target/template. It contains no runner token or API credential.
 type RunnerVMInput struct {
 	ScaleSetID      int64
 	JobID           string
@@ -58,7 +57,7 @@ type RunnerVM struct {
 
 // RunnerVMOperation is a committed intent. PriorRequestIssued is false only
 // for the process that created that intent; a replay must reconcile before
-// asking Proxmox to mutate anything.
+// asking the provider to mutate anything.
 type RunnerVMOperation struct {
 	ID                      string
 	RunnerVMID              string
@@ -67,7 +66,7 @@ type RunnerVMOperation struct {
 	PendingState            string
 	Generation              int64
 	Status                  string
-	UPID                    string
+	ProviderTaskID          string
 	ProviderKind            string
 	TerraformVersion        string
 	PlanSHA256              string
@@ -188,12 +187,12 @@ func (s *Store) RecordRunnerVMBootstrapEvidence(ctx context.Context, actor strin
 }
 
 // RunnerVMResolution must be produced after independent provider observation
-// (Proxmox task/config evidence or Terraform state reconciliation). A boolean
+// (provider task/config evidence or Terraform state reconciliation). A boolean
 // claim without source-specific evidence cannot close an unknown operation.
 type RunnerVMResolution struct {
 	Outcome              string // succeeded or failed (verified no effect)
 	EvidenceID           string
-	Source               string // upid, clone_marker, operator, or terraform_state
+	Source               string // provider_task_id (historically "upid"), clone_marker, operator, terraform_state, or terraform_preflight
 	ObservedAt           time.Time
 	PostStateVerified    bool
 	OperatorApprovalID   string

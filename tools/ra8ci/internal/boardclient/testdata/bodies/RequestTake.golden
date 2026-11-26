@@ -1,2 +1,0 @@
-POST /v1/boards/ek-ra8d2/take
-{"expected_version":0,"request_id":"01928000-0000-7000-8000-000000000001","lease_id":"01928000-0000-7000-8000-000000000002","class":"human","why":"testing take","duration_seconds":60}

@@ -25,7 +25,7 @@ import (
 	"benchci/internal/runapi"
 	"benchci/internal/store"
 
-	"benchci/internal/mtls"
+	"benchci/mtls"
 )
 
 const maxResponseBytes = 1 << 20

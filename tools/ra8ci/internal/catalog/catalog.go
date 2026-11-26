@@ -5,6 +5,7 @@
 package catalog
 
 import (
+	"benchci/internal/envnames"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -80,6 +81,21 @@ type HILTask struct {
 	// scheduler may not dispatch against.
 	HandoffSafeStepSeconds     int `json:"handoff_safe_step_seconds,omitempty"`
 	HandoffRestoreProbeSeconds int `json:"handoff_restore_probe_seconds,omitempty"`
+
+	// Artifact declares the one produced file a flash of this task pins
+	// to: the non-HIL task in the same run whose succeeded attempt filed
+	// it, and the checkout-relative path the plane files the bytes under.
+	// Every HIL task declares one, so a board agent is never handed a
+	// flash without a digest the plane holds for its bytes.
+	Artifact HILArtifact `json:"artifact"`
+}
+
+// HILArtifact names the produced file this task's flash is pinned to: the
+// task in the same run that produced it, and the checkout-relative path
+// the plane files the bytes under.
+type HILArtifact struct {
+	FromTask string `json:"from_task"`
+	Path     string `json:"path"`
 }
 
 // HandoffBoundsDeclared reports whether this task states what giving the
@@ -128,25 +144,25 @@ type Catalog struct {
 	names  []string
 }
 
-// Load validates the operator-pinned catalog or the embedded default.
+// Load validates the required operator-pinned catalog.
 func Load() (*Catalog, error) {
 	_, configured, err := LoadExternal()
 	if err != nil || configured != nil {
 		return configured, err
 	}
-	return loadDefault()
+	return nil, fmt.Errorf("%w: configure BENCHCI_CATALOG_FILE and BENCHCI_CATALOG_SHA256", ErrInvalidCatalog)
 }
 
 // LoadExternal returns the validated manifest bytes for provisioning workers.
 // With no external configuration it returns nil bytes and a nil catalog.
 func LoadExternal() ([]byte, *Catalog, error) {
-	filename := os.Getenv("RA8CI_CATALOG_FILE")
-	digest := os.Getenv("RA8CI_CATALOG_SHA256")
+	filename := envnames.Get("CATALOG_FILE")
+	digest := envnames.Get("CATALOG_SHA256")
 	if filename == "" && digest == "" {
 		return nil, nil, nil
 	}
 	if !filepath.IsAbs(filename) || digest == "" {
-		return nil, nil, fmt.Errorf("%w: configure an absolute RA8CI_CATALOG_FILE and RA8CI_CATALOG_SHA256 together", ErrInvalidCatalog)
+		return nil, nil, fmt.Errorf("%w: configure an absolute BENCHCI_CATALOG_FILE and BENCHCI_CATALOG_SHA256 together", ErrInvalidCatalog)
 	}
 	if _, err := parseDigest(digest); err != nil {
 		return nil, nil, err
@@ -215,7 +231,28 @@ func Parse(raw []byte, expectedDigest string) (*Catalog, error) {
 		c.tasks[task.Name] = cloneTask(task)
 		c.names = append(c.names, task.Name)
 	}
+	if err := validateHILProducers(c.tasks); err != nil {
+		return nil, err
+	}
 	return c, nil
+}
+
+// validateHILProducers judges each HIL task's artifact declaration against
+// the rest of the catalog: the producing task must exist here and must not
+// itself run on a board, because only a checkout attempt files the agent
+// artifacts a pin resolves to.
+func validateHILProducers(tasks map[string]Task) error {
+	for name, task := range tasks {
+		if task.Scope != "hil" {
+			continue
+		}
+		producer, found := tasks[task.HIL.Artifact.FromTask]
+		if !found || producer.Scope == "hil" {
+			return fmt.Errorf("%w: HIL task %q pins its artifact to %q, which is not a non-HIL task in this catalog",
+				ErrInvalidCatalog, name, task.HIL.Artifact.FromTask)
+		}
+	}
+	return nil
 }
 
 // CanonicalJSON encodes JSON with sorted object keys and no whitespace.
@@ -398,9 +435,13 @@ func ValidateTask(task Task) error {
 	if err := ValidateArgsSchema(task.ArgsSchema); err != nil {
 		return fmt.Errorf("%w: task %q argument schema: %v", ErrInvalidCatalog, task.Name, err)
 	}
-	if task.Retry.MaxAttempts != 1 || len(task.Outputs) != 0 ||
-		len(task.Capabilities) != 0 {
+	if task.Retry.MaxAttempts != 1 || len(task.Capabilities) != 0 {
 		return fmt.Errorf("%w: unsupported v1 behavior for %q", ErrInvalidCatalog, task.Name)
+	}
+	for _, output := range task.Outputs {
+		if !ValidOutputPattern(output) {
+			return fmt.Errorf("%w: task %q declares an invalid output %q", ErrInvalidCatalog, task.Name, output)
+		}
 	}
 	if task.Scope == "hil" {
 		if task.BoardPolicy != "exclusive" || task.HIL == nil || validateHILTask(*task.HIL, task.Steps) != nil {
@@ -426,6 +467,21 @@ func ValidateTask(task Task) error {
 				return fmt.Errorf("%w: NUL argument for %q", ErrInvalidCatalog, task.Name)
 			}
 		}
+	}
+	return nil
+}
+
+// validateHILArtifact judges the artifact declaration every HIL task
+// states. The path is one concrete checkout-relative file, never a glob:
+// which file flashes is decided by review, not chosen again at claim time.
+// The length bound is the path the agent_artifacts table accepts.
+func validateHILArtifact(artifact HILArtifact) error {
+	if artifact.FromTask == "" || len(artifact.FromTask) > 128 {
+		return ErrInvalidCatalog
+	}
+	if artifact.Path == "" || len(artifact.Path) > 256 ||
+		!ValidOutputPattern(artifact.Path) || IsOutputGlob(artifact.Path) {
+		return ErrInvalidCatalog
 	}
 	return nil
 }
@@ -459,6 +515,9 @@ func ValidateHILTaskMetadata(hil HILTask) error {
 		return ErrInvalidCatalog
 	}
 	if err := validateHandoffBounds(hil); err != nil {
+		return err
+	}
+	if err := validateHILArtifact(hil.Artifact); err != nil {
 		return err
 	}
 	fallback := 30

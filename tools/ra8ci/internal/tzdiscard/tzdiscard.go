@@ -60,7 +60,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 	}
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "-") {
-			fmt.Fprintln(stderr, "usage: ra8ci tz-boundary-discard [--selftest] [file ...]")
+			fmt.Fprintln(stderr, "usage: benchci tz-boundary-discard [--selftest] [file ...]")
 			return 2
 		}
 	}

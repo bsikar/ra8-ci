@@ -32,7 +32,7 @@ var ErrUnknownSchemaVersion = errors.New("local record states a schema version t
 // no repository was named and 2 otherwise (spool.begin), so a record carrying
 // anything else was not written by this build. The two ways that happens point
 // in opposite directions and neither is legacy. A record written by a NEWER
-// ra8ci is a shape whose fields this build cannot be sure it reads correctly;
+// benchci is a shape whose fields this build cannot be sure it reads correctly;
 // the whole point of the version is to say so. A record carrying 0 is a file
 // whose schema_version did not survive whatever produced it, so what the rest
 // of its fields mean is equally unknown. Both are reported to the operator as
