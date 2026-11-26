@@ -340,13 +340,16 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 		active:         make(map[int]string),
 	}
 	tfProv, err := provision.NewTerraformRunnerProvisioner(tfRuntime, st, observer, sshKeys, provision.TerraformRunnerConfig{
-		Actor:             cfg.Actor,
-		ProviderEndpoint:  apiEndpoint,
-		OpenBaoAddress:    baoAddr,
-		OpenBaoKVMount:    cfg.OpenBaoKVMount,
-		OpenBaoSecretPath: cfg.OpenBaoSecretPath,
-		Profiles:          profiles,
-		ModuleDirectory:   filepath.Join(cfg.RepositoryRoot, "infra", "terraform", "modules", "ra8ci_ephemeral_runner"),
+		Actor:                cfg.Actor,
+		ProviderEndpoint:     apiEndpoint,
+		OpenBaoAddress:       baoAddr,
+		OpenBaoKVMount:       cfg.OpenBaoKVMount,
+		OpenBaoSecretPath:    cfg.OpenBaoSecretPath,
+		Profiles:             profiles,
+		ModuleDirectory:      filepath.Join(cfg.RepositoryRoot, "infra", "terraform", "modules", "ra8ci_ephemeral_runner"),
+		VMResourceType:       "proxmox_virtual_environment_vm",
+		VMResourceName:       "runner",
+		EndpointVariableName: "proxmox_endpoint",
 	})
 	if err != nil {
 		return nil, fmt.Errorf("construct Terraform runner provisioner: %w", err)
