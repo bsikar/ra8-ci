@@ -119,15 +119,15 @@ func (s *Store) BeginRunnerVMOperation(ctx context.Context, actor, reservationID
 
 func getRunnerVMOperation(ctx context.Context, tx pgx.Tx, operationID string) (RunnerVMOperation, error) {
 	var op RunnerVMOperation
-	var upid, providerKind, terraformVersion, planSHA, moduleSHA, inputSHA, providerLockSHA, stateIdentitySHA, reconciliationSHA sql.NullString
+	var providerTaskID, providerKind, terraformVersion, planSHA, moduleSHA, inputSHA, providerLockSHA, stateIdentitySHA, reconciliationSHA sql.NullString
 	var terraformApplyStartedAt sql.NullTime
 	err := tx.QueryRow(ctx, `SELECT id::text,runner_vm_id::text,kind,from_state,pending_state,
-		generation,status,upid,provider_kind,terraform_version,plan_sha256,module_sha256,input_sha256,
+		generation,provider_task_id,provider_kind,terraform_version,plan_sha256,module_sha256,input_sha256,
 		provider_lock_sha256,state_identity_sha256,reconciliation_sha256,terraform_apply_started_at FROM runner_vm_operations WHERE id=$1`, operationID).
 		Scan(&op.ID, &op.RunnerVMID, &op.Kind, &op.FromState, &op.PendingState,
-			&op.Generation, &op.Status, &upid, &providerKind, &terraformVersion, &planSHA,
+			&op.Generation, &op.Status, &providerTaskID, &providerKind, &terraformVersion, &planSHA,
 			&moduleSHA, &inputSHA, &providerLockSHA, &stateIdentitySHA, &reconciliationSHA, &terraformApplyStartedAt)
-	op.ProviderTaskID = upid.String
+	op.ProviderTaskID = providerTaskID.String
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RunnerVMOperation{}, ErrNotFound
 	}
@@ -216,7 +216,7 @@ func (s *Store) RecordRunnerVMTerraformPlan(ctx context.Context, actor, reservat
 	_, err = tx.Exec(ctx, `UPDATE runner_vm_operations SET provider_kind='terraform',
 		terraform_version=$2,plan_sha256=$3,module_sha256=$4,input_sha256=$5,
 		provider_lock_sha256=$6,state_identity_sha256=$7
-		WHERE id=$1 AND status='unresolved' AND provider_kind='proxmox' AND upid IS NULL`,
+		WHERE id=$1 AND status='unresolved' AND provider_kind='proxmox' AND provider_task_id IS NULL`,
 		operationID, evidence.TerraformVersion, evidence.PlanSHA256, evidence.ModuleSHA256,
 		evidence.InputSHA256, evidence.ProviderLockSHA256, evidence.StateIdentitySHA256)
 	if err != nil {
@@ -309,12 +309,12 @@ func currentOperationIs(current sql.NullString, operationID string) bool {
 	return current.Valid && current.String == operationID
 }
 
-func (s *Store) RecordRunnerVMProviderTaskID(ctx context.Context, actor, reservationID string, expectedGeneration int64, operationID, upid string) error {
+func (s *Store) RecordRunnerVMProviderTaskID(ctx context.Context, actor, reservationID string, expectedGeneration int64, operationID, providerTaskID string) error {
 	if s == nil || s.pool == nil || actor == "" || len(actor) > 256 || !ValidID(reservationID) ||
 		// The provider task id is opaque here; only the persisted length bound
 		// (the runner_vms table CHECK) is mirrored. Format validation lives with
 		// the adapter that produced it.
-		!ValidID(operationID) || expectedGeneration < 1 || len(upid) < 6 || len(upid) > 512 {
+		!ValidID(operationID) || expectedGeneration < 1 || len(providerTaskID) < 6 || len(providerTaskID) > 512 {
 		return ErrInvalid
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -339,7 +339,7 @@ func (s *Store) RecordRunnerVMProviderTaskID(ctx context.Context, actor, reserva
 	}
 	var previous sql.NullString
 	var providerKind string
-	err = tx.QueryRow(ctx, `SELECT upid,provider_kind FROM runner_vm_operations
+	err = tx.QueryRow(ctx, `SELECT provider_task_id,provider_kind FROM runner_vm_operations
 		WHERE id=$1 AND runner_vm_id=$2 AND status='unresolved' FOR UPDATE`, operationID, reservationID).Scan(&previous, &providerKind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrConflict
@@ -351,17 +351,19 @@ func (s *Store) RecordRunnerVMProviderTaskID(ctx context.Context, actor, reserva
 		return fmt.Errorf("%w: provider task id is only valid for direct operations", ErrConflict)
 	}
 	if previous.Valid {
-		if previous.String != upid {
+		if previous.String != providerTaskID {
 			return fmt.Errorf("%w: provider task id changed for same operation", ErrConflict)
 		}
 		return nil
 	}
-	_, err = tx.Exec(ctx, `UPDATE runner_vm_operations SET upid=$2 WHERE id=$1 AND upid IS NULL`, operationID, upid)
+	_, err = tx.Exec(ctx, `UPDATE runner_vm_operations SET provider_task_id=$2 WHERE id=$1 AND provider_task_id IS NULL`, operationID, providerTaskID)
 	if err != nil {
 		return fmt.Errorf("%w: record provider task id: %v", ErrUnavailable, err)
 	}
-	if err := appendAudit(ctx, tx, actor, "runner_vm.operation.upid_recorded", "runner_vm", reservationID,
-		"unresolved", "", "", "", map[string]any{"operation_id": operationID, "upid": upid}); err != nil {
+	// The audit key upid_recorded is the historical name; new events use the
+	// provider-neutral one.
+	if err := appendAudit(ctx, tx, actor, "runner_vm.operation.provider_task_id_recorded", "runner_vm", reservationID,
+		"unresolved", "", "", "", map[string]any{"operation_id": operationID, "provider_task_id": providerTaskID}); err != nil {
 		return fmt.Errorf("%w: audit provider task id: %v", ErrUnavailable, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -378,8 +380,9 @@ func validateVMResolution(now time.Time, op RunnerVMOperation, proof RunnerVMRes
 		return ErrDenied
 	}
 	switch proof.Source {
-	// The resolution_source value "upid" is a persisted historical name.
-	case "upid":
+	// Historical rows carry the persisted value "upid"; proofs in flight
+	// since 0030 use the provider-neutral name.
+	case "provider_task_id":
 		if op.ProviderKind != ProviderKindDirect || op.ProviderTaskID == "" {
 			return ErrDenied
 		}

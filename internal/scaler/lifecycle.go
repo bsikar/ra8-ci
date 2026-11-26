@@ -415,8 +415,9 @@ func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op sto
 		}
 		return resolved, nil
 	}
-	// The persisted resolution_source name predates the seam rename; it stays.
-	source := "upid"
+	// The resolution_source value "upid" is the historical persisted name;
+	// new resolutions write the provider-neutral one (migration 0030).
+	source := "provider_task_id"
 	if result.ProviderTaskID != "" {
 		if err := h.ledger.RecordRunnerVMProviderTaskID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, result.ProviderTaskID); err != nil {
 			return store.RunnerVM{}, fmt.Errorf("verified provider task id not durable: %w", err)
