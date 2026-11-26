@@ -6,10 +6,7 @@ package cli
 import (
 	"bufio"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -39,12 +36,12 @@ type controllerStack struct {
 	observer       *labRunnerObserver
 	provisioner    *labNetworkProvisioner
 	templateDigest string
-	closeProxy     func()
+	closeGather    func()
 }
 
 func (s *controllerStack) Close() {
-	if s != nil && s.closeProxy != nil {
-		s.closeProxy()
+	if s != nil && s.closeGather != nil {
+		s.closeGather()
 	}
 }
 
@@ -257,23 +254,26 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 			return nil, fmt.Errorf("prepare controller directory %s: %w", dir, err)
 		}
 	}
-	apiEndpoint, apiCAFile, closeProxy, err := startProxmoxAPIProxy(ctx, cfg.RepositoryRoot, cfg.RuntimeDirectory)
+	if labsupply.Gather == nil {
+		return nil, errors.New("no lab spec gatherer registered; the integration supplies it")
+	}
+	gathered, closeGather, err := labsupply.Gather(ctx, labsupply.GatherInput{
+		RepositoryRoot:   cfg.RepositoryRoot,
+		WrapperHome:      cfg.WrapperHome,
+		RuntimeDirectory: cfg.RuntimeDirectory,
+	})
 	if err != nil {
 		return nil, err
 	}
-	keepProxy := false
+	keepGather := false
 	defer func() {
-		if !keepProxy && closeProxy != nil {
-			closeProxy()
+		if !keepGather && closeGather != nil {
+			closeGather()
 		}
 	}()
+	apiEndpoint, apiCAFile, tokenFile := gathered.Endpoint, gathered.CAFile, gathered.TokenFile
 
 	wrapperPath := filepath.Join(cfg.RepositoryRoot, "infra", "terraform", "run-with-openbao.sh")
-	tokenDir, tokenFile, err := writeProxmoxTokenFile(ctx, wrapperPath, cfg.WrapperHome, cfg.RuntimeDirectory)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.RemoveAll(tokenDir) }()
 
 	if labsupply.New == nil {
 		return nil, errors.New("no lab controller supplier registered; the integration supplies it")
@@ -290,7 +290,6 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 		Bridges:          []string{cfg.Bridge},
 		OperationTimeout: 10 * time.Minute,
 	})
-	_ = os.RemoveAll(tokenDir)
 	if err != nil {
 		return nil, fmt.Errorf("open lab scale-set controller: %w", err)
 	}
@@ -352,14 +351,14 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 	if err != nil {
 		return nil, fmt.Errorf("construct Terraform runner provisioner: %w", err)
 	}
-	keepProxy = true
+	keepGather = true
 	return &controllerStack{
 		pveClient:      pveClient,
 		sshKeys:        sshKeys,
 		observer:       observer,
 		provisioner:    &labNetworkProvisioner{base: tfProv, observer: observer, keys: sshKeys, repositoryRoot: cfg.RepositoryRoot},
 		templateDigest: tpl.ConfigDigest,
-		closeProxy:     closeProxy,
+		closeGather:    closeGather,
 	}, nil
 }
 
@@ -386,103 +385,6 @@ func buildLinuxRunnerProfiles(cfg controllerConfig) map[int]provision.TerraformR
 	return profiles
 }
 
-func ensurePrivateDirectory(path string) error {
-	if err := os.MkdirAll(path, 0o700); err != nil {
-		return err
-	}
-	if err := os.Chmod(path, 0o700); err != nil {
-		return err
-	}
-	return privatefile.CheckDirectory(path)
-}
-
-func writePrivateBytes(path string, data []byte) error {
-	handle, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if err := privatefile.RestrictFile(handle); err != nil {
-		_ = handle.Close()
-		return err
-	}
-	written, writeErr := handle.Write(data)
-	syncErr := handle.Sync()
-	closeErr := handle.Close()
-	if writeErr != nil || syncErr != nil || closeErr != nil || written != len(data) {
-		return errors.New("incomplete write of private file")
-	}
-	return privatefile.Check(path)
-}
-
-func readProxmoxCertificate(ctx context.Context, path string) (*x509.Certificate, error) {
-	encoded, err := exec.CommandContext(ctx, "ssh", "-T", "-o", "BatchMode=yes", "pve",
-		"sudo", "-n", "cat", path).Output()
-	defer clear(encoded)
-	if err != nil {
-		return nil, fmt.Errorf("read Proxmox certificate %s: %w", path, err)
-	}
-	block, _ := pem.Decode(encoded)
-	if block == nil || block.Type != "CERTIFICATE" {
-		return nil, fmt.Errorf("%s is not a PEM certificate", path)
-	}
-	parsed, err := x509.ParseCertificate(block.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("parse Proxmox certificate %s: %w", path, err)
-	}
-	return parsed, nil
-}
-
-func startProxmoxAPIProxy(ctx context.Context, repositoryRoot, runtimeDir string) (string, string, func(), error) {
-	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	rootCA, err := readProxmoxCertificate(readCtx, "/etc/pve/pve-root-ca.pem")
-	if err != nil {
-		return "", "", nil, err
-	}
-	if !rootCA.IsCA || !rootCA.BasicConstraintsValid {
-		return "", "", nil, errors.New("Proxmox root certificate is not a CA")
-	}
-	nodeCert, err := readProxmoxCertificate(readCtx, "/etc/pve/local/pve-ssl.pem")
-	if err != nil {
-		return "", "", nil, err
-	}
-	roots := x509.NewCertPool()
-	roots.AddCert(rootCA)
-	if _, err := nodeCert.Verify(x509.VerifyOptions{
-		Roots:     roots,
-		DNSName:   "127.0.0.1",
-		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}); err != nil {
-		return "", "", nil, fmt.Errorf("verify Proxmox node certificate against cluster root: %w", err)
-	}
-	caFile := filepath.Join(runtimeDir, "proxmox-api-ca.pem")
-	if err := writePrivateBytes(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: rootCA.Raw})); err != nil {
-		return "", "", nil, fmt.Errorf("write Proxmox API CA bundle: %w", err)
-	}
-	port, err := reserveLoopbackPort()
-	if err != nil {
-		return "", "", nil, err
-	}
-	proxyPath := filepath.Join(repositoryRoot, "scripts", "dev", "ssh_loopback_proxy.py")
-	cmd := exec.Command("python3", proxyPath, "--port", strconv.Itoa(port), "--target", "api")
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
-	if err := cmd.Start(); err != nil {
-		return "", "", nil, fmt.Errorf("start Proxmox API loopback proxy: %w", err)
-	}
-	cleanup := func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-		}
-	}
-	if err := verifyLoopbackProxyTLS(readCtx, port, roots); err != nil {
-		cleanup()
-		return "", "", nil, err
-	}
-	return fmt.Sprintf("https://127.0.0.1:%d", port), caFile, cleanup, nil
-}
-
 func reserveLoopbackPort() (int, error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -493,60 +395,14 @@ func reserveLoopbackPort() (int, error) {
 	return port, nil
 }
 
-func verifyLoopbackProxyTLS(ctx context.Context, port int, roots *x509.CertPool) error {
-	deadline := time.Now().Add(20 * time.Second)
-	target := fmt.Sprintf("127.0.0.1:%d", port)
-	for time.Now().Before(deadline) {
-		conn, dialErr := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", target)
-		if dialErr == nil {
-			tlsConn := tls.Client(conn, &tls.Config{
-				RootCAs:    roots,
-				ServerName: "127.0.0.1",
-				MinVersion: tls.VersionTLS12,
-			})
-			_ = tlsConn.SetDeadline(time.Now().Add(2 * time.Second))
-			handshakeErr := tlsConn.Handshake()
-			_ = tlsConn.Close()
-			if handshakeErr == nil {
-				return nil
-			}
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		time.Sleep(200 * time.Millisecond)
+func ensurePrivateDirectory(path string) error {
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return err
 	}
-	return errors.New("Proxmox loopback API proxy did not pass TLS verification")
-}
-
-func writeProxmoxTokenFile(ctx context.Context, wrapperPath, wrapperHome, runtimeDir string) (string, string, error) {
-	tokDir, err := os.MkdirTemp(runtimeDir, "pve-tok-*")
-	if err != nil {
-		return "", "", fmt.Errorf("create private token directory: %w", err)
+	if err := os.Chmod(path, 0o700); err != nil {
+		return err
 	}
-	if err := os.Chmod(tokDir, 0o700); err != nil {
-		_ = os.RemoveAll(tokDir)
-		return "", "", err
-	}
-	tokenFile := filepath.Join(tokDir, "proxmox-api-token")
-	cmd := exec.CommandContext(ctx, wrapperPath, "--write-proxmox-token", tokenFile)
-	cmd.Env = []string{
-		"HOME=" + wrapperHome,
-		"RA8_TOFU_ENV=ra8ci-runner",
-		"PATH=/usr/local/bin:/usr/bin:/bin",
-	}
-	cmd.Stdout = io.Discard
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		_ = os.RemoveAll(tokDir)
-		return "", "", fmt.Errorf("write ephemeral Proxmox token: %w: %s", err, strings.TrimSpace(stderr.String()))
-	}
-	if err := privatefile.Check(tokenFile); err != nil {
-		_ = os.RemoveAll(tokDir)
-		return "", "", err
-	}
-	return tokDir, tokenFile, nil
+	return privatefile.CheckDirectory(path)
 }
 
 func resolveOpenBaoAddress(cfg controllerConfig) (string, error) {
