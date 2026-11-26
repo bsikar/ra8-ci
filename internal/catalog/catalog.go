@@ -81,6 +81,21 @@ type HILTask struct {
 	// scheduler may not dispatch against.
 	HandoffSafeStepSeconds     int `json:"handoff_safe_step_seconds,omitempty"`
 	HandoffRestoreProbeSeconds int `json:"handoff_restore_probe_seconds,omitempty"`
+
+	// Artifact declares the one produced file a flash of this task pins
+	// to: the non-HIL task in the same run whose succeeded attempt filed
+	// it, and the checkout-relative path the plane files the bytes under.
+	// Every HIL task declares one, so a board agent is never handed a
+	// flash without a digest the plane holds for its bytes.
+	Artifact HILArtifact `json:"artifact"`
+}
+
+// HILArtifact names the produced file this task's flash is pinned to: the
+// task in the same run that produced it, and the checkout-relative path
+// the plane files the bytes under.
+type HILArtifact struct {
+	FromTask string `json:"from_task"`
+	Path     string `json:"path"`
 }
 
 // HandoffBoundsDeclared reports whether this task states what giving the
@@ -216,7 +231,28 @@ func Parse(raw []byte, expectedDigest string) (*Catalog, error) {
 		c.tasks[task.Name] = cloneTask(task)
 		c.names = append(c.names, task.Name)
 	}
+	if err := validateHILProducers(c.tasks); err != nil {
+		return nil, err
+	}
 	return c, nil
+}
+
+// validateHILProducers judges each HIL task's artifact declaration against
+// the rest of the catalog: the producing task must exist here and must not
+// itself run on a board, because only a checkout attempt files the agent
+// artifacts a pin resolves to.
+func validateHILProducers(tasks map[string]Task) error {
+	for name, task := range tasks {
+		if task.Scope != "hil" {
+			continue
+		}
+		producer, found := tasks[task.HIL.Artifact.FromTask]
+		if !found || producer.Scope == "hil" {
+			return fmt.Errorf("%w: HIL task %q pins its artifact to %q, which is not a non-HIL task in this catalog",
+				ErrInvalidCatalog, name, task.HIL.Artifact.FromTask)
+		}
+	}
+	return nil
 }
 
 // CanonicalJSON encodes JSON with sorted object keys and no whitespace.
@@ -435,6 +471,21 @@ func ValidateTask(task Task) error {
 	return nil
 }
 
+// validateHILArtifact judges the artifact declaration every HIL task
+// states. The path is one concrete checkout-relative file, never a glob:
+// which file flashes is decided by review, not chosen again at claim time.
+// The length bound is the path the agent_artifacts table accepts.
+func validateHILArtifact(artifact HILArtifact) error {
+	if artifact.FromTask == "" || len(artifact.FromTask) > 128 {
+		return ErrInvalidCatalog
+	}
+	if artifact.Path == "" || len(artifact.Path) > 256 ||
+		!ValidOutputPattern(artifact.Path) || IsOutputGlob(artifact.Path) {
+		return ErrInvalidCatalog
+	}
+	return nil
+}
+
 // maxHandoffBoundSeconds caps either declared handoff bound. It matches the
 // estimator's own ceiling on a bound (board.MaxHandoffBound), stated here in
 // seconds so this package keeps no dependency on the board state machine.
@@ -464,6 +515,9 @@ func ValidateHILTaskMetadata(hil HILTask) error {
 		return ErrInvalidCatalog
 	}
 	if err := validateHandoffBounds(hil); err != nil {
+		return err
+	}
+	if err := validateHILArtifact(hil.Artifact); err != nil {
 		return err
 	}
 	fallback := 30
