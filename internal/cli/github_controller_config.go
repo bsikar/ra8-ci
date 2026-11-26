@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"benchci/privatefile"
-	"benchci/internal/proxmox"
 	"benchci/internal/store"
+	"benchci/labsupply"
+	"benchci/privatefile"
 )
 
 const (
@@ -133,7 +133,7 @@ func validateControllerConfig(cfg controllerConfig) error {
 	}
 	seen := make(map[int]struct{}, len(cfg.VMIDs))
 	for _, vmid := range cfg.VMIDs {
-		if !proxmox.LifecycleVMIDAllowed(vmid) || vmid == windowsReservedID {
+		if labsupply.VMIDAllowed == nil || !labsupply.VMIDAllowed(vmid) || vmid == windowsReservedID {
 			return fmt.Errorf("controller VMID %d is outside approved Linux lifecycle range", vmid)
 		}
 		if _, dup := seen[vmid]; dup {
