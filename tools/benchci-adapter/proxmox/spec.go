@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brighton Sikarskie
+
+package proxmox
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"benchci/labsupply"
+	"benchci/privatefile"
+)
+
+func init() {
+	labsupply.Gather = gatherSpec
+}
+
+// gatherSpec builds the Spec construction inputs the controller runtime needs
+// from the environment it runs in: it reads the cluster certificates over the
+// operator's ssh access, starts the loopback API proxy, writes the CA bundle,
+// and writes the ephemeral token through the OpenBao wrapper. The returned
+// cleanup stops the proxy and removes the token directory.
+func gatherSpec(ctx context.Context, in labsupply.GatherInput) (labsupply.Spec, func(), error) {
+	wrapperPath := filepath.Join(in.RepositoryRoot, "infra", "terraform", "run-with-openbao.sh")
+	endpoint, caFile, closeProxy, err := startProxmoxAPIProxy(ctx, in.RepositoryRoot, in.RuntimeDirectory)
+	if err != nil {
+		return labsupply.Spec{}, nil, err
+	}
+	tokenDir, tokenFile, err := writeProxmoxTokenFile(ctx, wrapperPath, in.WrapperHome, in.RuntimeDirectory)
+	if err != nil {
+		closeProxy()
+		return labsupply.Spec{}, nil, err
+	}
+	cleanup := func() {
+		closeProxy()
+		_ = os.RemoveAll(tokenDir)
+	}
+	return labsupply.Spec{Endpoint: endpoint, CAFile: caFile, TokenFile: tokenFile}, cleanup, nil
+}
+
+func writePrivateBytes(path string, data []byte) error {
+	handle, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := privatefile.RestrictFile(handle); err != nil {
+		_ = handle.Close()
+		return err
+	}
+	written, writeErr := handle.Write(data)
+	syncErr := handle.Sync()
+	closeErr := handle.Close()
+	if writeErr != nil || syncErr != nil || closeErr != nil || written != len(data) {
+		return errors.New("incomplete write of private file")
+	}
+	return privatefile.Check(path)
+}
+
+func readProxmoxCertificate(ctx context.Context, path string) (*x509.Certificate, error) {
+	encoded, err := exec.CommandContext(ctx, "ssh", "-T", "-o", "BatchMode=yes", "pve",
+		"sudo", "-n", "cat", path).Output()
+	defer clear(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("read Proxmox certificate %s: %w", path, err)
+	}
+	block, _ := pem.Decode(encoded)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, fmt.Errorf("%s is not a PEM certificate", path)
+	}
+	parsed, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse Proxmox certificate %s: %w", path, err)
+	}
+	return parsed, nil
+}
+
+func startProxmoxAPIProxy(ctx context.Context, repositoryRoot, runtimeDir string) (string, string, func(), error) {
+	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	rootCA, err := readProxmoxCertificate(readCtx, "/etc/pve/pve-root-ca.pem")
+	if err != nil {
+		return "", "", nil, err
+	}
+	if !rootCA.IsCA || !rootCA.BasicConstraintsValid {
+		return "", "", nil, errors.New("Proxmox root certificate is not a CA")
+	}
+	nodeCert, err := readProxmoxCertificate(readCtx, "/etc/pve/local/pve-ssl.pem")
+	if err != nil {
+		return "", "", nil, err
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(rootCA)
+	if _, err := nodeCert.Verify(x509.VerifyOptions{
+		Roots:     roots,
+		DNSName:   "127.0.0.1",
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}); err != nil {
+		return "", "", nil, fmt.Errorf("verify Proxmox node certificate against cluster root: %w", err)
+	}
+	caFile := filepath.Join(runtimeDir, "proxmox-api-ca.pem")
+	if err := writePrivateBytes(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: rootCA.Raw})); err != nil {
+		return "", "", nil, fmt.Errorf("write Proxmox API CA bundle: %w", err)
+	}
+	port, err := reserveLoopbackPort()
+	if err != nil {
+		return "", "", nil, err
+	}
+	proxyPath := filepath.Join(repositoryRoot, "scripts", "dev", "ssh_loopback_proxy.py")
+	cmd := exec.Command("python3", proxyPath, "--port", strconv.Itoa(port), "--target", "api")
+	cmd.Stdout = io.Discard
+	cmd.Stderr = io.Discard
+	if err := cmd.Start(); err != nil {
+		return "", "", nil, fmt.Errorf("start Proxmox API loopback proxy: %w", err)
+	}
+	cleanup := func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}
+	if err := verifyLoopbackProxyTLS(readCtx, port, roots); err != nil {
+		cleanup()
+		return "", "", nil, err
+	}
+	return fmt.Sprintf("https://127.0.0.1:%d", port), caFile, cleanup, nil
+}
+
+func reserveLoopbackPort() (int, error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, fmt.Errorf("reserve loopback port: %w", err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	_ = listener.Close()
+	return port, nil
+}
+
+func verifyLoopbackProxyTLS(ctx context.Context, port int, roots *x509.CertPool) error {
+	deadline := time.Now().Add(20 * time.Second)
+	target := fmt.Sprintf("127.0.0.1:%d", port)
+	for time.Now().Before(deadline) {
+		conn, dialErr := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", target)
+		if dialErr == nil {
+			tlsConn := tls.Client(conn, &tls.Config{
+				RootCAs:    roots,
+				ServerName: "127.0.0.1",
+				MinVersion: tls.VersionTLS12,
+			})
+			_ = tlsConn.SetDeadline(time.Now().Add(2 * time.Second))
+			handshakeErr := tlsConn.Handshake()
+			_ = tlsConn.Close()
+			if handshakeErr == nil {
+				return nil
+			}
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return errors.New("Proxmox loopback API proxy did not pass TLS verification")
+}
+
+func writeProxmoxTokenFile(ctx context.Context, wrapperPath, wrapperHome, runtimeDir string) (string, string, error) {
+	tokDir, err := os.MkdirTemp(runtimeDir, "pve-tok-*")
+	if err != nil {
+		return "", "", fmt.Errorf("create private token directory: %w", err)
+	}
+	if err := os.Chmod(tokDir, 0o700); err != nil {
+		_ = os.RemoveAll(tokDir)
+		return "", "", err
+	}
+	tokenFile := filepath.Join(tokDir, "proxmox-api-token")
+	cmd := exec.CommandContext(ctx, wrapperPath, "--write-proxmox-token", tokenFile)
+	cmd.Env = []string{
+		"HOME=" + wrapperHome,
+		"RA8_TOFU_ENV=ra8ci-runner",
+		"PATH=/usr/local/bin:/usr/bin:/bin",
+	}
+	cmd.Stdout = io.Discard
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		_ = os.RemoveAll(tokDir)
+		return "", "", fmt.Errorf("write ephemeral Proxmox token: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	if err := privatefile.Check(tokenFile); err != nil {
+		_ = os.RemoveAll(tokDir)
+		return "", "", err
+	}
+	return tokDir, tokenFile, nil
+}
