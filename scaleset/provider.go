@@ -21,6 +21,7 @@ var (
 	ErrNotFound       = errors.New("provider VM not found")
 	ErrConflict       = errors.New("provider VM identity conflict")
 	ErrUnavailable    = errors.New("provider API unavailable")
+	ErrSettling       = errors.New("provider state is still settling; retry after a short wait")
 	ErrUnknownOutcome = errors.New("provider mutation outcome unknown; reconcile before retry")
 	ErrProtocol       = errors.New("invalid provider API response")
 )

@@ -629,7 +629,7 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action scaleset.
 	}, kind)
 }
 
-// reconcileAfterApply waits out Proxmox pvestatd's ~10-second /cluster/resources
+// reconcileAfterApply waits out the provider's eventual-consistency window
 // broadcast lag after a synchronous QEMU task completes, without retrying Apply
 // or relaxing any permanent marker, pool, node, storage, or bridge refusal.
 func (p *TerraformRunnerProvisioner) reconcileAfterApply(ctx context.Context,
@@ -665,17 +665,8 @@ func (p *TerraformRunnerProvisioner) reconcileAfterApply(ctx context.Context,
 }
 
 func transientPostApplyLag(err error) bool {
-	if errors.Is(err, scaleset.ErrUnavailable) {
-		return true
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "inconsistent VM status") ||
-		strings.Contains(msg, "guest name differs from reservation") ||
-		strings.Contains(msg, "Proxmox guest remains locked") ||
-		strings.Contains(msg, "while Proxmox reports it absent") ||
-		strings.Contains(msg, "while Proxmox still reports the runner VM") ||
-		strings.Contains(msg, "Terraform start did not reach running state") ||
-		strings.Contains(msg, "Terraform stop did not reach stopped state")
+	return errors.Is(err, scaleset.ErrUnavailable) ||
+		errors.Is(err, scaleset.ErrSettling)
 }
 
 // LowestAvailableVMID selects the first reviewed slot absent from both the
@@ -788,7 +779,7 @@ func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID 
 		return scaleset.Result{}, observeErr
 	}
 	if !absent && observed.Locked {
-		return scaleset.Result{}, errors.New("Proxmox guest remains locked; outcome is not yet reconcilable")
+		return scaleset.Result{}, fmt.Errorf("%w: guest remains locked; outcome is not yet reconcilable", scaleset.ErrSettling)
 	}
 	outcome, err := terraformLifecycleOutcome(kind, hasRunner, absent, observed.Status)
 	if err != nil {
