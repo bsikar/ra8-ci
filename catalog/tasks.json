@@ -991,6 +991,36 @@
    "resource_hints": {}
   },
   {
+   "name": "regen-drift",
+   "version": 1,
+   "tier": "required",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 1800,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "check-regeneration",
+     "program": "bash",
+     "args": [
+      "scripts/checks/check_regen_drift.sh"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
    "name": "host-builds",
    "version": 1,
    "tier": "required",
