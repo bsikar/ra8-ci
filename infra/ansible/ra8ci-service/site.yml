@@ -7,8 +7,8 @@
     ra8ci_data_mount: /srv/ra8ci-data
     ra8ci_pg_data: "/srv/ra8ci-data/postgresql/{{ ra8ci_postgres_major }}/ra8ci"
     ra8ci_pg_config: "/etc/postgresql/{{ ra8ci_postgres_major }}/ra8ci"
-    ra8ci_service_dsn: "postgres://ra8ci_service@/ra8ci?host=/var/run/postgresql"
-    ra8ci_migration_dsn: "postgres://ra8ci_migrate@/ra8ci?host=/var/run/postgresql"
+    ra8ci_service_dsn: "postgres://benchci_service@/ra8ci?host=/var/run/postgresql"
+    ra8ci_migration_dsn: "postgres://benchci_migrate@/ra8ci?host=/var/run/postgresql"
     ra8ci_runtime_mutable_tables:
       - runs
       - tasks
@@ -406,6 +406,15 @@
         mode: '0644'
       notify: Restart ra8ci PostgreSQL
 
+    - name: Map the existing Unix service accounts to canonical database logins
+      ansible.builtin.template:
+        src: pg_ident.conf.j2
+        dest: "{{ ra8ci_pg_config }}/pg_ident.conf"
+        owner: postgres
+        group: postgres
+        mode: '0640'
+      notify: Restart ra8ci PostgreSQL
+
     - name: Restrict local database authentication to peer-mapped service accounts
       ansible.builtin.template:
         src: pg_hba.conf.j2
@@ -478,6 +487,35 @@
         that:
           - ra8ci_postgres_local.query_result[0].local_only | bool
 
+    - name: Check whether the peer roles are ready for a dry run
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_unix_socket: /var/run/postgresql
+        query: >-
+          SELECT count(*) = 3 AS canonical
+          FROM pg_roles
+          WHERE rolname IN ('benchci_migrate', 'benchci_service', 'benchci_operator')
+      become_user: postgres
+      when: ansible_check_mode
+      register: benchci_role_dry_run
+      changed_when: false
+
+    - name: Resolve PostgreSQL names for this convergence
+      ansible.builtin.set_fact:
+        benchci_role_prefix: >-
+          {{ 'ra8ci'
+             if ansible_check_mode and not benchci_role_dry_run.query_result[0].canonical
+             else 'benchci' }}
+
+    - name: Establish canonical PostgreSQL roles and former-name aliases
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_unix_socket: /var/run/postgresql
+        query: "{{ lookup('ansible.builtin.file', 'postgres-role-names.sql') }}"
+      become_user: postgres
+      when: not ansible_check_mode
+      changed_when: false
+
     - name: Create the separate migration and runtime PostgreSQL roles
       community.postgresql.postgresql_user:
         name: "{{ item }}"
@@ -485,17 +523,39 @@
         login_unix_socket: /var/run/postgresql
       become_user: postgres
       loop:
-        - ra8ci_migrate
-        - ra8ci_service
-        - ra8ci_operator
+        - "{{ benchci_role_prefix }}_migrate"
+        - "{{ benchci_role_prefix }}_service"
+        - "{{ benchci_role_prefix }}_operator"
 
     - name: Create a database owned only by the migration role
       community.postgresql.postgresql_db:
         name: ra8ci
-        owner: ra8ci_migrate
+        owner: "{{ benchci_role_prefix }}_migrate"
         encoding: UTF-8
         login_unix_socket: /var/run/postgresql
       become_user: postgres
+
+    - name: Preserve the canonical owner for migrations using the former login
+      community.postgresql.postgresql_query:
+        login_db: ra8ci
+        login_unix_socket: /var/run/postgresql
+        query: |
+          DO $settings$
+          BEGIN
+              IF NOT EXISTS (
+                  SELECT FROM pg_db_role_setting s
+                  JOIN pg_roles r ON r.oid = s.setrole
+                  JOIN pg_database d ON d.oid = s.setdatabase
+                  WHERE r.rolname = 'ra8ci_migrate' AND d.datname = 'ra8ci'
+                  AND 'role=benchci_migrate' = ANY(s.setconfig)
+              ) THEN
+                  ALTER ROLE ra8ci_migrate IN DATABASE ra8ci SET role TO benchci_migrate;
+              END IF;
+          END
+          $settings$;
+      become_user: postgres
+      when: not ansible_check_mode
+      changed_when: false
 
     - name: Revoke default database access from other local roles
       community.postgresql.postgresql_privs:
@@ -513,7 +573,7 @@
         database: ra8ci
         type: database
         objs: ra8ci
-        roles: ra8ci_service
+        roles: "{{ benchci_role_prefix }}_service"
         privs: CONNECT
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -523,7 +583,7 @@
         database: ra8ci
         type: database
         objs: ra8ci
-        roles: ra8ci_operator
+        roles: "{{ benchci_role_prefix }}_operator"
         privs: CONNECT
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -583,7 +643,7 @@
         database: ra8ci
         type: schema
         objs: public
-        roles: ra8ci_service
+        roles: "{{ benchci_role_prefix }}_service"
         privs: USAGE
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -593,7 +653,7 @@
         database: ra8ci
         type: schema
         objs: public
-        roles: ra8ci_operator
+        roles: "{{ benchci_role_prefix }}_operator"
         privs: USAGE
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -606,7 +666,7 @@
         objs: >-
           {{ (ra8ci_runtime_mutable_tables + ra8ci_runtime_append_tables +
           ra8ci_runtime_readonly_tables) | join(',') }}
-        roles: ra8ci_service
+        roles: "{{ benchci_role_prefix }}_service"
         privs: DELETE,TRUNCATE
         state: absent
         login_unix_socket: /var/run/postgresql
@@ -618,7 +678,7 @@
         type: table
         schema: public
         objs: "{{ item }}"
-        roles: ra8ci_service
+        roles: "{{ benchci_role_prefix }}_service"
         privs: INSERT,UPDATE,DELETE,TRUNCATE
         state: absent
         login_unix_socket: /var/run/postgresql
@@ -636,7 +696,7 @@
         type: table
         schema: public
         objs: "{{ item }}"
-        roles: ra8ci_service
+        roles: "{{ benchci_role_prefix }}_service"
         privs: UPDATE,DELETE,TRUNCATE
         state: absent
         login_unix_socket: /var/run/postgresql
@@ -660,7 +720,7 @@
         objs: >-
           {{ (ra8ci_runtime_mutable_tables + ra8ci_runtime_append_tables +
           ra8ci_runtime_readonly_tables) | join(',') }}
-        roles: ra8ci_service
+        roles: "{{ benchci_role_prefix }}_service"
         privs: SELECT
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -671,7 +731,7 @@
         type: table
         schema: public
         objs: "{{ ra8ci_runtime_mutable_tables | join(',') }}"
-        roles: ra8ci_service
+        roles: "{{ benchci_role_prefix }}_service"
         privs: INSERT,UPDATE
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -682,7 +742,7 @@
         type: table
         schema: public
         objs: "{{ ra8ci_runtime_append_tables | join(',') }}"
-        roles: ra8ci_service
+        roles: "{{ benchci_role_prefix }}_service"
         privs: INSERT
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -693,7 +753,7 @@
         type: table
         schema: public
         objs: api_principals,api_grants,agents,board_fixture_profiles
-        roles: ra8ci_operator
+        roles: "{{ benchci_role_prefix }}_operator"
         privs: SELECT,INSERT,UPDATE
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -703,15 +763,15 @@
         db: ra8ci
         query: >-
           SELECT NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole
-          AND NOT has_schema_privilege('ra8ci_service', 'public', 'CREATE')
-          AND NOT has_table_privilege('ra8ci_service', 'public.audit', 'UPDATE')
-          AND NOT has_table_privilege('ra8ci_service', 'public.audit', 'DELETE')
-          AND NOT has_table_privilege('ra8ci_service', 'public.schema_migrations', 'INSERT')
-          AND NOT has_table_privilege('ra8ci_service', 'public.board_fixture_profiles', 'UPDATE')
-          AND NOT has_table_privilege('ra8ci_service', 'public.api_principals', 'INSERT')
-          AND NOT has_table_privilege('ra8ci_service', 'public.api_grants', 'UPDATE')
-          AND NOT has_table_privilege('ra8ci_service', 'public.agents', 'TRUNCATE')
-          AS roles_safe FROM pg_roles r WHERE r.rolname = 'ra8ci_service'
+          AND NOT has_schema_privilege('{{ benchci_role_prefix }}_service', 'public', 'CREATE')
+          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.audit', 'UPDATE')
+          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.audit', 'DELETE')
+          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.schema_migrations', 'INSERT')
+          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.board_fixture_profiles', 'UPDATE')
+          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.api_principals', 'INSERT')
+          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.api_grants', 'UPDATE')
+          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.agents', 'TRUNCATE')
+          AS roles_safe FROM pg_roles r WHERE r.rolname = '{{ benchci_role_prefix }}_service'
         login_unix_socket: /var/run/postgresql
       become_user: postgres
       register: ra8ci_role_check
