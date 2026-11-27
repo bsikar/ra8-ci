@@ -73,9 +73,14 @@ The playbook requires these out-of-band inputs:
 
 The PostgreSQL cluster is created directly on the mounted dedicated disk.
 PostgreSQL listens only on its Unix socket and peer-authenticates three
-distinct local identities: `ra8ci_migrate` owns the schema, `ra8ci_service`
-serves requests without DDL or history mutation, and `ra8ci_operator` is a
-separate local identity for reviewed principal/fixture maintenance. Neither
+distinct database identities: `benchci_migrate` owns the schema,
+`benchci_service` serves requests without DDL or history mutation, and
+`benchci_operator` is the separate identity for reviewed principal and
+fixture maintenance. The corresponding `ra8ci_*` Unix accounts can peer
+authenticate as the canonical database roles. Existing `ra8ci_*` database
+logins remain available for their respective Unix accounts and inherit the
+canonical privileges. Migrations using the former login create objects as
+`benchci_migrate`. Neither
 the server nor any guest receives a migration or operator connection string.
 `api_principals`, `api_grants`, `agents`, `board_fixture_profiles`, and
 `schema_migrations` are runtime read-only. `audit`, `board_events`, `run_events`,
