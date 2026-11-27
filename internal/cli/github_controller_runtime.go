@@ -72,10 +72,6 @@ func (o *labRunnerObserver) GetTemplate(ctx context.Context, vmid int) (scaleset
 	return o.inner.GetTemplate(ctx, vmid)
 }
 
-func (o *labRunnerObserver) OccupiedVMIDs(ctx context.Context) ([]int, error) {
-	return o.inner.OccupiedVMIDs(ctx)
-}
-
 func (o *labRunnerObserver) BridgePresent(ctx context.Context, name string) (bool, error) {
 	present, err := o.inner.BridgePresent(ctx, name)
 	if err != nil || present || name != o.bridge {
