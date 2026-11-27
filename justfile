@@ -15,6 +15,7 @@ default:
     @echo "  just infra::list    List declared fleet hosts in infra/fleet.yml"
     @echo "  just check          Run every repository check (Go and Python)"
     @echo "  just engine-build <checkout> <output>  Build the pinned hosted engine"
+    @echo "  just adapter-build <checkout> <output>  Build the pinned Proxmox controller"
     @echo "  just check-integration  Run the store integration tests (needs podman)"
     @echo "  just setup-python   Create .venv from uv.lock"
     @echo "  just setup-ansible  Install pinned Ansible Galaxy collections"
@@ -29,6 +30,31 @@ staleness *args:
 # Build the reviewed hosted engine from a private local clone (Linux).
 engine-build checkout output:
     just _with-engine {{ quote(checkout) }} env CGO_ENABLED=0 go build -trimpath -o "$(realpath -m -- {{ quote(output) }})" .
+
+# Build the RA8 controller with its Proxmox adapter and the pinned engine.
+adapter-build checkout output:
+    just _with-adapter {{ quote(checkout) }} build -trimpath -o "$(realpath -m -- {{ quote(output) }})" ./benchci
+
+[positional-arguments]
+_with-adapter checkout action *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just _with-engine "$1" bash -euc '
+        adapter="$1"
+        shift
+        temp="$(mktemp -d)"
+        cleanup() {
+            rm -f -- "$temp/adapter.mod" "$temp/adapter.sum"
+            rmdir "$temp"
+        }
+        trap cleanup EXIT
+        cp -- "$adapter/go.mod" "$temp/adapter.mod"
+        cp -- "$adapter/go.sum" "$temp/adapter.sum"
+        go -C "$adapter" mod edit -modfile="$temp/adapter.mod" -replace "benchci=$PWD"
+        action="$1"
+        shift
+        CGO_ENABLED=0 go -C "$adapter" "$action" -modfile="$temp/adapter.mod" -mod=readonly "$@"
+    ' _ "$PWD/tools/benchci-adapter" "${@:2}"
 
 # Run a command in a clean copy of the pinned source.
 [positional-arguments]
@@ -90,7 +116,7 @@ setup-ansible:
     /bin/bash -p scripts/dev/setup_ansible.sh
 
 # Run every repository check: Go format, vet and tests, then the Python checks (Linux)
-check: setup-python check-go check-scripts
+check: setup-python check-go check-adapter check-scripts
 
 # Go: gofmt must be clean, vet for linux/windows/darwin, then the test suite
 check-go:
@@ -108,6 +134,10 @@ check-go:
     go test -count=1 ./...
     go build -o /dev/null .
     '
+
+# Test the adapter using the same pinned source used for its release.
+check-adapter:
+    just _with-adapter "${BENCHCI_SOURCE_DIR:-../benchci}" test -count=1 ./...
 
 # Python checks: each proves itself with --selftest, then scans the tree
 check-scripts:
