@@ -28,7 +28,7 @@
 # A check written down once cannot disagree with itself. Re-syncing the lists a
 # fifth time would only reset the clock; removing the second copy ends it.
 #
-# GitHub Actions workflows are gone (CI moves to tools/ra8ci), so this registry
+# GitHub Actions workflows are gone (CI moves to BenchCI), so this registry
 # is the only list of gates; ra8ci and `just quality::local::gate` both read it.
 #
 # ADDING A NEW GATE (the whole procedure)

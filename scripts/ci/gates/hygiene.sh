@@ -560,7 +560,7 @@ commit_range_selftest() (
 # non-ASCII byte before a clean run is believed.
 gate_ascii() (
   set -e
-  (cd tools/ra8ci && GOWORK=off go run . ascii)
+  just _engine-run ascii
 )
 
 # --- markdown-references --------------------------------------------------
@@ -755,7 +755,7 @@ gate_inclusive_terminology_commits() (
   # a run that examined nothing must not read as a pass.
   ci_report_commit_range "$repo" "$range" || return 1
   ci_history_git "$repo" log "$range" --format=%B |
-    (cd tools/ra8ci && GOWORK=off go run . inclusive-terminology-commits)
+    just _engine-run inclusive-terminology-commits
 )
 
 # --- format ---------------------------------------------------------------
@@ -768,7 +768,7 @@ gate_format() (
   require_cmd python3
   bash scripts/checks/format_code.sh --selftest
   python3 scripts/checks/check_comment_format.py --selftest
-  (cd tools/ra8ci && GOWORK=off go run . pointer-boilerplate)
+  just _engine-run pointer-boilerplate
   # format_tree.sh drives every first-party formatter (C + Go + Python +
   # shell + Zig + Rust + CMake + justfiles) through each checker's own scope seam,
   # so the format gate now covers the whole tree, not just C. Its selftest proves

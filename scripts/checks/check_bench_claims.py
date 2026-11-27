@@ -89,7 +89,6 @@ SKIP_PREFIXES = (
     "libs/third_party/",
     "docs/sbom/",
     "tools/ra8_emulator",
-    "tools/ra8ci/",
 )
 
 TEXT_SUFFIXES = {
