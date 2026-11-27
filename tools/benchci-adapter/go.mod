@@ -20,9 +20,3 @@ require (
 	golang.org/x/text v0.35.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
-
-// The engine module path is the bare "benchci", which Go cannot fetch from a
-// remote, so cross-module builds resolve it from a sibling checkout. Drop this
-// replace when the engine grows a fetchable module path or when the adapter is
-// vendored into the integration build recipe.
-replace benchci => ../../../benchci
