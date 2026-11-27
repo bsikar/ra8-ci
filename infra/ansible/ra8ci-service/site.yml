@@ -5,8 +5,9 @@
   become: true
   vars:
     ra8ci_data_mount: /srv/ra8ci-data
-    ra8ci_pg_data: "/srv/ra8ci-data/postgresql/{{ ra8ci_postgres_major }}/ra8ci"
-    ra8ci_pg_config: "/etc/postgresql/{{ ra8ci_postgres_major }}/ra8ci"
+    benchci_pg_cluster: "{{ 'ra8ci' if ansible_check_mode and (benchci_legacy_cluster | default(false)) else 'benchci' }}"
+    ra8ci_pg_data: "/srv/ra8ci-data/postgresql/{{ ra8ci_postgres_major }}/{{ benchci_pg_cluster }}"
+    ra8ci_pg_config: "/etc/postgresql/{{ ra8ci_postgres_major }}/{{ benchci_pg_cluster }}"
     ra8ci_service_dsn: "postgres://benchci_service@/ra8ci?host=/var/run/postgresql"
     ra8ci_migration_dsn: "postgres://benchci_migrate@/ra8ci?host=/var/run/postgresql"
     ra8ci_runtime_mutable_tables:
@@ -320,18 +321,25 @@
       check_mode: false
       changed_when: false
 
-    - name: Refuse an existing non-ra8ci PostgreSQL cluster
+    - name: Refuse an unrelated PostgreSQL cluster
       ansible.builtin.assert:
         that:
           - >-
             ra8ci_clusters_before.stdout_lines | length == 0 or
             (ra8ci_clusters_before.stdout_lines | length == 1 and
-            ra8ci_clusters_before.stdout_lines[0].split()[0] == ra8ci_postgres_major and
-            ra8ci_clusters_before.stdout_lines[0].split()[1] == 'ra8ci' and
-            ra8ci_pg_data in ra8ci_clusters_before.stdout_lines[0])
-        fail_msg: >-
-          This VM may host only the reviewed ra8ci PostgreSQL cluster on the
-          persistent data disk.
+            ra8ci_clusters_before.stdout_lines[0].split()[0] == ra8ci_postgres_major | string and
+            ra8ci_clusters_before.stdout_lines[0].split()[1] in ['ra8ci', 'benchci'] and
+            ra8ci_clusters_before.stdout_lines[0].split()[2] == '5432' and
+            ('/srv/ra8ci-data/postgresql/' ~ ra8ci_postgres_major ~ '/' ~
+            ra8ci_clusters_before.stdout_lines[0].split()[1]) in
+            ra8ci_clusters_before.stdout_lines[0].split())
+        fail_msg: This VM may host only the dedicated PostgreSQL cluster on the persistent disk.
+
+    - name: Identify an existing legacy cluster
+      ansible.builtin.set_fact:
+        benchci_legacy_cluster: >-
+          {{ ra8ci_clusters_before.stdout_lines | length == 1 and
+             ra8ci_clusters_before.stdout_lines[0].split()[1] == 'ra8ci' }}
 
     - name: Stop package hooks from creating a default root-disk cluster
       ansible.builtin.copy:
@@ -360,6 +368,12 @@
         that:
           - ra8ci_clusters_after.stdout_lines == ra8ci_clusters_before.stdout_lines
 
+    - name: Rename the existing dedicated PostgreSQL cluster
+      ansible.builtin.import_tasks: postgres-cluster-migrate.yml
+      when:
+        - benchci_legacy_cluster
+        - not ansible_check_mode
+
     - name: Create the PostgreSQL parent directory on persistent storage
       ansible.builtin.file:
         path: "/srv/ra8ci-data/postgresql/{{ ra8ci_postgres_major }}"
@@ -373,7 +387,7 @@
         argv:
           - pg_createcluster
           - "{{ ra8ci_postgres_major }}"
-          - ra8ci
+          - "{{ benchci_pg_cluster }}"
           - "--datadir={{ ra8ci_pg_data }}"
           - --port=5432
           - --start-conf=auto
@@ -395,7 +409,7 @@
         path: "{{ ra8ci_pg_config }}/postgresql.conf"
         regexp: '^#?\s*include_dir\s*='
         line: "include_dir = 'conf.d'"
-      notify: Restart ra8ci PostgreSQL
+      notify: Restart BenchCI PostgreSQL
 
     - name: Restrict PostgreSQL to a Unix socket with WAL archiving disabled
       ansible.builtin.template:
@@ -404,7 +418,7 @@
         owner: postgres
         group: postgres
         mode: '0644'
-      notify: Restart ra8ci PostgreSQL
+      notify: Restart BenchCI PostgreSQL
 
     - name: Map the existing Unix service accounts to canonical database logins
       ansible.builtin.template:
@@ -413,7 +427,7 @@
         owner: postgres
         group: postgres
         mode: '0640'
-      notify: Restart ra8ci PostgreSQL
+      notify: Restart BenchCI PostgreSQL
 
     - name: Restrict local database authentication to peer-mapped service accounts
       ansible.builtin.template:
@@ -422,11 +436,11 @@
         owner: postgres
         group: postgres
         mode: '0640'
-      notify: Restart ra8ci PostgreSQL
+      notify: Restart BenchCI PostgreSQL
 
     - name: Add mount dependency to the exact PostgreSQL cluster unit
       ansible.builtin.file:
-        path: "/etc/systemd/system/postgresql@{{ ra8ci_postgres_major }}-ra8ci.service.d"
+        path: "/etc/systemd/system/postgresql@{{ ra8ci_postgres_major }}-{{ benchci_pg_cluster }}.service.d"
         state: directory
         owner: root
         group: root
@@ -434,7 +448,7 @@
 
     - name: Prevent database start without the persistent disk
       ansible.builtin.copy:
-        dest: "/etc/systemd/system/postgresql@{{ ra8ci_postgres_major }}-ra8ci.service.d/data.conf"
+        dest: "/etc/systemd/system/postgresql@{{ ra8ci_postgres_major }}-{{ benchci_pg_cluster }}.service.d/data.conf"
         content: |
           [Unit]
           RequiresMountsFor=/srv/ra8ci-data
@@ -465,9 +479,9 @@
     - name: Apply PostgreSQL configuration and mount ordering
       ansible.builtin.meta: flush_handlers
 
-    - name: Start only the dedicated ra8ci PostgreSQL cluster
+    - name: Start only the dedicated BenchCI PostgreSQL cluster
       ansible.builtin.systemd:
-        name: "postgresql@{{ ra8ci_postgres_major }}-ra8ci.service"
+        name: "postgresql@{{ ra8ci_postgres_major }}-{{ benchci_pg_cluster }}.service"
         state: started
         enabled: true
 
@@ -881,9 +895,9 @@
       ansible.builtin.systemd:
         daemon_reload: true
 
-    - name: Restart ra8ci PostgreSQL
+    - name: Restart BenchCI PostgreSQL
       ansible.builtin.systemd:
-        name: "postgresql@{{ ra8ci_postgres_major }}-ra8ci.service"
+        name: "postgresql@{{ ra8ci_postgres_major }}-{{ benchci_pg_cluster }}.service"
         state: restarted
 
     - name: Restart BenchCI server

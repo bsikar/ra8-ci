@@ -71,7 +71,11 @@ The playbook requires these out-of-band inputs:
   it to encrypt Terraform state before PostgreSQL writes; retain this key
   in protected storage while any encrypted state depends on it.
 
-The PostgreSQL cluster is created directly on the mounted dedicated disk.
+The PostgreSQL cluster is named `benchci` and uses the mounted dedicated disk.
+On an existing installation the playbook stops the API and uses
+`pg_renamecluster` to rename the dedicated cluster and its paths. The SQL
+database remains `ra8ci` on the same Unix socket. Use the canonical cluster
+name for systemd and `pg_ctlcluster` administration.
 PostgreSQL listens only on its Unix socket and peer-authenticates three
 distinct database identities: `benchci_migrate` owns the schema,
 `benchci_service` serves requests without DDL or history mutation, and
