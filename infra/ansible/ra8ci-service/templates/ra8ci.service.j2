@@ -1,5 +1,5 @@
 [Unit]
-Description=ra8ci control-plane server
+Description=BenchCI control-plane server
 After=network-online.target postgresql@{{ ra8ci_postgres_major }}-ra8ci.service
 Requires=postgresql@{{ ra8ci_postgres_major }}-ra8ci.service
 Wants=network-online.target
@@ -11,7 +11,7 @@ User=ra8ci_service
 Group=ra8ci_service
 EnvironmentFile=/etc/ra8ci/server.env
 WorkingDirectory=/srv/ra8ci-data/ra8ci
-ExecStart=/usr/local/bin/ra8ci server
+ExecStart=/usr/local/bin/benchci server
 Restart=on-failure
 RestartSec=5s
 NoNewPrivileges=true
