@@ -75,8 +75,39 @@ type workflowRunResponse struct {
 	Path       string `json:"path"`
 	Event      string `json:"event"`
 	Repository struct {
+		ID       int64  `json:"id"`
 		FullName string `json:"full_name"`
 	} `json:"repository"`
+	PullRequests []workflowRunPullRequest `json:"pull_requests"`
+}
+
+type workflowRunPullRequest struct {
+	Number int64 `json:"number"`
+	Head   struct {
+		Ref string `json:"ref"`
+		SHA string `json:"sha"`
+	} `json:"head"`
+	Base struct {
+		Ref  string `json:"ref"`
+		Repo struct {
+			ID int64 `json:"id"`
+		} `json:"repo"`
+	} `json:"base"`
+}
+
+// matchesWorkflowBranch binds a PR's base to the trusted workflow branch
+// while independently checking that its head identifies this Actions run.
+func (r workflowRunResponse) matchesWorkflowBranch(branch string) bool {
+	if r.Event != "pull_request" {
+		return r.HeadBranch == branch
+	}
+	if len(r.PullRequests) != 1 || r.Repository.ID <= 0 {
+		return false
+	}
+	pr := r.PullRequests[0]
+	return pr.Number > 0 && pr.Base.Repo.ID == r.Repository.ID &&
+		pr.Base.Ref == branch && pr.Head.Ref != "" && pr.Head.Ref == r.HeadBranch &&
+		strings.EqualFold(pr.Head.SHA, r.HeadSHA)
 }
 
 type workflowJobsResponse struct {
@@ -156,11 +187,11 @@ func (r *MetadataResolver) Resolve(ctx context.Context, job Job) (JobMetadata, e
 		return JobMetadata{}, errors.New("GitHub workflow metadata response is invalid")
 	}
 	if run.ID != job.WorkflowRunID || run.RunAttempt < 1 || run.Repository.FullName != job.Owner+"/"+job.Repository ||
-		run.Event != job.EventName || run.HeadBranch != branch || path.Clean(strings.SplitN(run.Path, "@", 2)[0]) != workflowPath ||
+		run.Event != job.EventName || !run.matchesWorkflowBranch(branch) || path.Clean(strings.SplitN(run.Path, "@", 2)[0]) != workflowPath ||
 		!validCommitSHA(run.HeadSHA) {
 		return JobMetadata{}, errors.New("GitHub workflow metadata does not match the scale-set job")
 	}
-	actionsJobID, err := r.findWorkflowJob(ctx, token, job, run, branch)
+	actionsJobID, err := r.findWorkflowJob(ctx, token, job, run)
 	if err != nil {
 		return JobMetadata{}, err
 	}
@@ -171,7 +202,7 @@ func (r *MetadataResolver) Resolve(ctx context.Context, job Job) (JobMetadata, e
 		JobID: job.JobID, ActionsJobID: actionsJobID, WorkflowRunID: run.ID, Repository: run.Repository.FullName}, nil
 }
 
-func (r *MetadataResolver) findWorkflowJob(ctx context.Context, token string, job Job, run workflowRunResponse, branch string) (int64, error) {
+func (r *MetadataResolver) findWorkflowJob(ctx context.Context, token string, job Job, run workflowRunResponse) (int64, error) {
 	var found int64
 	for page := 1; page <= 10; page++ {
 		endpoint := *r.apiURL
@@ -206,7 +237,7 @@ func (r *MetadataResolver) findWorkflowJob(ctx context.Context, token string, jo
 		}
 		for _, candidate := range jobs.Jobs {
 			if candidate.ID > 0 && candidate.RunID == run.ID && candidate.Name == job.DisplayName &&
-				candidate.HeadBranch == branch && strings.EqualFold(candidate.HeadSHA, run.HeadSHA) {
+				candidate.HeadBranch == run.HeadBranch && strings.EqualFold(candidate.HeadSHA, run.HeadSHA) {
 				if job.RunnerRequestID > 0 {
 					return candidate.ID, nil
 				}
