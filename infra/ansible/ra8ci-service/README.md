@@ -36,6 +36,9 @@ The playbook requires these out-of-band inputs:
   credentials. The listener must bind the approved management address, and
   host/firewall policy must limit 8443 (or the chosen port) to
   authorized mTLS clients.
+- The server and migration command use `/usr/local/bin/benchci`. The playbook
+  installs `/usr/local/bin/ra8ci` as a compatibility symlink on the control
+  plane.
 - Build the standalone release with `just engine-build /path/to/benchci /absolute/path/to/ra8ci`.
   Supply that executable as `ra8ci_binary_src` and verify its build revision
   separately with `go version -m`. Run Ansible on a controller that can execute
