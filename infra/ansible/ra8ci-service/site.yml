@@ -830,4 +830,6 @@
       ansible.builtin.systemd:
         name: benchci.service
         state: restarted
-      when: not (benchci_unit_cutover_started | default(false))
+      when:
+        - not ansible_check_mode
+        - not (benchci_unit_cutover_started | default(false))
