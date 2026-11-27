@@ -1052,6 +1052,39 @@
    "resource_hints": {}
   },
   {
+   "name": "build-examples-pr",
+   "version": 1,
+   "tier": "required",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 1800,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "selected-examples",
+     "program": "bash",
+     "args": [
+      "scripts/builders/all_examples.sh",
+      "--selected",
+      "ek_ra8d2::hw_validated::hil::blink",
+      "ek_ra8d2::hw_validated::manual::lcd_color_cycle"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
    "name": "build-cross",
    "version": 1,
    "tier": "optional",
