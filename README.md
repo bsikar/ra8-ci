@@ -51,5 +51,8 @@ side. A downstream integration (for RA8, the `ra8-ci` checkout) supplies:
 - its lab scripts and OpenTofu environment, located by the controller
   configuration's `repository_root`.
 
-The current GitHub ephemeral-runner listener and reaper use the RA8 Proxmox
-adapter inside the engine.
+The GitHub ephemeral-runner listener and reaper require a provider registered
+by the deployment's controller binary. The RA8 integration builds that
+binary with its Proxmox provider using the pinned BenchCI source and its
+`just adapter-build` recipe. The standalone BenchCI binary serves the API
+and runs workers without the Proxmox provider.
