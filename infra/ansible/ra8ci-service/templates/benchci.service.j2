@@ -6,7 +6,7 @@ Wants=network-online.target
 RequiresMountsFor=/srv/ra8ci-data
 
 [Service]
-Type=simple
+Type=exec
 User=ra8ci_service
 Group=ra8ci_service
 EnvironmentFile=/etc/ra8ci/server.env

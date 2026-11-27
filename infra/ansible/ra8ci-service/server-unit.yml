@@ -1,0 +1,100 @@
+---
+- name: Inspect the former service unit without following aliases
+  ansible.builtin.stat:
+    path: /etc/systemd/system/ra8ci.service
+    follow: false
+  register: benchci_legacy_unit
+
+- name: Require a recognized legacy unit or compatibility alias
+  ansible.builtin.assert:
+    that:
+      - not benchci_legacy_unit.stat.exists
+        or (benchci_legacy_unit.stat.isreg | default(false)
+            and benchci_legacy_unit.stat.uid == 0)
+        or (benchci_legacy_unit.stat.islnk | default(false)
+            and benchci_legacy_unit.stat.lnk_source == '/etc/systemd/system/benchci.service')
+
+- name: Install the hardened BenchCI server unit
+  ansible.builtin.template:
+    src: benchci.service.j2
+    dest: /etc/systemd/system/benchci.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd
+    - Restart BenchCI server
+
+- name: Replace the legacy unit without running two servers
+  when:
+    - benchci_legacy_unit.stat.isreg | default(false)
+    - not ansible_check_mode
+  block:
+    - name: Save the legacy unit for rollback
+      ansible.builtin.slurp:
+        src: /etc/systemd/system/ra8ci.service
+      register: benchci_previous_unit
+
+    - name: Stop and disable the legacy server
+      ansible.builtin.systemd:
+        name: ra8ci.service
+        state: stopped
+        enabled: false
+
+    - name: Install the legacy name as an alias
+      ansible.builtin.file:
+        src: /etc/systemd/system/benchci.service
+        dest: /etc/systemd/system/ra8ci.service
+        state: link
+        force: true
+        follow: false
+
+    - name: Reload systemd and start the canonical service
+      ansible.builtin.systemd:
+        name: benchci.service
+        daemon_reload: true
+        enabled: true
+        state: started
+
+    - name: Record that the canonical service has already started
+      ansible.builtin.set_fact:
+        benchci_unit_cutover_started: true
+  rescue:
+    - name: Stop and disable the canonical service before restoring the old unit
+      ansible.builtin.systemd:
+        name: benchci.service
+        state: stopped
+        enabled: false
+        daemon_reload: true
+      when: benchci_previous_unit.content is defined
+
+    - name: Restore the legacy unit without following the alias
+      ansible.builtin.copy:
+        content: "{{ benchci_previous_unit.content | b64decode }}"
+        dest: /etc/systemd/system/ra8ci.service
+        owner: root
+        group: root
+        mode: '0644'
+        follow: false
+      when: benchci_previous_unit.content is defined
+
+    - name: Restart the restored legacy service
+      ansible.builtin.systemd:
+        name: ra8ci.service
+        daemon_reload: true
+        enabled: true
+        state: started
+      when: benchci_previous_unit.content is defined
+
+    - name: Surface the unsuccessful service cutover
+      ansible.builtin.fail:
+        msg: The BenchCI service unit cutover failed.
+
+- name: Keep the legacy unit name as a compatibility alias
+  ansible.builtin.file:
+    src: /etc/systemd/system/benchci.service
+    dest: /etc/systemd/system/ra8ci.service
+    state: link
+    follow: false
+  notify: Reload systemd
+  when: not ansible_check_mode

@@ -39,6 +39,9 @@ The playbook requires these out-of-band inputs:
 - The server and migration command use `/usr/local/bin/benchci`. The playbook
   installs `/usr/local/bin/ra8ci` as a compatibility symlink on the control
   plane.
+- Manage the API with `benchci.service`. Converging an existing VM stops
+  the old unit before starting BenchCI and preserves `ra8ci.service` as an
+  alias for existing callers.
 - Build the standalone release with `just engine-build /path/to/benchci /absolute/path/to/ra8ci`.
   Supply that executable as `ra8ci_binary_src` and verify its build revision
   separately with `go version -m`. Run Ansible on a controller that can execute
