@@ -50,6 +50,7 @@ import (
 var dispatchableScripts = []string{
 	"scripts/builders/build_host_tools.sh",
 	"scripts/builders/all_examples.sh",
+	"scripts/checks/check_regen_drift.sh",
 	"scripts/emu/smoke.sh",
 	"tests/build_tests.sh",
 	"tests/run_tests.sh",

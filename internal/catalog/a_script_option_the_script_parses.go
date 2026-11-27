@@ -71,6 +71,8 @@ type scriptOptions struct {
 // reviewedScriptOptions holds the argument contract of each reviewed script
 // the catalog dispatches, read out of that script's own parser.
 var reviewedScriptOptions = map[string]scriptOptions{
+	// The drift gate always checks the full generator set.
+	"scripts/checks/check_regen_drift.sh": {},
 	// scripts/ci.sh, the gate driver. Read out of its `while [[ $# -gt 0 ]]`
 	// case: --fast, --native, --container, --rebuild and --list-gates are
 	// flags; -h and --help print usage; --gate and --selftest-abort shift
@@ -105,6 +107,9 @@ func checkScriptOptionsAreOnesTheScriptParses(step Step) error {
 		return nil
 	}
 	rest := step.Args[1:]
+	if len(rest) > 0 && len(scriptSpellings(stated)) == 0 {
+		return fmt.Errorf("%w: step %q must run %q without arguments", ErrInvalidCatalog, step.Name, script)
+	}
 	for index := 0; index < len(rest); index++ {
 		arg := rest[index]
 		switch {
