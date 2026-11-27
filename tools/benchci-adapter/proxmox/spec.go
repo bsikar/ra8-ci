@@ -47,7 +47,28 @@ func gatherSpec(ctx context.Context, in labsupply.GatherInput) (labsupply.Spec, 
 		closeProxy()
 		_ = os.RemoveAll(tokenDir)
 	}
-	return labsupply.Spec{Endpoint: endpoint, CAFile: caFile, TokenFile: tokenFile}, cleanup, nil
+	return labsupply.Spec{
+		Endpoint: endpoint, CAFile: caFile, TokenFile: tokenFile,
+		Network: labsupply.NetworkLifecycle{
+			Present: func(ctx context.Context, runID string, vmid int) (bool, error) {
+				return checkLabRecipeBridge(ctx, in.RepositoryRoot, runID, vmid)
+			},
+			Up: func(ctx context.Context, runID string, vmid int) error {
+				return ensureLabNetworkUp(ctx, in.RepositoryRoot, runID, vmid)
+			},
+			Down: func(ctx context.Context, runID string, vmid int) error {
+				return ensureLabNetworkDown(ctx, in.RepositoryRoot, runID, vmid)
+			},
+		},
+		Terraform: labsupply.TerraformLayout{
+			CommandWrapper:       wrapperPath,
+			EnvironmentDirectory: filepath.Join(in.RepositoryRoot, "infra", "terraform", "environments", "ra8ci-runner"),
+			ModuleDirectory:      filepath.Join(in.RepositoryRoot, "infra", "terraform", "modules", "ra8ci_ephemeral_runner"),
+			VMResourceType:       "proxmox_virtual_environment_vm",
+			VMResourceName:       "runner",
+			EndpointVariableName: "proxmox_endpoint",
+		},
+	}, cleanup, nil
 }
 
 func writePrivateBytes(path string, data []byte) error {
