@@ -535,7 +535,7 @@
         owner: root
         group: root
         mode: '0755'
-      notify: Restart ra8ci server
+      notify: Restart BenchCI server
 
     - name: Recheck installed binary digest after transfer
       ansible.builtin.stat:
@@ -741,7 +741,7 @@
       loop:
         - {src: "{{ ra8ci_tls_cert_src }}", dest: /etc/ra8ci/server.crt}
         - {src: "{{ ra8ci_client_ca_src }}", dest: /etc/ra8ci/client-ca.crt}
-      notify: Restart ra8ci server
+      notify: Restart BenchCI server
 
     - name: Install the private server TLS key
       ansible.builtin.copy:
@@ -751,7 +751,7 @@
         group: ra8ci_service
         mode: '0600'
       no_log: true
-      notify: Restart ra8ci server
+      notify: Restart BenchCI server
 
     - name: Install the reviewed board-agent receipt public-key allowlist
       ansible.builtin.copy:
@@ -760,7 +760,7 @@
         owner: root
         group: ra8ci_service
         mode: '0640'
-      notify: Restart ra8ci server
+      notify: Restart BenchCI server
 
     - name: Install the private board deployment declaration
       ansible.builtin.copy:
@@ -771,7 +771,7 @@
         mode: '0640'
       when: ra8ci_deployment_src | default('') | length > 0
       no_log: true
-      notify: Restart ra8ci server
+      notify: Restart BenchCI server
 
     - name: Install the pinned task catalog
       ansible.builtin.copy:
@@ -782,7 +782,7 @@
         mode: '0640'
       when: ra8ci_catalog_src | default('') | length > 0
       diff: false
-      notify: Restart ra8ci server
+      notify: Restart BenchCI server
 
     - name: Install the encrypted Terraform state key
       ansible.builtin.copy:
@@ -792,7 +792,7 @@
         group: ra8ci_service
         mode: '0400'
       no_log: true
-      notify: Restart ra8ci server
+      notify: Restart BenchCI server
 
     - name: Install a private environment file without database passwords
       ansible.builtin.template:
@@ -801,27 +801,20 @@
         owner: root
         group: ra8ci_service
         mode: '0640'
-      notify: Restart ra8ci server
+      notify: Restart BenchCI server
 
-    - name: Install the hardened ra8ci server unit
-      ansible.builtin.template:
-        src: ra8ci.service.j2
-        dest: /etc/systemd/system/ra8ci.service
-        owner: root
-        group: root
-        mode: '0644'
-      notify:
-        - Reload systemd
-        - Restart ra8ci server
+    - name: Converge the BenchCI service unit and compatibility alias
+      ansible.builtin.import_tasks: server-unit.yml
 
     - name: Apply server unit changes before enabling the API
       ansible.builtin.meta: flush_handlers
 
-    - name: Enable the ra8ci API
+    - name: Enable the BenchCI API
       ansible.builtin.systemd:
-        name: ra8ci.service
+        name: benchci.service
         enabled: true
         state: started
+      when: not ansible_check_mode
 
   handlers:
     - name: Reload systemd
@@ -833,7 +826,8 @@
         name: "postgresql@{{ ra8ci_postgres_major }}-ra8ci.service"
         state: restarted
 
-    - name: Restart ra8ci server
+    - name: Restart BenchCI server
       ansible.builtin.systemd:
-        name: ra8ci.service
+        name: benchci.service
         state: restarted
+      when: not (benchci_unit_cutover_started | default(false))
