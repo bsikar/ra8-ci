@@ -528,10 +528,10 @@
         login_unix_socket: /var/run/postgresql
       become_user: postgres
 
-    - name: Install only the verified ra8ci binary
+    - name: Install only the verified BenchCI binary
       ansible.builtin.copy:
         src: "{{ ra8ci_binary_src }}"
-        dest: /usr/local/bin/ra8ci
+        dest: /usr/local/bin/benchci
         owner: root
         group: root
         mode: '0755'
@@ -539,7 +539,7 @@
 
     - name: Recheck installed binary digest after transfer
       ansible.builtin.stat:
-        path: /usr/local/bin/ra8ci
+        path: /usr/local/bin/benchci
         checksum_algorithm: sha256
       register: ra8ci_installed_binary
 
@@ -549,9 +549,19 @@
           - ra8ci_installed_binary.stat.checksum == ra8ci_binary_sha256
       when: not ansible_check_mode
 
+    - name: Preserve the existing control-plane command name
+      ansible.builtin.file:
+        src: /usr/local/bin/benchci
+        dest: /usr/local/bin/ra8ci
+        state: link
+        force: true
+        follow: false
+        owner: root
+        group: root
+
     - name: Apply forward-only migrations under the owner identity
       ansible.builtin.command:
-        argv: [/usr/local/bin/ra8ci, db, migrate]
+        argv: [/usr/local/bin/benchci, db, migrate]
       become_user: ra8ci_migrate
       environment:
         RA8CI_MIGRATION_DATABASE_URL: "{{ ra8ci_migration_dsn }}"
