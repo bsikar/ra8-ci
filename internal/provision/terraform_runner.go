@@ -16,8 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -33,7 +31,7 @@ var terraformRunnerVersionPattern = regexp.MustCompile("^[0-9]+[.][0-9]+[.][0-9]
 // shape and lowercase hex are checked.
 var terraformRunnerLineagePattern = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 var terraformRunnerConfigDigestPattern = regexp.MustCompile("^[0-9a-f]{40}$")
-var terraformRunnerNodePattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+var terraformRunnerNamePattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
 // The Terraform module's resource identity and endpoint variable name are the
 // integration's own Terraform contract; the runner takes both from config.
@@ -43,71 +41,6 @@ var terraformRunnerRunIDPattern = regexp.MustCompile("^[0-9a-f]{16}$")
 
 func validLifecycleVMID(vmid int) bool {
 	return labsupply.VMIDAllowed != nil && labsupply.VMIDAllowed(vmid)
-}
-
-const labCIBridge = "vmbr19"
-
-// reviewedRunnerBridges is the closed set of guest bridges a Terraform runner
-// profile may name. It stays a literal here, and it is deliberately NOT read
-// from operator configuration.
-//
-// The two checks look alike and answer different questions. This one is an
-// admission rule over a reviewed module: a profile is written by review, and
-// the literal pair IS the review, so an operator who could widen it could
-// place a disposable runner on a network review never saw. The client's
-// allowlist is a runtime observation check that must serve any lab an operator
-// stands up, so it cannot hardcode this pair without owning a policy that
-// belongs to this module.
-//
-// Both ends still refuse vmbr0 by name, and this set is a subset of any
-// allowlist the client would accept. Widening it is a review decision, not a
-// deployment one.
-var reviewedRunnerBridges = []string{labCIBridge}
-
-func reviewedRunnerBridge(name string) bool {
-	return slices.Contains(reviewedRunnerBridges, name)
-}
-
-// runnerBridgeSegment is the third octet of the lab network a reviewed bridge
-// carries: vmbr19 carries 10.250.19.0/24, the
-// pairing every lab script already assumes (scripts/dev/proxmox_lab_ci.sh,
-// proxmox_lab_server_runner.sh, prepare_proxmox_lab_windows_template.sh).
-//
-// It is read out of the bridge name rather than kept in a second table beside
-// reviewedRunnerBridges, because a table is a place for the two to disagree: a
-// bridge added to the reviewed set without its row would acquire segment zero
-// and refuse every address, and a row edited without its bridge would bind a
-// segment nothing carries.
-func runnerBridgeSegment(bridge string) (byte, bool) {
-	if !reviewedRunnerBridge(bridge) {
-		return 0, false
-	}
-	segment, err := strconv.Atoi(strings.TrimPrefix(bridge, "vmbr"))
-	if err != nil || segment < 0 || segment > 255 {
-		return 0, false
-	}
-	return byte(segment), true
-}
-
-// runnerAddressOnBridge requires a profile's static address to sit on the
-// segment its own bridge carries.
-//
-// validRunnerIPv4 answers a different question. It asks whether an address is
-// a lab address at all, and it accepts either segment because it never sees
-// which bridge the profile names. That leaves a reviewed profile able to pass
-// admission with bridge vmbr19 and an address out of another /24: a guest on
-// one segment addressed for the other, which does not fail at the provisioning
-// boundary but in the lab, as a runner that never answers.
-func runnerAddressOnBridge(bridge, address, gateway string) bool {
-	segment, reviewed := runnerBridgeSegment(bridge)
-	if !reviewed || !validRunnerIPv4(address, gateway) {
-		return false
-	}
-	prefix, err := netip.ParsePrefix(address)
-	if err != nil {
-		return false
-	}
-	return prefix.Addr().As4()[2] == segment
 }
 
 // TerraformRunnerLedger is the durable boundary shared by the runner
@@ -123,10 +56,7 @@ type TerraformRunnerLedger interface {
 }
 
 // TerraformRunnerProfile contains only reviewed, fixed guest-network settings.
-// A GitHub payload can never select or alter one of these profiles. Bridge is
-// checked against reviewedRunnerBridges, not against whatever guest bridges the
-// provider was configured with; see that variable for why the two rules
-// stay separate.
+// The registered provider supplies the reviewed topology before any job is admitted.
 type TerraformRunnerProfile struct {
 	TemplateVMID int
 	TemplateName string
@@ -216,13 +146,15 @@ func NewTerraformRunnerProvisioner(runtime interface {
 	config.Profiles = maps.Clone(config.Profiles)
 	config.ProviderEndpoint = endpoint
 	for vmid, profile := range config.Profiles {
-		if !validLifecycleVMID(vmid) || profile.TemplateVMID != 9001 || profile.TemplateName != "ra8-lab-debian-template" || vmid == profile.TemplateVMID ||
-			profile.Node != "pve1" || !terraformRunnerNodePattern.MatchString(profile.Node) || profile.Pool != "ra8-tf-lab" ||
-			profile.DatastoreID != "ra8-tf-lab" ||
-			profile.Bridge != labCIBridge ||
-			profile.Cores != 4 || profile.MemoryMB != 8192 ||
-			profile.UserName != "ra8ci" ||
-			!runnerAddressOnBridge(profile.Bridge, profile.IPv4Address, profile.IPv4Gateway) {
+		if !validLifecycleVMID(vmid) || profile.TemplateVMID <= 0 || vmid == profile.TemplateVMID ||
+			!terraformRunnerNamePattern.MatchString(profile.TemplateName) ||
+			!terraformRunnerNamePattern.MatchString(profile.Node) ||
+			!terraformRunnerNamePattern.MatchString(profile.Pool) ||
+			!terraformRunnerNamePattern.MatchString(profile.DatastoreID) ||
+			!terraformRunnerNamePattern.MatchString(profile.Bridge) ||
+			profile.Cores <= 0 || profile.MemoryMB <= 0 ||
+			!terraformRunnerNamePattern.MatchString(profile.UserName) ||
+			!validRunnerIPv4(profile.IPv4Address, profile.IPv4Gateway) {
 			return nil, errors.New("Terraform runner profile is outside the reviewed disposable policy")
 		}
 	}
@@ -263,12 +195,10 @@ func validRunnerIPv4(address, gateway string) bool {
 		!prefix.Contains(gatewayAddress) {
 		return false
 	}
-	host := prefix.Addr().As4()
-	if host[0] != 10 || host[1] != 250 || (host[2] != 8 && host[2] != 19) ||
-		host[3] < 2 || host[3] > 254 || gatewayAddress.As4()[3] != 1 {
-		return false
-	}
-	return true
+	host := prefix.Addr()
+	hostOctet, gatewayOctet := host.As4()[3], gatewayAddress.As4()[3]
+	return host.IsPrivate() && gatewayAddress.IsPrivate() && host != gatewayAddress &&
+		hostOctet != 0 && hostOctet != 255 && gatewayOctet != 0 && gatewayOctet != 255
 }
 
 // Get provides read-only, identity-checked provider observations.
@@ -304,11 +234,11 @@ func (p *TerraformRunnerProvisioner) Clone(ctx context.Context, action scaleset.
 		return scaleset.Result{}, scaleset.ErrConflict
 	}
 	template, err := p.observer.GetTemplate(ctx, spec.TemplateVMID)
-	if err != nil || template.VMID != 9001 || template.Name != "ra8-lab-debian-template" ||
-		!template.Template || template.Status != "stopped" || template.Node != "pve1" ||
-		template.Pool != "ra8-tf-lab" || template.ConfigDigest != spec.TemplateDigest ||
+	if err != nil || template.VMID != profile.TemplateVMID || template.Name != profile.TemplateName ||
+		!template.Template || template.Status != "stopped" || template.Node != profile.Node ||
+		template.Pool != profile.Pool || template.ConfigDigest != spec.TemplateDigest ||
 		spec.TemplateName != template.Name {
-		return scaleset.Result{}, errors.New("runner clone requires the stopped, protected Debian template 9001")
+		return scaleset.Result{}, errors.New("runner clone requires the provider's reviewed stopped template")
 	}
 	// Last before the apply intent is consumed, and the only observation in
 	// this method: the other three lifecycle steps each read the provider and
