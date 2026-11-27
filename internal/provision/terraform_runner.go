@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"net/url"
 	"os"
@@ -40,17 +41,11 @@ var terraformRunnerResourceTypePattern = regexp.MustCompile("^[A-Za-z][A-Za-z0-9
 var terraformRunnerVariableNamePattern = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 var terraformRunnerRunIDPattern = regexp.MustCompile("^[0-9a-f]{16}$")
 
-const windowsLifecycleVMID = 9021
-
 func validLifecycleVMID(vmid int) bool {
 	return labsupply.VMIDAllowed != nil && labsupply.VMIDAllowed(vmid)
 }
 
-const (
-	labCIBridge        = "vmbr19"
-	labCIGateway       = "10.250.19.1"
-	labCIAddressPrefix = "10.250.19."
-)
+const labCIBridge = "vmbr19"
 
 // reviewedRunnerBridges is the closed set of guest bridges a Terraform runner
 // profile may name. It stays a literal here, and it is deliberately NOT read
@@ -119,9 +114,7 @@ func runnerAddressOnBridge(bridge, address, gateway string) bool {
 // provisioner and the PostgreSQL control store.
 type TerraformRunnerLedger interface {
 	GetRunnerVM(context.Context, string) (store.RunnerVM, error)
-	GetRunnerVMByJob(context.Context, int64, string) (store.RunnerVM, error)
 	ReserveRunnerVM(context.Context, string, store.RunnerVMInput, time.Time) (store.RunnerVM, bool, error)
-	ListActiveRunnerVMIDs(context.Context, string) ([]int, error)
 	GetRunnerVMOperation(context.Context, string) (store.RunnerVMOperation, error)
 	RecordRunnerVMTerraformPlan(context.Context, string, string, int64, string, store.RunnerVMTerraformPlanEvidence) error
 	BeginRunnerVMTerraformApply(context.Context, string, string, int64, string, string) (bool, error)
@@ -177,7 +170,6 @@ type TerraformRunnerProvisioner struct {
 		Get(context.Context, scaleset.Identity) (scaleset.VM, error)
 		GetTemplate(context.Context, int) (scaleset.Template, error)
 		BridgePresent(context.Context, string) (bool, error)
-		OccupiedVMIDs(context.Context) ([]int, error)
 	}
 	keys                   *SSHAccessStore
 	config                 TerraformRunnerConfig
@@ -205,7 +197,6 @@ func NewTerraformRunnerProvisioner(runtime interface {
 		Get(context.Context, scaleset.Identity) (scaleset.VM, error)
 		GetTemplate(context.Context, int) (scaleset.Template, error)
 		BridgePresent(context.Context, string) (bool, error)
-		OccupiedVMIDs(context.Context) ([]int, error)
 	}, keys *SSHAccessStore, config TerraformRunnerConfig) (*TerraformRunnerProvisioner, error) {
 	endpoint, err := validateTerraformOrigin(config.ProviderEndpoint)
 	if runtime == nil || ledger == nil || observer == nil || keys == nil || err != nil ||
@@ -222,40 +213,7 @@ func NewTerraformRunnerProvisioner(runtime interface {
 	if err != nil || !moduleInfo.IsDir() || moduleInfo.Mode()&os.ModeSymlink != 0 {
 		return nil, errors.New("fixed Terraform runner module directory is unavailable")
 	}
-	profiles := make(map[int]TerraformRunnerProfile, len(config.Profiles))
-	configuredProfileCount := len(config.Profiles)
-	for vmid, profile := range config.Profiles {
-		if vmid == windowsLifecycleVMID {
-			return nil, errors.New("VMID 9021 is reserved for the fixed Windows lifecycle profile")
-		}
-		profiles[vmid] = profile
-	}
-	baseVMID := 0
-	for vmid := range profiles {
-		if baseVMID == 0 || vmid < baseVMID {
-			baseVMID = vmid
-		}
-	}
-	base := profiles[baseVMID]
-	for vmid := 9020; vmid <= 9039; vmid++ {
-		if vmid == windowsLifecycleVMID {
-			continue
-		}
-		profile, exists := profiles[vmid]
-		if !exists {
-			profile = base
-		}
-		if !exists {
-			profile.IPv4Address = fmt.Sprintf("%s%d/24", labCIAddressPrefix, vmid-8970)
-		}
-		profiles[vmid] = profile
-	}
-	if configuredProfileCount == 1 && baseVMID > 9020 && base.IPv4Address == labCIAddressPrefix+"20/24" {
-		profile := profiles[baseVMID]
-		profile.IPv4Address = fmt.Sprintf("%s%d/24", labCIAddressPrefix, baseVMID-8970)
-		profiles[baseVMID] = profile
-	}
-	config.Profiles = profiles
+	config.Profiles = maps.Clone(config.Profiles)
 	config.ProviderEndpoint = endpoint
 	for vmid, profile := range config.Profiles {
 		if !validLifecycleVMID(vmid) || profile.TemplateVMID != 9001 || profile.TemplateName != "ra8-lab-debian-template" || vmid == profile.TemplateVMID ||
@@ -319,68 +277,6 @@ func (p *TerraformRunnerProvisioner) Get(ctx context.Context, identity scaleset.
 		return scaleset.VM{}, scaleset.ErrInvalid
 	}
 	return p.observer.Get(ctx, identity)
-}
-
-// Reserve chooses and durably records one Linux lifecycle VMID before any
-// clone can be planned. A repeated job attempt returns its prior exact row;
-// a competing reservation that wins the selected VMID is a refusal, never a
-// silent move to a different slot.
-func (p *TerraformRunnerProvisioner) Reserve(ctx context.Context, input store.RunnerVMInput,
-	deadline time.Time) (store.RunnerVM, bool, error) {
-	if p == nil || ctx == nil || input.ScaleSetID <= 0 || input.JobID == "" {
-		return store.RunnerVM{}, false, errors.New("invalid Terraform runner reservation request")
-	}
-	existing, err := p.ledger.GetRunnerVMByJob(ctx, input.ScaleSetID, input.JobID)
-	if err == nil {
-		requested := input
-		requested.VMID = existing.VMID
-		requested.Node = existing.Node
-		requested.Pool = existing.Pool
-		requested.Storage = existing.Storage
-		requested.Name = existing.Name
-		requested.TemplateVMID = existing.TemplateVMID
-		requested.TemplateName = existing.TemplateName
-		requested.TemplateDigest = existing.TemplateDigest
-		if !validLifecycleVMID(existing.VMID) || existing.VMID == windowsLifecycleVMID ||
-			existing.Node != "pve1" || existing.Pool != "ra8-tf-lab" || existing.Storage != "ra8-tf-lab" ||
-			existing.TemplateVMID != 9001 || existing.TemplateName != "ra8-lab-debian-template" ||
-			requested != existing.RunnerVMInput {
-			return store.RunnerVM{}, false, errors.New("existing runner reservation differs from the reviewed Linux lifecycle")
-		}
-		return existing, false, nil
-	}
-	if !errors.Is(err, store.ErrNotFound) {
-		return store.RunnerVM{}, false, err
-	}
-	vmid, err := p.LowestAvailableVMID(ctx)
-	if err != nil {
-		return store.RunnerVM{}, false, err
-	}
-	template, err := p.observer.GetTemplate(ctx, 9001)
-	if err != nil || template.VMID != 9001 || template.Name != "ra8-lab-debian-template" ||
-		!template.Template || template.Status != "stopped" || template.Node != "pve1" ||
-		template.Pool != "ra8-tf-lab" || !terraformRunnerConfigDigestPattern.MatchString(template.ConfigDigest) {
-		return store.RunnerVM{}, false, errors.New("runner reservation requires the stopped, protected Debian template 9001")
-	}
-	profile := p.config.Profiles[vmid]
-	input.VMID = vmid
-	input.Node = profile.Node
-	input.Pool = profile.Pool
-	input.Storage = profile.DatastoreID
-	input.Name = fmt.Sprintf("ra8-lab-ci-%d", vmid)
-	input.TemplateVMID = profile.TemplateVMID
-	input.TemplateName = profile.TemplateName
-	input.TemplateDigest = template.ConfigDigest
-	reserved, created, err := p.ledger.ReserveRunnerVM(ctx, p.config.Actor, input, deadline)
-	if err != nil {
-		return store.RunnerVM{}, false, err
-	}
-	if reserved.VMID != vmid || reserved.Node != "pve1" || reserved.Pool != "ra8-tf-lab" ||
-		reserved.Storage != "ra8-tf-lab" || reserved.TemplateVMID != 9001 ||
-		reserved.TemplateName != "ra8-lab-debian-template" || reserved.TemplateDigest != template.ConfigDigest {
-		return store.RunnerVM{}, false, store.ErrConflict
-	}
-	return reserved, created, nil
 }
 
 // Clone creates one immutable Terraform plan and consumes its one-way apply intent.
@@ -680,48 +576,6 @@ func (p *TerraformRunnerProvisioner) reconcileAfterApply(ctx context.Context,
 func transientPostApplyLag(err error) bool {
 	return errors.Is(err, scaleset.ErrUnavailable) ||
 		errors.Is(err, scaleset.ErrSettling)
-}
-
-// LowestAvailableVMID selects the first reviewed slot absent from both the
-// the provider's cluster and the durable active-reservation ledger. The caller must
-// persist the reservation before invoking Clone; the ledger's unique active
-// VMID index is the final collision fence if two allocators race.
-func (p *TerraformRunnerProvisioner) LowestAvailableVMID(ctx context.Context) (int, error) {
-	if p == nil || ctx == nil {
-		return 0, errors.New("invalid lifecycle VMID allocation request")
-	}
-	active, err := p.ledger.ListActiveRunnerVMIDs(ctx, "pve1")
-	if err != nil {
-		return 0, err
-	}
-	reserved := make(map[int]struct{}, len(active))
-	for _, vmid := range active {
-		if !validLifecycleVMID(vmid) {
-			continue
-		}
-		reserved[vmid] = struct{}{}
-	}
-	occupied, err := p.observer.OccupiedVMIDs(ctx)
-	if err != nil {
-		return 0, err
-	}
-	for _, vmid := range occupied {
-		if !validLifecycleVMID(vmid) {
-			continue
-		}
-		reserved[vmid] = struct{}{}
-	}
-	for vmid := 9020; vmid <= 9039; vmid++ {
-		if vmid == windowsLifecycleVMID {
-			continue
-		}
-		if _, held := reserved[vmid]; !held {
-			if _, reviewed := p.config.Profiles[vmid]; reviewed {
-				return vmid, nil
-			}
-		}
-	}
-	return 0, errors.New("no free VMID remains in the reviewed lifecycle range")
 }
 
 // Reconcile never repeats Terraform Apply. It requires the one-way apply intent
