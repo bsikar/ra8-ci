@@ -55,15 +55,15 @@ check:
 
 # Check file encodings for non-ASCII characters
 ascii:
-    cd tools/ra8ci && GOWORK=off go run . ascii
+    just _engine-run ascii
 
 # Verify @since version tags
 version:
-    cd tools/ra8ci && GOWORK=off go run . since
+    just _engine-run since
 
 # Verify every first-party source file ends in a newline
 final_newline:
-    cd tools/ra8ci && GOWORK=off go run . final-newline
+    just _engine-run final-newline
 
 # Run host unit tests
 test ubsan="0":

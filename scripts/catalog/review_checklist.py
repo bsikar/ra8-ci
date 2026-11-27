@@ -15,7 +15,6 @@ import sys
 from pathlib import Path
 
 MANIFEST = Path("catalog/tasks.json")
-BUNDLED = Path("tools/ra8ci/catalog/tasks.json")
 
 
 def _git(git: str, *args: str) -> str:
@@ -70,10 +69,6 @@ def main() -> int:
     print("  - ra8ci tools the manifest names:")
     for program in programs:
         print(f"      {program}")
-
-    if BUNDLED.exists() and BUNDLED.read_bytes() != MANIFEST.read_bytes():
-        print(f"  - WARNING: {MANIFEST} and {BUNDLED} diverge; "
-              "regenerate from the bundled manifest")
 
     print("  - the digest pin is the review boundary: a PR that changes tasks.json")
     print("    must carry the sha256.txt re-pin in the same change")

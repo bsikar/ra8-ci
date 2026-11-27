@@ -142,7 +142,7 @@ gate_runner_clock() (
   # The native task uses the workflow-scoped GH_TOKEN / GITHUB_TOKEN and the
   # pinned public Actions API origin; no GitHub CLI or Python runtime is needed.
   # Its first measured step self-tests the detector before the live scan.
-  (cd tools/ra8ci && GOWORK=off go run . runner-clock)
+  just _engine-run runner-clock
 )
 
 # --- hil-all (manual) -----------------------------------------------------

@@ -27,7 +27,7 @@ fleet: adding a host, retuning one, and removing one.
 
 The deployment has three logical roles: a single-node k3s cluster that hosts
 the vault, a shared Linux verification host carrying the HIL listener, and an
-isolated HIL bench. There is no runner pool; CI is `tools/ra8ci`. Some roles
+isolated HIL bench. There is no runner pool; CI is BenchCI. Some roles
 share physical hardware, so load on one guest is load on its neighbours. `infra/fleet.yml` is the machine-readable deployment
 declaration; do not copy its live coordinates into narrative documentation.
 
@@ -117,7 +117,7 @@ receives only the narrow privileged `ip`, `uhubctl`, and USB-authorisation
 operations required by the existing HIL scripts.
 
 Authoritative board lease ownership and neutral hardware custody live with
-`ra8ci` (`tools/ra8ci`, `ra8ci-board-agent.service` on `star`, and forced-SSH
+`ra8ci` (`ra8ci-board-agent.service` on `star`, and forced-SSH
 custodian helpers under `infra/bench/`). Verify deployment readiness and live
 board state without touching firmware:
 

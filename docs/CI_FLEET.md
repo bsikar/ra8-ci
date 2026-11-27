@@ -17,12 +17,12 @@ Set `firmware_repository` to the GitHub owner and repository used by each
 worker or bench checkout.
 
 The declared fleet is small and has no general-purpose runner pool. `k3s-pve` is
-the single-node k3s cluster that hosts the OpenBao vault (`tools/ra8ci` logs in
+the single-node k3s cluster that hosts the OpenBao vault (BenchCI logs in
 to it via AppRole for disposable lab provisioning). The `dev` box carries the
 `ra8-firmware`-scoped native HIL listener (`dev-hil`) metadata, while `star` is
 the bench Pi hosting the physical hardware and `ra8ci-board-agent.service`. CI
 dispatch, disposable Proxmox runner scaling, and authoritative board leases are
-owned by `tools/ra8ci` (`VM 9100`).
+owned by BenchCI (`VM 9100`).
 
 ```sh
 just infra::ssh_config              turn THIS machine into a control node
