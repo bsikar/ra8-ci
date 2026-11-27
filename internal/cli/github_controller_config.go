@@ -31,9 +31,8 @@ const (
 )
 
 var (
-	sha256HexPattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	digestHexPattern  = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	windowsReservedID = 9021
+	sha256HexPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	digestHexPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 type controllerStateBackendCfg struct {
@@ -81,6 +80,7 @@ type controllerConfig struct {
 	StateBackend          controllerStateBackendCfg  `json:"state_backend"`
 	Policy                controllerPolicyCfg        `json:"policy"`
 	RunnerPackage         controllerRunnerPackageCfg `json:"runner_package"`
+	runnerNetworks        map[int]labsupply.RunnerNetwork
 }
 
 func loadControllerConfig(path string) (controllerConfig, error) {
@@ -112,34 +112,20 @@ func loadControllerConfig(path string) (controllerConfig, error) {
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return controllerConfig{}, errors.New("controller configuration contains trailing JSON data")
 	}
-	if err := validateControllerConfig(cfg); err != nil {
+	if err := validateControllerConfig(&cfg); err != nil {
 		return controllerConfig{}, err
 	}
 	return cfg, nil
 }
 
-func validateControllerConfig(cfg controllerConfig) error {
+func validateControllerConfig(cfg *controllerConfig) error {
 	if strings.TrimSpace(cfg.Actor) == "" || len(cfg.Actor) > 256 ||
 		!filepath.IsAbs(cfg.RepositoryRoot) || !filepath.IsAbs(cfg.RuntimeDirectory) ||
 		!filepath.IsAbs(cfg.TerraformBinaryPath) || !filepath.IsAbs(cfg.WrapperHome) {
 		return errors.New("controller configuration has invalid actor or directory paths")
 	}
-	if cfg.Node != "pve1" || cfg.Pool != "ra8-tf-lab" || cfg.Storage != "ra8-tf-lab" ||
-		cfg.Bridge != "vmbr19" || cfg.TemplateVMID != 9001 || cfg.TemplateName != "ra8-lab-debian-template" {
-		return errors.New("controller configuration infrastructure does not match approved lab policy")
-	}
-	if len(cfg.VMIDs) == 0 {
-		return errors.New("controller configuration requires at least one disposable VMID")
-	}
-	seen := make(map[int]struct{}, len(cfg.VMIDs))
-	for _, vmid := range cfg.VMIDs {
-		if labsupply.VMIDAllowed == nil || !labsupply.VMIDAllowed(vmid) || vmid == windowsReservedID {
-			return fmt.Errorf("controller VMID %d is outside approved Linux lifecycle range", vmid)
-		}
-		if _, dup := seen[vmid]; dup {
-			return fmt.Errorf("controller VMID %d is listed twice", vmid)
-		}
-		seen[vmid] = struct{}{}
+	if err := resolveControllerTopology(cfg); err != nil {
+		return err
 	}
 	if !store.ValidID(cfg.CleanupApprovalID) {
 		return errors.New("controller configuration requires a valid cleanup_approval_id UUID")
@@ -173,6 +159,36 @@ func validateControllerConfig(cfg controllerConfig) error {
 		strings.TrimSpace(cfg.RunnerPackage.ListenerVersion) == "" {
 		return errors.New("controller runner_package configuration is incomplete")
 	}
+	return nil
+}
+
+func resolveControllerTopology(cfg *controllerConfig) error {
+	if labsupply.ResolveTopology == nil {
+		return errors.New("no runner topology policy registered")
+	}
+	if len(cfg.VMIDs) == 0 {
+		return errors.New("controller configuration requires at least one disposable VMID")
+	}
+	profiles, err := labsupply.ResolveTopology(labsupply.Topology{
+		Node: cfg.Node, Pool: cfg.Pool, Storage: cfg.Storage, Bridge: cfg.Bridge,
+		TemplateVMID: cfg.TemplateVMID, TemplateName: cfg.TemplateName, RequestedVMIDs: cfg.VMIDs,
+	})
+	if err != nil {
+		return fmt.Errorf("validate controller topology: %w", err)
+	}
+	seen := make(map[int]struct{}, len(cfg.VMIDs))
+	for _, vmid := range cfg.VMIDs {
+		profile, ok := profiles[vmid]
+		if !ok || profile.IPv4Address == "" || profile.IPv4Gateway == "" || profile.UserName == "" ||
+			labsupply.VMIDAllowed == nil || !labsupply.VMIDAllowed(vmid) {
+			return fmt.Errorf("controller VMID %d does not have an approved runner profile", vmid)
+		}
+		if _, dup := seen[vmid]; dup {
+			return fmt.Errorf("controller VMID %d is listed twice", vmid)
+		}
+		seen[vmid] = struct{}{}
+	}
+	cfg.runnerNetworks = profiles
 	return nil
 }
 

@@ -25,6 +25,25 @@ type Spec struct {
 	TemplateVMIDs    []int
 	Bridges          []string
 	OperationTimeout time.Duration
+	Terraform        TerraformLayout
+	Network          NetworkLifecycle
+}
+
+// TerraformLayout identifies the adapter-owned command and module contract.
+type TerraformLayout struct {
+	CommandWrapper       string
+	EnvironmentDirectory string
+	ModuleDirectory      string
+	VMResourceType       string
+	VMResourceName       string
+	EndpointVariableName string
+}
+
+// NetworkLifecycle manages the provider-owned network for a runner reservation.
+type NetworkLifecycle struct {
+	Present func(ctx context.Context, runID string, vmid int) (bool, error)
+	Up      func(ctx context.Context, runID string, vmid int) error
+	Down    func(ctx context.Context, runID string, vmid int) error
 }
 
 // New builds the controller's scale-set adapter. The integration sets it
@@ -48,3 +67,25 @@ type GatherInput struct {
 // step started, a loopback proxy or a token directory. The integration sets it
 // alongside the adapter; the engine never gathers adapter inputs itself.
 var Gather func(ctx context.Context, in GatherInput) (Spec, func(), error)
+
+// Topology names the configured isolated runner pool and template.
+type Topology struct {
+	Node           string
+	Pool           string
+	Storage        string
+	Bridge         string
+	TemplateVMID   int
+	TemplateName   string
+	RequestedVMIDs []int
+}
+
+// RunnerNetwork carries the provider's approved guest network and login.
+type RunnerNetwork struct {
+	IPv4Address string
+	IPv4Gateway string
+	UserName    string
+}
+
+// ResolveTopology validates startup configuration and returns network
+// profiles, including profiles needed to recover previously reserved IDs.
+var ResolveTopology func(Topology) (map[int]RunnerNetwork, error)
