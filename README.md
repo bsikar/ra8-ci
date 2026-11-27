@@ -35,12 +35,14 @@ Keep a local clone of BenchCI alongside this repository, or set
 
 ```bash
 just engine-build /path/to/benchci ./benchci
+just adapter-build /path/to/benchci ./benchci-controller
 BENCHCI_SOURCE_DIR=/path/to/benchci just check
 BENCHCI_SOURCE_DIR=/path/to/benchci just check-integration
 ```
 
 These recipes use the BenchCI commit pinned in the justfile from a clean
-temporary worktree. The integration supplies the external task catalog and
+temporary worktree. Use the controller build for the GitHub listener and
+reaper that manage Proxmox workers. The integration supplies the external task catalog and
 lab scripts. Set `BENCHCI_CATALOG_FILE` and `BENCHCI_CATALOG_SHA256` to the
 reviewed catalog path and canonical digest on the server and workers. Set
 `BENCHCI_REPOSITORY` to `owner/repository` for verified local results.
