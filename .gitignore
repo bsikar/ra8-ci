@@ -25,7 +25,6 @@ venv/
 
 # Go build & test artifacts
 coverage.out
-/tools/ra8ci/ra8ci
 
 # Workspace indexes
 /.codegraph/

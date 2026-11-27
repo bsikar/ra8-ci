@@ -198,7 +198,7 @@ gate_annotations() (
 # that stopped detecting drift cannot pass as a clean tree.
 gate_tests_readme() (
   set -e
-  (cd tools/ra8ci && GOWORK=off go run . tests-readme)
+  just _engine-run tests-readme
 )
 
 # --- disambig-readmes -----------------------------------------------------

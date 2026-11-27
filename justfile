@@ -19,20 +19,23 @@ default:
     @echo "  just setup-python   Create .venv from uv.lock"
     @echo "  just setup-ansible  Install pinned Ansible Galaxy collections"
     @echo "  just catalog-regen  Regenerate catalog/tasks.json + digest, validate, print review checklist"
-    @echo "  just catalog-regen  Regenerate catalog/tasks.json + digest, validate, print review checklist"
     @echo ""
     @echo "Run 'just --list' or 'just infra' for available commands."
 
 # Run report-only staleness report of pinned vs latest upstream versions
 staleness *args:
-    go -C tools/ra8ci run . staleness {{ args }}
+    just _engine-run staleness {{ args }}
 
 # Build the reviewed hosted engine from a private local clone (Linux).
 engine-build checkout output:
+    just _with-engine {{ quote(checkout) }} env CGO_ENABLED=0 go build -trimpath -o "$(realpath -m -- {{ quote(output) }})" .
+
+# Run a command in a clean copy of the pinned source.
+[positional-arguments]
+_with-engine checkout +command:
     #!/usr/bin/env bash
     set -euo pipefail
     checkout="$(realpath -- {{ quote(checkout) }})"
-    output="$(realpath -m -- {{ quote(output) }})"
     revision={{ quote(benchci_revision) }}
     if ! git -C "$checkout" cat-file -e "$revision^{commit}"; then
         printf 'BenchCI checkout lacks pinned commit %s\n' "$revision" >&2
@@ -46,42 +49,36 @@ engine-build checkout output:
         rmdir "$temp"
     }
     trap cleanup EXIT
-    git -C "$checkout" worktree add --detach "$temp/source" "$revision"
-    GOWORK=off CGO_ENABLED=0 go -C "$temp/source" build \
-        -trimpath -o "$output" .
+    git -C "$checkout" worktree add --quiet --detach "$temp/source" "$revision"
+    (
+        cd "$temp/source"
+        export GOWORK=off
+        shift
+        "$@"
+    )
 
-# Regenerate the external catalog manifest and its review digest, validate the
-# manifest with the engine, and print the review checklist for the change.
-# RA8CI_ENGINE may name a built engine binary; without it the in-tree engine
-# under tools/ra8ci runs the check. See docs/CATALOG.md for the review flow.
+[positional-arguments]
+_engine-run +args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export BENCHCI_CATALOG_FILE="${BENCHCI_CATALOG_FILE:-$PWD/catalog/tasks.json}"
+    export BENCHCI_CATALOG_SHA256="${BENCHCI_CATALOG_SHA256:-$(cat "$PWD/catalog/sha256.txt")}"
+    just _with-engine "${BENCHCI_SOURCE_DIR:-../benchci}" go run . "$@"
+
+# Re-pin the external catalog after edits and validate it with the engine.
 catalog-regen:
     #!/usr/bin/env bash
     set -euo pipefail
-    bundled="tools/ra8ci/catalog/tasks.json"
-    manifest="catalog/tasks.json"
-    digestfile="catalog/sha256.txt"
-    if [ -f "$bundled" ] && ! cmp -s "$bundled" "$manifest"; then
-        cp "$bundled" "$manifest"
-        echo "regenerated $manifest from $bundled"
-    fi
-    digest="$(go run scripts/catalog/canonical_digest.go "$manifest")"
-    if [ ! -f "$digestfile" ] || [ "$(cat "$digestfile")" != "$digest" ]; then
-        printf '%s\n' "$digest" > "$digestfile"
-        echo "re-pinned $digestfile to $digest"
-    fi
+    export BENCHCI_CATALOG_FILE="$PWD/catalog/tasks.json"
+    BENCHCI_CATALOG_SHA256="$(go run scripts/catalog/canonical_digest.go "$BENCHCI_CATALOG_FILE")"
+    export BENCHCI_CATALOG_SHA256
     if [ -n "${RA8CI_ENGINE:-}" ]; then
-        engine_cmd=("$RA8CI_ENGINE")
+        tasks="$("$RA8CI_ENGINE" tasks)"
     else
-        engine_cmd=(go -C tools/ra8ci run .)
+        tasks="$(just _engine-run tasks)"
     fi
-    count="$(RA8CI_CATALOG_FILE="$PWD/$manifest" RA8CI_CATALOG_SHA256="$digest" \
-        "${engine_cmd[@]}" tasks | wc -l)"
-    echo "manifest validates: $count tasks at digest $digest"
-    if [ -f "$bundled" ] && ! cmp -s "$bundled" "$manifest"; then
-        echo "WARNING: $manifest and $bundled diverge; regenerate from the bundled manifest"
-    fi
-    echo ""
-    echo "REVIEW CHECKLIST for the catalog change:"
+    printf '%s\n' "$BENCHCI_CATALOG_SHA256" > catalog/sha256.txt
+    printf 'manifest validates: %s tasks at digest %s\n' "$(wc -l <<<"$tasks")" "$BENCHCI_CATALOG_SHA256"
     python3 scripts/catalog/review_checklist.py
 
 # Create or update .venv from uv.lock (the dev and infra dependency groups)
@@ -99,17 +96,18 @@ check: setup-python check-go check-scripts
 check-go:
     #!/usr/bin/env bash
     set -euo pipefail
-    cd tools/ra8ci
+    just _with-engine "${BENCHCI_SOURCE_DIR:-../benchci}" bash -euc '
     unformatted="$(gofmt -l .)"
     if [ -n "$unformatted" ]; then
-        printf 'gofmt needed:\n%s\n' "$unformatted" >&2
+        printf "gofmt needed:\n%s\n" "$unformatted" >&2
         exit 1
     fi
     for os in linux windows darwin; do
         GOOS="$os" go vet ./...
     done
     go test -count=1 ./...
-    go build -tags externalcatalog -o /dev/null .
+    go build -o /dev/null .
+    '
 
 # Python checks: each proves itself with --selftest, then scans the tree
 check-scripts:
@@ -162,5 +160,4 @@ check-integration:
     port="$(podman port "$name" 5432/tcp | head -n1)"
     port="${port##*:}"
     export RA8CI_TEST_PG_DSN="postgres://postgres:itest@127.0.0.1:${port}/ra8ci_test?sslmode=disable"
-    cd tools/ra8ci
-    go test -count=1 -tags integration ./...
+    just _with-engine "${BENCHCI_SOURCE_DIR:-../benchci}" go test -count=1 -tags integration ./...

@@ -241,7 +241,7 @@ fails the play.
 
 ## There is no runner pool
 
-CI is `tools/ra8ci`. The ARC scale set on the k3s node, the NAS and WSL Docker
+CI is BenchCI. The ARC scale set on the k3s node, the NAS and WSL Docker
 runners, and the runner image they booted are all removed. The only GitHub
 runner left is the dedicated HIL listener on the dev box, labelled
 `[self-hosted, hil, ra8d2]`, which drives the remote physical bench.
