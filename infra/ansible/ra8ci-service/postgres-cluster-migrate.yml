@@ -1,0 +1,124 @@
+---
+- name: Check that no task or bench lease is active
+  community.postgresql.postgresql_query:
+    login_db: ra8ci
+    login_unix_socket: /var/run/postgresql
+    query: >-
+      SELECT NOT EXISTS (SELECT FROM board_leases WHERE ended_at IS NULL)
+        AND NOT EXISTS (
+          SELECT FROM task_attempts
+          WHERE state NOT IN ('succeeded', 'failed', 'canceled', 'cancelled')
+        ) AS idle
+  become_user: postgres
+  register: benchci_cluster_idle
+  changed_when: false
+
+- name: Refuse to interrupt a lease or task
+  ansible.builtin.assert:
+    that: benchci_cluster_idle.query_result[0].idle
+
+- name: Inspect the proposed cluster paths without following symlinks
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+  loop:
+    - "{{ ra8ci_pg_config }}"
+    - "{{ ra8ci_pg_data }}"
+  register: benchci_cluster_destinations
+
+- name: Refuse an existing destination or partial prior rename
+  ansible.builtin.assert:
+    that: not item.stat.exists
+  loop: "{{ benchci_cluster_destinations.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Prepare the canonical cluster mount ordering
+  ansible.builtin.file:
+    path: "/etc/systemd/system/postgresql@{{ ra8ci_postgres_major }}-benchci.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Require the persistent disk for the canonical cluster
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/postgresql@{{ ra8ci_postgres_major }}-benchci.service.d/data.conf"
+    content: |
+      [Unit]
+      RequiresMountsFor=/srv/ra8ci-data
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Move the dedicated PostgreSQL cluster
+  block:
+    - name: Stop the API through its compatible unit name
+      ansible.builtin.systemd:
+        name: ra8ci.service
+        state: stopped
+
+    - name: Stop and disable the old PostgreSQL cluster
+      ansible.builtin.systemd:
+        name: "postgresql@{{ ra8ci_postgres_major }}-ra8ci.service"
+        state: stopped
+        enabled: false
+
+    - name: Rename the stopped cluster and its data directory
+      ansible.builtin.script:
+        cmd: "rename_postgres_cluster.py {{ ra8ci_postgres_major }} ra8ci benchci"
+        executable: /usr/bin/python3
+      register: benchci_cluster_rename
+      changed_when: true
+
+    - name: Start PostgreSQL under the canonical cluster name
+      ansible.builtin.systemd:
+        name: "postgresql@{{ ra8ci_postgres_major }}-benchci.service"
+        daemon_reload: true
+        state: started
+        enabled: true
+
+    - name: Verify PostgreSQL opened the renamed persistent data
+      community.postgresql.postgresql_query:
+        login_db: ra8ci
+        login_unix_socket: /var/run/postgresql
+        query: SELECT current_setting('data_directory') AS directory
+      become_user: postgres
+      register: benchci_cluster_data
+      changed_when: false
+
+    - name: Verify the cluster data directory
+      ansible.builtin.assert:
+        that: benchci_cluster_data.query_result[0].directory == ra8ci_pg_data
+  rescue:
+    - name: Stop the canonical cluster before reversing a completed rename
+      ansible.builtin.systemd:
+        name: "postgresql@{{ ra8ci_postgres_major }}-benchci.service"
+        state: stopped
+        enabled: false
+      when: benchci_cluster_rename.rc | default(-1) == 0
+
+    - name: Reverse a completed cluster rename
+      ansible.builtin.script:
+        cmd: "rename_postgres_cluster.py {{ ra8ci_postgres_major }} benchci ra8ci"
+        executable: /usr/bin/python3
+      when: benchci_cluster_rename.rc | default(-1) == 0
+      changed_when: true
+
+    - name: Restart the legacy cluster when the original layout is intact
+      ansible.builtin.systemd:
+        name: "postgresql@{{ ra8ci_postgres_major }}-ra8ci.service"
+        daemon_reload: true
+        state: started
+        enabled: true
+      when: benchci_cluster_rename is not defined or benchci_cluster_rename.rc | default(-1) == 0
+
+    - name: Restore API availability when the original cluster is restored
+      ansible.builtin.systemd:
+        name: ra8ci.service
+        state: started
+      when: benchci_cluster_rename is not defined or benchci_cluster_rename.rc | default(-1) == 0
+
+    - name: Report an unsuccessful cluster migration
+      ansible.builtin.fail:
+        msg: PostgreSQL cluster migration failed. Inspect the cluster inventory and service status before retrying.
