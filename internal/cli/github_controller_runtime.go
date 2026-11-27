@@ -12,10 +12,8 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -46,10 +44,11 @@ func (s *controllerStack) Close() {
 }
 
 type labRunnerObserver struct {
-	inner          scaleset.Controller
-	repositoryRoot string
-	mu             sync.Mutex
-	active         map[int]string
+	inner   scaleset.Controller
+	bridge  string
+	network labsupply.NetworkLifecycle
+	mu      sync.Mutex
+	active  map[int]string
 }
 
 func (o *labRunnerObserver) setActive(vmid int, runID string) {
@@ -79,7 +78,7 @@ func (o *labRunnerObserver) OccupiedVMIDs(ctx context.Context) ([]int, error) {
 
 func (o *labRunnerObserver) BridgePresent(ctx context.Context, name string) (bool, error) {
 	present, err := o.inner.BridgePresent(ctx, name)
-	if err != nil || present || name != "vmbr19" {
+	if err != nil || present || name != o.bridge {
 		return present, err
 	}
 	type pair struct {
@@ -93,7 +92,7 @@ func (o *labRunnerObserver) BridgePresent(ctx context.Context, name string) (boo
 	}
 	o.mu.Unlock()
 	for _, entry := range pairs {
-		active, checkErr := checkLabRecipeBridge(ctx, o.repositoryRoot, entry.runID, entry.vmid)
+		active, checkErr := o.network.Present(ctx, entry.runID, entry.vmid)
 		if checkErr != nil {
 			return false, checkErr
 		}
@@ -105,10 +104,9 @@ func (o *labRunnerObserver) BridgePresent(ctx context.Context, name string) (boo
 }
 
 type labNetworkProvisioner struct {
-	base           *provision.TerraformRunnerProvisioner
-	observer       *labRunnerObserver
-	keys           *provision.SSHAccessStore
-	repositoryRoot string
+	base     *provision.TerraformRunnerProvisioner
+	observer *labRunnerObserver
+	keys     *provision.SSHAccessStore
 }
 
 var _ scaler.Provisioner = (*labNetworkProvisioner)(nil)
@@ -120,7 +118,7 @@ func (p *labNetworkProvisioner) Get(ctx context.Context, identity scaleset.Ident
 
 func (p *labNetworkProvisioner) Clone(ctx context.Context, action scaleset.Action, spec scaleset.CloneSpec) (scaleset.Result, error) {
 	p.observer.setActive(spec.Target.VMID, spec.Target.RunID)
-	if err := ensureLabNetworkUp(ctx, p.repositoryRoot, spec.Target.RunID, spec.Target.VMID); err != nil {
+	if err := p.observer.network.Up(ctx, spec.Target.RunID, spec.Target.VMID); err != nil {
 		return scaleset.Result{}, err
 	}
 	return p.base.Clone(ctx, action, spec)
@@ -143,7 +141,7 @@ func (p *labNetworkProvisioner) Destroy(ctx context.Context, action scaleset.Act
 		return result, err
 	}
 	if result.TerraformEvidence != nil && result.TerraformEvidence.Outcome == "succeeded" {
-		if downErr := ensureLabNetworkDown(context.WithoutCancel(ctx), p.repositoryRoot, identity.RunID, identity.VMID); downErr != nil {
+		if downErr := p.observer.network.Down(context.WithoutCancel(ctx), identity.RunID, identity.VMID); downErr != nil {
 			return result, downErr
 		}
 		if keyErr := p.keys.Remove(identity.ReservationID); keyErr != nil {
@@ -160,7 +158,7 @@ func (p *labNetworkProvisioner) Reconcile(ctx context.Context, operationID strin
 		return result, err
 	}
 	if kind == "destroy" && result.TerraformEvidence != nil && result.TerraformEvidence.Outcome == "succeeded" {
-		if downErr := ensureLabNetworkDown(context.WithoutCancel(ctx), p.repositoryRoot, identity.RunID, identity.VMID); downErr != nil {
+		if downErr := p.observer.network.Down(context.WithoutCancel(ctx), identity.RunID, identity.VMID); downErr != nil {
 			return result, downErr
 		}
 		if keyErr := p.keys.Remove(identity.ReservationID); keyErr != nil {
@@ -168,78 +166,6 @@ func (p *labNetworkProvisioner) Reconcile(ctx context.Context, operationID strin
 		}
 	}
 	return result, nil
-}
-
-func checkLabRecipeBridge(ctx context.Context, repositoryRoot, runID string, vmid int) (bool, error) {
-	policyPath := filepath.Join(repositoryRoot, "infra", "terraform", "lab-guest-policy.py")
-	cmd := exec.CommandContext(ctx, "python3", policyPath, "--profile", "linux",
-		"--vm-id", strconv.Itoa(vmid), "check-network", runID)
-	output, err := cmd.CombinedOutput()
-	if err == nil {
-		return true, nil
-	}
-	message := strings.TrimSpace(string(output))
-	if strings.Contains(message, "vmbr19 is not the active bridge owned by this recipe run") {
-		return false, nil
-	}
-	return false, fmt.Errorf("verify temporary bridge vmbr19: %w: %s", err, message)
-}
-
-func runLabGuestNetworkAction(ctx context.Context, repositoryRoot, action, runID string, vmid int) (string, error) {
-	script := filepath.Join(repositoryRoot, "infra", "terraform", "lab-guest.sh")
-	cmd := exec.CommandContext(ctx, script, "network", action, runID)
-	env := make([]string, 0, len(os.Environ())+5)
-	for _, item := range os.Environ() {
-		key, _, _ := strings.Cut(item, "=")
-		switch key {
-		case "RA8_TOFU_GUEST_PROFILE", "RA8_TOFU_GUEST_VM_ID", "RA8_LAB_NODE",
-			"RA8_LAB_NETWORK_APPROVED", "RA8_LAB_EGRESS_APPROVED":
-			continue
-		}
-		env = append(env, item)
-	}
-	env = append(env,
-		"RA8_TOFU_GUEST_PROFILE=linux",
-		"RA8_TOFU_GUEST_VM_ID="+strconv.Itoa(vmid),
-		"RA8_LAB_NODE=pve1",
-		"RA8_LAB_NETWORK_APPROVED=1",
-		"RA8_LAB_EGRESS_APPROVED=1",
-	)
-	cmd.Env = env
-	output, err := cmd.CombinedOutput()
-	return strings.TrimSpace(string(output)), err
-}
-
-func ensureLabNetworkUp(ctx context.Context, repositoryRoot, runID string, vmid int) error {
-	present, err := checkLabRecipeBridge(ctx, repositoryRoot, runID, vmid)
-	if err != nil {
-		return err
-	}
-	if present {
-		return nil
-	}
-	out, err := runLabGuestNetworkAction(ctx, repositoryRoot, "up", runID, vmid)
-	if err != nil {
-		return fmt.Errorf("bring up temporary lab network for run %s: %w: %s", runID, err, out)
-	}
-	return nil
-}
-
-func ensureLabNetworkDown(ctx context.Context, repositoryRoot, runID string, vmid int) error {
-	downCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	present, err := checkLabRecipeBridge(downCtx, repositoryRoot, runID, vmid)
-	if err != nil {
-		return err
-	}
-	if !present {
-		return nil
-	}
-	out, err := runLabGuestNetworkAction(downCtx, repositoryRoot, "down", runID, vmid)
-	if err != nil {
-		return fmt.Errorf("tear down temporary lab network for run %s: %w: %s", runID, err, out)
-	}
-	return nil
 }
 
 func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.Store, cfg controllerConfig) (*controllerStack, error) {
@@ -273,7 +199,11 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 	}()
 	apiEndpoint, apiCAFile, tokenFile := gathered.Endpoint, gathered.CAFile, gathered.TokenFile
 
-	wrapperPath := filepath.Join(cfg.RepositoryRoot, "infra", "terraform", "run-with-openbao.sh")
+	layout := gathered.Terraform
+	network := gathered.Network
+	if network.Present == nil || network.Up == nil || network.Down == nil {
+		return nil, errors.New("provider did not supply a complete runner network lifecycle")
+	}
 
 	if labsupply.New == nil {
 		return nil, errors.New("no lab controller supplier registered; the integration supplies it")
@@ -312,9 +242,9 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 		BinaryPath:           cfg.TerraformBinaryPath,
 		BinarySHA256:         tfSHA,
 		Version:              cfg.TerraformVersion,
-		CommandWrapper:       wrapperPath,
+		CommandWrapper:       layout.CommandWrapper,
 		WrapperHome:          cfg.WrapperHome,
-		EnvironmentDirectory: filepath.Join(cfg.RepositoryRoot, "infra", "terraform", "environments", "ra8ci-runner"),
+		EnvironmentDirectory: layout.EnvironmentDirectory,
 		StateDirectory:       stateDir,
 		PluginCacheDirectory: pluginDir,
 		ProviderCAFile:       apiCAFile,
@@ -335,9 +265,10 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 	}
 	profiles := buildLinuxRunnerProfiles(cfg)
 	observer := &labRunnerObserver{
-		inner:          pveClient,
-		repositoryRoot: cfg.RepositoryRoot,
-		active:         make(map[int]string),
+		inner:   pveClient,
+		bridge:  cfg.Bridge,
+		network: network,
+		active:  make(map[int]string),
 	}
 	tfProv, err := provision.NewTerraformRunnerProvisioner(tfRuntime, st, observer, sshKeys, provision.TerraformRunnerConfig{
 		Actor:                cfg.Actor,
@@ -346,10 +277,10 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 		OpenBaoKVMount:       cfg.OpenBaoKVMount,
 		OpenBaoSecretPath:    cfg.OpenBaoSecretPath,
 		Profiles:             profiles,
-		ModuleDirectory:      filepath.Join(cfg.RepositoryRoot, "infra", "terraform", "modules", "ra8ci_ephemeral_runner"),
-		VMResourceType:       "proxmox_virtual_environment_vm",
-		VMResourceName:       "runner",
-		EndpointVariableName: "proxmox_endpoint",
+		ModuleDirectory:      layout.ModuleDirectory,
+		VMResourceType:       layout.VMResourceType,
+		VMResourceName:       layout.VMResourceName,
+		EndpointVariableName: layout.EndpointVariableName,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("construct Terraform runner provisioner: %w", err)
@@ -359,18 +290,15 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 		pveClient:      pveClient,
 		sshKeys:        sshKeys,
 		observer:       observer,
-		provisioner:    &labNetworkProvisioner{base: tfProv, observer: observer, keys: sshKeys, repositoryRoot: cfg.RepositoryRoot},
+		provisioner:    &labNetworkProvisioner{base: tfProv, observer: observer, keys: sshKeys},
 		templateDigest: tpl.ConfigDigest,
 		closeGather:    closeGather,
 	}, nil
 }
 
 func buildLinuxRunnerProfiles(cfg controllerConfig) map[int]provision.TerraformRunnerProfile {
-	profiles := make(map[int]provision.TerraformRunnerProfile, 19)
-	for vmid := 9020; vmid <= 9039; vmid++ {
-		if vmid == windowsReservedID {
-			continue
-		}
+	profiles := make(map[int]provision.TerraformRunnerProfile, len(cfg.runnerNetworks))
+	for vmid, network := range cfg.runnerNetworks {
 		profiles[vmid] = provision.TerraformRunnerProfile{
 			TemplateVMID: cfg.TemplateVMID,
 			TemplateName: cfg.TemplateName,
@@ -380,9 +308,9 @@ func buildLinuxRunnerProfiles(cfg controllerConfig) map[int]provision.TerraformR
 			Bridge:       cfg.Bridge,
 			Cores:        4,
 			MemoryMB:     8192,
-			IPv4Address:  fmt.Sprintf("10.250.19.%d/24", vmid-8990),
-			IPv4Gateway:  "10.250.19.1",
-			UserName:     "ra8ci",
+			IPv4Address:  network.IPv4Address,
+			IPv4Gateway:  network.IPv4Gateway,
+			UserName:     network.UserName,
 		}
 	}
 	return profiles
