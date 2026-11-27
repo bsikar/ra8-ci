@@ -98,3 +98,10 @@
     follow: false
   notify: Reload systemd
   when: not ansible_check_mode
+
+# An alias alone can make systemctl report indirect, which the systemd
+# module treats as enabled. Require the actual boot target dependency.
+- name: Enable the canonical unit at boot
+  ansible.builtin.command:
+    argv: [systemctl, enable, benchci.service]
+    creates: /etc/systemd/system/multi-user.target.wants/benchci.service
