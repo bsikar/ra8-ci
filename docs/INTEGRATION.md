@@ -136,3 +136,14 @@ $ BENCHCI_CATALOG_FILE=$PWD/examples/integration/catalog.json \
 The engine re-canonicalizes the catalog, checks the SHA-256, and refuses a
 mismatch or an unreviewed step before dispatching anything. The deployment
 file loads through `LoadDeployment`; its grant map drives board access.
+
+## Publishing checks from completed runs
+
+Send {"run_id":"<BenchCI run ID>"} to benchci github publish-check-run.
+Set the normal operator mTLS and GitHub publisher configuration for the
+same repository. The publisher reads the run over mTLS and requires a
+terminal run from that repository using the current catalog digest. It uses
+the run's commit and stored outcomes for tasks covered by the configured
+correspondence. Existing authoritative and shadow check names stay stable.
+The command also supports the existing explicit-outcome input for upstream
+systems that supply their own evidence.
