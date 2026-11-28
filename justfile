@@ -154,6 +154,8 @@ check-scripts:
     .venv/bin/python3 -B scripts/checks/check_hil_privilege_boundary.py
     python3 -B scripts/dev/proxmox_lab_manage.py --selftest
     python3 -B scripts/dev/proxmox_lab_orphans.py --selftest
+    RA8_TOFU_GUEST_VM_ID= /bin/bash -p infra/terraform/lab-guest.sh linux --selftest
+    RA8_TOFU_GUEST_VM_ID= /bin/bash -p infra/terraform/lab-guest.sh windows --selftest
     python3 -B infra/proxmox/plane/ra8ci_plane_state_selftest.py
     python3 -B infra/proxmox/plane/ra8ci_plane_locking_selftest.py
     python3 -B infra/terraform/service_runtime_selftest.py --source . --scratch "$(mktemp -d)"
