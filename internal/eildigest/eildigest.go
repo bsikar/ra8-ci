@@ -24,9 +24,13 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
+
+	"benchci/internal/catalog"
+	"benchci/internal/checkoutartifact"
+	"benchci/internal/protocol"
 )
 
 // Run digests every ELF the argument patterns match under root, writing
@@ -37,32 +41,29 @@ func Run(_ context.Context, root string, args []string, stdout, _ io.Writer) int
 		fmt.Fprintln(stdout, "eil-digest: no patterns given")
 		return 2
 	}
-	root = filepath.Clean(root)
+	checkout, err := os.OpenRoot(root)
+	if err != nil {
+		fmt.Fprintf(stdout, "eil-digest: open checkout: %v\n", err)
+		return 1
+	}
+	defer checkout.Close()
 	matched := 0
 	for _, pattern := range args {
-		if pattern == "" || filepath.IsAbs(pattern) || containsTraversal(pattern) {
+		if !catalog.ValidOutputPattern(pattern) {
 			fmt.Fprintf(stdout, "eil-digest: pattern %q is not a checkout-relative glob\n", pattern)
 			return 2
 		}
-		hits, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(pattern)))
+		hits, err := fs.Glob(checkout.FS(), pattern)
 		if err != nil {
 			fmt.Fprintf(stdout, "eil-digest: pattern %q is not a valid glob: %v\n", pattern, err)
 			return 2
 		}
 		patternHits := 0
-		for _, hit := range hits {
-			rel, err := filepath.Rel(root, hit)
-			if err != nil || containsTraversal(rel) {
-				continue
-			}
+		for _, rel := range hits {
 			if !strings.HasSuffix(rel, ".elf") {
 				continue
 			}
-			info, err := os.Stat(hit)
-			if err != nil || info.IsDir() {
-				continue
-			}
-			sum, err := digestFile(hit)
+			sum, err := digestFile(checkout, rel)
 			if err != nil {
 				fmt.Fprintf(stdout, "eil-digest: %s: %v\n", rel, err)
 				return 1
@@ -84,22 +85,19 @@ func Run(_ context.Context, root string, args []string, stdout, _ io.Writer) int
 	return 0
 }
 
-// containsTraversal reports whether a slash-separated path or pattern leaves
-// the checkout root: a ".." segment anywhere in it.
-func containsTraversal(pattern string) bool {
-	for _, part := range strings.Split(pattern, "/") {
-		if part == ".." {
-			return true
-		}
-	}
-	return false
-}
-
-func digestFile(path string) (string, error) {
-	data, err := os.ReadFile(path)
+func digestFile(root *os.Root, name string) (string, error) {
+	file, err := checkoutartifact.Open(root, name)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
+	defer file.Close()
+	hash := sha256.New()
+	size, err := io.Copy(hash, io.LimitReader(file, protocol.MaxArtifactBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if size > protocol.MaxArtifactBytes {
+		return "", fmt.Errorf("exceeds artifact size limit")
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
