@@ -26,7 +26,7 @@ import (
 // was asked for would report the outcome of something nobody requested.
 func RunWithArguments(ctx context.Context, root string, task catalog.Task, values map[string]string,
 	stdout, stderr io.Writer, stepWriters ...func(string) (io.Writer, io.Writer)) (Result, error) {
-	return runReviewed(ctx, root, task, values, false, stdout, stderr, stepWriters...)
+	return runReviewed(ctx, root, task, values, nil, stdout, stderr, stepWriters...)
 }
 
 // boundStep is the argv one step actually runs. It always rebuilds the

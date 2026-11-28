@@ -163,3 +163,9 @@ launching the one-shot worker. Bind exactly one catalog task with
 benchci run submit --idempotency-key KEY --reservation ID TASK.
 The catalog and source approvals still apply. Ordinary workers can claim
 read-only tasks only.
+
+Set BENCHCI_AGENT_TOOLCHAIN_DIR to an absolute, dedicated directory
+containing the reviewed offline toolchain and a bin directory if those
+tools are outside the image's system directories. BenchCI mounts it
+read-only at /opt/benchci-tools and adds its bin directory to PATH.
+Keep the worker identity and other credentials outside that directory.

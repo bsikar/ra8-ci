@@ -14,12 +14,17 @@ import (
 )
 
 const sandboxLauncher = "/usr/bin/bwrap"
+const sandboxToolchain = "/opt/benchci-tools"
+
+type sandboxConfig struct {
+	toolchain string
+}
 
 var sandboxSystemTrees = []string{"/usr", "/bin", "/lib", "/lib64"}
 
 // CheckIsolation rejects credentials under any path supplied to the sandbox.
 // The worker image must keep toolchains in its system directories.
-func CheckIsolation(root, keyFile string) error {
+func CheckIsolation(root, keyFile, toolchain string) error {
 	if runtime.GOOS != "linux" {
 		return fmt.Errorf("%w: isolated execution requires Linux", ErrUnsupportedOS)
 	}
@@ -34,8 +39,15 @@ func CheckIsolation(root, keyFile string) error {
 	if err != nil {
 		return fmt.Errorf("resolve worker TLS key: %w", err)
 	}
-	for _, mount := range append([]string{root}, sandboxSystemTrees...) {
-		if _, err := os.Stat(mount); os.IsNotExist(err) && mount != root {
+	mounts := append([]string{root}, sandboxSystemTrees...)
+	if toolchain != "" {
+		if err := validateSandboxToolchain(root, toolchain); err != nil {
+			return err
+		}
+		mounts = append(mounts, toolchain)
+	}
+	for _, mount := range mounts {
+		if _, err := os.Stat(mount); os.IsNotExist(err) && mount != root && mount != toolchain {
 			continue
 		} else if err != nil {
 			return err
@@ -50,7 +62,7 @@ func CheckIsolation(root, keyFile string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, sandboxLauncher, append(sandboxArgs(root), "--", "/usr/bin/true")...)
+	command := exec.CommandContext(ctx, sandboxLauncher, append(sandboxArgs(root, toolchain), "--", "/usr/bin/true")...)
 	command.Env = []string{}
 	if err := command.Run(); err != nil {
 		return fmt.Errorf("%w: Linux sandbox startup failed: %v", ErrUnsafeEnvironment, err)
@@ -58,30 +70,65 @@ func CheckIsolation(root, keyFile string) error {
 	return nil
 }
 
+func validateSandboxToolchain(root, toolchain string) error {
+	resolved, err := filepath.EvalSymlinks(toolchain)
+	if err != nil || toolchain == "/" || !filepath.IsAbs(toolchain) || resolved != toolchain {
+		return fmt.Errorf("%w: toolchain must be a canonical absolute directory", ErrUnsafeEnvironment)
+	}
+	dir, err := os.Stat(toolchain)
+	if err != nil {
+		return err
+	}
+	if !dir.IsDir() || dir.Mode().Perm()&0o022 != 0 {
+		return fmt.Errorf("%w: toolchain directory is not protected from group or other writes", ErrUnsafeEnvironment)
+	}
+	for _, pair := range [][2]string{{root, toolchain}, {toolchain, root}} {
+		overlap, err := isWithin(pair[0], pair[1])
+		if err != nil {
+			return err
+		}
+		if overlap {
+			return fmt.Errorf("%w: toolchain and checkout must not overlap", ErrUnsafeEnvironment)
+		}
+	}
+	bin, err := os.Stat(filepath.Join(toolchain, "bin"))
+	if err != nil || !bin.IsDir() {
+		return fmt.Errorf("%w: toolchain must supply a bin directory", ErrUnsafeEnvironment)
+	}
+	return nil
+}
+
 // RunIsolated executes the reviewed task in Linux namespaces, mounting only
 // the selected checkout, the system tooling and a fresh scratch directory.
-func RunIsolated(ctx context.Context, root string, task catalog.Task, stdout, stderr io.Writer, stepWriters ...func(string) (io.Writer, io.Writer)) (Result, error) {
+func RunIsolated(ctx context.Context, root, toolchain string, task catalog.Task, stdout, stderr io.Writer, stepWriters ...func(string) (io.Writer, io.Writer)) (Result, error) {
 	if runtime.GOOS != "linux" {
 		return Result{}, ErrUnsupportedOS
 	}
-	return runReviewed(ctx, root, task, nil, true, stdout, stderr, stepWriters...)
+	return runReviewed(ctx, root, task, nil, &sandboxConfig{toolchain: toolchain}, stdout, stderr, stepWriters...)
 }
 
-func sandboxArgs(root string) []string {
+func sandboxArgs(root, toolchain string) []string {
+	searchPath := "/usr/local/bin:/usr/bin:/bin"
+	if toolchain != "" {
+		searchPath = sandboxToolchain + "/bin:" + searchPath
+	}
 	argv := []string{
 		"--unshare-all", "--unshare-user", "--disable-userns", "--unshare-net", "--new-session", "--die-with-parent", "--cap-drop", "ALL",
-		"--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
+		"--clearenv", "--setenv", "PATH", searchPath,
 		"--setenv", "HOME", "/tmp", "--setenv", "TMPDIR", "/tmp", "--setenv", "GOTOOLCHAIN", "local",
 		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--hostname", "benchci",
 	}
 	for _, mount := range sandboxSystemTrees {
 		argv = append(argv, "--ro-bind-try", mount, mount)
 	}
+	if toolchain != "" {
+		argv = append(argv, "--ro-bind", toolchain, sandboxToolchain)
+	}
 	return append(argv, "--bind", root, "/workspace", "--chdir", "/workspace")
 }
 
-func sandboxStep(root string, step catalog.Step) ([]string, error) {
-	argv := sandboxArgs(root)
+func sandboxStep(root string, step catalog.Step, config *sandboxConfig) ([]string, error) {
+	argv := sandboxArgs(root, config.toolchain)
 	if _, ok := dispatchedGate(step.Program); ok {
 		executable, err := os.Executable()
 		if err != nil {

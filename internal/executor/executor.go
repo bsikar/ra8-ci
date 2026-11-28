@@ -80,14 +80,14 @@ type commandResult struct {
 // Run executes only the exact task embedded in this binary and repository.
 // A nonzero child exit is returned in Result, not as a Go error.
 func Run(ctx context.Context, root string, task catalog.Task, stdout, stderr io.Writer, stepWriters ...func(string) (io.Writer, io.Writer)) (Result, error) {
-	return runReviewed(ctx, root, task, nil, false, stdout, stderr, stepWriters...)
+	return runReviewed(ctx, root, task, nil, nil, stdout, stderr, stepWriters...)
 }
 
 // runReviewed is the single admission path for a reviewed task, with or
 // without caller-supplied argument values. Arguments are bound only after the
 // task has been proven to be the reviewed definition, so a task that is not
 // in the catalog is refused as unreviewed rather than on its arguments.
-func runReviewed(ctx context.Context, root string, task catalog.Task, values map[string]string, isolated bool,
+func runReviewed(ctx context.Context, root string, task catalog.Task, values map[string]string, isolation *sandboxConfig,
 	stdout, stderr io.Writer, stepWriters ...func(string) (io.Writer, io.Writer)) (Result, error) {
 	verifiedRoot, err := checkoutRoot(root)
 	if err != nil {
@@ -118,7 +118,7 @@ func runReviewed(ctx context.Context, root string, task catalog.Task, values map
 		}
 		writers = stepWriters[0]
 	}
-	return runBoundTask(ctx, verifiedRoot, task, bound, writers, stopGrace, isolated)
+	return runBoundTask(ctx, verifiedRoot, task, bound, writers, stopGrace, isolation)
 }
 
 // checkoutRoot resolves the source checkout a task runs in. The catalog is
@@ -149,13 +149,13 @@ func runTask(ctx context.Context, root string, task catalog.Task, stdout, stderr
 
 func runTaskWithStepWriters(ctx context.Context, root string, task catalog.Task,
 	writers func(stepName string) (io.Writer, io.Writer), grace time.Duration) (result Result, runErr error) {
-	return runBoundTask(ctx, root, task, nil, writers, grace, false)
+	return runBoundTask(ctx, root, task, nil, writers, grace, nil)
 }
 
 // runBoundTask runs a task whose arguments are already bound to argv. bound is
 // nil for every task in the v1 catalog, which declares no arguments.
 func runBoundTask(ctx context.Context, root string, task catalog.Task, bound []string,
-	writers func(stepName string) (io.Writer, io.Writer), grace time.Duration, isolated bool) (result Result, runErr error) {
+	writers func(stepName string) (io.Writer, io.Writer), grace time.Duration, isolation *sandboxConfig) (result Result, runErr error) {
 	result = Result{TaskName: task.Name, ExitCode: -1}
 	if ctx == nil || writers == nil {
 		return result, fmt.Errorf("invalid executor input: nil context or log writer")
@@ -170,7 +170,7 @@ func runBoundTask(ctx context.Context, root string, task catalog.Task, bound []s
 		return result, fmt.Errorf("invalid negative stop grace")
 	}
 	var env []string
-	if !isolated {
+	if isolation == nil {
 		var err error
 		env, err = cleanEnvironment(root)
 		if err != nil {
@@ -200,7 +200,7 @@ func runBoundTask(ctx context.Context, root string, task catalog.Task, bound []s
 		if bindErr != nil {
 			return result, bindErr
 		}
-		stepResult, stepErr := runStep(runCtx, root, env, dispatch, stepStdout, stepStderr, grace, isolated)
+		stepResult, stepErr := runStep(runCtx, root, env, dispatch, stepStdout, stepStderr, grace, isolation)
 		result.Steps = append(result.Steps, stepResult)
 		result.ExitCode = stepResult.ExitCode
 		result.TimedOut = stepResult.TimedOut
@@ -212,7 +212,7 @@ func runBoundTask(ctx context.Context, root string, task catalog.Task, bound []s
 	return result, nil
 }
 
-func runStep(ctx context.Context, root string, env []string, step catalog.Step, stdout, stderr io.Writer, grace time.Duration, isolated bool) (result StepResult, runErr error) {
+func runStep(ctx context.Context, root string, env []string, step catalog.Step, stdout, stderr io.Writer, grace time.Duration, isolation *sandboxConfig) (result StepResult, runErr error) {
 	started := time.Now()
 	result = StepResult{Name: step.Name, StartedAt: started.UTC(), ExitCode: -1}
 	defer func() {
@@ -220,7 +220,7 @@ func runStep(ctx context.Context, root string, env []string, step catalog.Step, 
 		result.EndedAt = end.UTC()
 		result.Duration = end.Sub(started)
 	}()
-	if gate, found := dispatchedGate(step.Program); found && !isolated {
+	if gate, found := dispatchedGate(step.Program); found && isolation == nil {
 		stdoutLog := newDigestWriter(stdout)
 		stderrLog := newDigestWriter(stderr)
 		if refusal, spent := gateRefusedBeforeStart(ctx); spent {
@@ -246,9 +246,9 @@ func runStep(ctx context.Context, root string, env []string, step catalog.Step, 
 	var program string
 	var err error
 	args := step.Args
-	if isolated {
+	if isolation != nil {
 		program = sandboxLauncher
-		args, err = sandboxStep(root, step)
+		args, err = sandboxStep(root, step, isolation)
 		env = []string{}
 	} else {
 		program, err = resolveTaskProgram(root, step.Program)
