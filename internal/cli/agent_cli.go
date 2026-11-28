@@ -59,17 +59,18 @@ func parseAgentArgs(args []string) (string, error) {
 	return *reservation, nil
 }
 
-func newConfiguredAgent(lookup func(string) string) (*agent.Agent, error) {
+func newConfiguredAgent(lookup func(string) string, isolateReservation bool) (*agent.Agent, error) {
 	endpoint, err := resolveClientEndpoint("ra8ci agent", roleRunnerAgent, lookup, envAgentRoot)
 	if err != nil {
 		return nil, err
 	}
 	config := agent.Config{
-		ServerURL: endpoint.ServerURL,
-		CAFile:    endpoint.CAFile,
-		CertFile:  endpoint.CertFile,
-		KeyFile:   endpoint.KeyFile,
-		Root:      environmentValue(lookup, envAgentRoot),
+		ServerURL:          endpoint.ServerURL,
+		CAFile:             endpoint.CAFile,
+		CertFile:           endpoint.CertFile,
+		KeyFile:            endpoint.KeyFile,
+		Root:               environmentValue(lookup, envAgentRoot),
+		IsolateReservation: isolateReservation,
 	}
 	if text := environmentValue(lookup, "RA8CI_AGENT_POLL_WAIT"); text != "" {
 		wait, err := time.ParseDuration(text)
@@ -82,7 +83,7 @@ func newConfiguredAgent(lookup func(string) string) (*agent.Agent, error) {
 }
 
 func runAgent(ctx context.Context) error {
-	client, err := newConfiguredAgent(envnames.GetVariable)
+	client, err := newConfiguredAgent(envnames.GetVariable, false)
 	if err != nil {
 		return err
 	}
@@ -94,7 +95,12 @@ func runAgent(ctx context.Context) error {
 }
 
 func runReservationAgent(ctx context.Context, reservationID string) int {
-	client, err := newConfiguredAgent(envnames.GetVariable)
+	isolate := envnames.GetVariable("BENCHCI_AGENT_ISOLATE_RESERVATION")
+	if isolate != "" && isolate != "1" {
+		fmt.Fprintln(os.Stderr, "benchci: BENCHCI_AGENT_ISOLATE_RESERVATION must be unset or 1")
+		return exitAgentClaimRefused
+	}
+	client, err := newConfiguredAgent(envnames.GetVariable, isolate == "1")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "benchci:", err)
 		return exitAgentClaimRefused

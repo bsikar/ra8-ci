@@ -147,3 +147,15 @@ the run's commit and stored outcomes for tasks covered by the configured
 correspondence. Existing authoritative and shadow check names stay stable.
 The command also supports the existing explicit-outcome input for upstream
 systems that supply their own evidence.
+
+## Isolating one-shot Linux reservations
+
+On a Linux worker image with Bubblewrap installed at /usr/bin/bwrap,
+set BENCHCI_AGENT_ISOLATE_RESERVATION=1 for the reservation agent.
+The task sees its checkout at /workspace, the image's system tool directories,
+and a scratch directory. It starts with a clean environment and a private
+network namespace. Install required offline tools in the image and place
+the worker TLS key outside all task mounts. The worker refuses a key path
+inside a mounted directory. Ordinary worker claims retain their existing
+admission policy. A reservation still needs the existing catalog and source
+approval before its task can run.
