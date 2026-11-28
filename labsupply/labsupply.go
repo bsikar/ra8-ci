@@ -79,8 +79,9 @@ type Topology struct {
 	RequestedVMIDs []int
 }
 
-// RunnerNetwork carries the provider's approved guest network and login.
+// RunnerNetwork carries the provider's approved guest name, network and login.
 type RunnerNetwork struct {
+	VMName      string
 	IPv4Address string
 	IPv4Gateway string
 	UserName    string

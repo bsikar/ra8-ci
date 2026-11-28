@@ -87,7 +87,7 @@ func buildReapGuestDestroyer(ctx context.Context, config github.SessionConfig, s
 	if err != nil {
 		return nil, nil, err
 	}
-	runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(config.ScaleSetID), session)
+	runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(config.ScaleSetID), ctrlCfg.runnerVMNames, session)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -99,6 +99,7 @@ func buildReapGuestDestroyer(ctx context.Context, config github.SessionConfig, s
 		Actor:             ctrlCfg.Actor,
 		ScaleSetID:        int64(config.ScaleSetID),
 		VMIDs:             ctrlCfg.VMIDs,
+		VMNames:           ctrlCfg.runnerVMNames,
 		Node:              ctrlCfg.Node,
 		Pool:              ctrlCfg.Pool,
 		Storage:           ctrlCfg.Storage,

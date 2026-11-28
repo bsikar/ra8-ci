@@ -296,6 +296,7 @@ func buildLinuxRunnerProfiles(cfg controllerConfig) map[int]provision.TerraformR
 	profiles := make(map[int]provision.TerraformRunnerProfile, len(cfg.runnerNetworks))
 	for vmid, network := range cfg.runnerNetworks {
 		profiles[vmid] = provision.TerraformRunnerProfile{
+			VMName:       network.VMName,
 			TemplateVMID: cfg.TemplateVMID,
 			TemplateName: cfg.TemplateName,
 			Node:         cfg.Node,
@@ -437,7 +438,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 
 	controllerSession, err := github.OpenControllerWithHandlerFactory(ctx, sessionCfg, inbox, policy,
 		20*time.Minute, func(session *github.Session) (github.Handler, error) {
-			runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(sessionCfg.ScaleSetID), session)
+			runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(sessionCfg.ScaleSetID), ctrlCfg.runnerVMNames, session)
 			if err != nil {
 				return nil, err
 			}
@@ -453,6 +454,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 				Actor:             ctrlCfg.Actor,
 				ScaleSetID:        int64(sessionCfg.ScaleSetID),
 				VMIDs:             ctrlCfg.VMIDs,
+				VMNames:           ctrlCfg.runnerVMNames,
 				Node:              ctrlCfg.Node,
 				Pool:              ctrlCfg.Pool,
 				Storage:           ctrlCfg.Storage,

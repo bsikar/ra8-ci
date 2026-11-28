@@ -20,6 +20,7 @@ import (
 	"benchci/internal/store"
 	"benchci/labsupply"
 	"benchci/privatefile"
+	"benchci/scaleset"
 )
 
 const (
@@ -81,6 +82,7 @@ type controllerConfig struct {
 	Policy                controllerPolicyCfg        `json:"policy"`
 	RunnerPackage         controllerRunnerPackageCfg `json:"runner_package"`
 	runnerNetworks        map[int]labsupply.RunnerNetwork
+	runnerVMNames         map[int]string
 }
 
 func loadControllerConfig(path string) (controllerConfig, error) {
@@ -176,19 +178,25 @@ func resolveControllerTopology(cfg *controllerConfig) error {
 	if err != nil {
 		return fmt.Errorf("validate controller topology: %w", err)
 	}
-	seen := make(map[int]struct{}, len(cfg.VMIDs))
+	names := make(map[int]string, len(cfg.VMIDs))
+	usedNames := make(map[string]bool, len(cfg.VMIDs))
 	for _, vmid := range cfg.VMIDs {
 		profile, ok := profiles[vmid]
-		if !ok || profile.IPv4Address == "" || profile.IPv4Gateway == "" || profile.UserName == "" ||
+		if !ok || !scaleset.ValidVMName(profile.VMName) || profile.IPv4Address == "" || profile.IPv4Gateway == "" || profile.UserName == "" ||
 			labsupply.VMIDAllowed == nil || !labsupply.VMIDAllowed(vmid) {
 			return fmt.Errorf("controller VMID %d does not have an approved runner profile", vmid)
 		}
-		if _, dup := seen[vmid]; dup {
+		if _, dup := names[vmid]; dup {
 			return fmt.Errorf("controller VMID %d is listed twice", vmid)
 		}
-		seen[vmid] = struct{}{}
+		if usedNames[profile.VMName] {
+			return fmt.Errorf("controller VMID %d shares its runner name", vmid)
+		}
+		usedNames[profile.VMName] = true
+		names[vmid] = profile.VMName
 	}
 	cfg.runnerNetworks = profiles
+	cfg.runnerVMNames = names
 	return nil
 }
 

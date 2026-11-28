@@ -9,9 +9,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"benchci/scaleset"
 )
 
-var runnerVMName = regexp.MustCompile(`^ra8-lab-[a-z0-9][a-z0-9-]{0,54}$`)
 var runnerVMNode = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 var runnerVMTerraformVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 var runnerVMHexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -126,7 +127,7 @@ type RunnerVMBootstrapEvidence struct {
 func (s *Store) RecordRunnerVMBootstrapEvidence(ctx context.Context, actor string, evidence RunnerVMBootstrapEvidence) error {
 	now := time.Now()
 	if s == nil || s.pool == nil || ctx == nil || actor == "" || len(actor) > 256 ||
-		!ValidID(evidence.ReservationID) || evidence.VMID < 9000 ||
+		!ValidID(evidence.ReservationID) || evidence.VMID < 100 ||
 		!commitSHA.MatchString(evidence.CommitSHA) ||
 		(evidence.GuestOS != "linux" && evidence.GuestOS != "windows") ||
 		(evidence.GuestArchitecture != "amd64" && evidence.GuestArchitecture != "arm64") ||
@@ -244,11 +245,11 @@ func validRunnerVMInput(in RunnerVMInput) bool {
 		in.RunnerRequestID >= 0 && in.WorkflowRunID > 0 && in.WorkflowAttempt > 0 &&
 		len(in.Repository) > 0 && len(in.Repository) <= 512 &&
 		len(in.WorkflowRef) > 0 && len(in.WorkflowRef) <= 1024 &&
-		commitSHA.MatchString(in.CommitSHA) && in.VMID >= 9000 &&
+		commitSHA.MatchString(in.CommitSHA) && in.VMID >= 100 &&
 		in.TemplateVMID >= 100 && in.TemplateVMID != in.VMID &&
 		len(in.Node) > 0 && len(in.Node) <= 128 && len(in.Pool) > 0 && len(in.Pool) <= 128 &&
-		len(in.Storage) > 0 && len(in.Storage) <= 128 && runnerVMName.MatchString(in.Name) &&
-		runnerVMName.MatchString(in.TemplateName) && commitSHA.MatchString(in.TemplateDigest)
+		len(in.Storage) > 0 && len(in.Storage) <= 128 && scaleset.ValidVMName(in.Name) &&
+		scaleset.ValidVMName(in.TemplateName) && commitSHA.MatchString(in.TemplateDigest)
 }
 
 // ReserveRunnerVM inserts a permanent job-attempt reservation. Repeating the
