@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"benchci/internal/store"
 	"gopkg.in/yaml.v3"
 )
 
@@ -25,6 +26,7 @@ type Deployment struct {
 	Version           int                         `yaml:"version"`
 	BoardRepositories map[string]string           `yaml:"board_repositories"`
 	Targets           map[string]DeploymentTarget `yaml:"targets"`
+	workerSources     *store.WorkerSourcePolicy
 }
 
 // LoadBoardRepositories reads an optional versioned deployment declaration.
@@ -59,12 +61,29 @@ func LoadDeployment(path string) (Deployment, error) {
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
-	if err := decoder.Decode(&config); err != nil {
+	var document struct {
+		Deployment          `yaml:",inline"`
+		WorkerSourceCommits yaml.Node `yaml:"worker_source_commits"`
+	}
+	if err := decoder.Decode(&document); err != nil {
 		return Deployment{}, errors.New("invalid deployment YAML")
 	}
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return Deployment{}, errors.New("deployment file must contain exactly one YAML document")
+	}
+	config = document.Deployment
+	if document.WorkerSourceCommits.Kind != 0 {
+		commits := make(map[string][]string)
+		if document.WorkerSourceCommits.Kind != yaml.MappingNode ||
+			document.WorkerSourceCommits.Decode(&commits) != nil {
+			return Deployment{}, errors.New("worker_source_commits must be a map of repositories to commit lists")
+		}
+		policy, err := store.NewWorkerSourcePolicy("", commits)
+		if err != nil {
+			return Deployment{}, err
+		}
+		config.workerSources = &policy
 	}
 	if config.Version != 1 || config.BoardRepositories == nil {
 		return Deployment{}, errors.New("deployment file requires version 1 and a board_repositories map")

@@ -71,8 +71,8 @@ func accepted(version, fence int64) protocol.AcceptResponse {
 }
 
 func (s *Server) agentClaim(w http.ResponseWriter, r *http.Request) {
-	if s.trustedAgentCommit == "" {
-		problem(w, http.StatusServiceUnavailable, "unavailable", "trusted agent commit is not configured", true)
+	if !s.workerSources.Enabled() {
+		problem(w, http.StatusServiceUnavailable, "unavailable", "no worker source commits are configured", true)
 		return
 	}
 	cert, err := verifiedAgentCertificate(r)
@@ -92,9 +92,9 @@ func (s *Server) agentClaim(w http.ResponseWriter, r *http.Request) {
 	target := "agent"
 	if request.ReservationID != "" {
 		target = request.ReservationID
-		assignment, err = s.store.ClaimAgentReservationTask(r.Context(), cert, request.ReservationID, request.HostFacts, s.catalog, s.trustedAgentCommit)
+		assignment, err = s.store.ClaimAgentReservationTask(r.Context(), cert, request.ReservationID, request.HostFacts, s.catalog, s.workerSources)
 	} else {
-		assignment, err = s.store.ClaimAgentTask(r.Context(), cert, request.HostFacts, s.catalog, s.trustedAgentCommit)
+		assignment, err = s.store.ClaimAgentTask(r.Context(), cert, request.HostFacts, s.catalog, s.workerSources)
 	}
 	if err != nil {
 		s.agentFailure(w, r, "agent.claim", target, err)

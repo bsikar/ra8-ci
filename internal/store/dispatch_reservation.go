@@ -44,9 +44,9 @@ type boundTaskCandidate struct {
 // ClaimAgentReservationTask issues or replays only the fenced assignment bound
 // to reservationID. Unbound tasks and other reservations' tasks are never
 // offered, and an enrolled agent bound to a different reservation is denied.
-func (s *Store) ClaimAgentReservationTask(ctx context.Context, certDER []byte, reservationID string, facts protocol.HostFacts, tasks *catalog.Catalog, trustedCommit string) (*protocol.Assignment, error) {
+func (s *Store) ClaimAgentReservationTask(ctx context.Context, certDER []byte, reservationID string, facts protocol.HostFacts, tasks *catalog.Catalog, sources WorkerSourcePolicy) (*protocol.Assignment, error) {
 	if !protocol.ValidID(reservationID) || facts.Validate() != nil || tasks == nil ||
-		tasks.Digest() == "" || !protocol.ValidCommit(trustedCommit) {
+		tasks.Digest() == "" || !sources.Enabled() {
 		return nil, fmt.Errorf("%w: reservation claim facts or catalog", ErrInvalid)
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -67,22 +67,22 @@ func (s *Store) ClaimAgentReservationTask(ctx context.Context, certDER []byte, r
 	if agent.EnrollmentReservationID != "" && agent.EnrollmentReservationID != reservationID {
 		return nil, ErrDenied
 	}
-	vm, err := lockClaimableReservation(ctx, tx, agent, reservationID, trustedCommit)
+	vm, err := lockClaimableReservation(ctx, tx, agent, reservationID, sources)
 	if err != nil {
 		return nil, err
 	}
-	replayed, handled, err := replayReservationAttempt(ctx, tx, agent, reservationID, tasks, trustedCommit, vm)
+	replayed, handled, err := replayReservationAttempt(ctx, tx, agent, tasks, vm)
 	if err != nil || handled {
 		return replayed, err
 	}
-	candidate, ready, err := loadBoundTask(ctx, tx, agent, reservationID, facts, tasks, trustedCommit)
+	candidate, ready, err := loadBoundTask(ctx, tx, agent, facts, tasks, vm)
 	if err != nil || !ready {
 		return nil, err
 	}
 	return issueReservationTask(ctx, tx, agent, reservationID, facts, candidate, vm)
 }
 
-func lockClaimableReservation(ctx context.Context, tx pgx.Tx, agent agentIdentity, reservationID, trustedCommit string) (claimableReservation, error) {
+func lockClaimableReservation(ctx context.Context, tx pgx.Tx, agent agentIdentity, reservationID string, sources WorkerSourcePolicy) (claimableReservation, error) {
 	var vm claimableReservation
 	var cleanupRequested bool
 	var claimed sql.NullTime
@@ -100,7 +100,7 @@ func lockClaimableReservation(ctx context.Context, tx pgx.Tx, agent agentIdentit
 	if err := agentMayExecute(ctx, tx, agent, vm.Repository); err != nil {
 		return claimableReservation{}, err
 	}
-	if vm.State == "released" || cleanupRequested || vm.CommitSHA != trustedCommit {
+	if vm.State == "released" || cleanupRequested || !sources.allows(vm.Repository, vm.CommitSHA) {
 		return claimableReservation{}, fmt.Errorf("%w: reservation %s is not claimable", ErrConflict, reservationID)
 	}
 	vm.Claimed = claimed.Valid
@@ -124,7 +124,7 @@ func markReservationClaimedTx(ctx context.Context, tx pgx.Tx, actor string, vm c
 	return nil
 }
 
-func replayReservationAttempt(ctx context.Context, tx pgx.Tx, agent agentIdentity, reservationID string, tasks *catalog.Catalog, trustedCommit string, vm claimableReservation) (*protocol.Assignment, bool, error) {
+func replayReservationAttempt(ctx context.Context, tx pgx.Tx, agent agentIdentity, tasks *catalog.Catalog, vm claimableReservation) (*protocol.Assignment, bool, error) {
 	var prior protocol.Assignment
 	var priorState, priorReservationID, priorRepository string
 	var priorArguments []byte
@@ -147,13 +147,13 @@ func replayReservationAttempt(ctx context.Context, tx pgx.Tx, agent agentIdentit
 	if err != nil {
 		return nil, false, fmt.Errorf("%w: check agent reservation capacity: %v", ErrUnavailable, err)
 	}
-	if priorReservationID != reservationID {
+	if priorReservationID != vm.ID || priorRepository != vm.Repository || prior.Source.Commit != vm.CommitSHA {
 		return nil, false, ErrConflict
 	}
 	if err := agentMayExecute(ctx, tx, agent, priorRepository); err != nil {
 		return nil, false, err
 	}
-	if priorState != "issued" || prior.CatalogSHA256 != tasks.Digest() || prior.Source.Commit != trustedCommit {
+	if priorState != "issued" || prior.CatalogSHA256 != tasks.Digest() {
 		return nil, false, ErrConflict
 	}
 	definition, found := tasks.Task(prior.Task.Name)
@@ -164,7 +164,7 @@ func replayReservationAttempt(ctx context.Context, tx pgx.Tx, agent agentIdentit
 	if _, err := checkedAssignableArguments(priorArguments, definition); err != nil {
 		return nil, false, fmt.Errorf("%w: issued assignment no longer matches its catalog contract: %v", ErrConflict, err)
 	}
-	return finishReservationReplay(ctx, tx, agent.Principal, reservationID, prior, definition.Version, vm)
+	return finishReservationReplay(ctx, tx, agent.Principal, vm.ID, prior, definition.Version, vm)
 }
 
 func finishReservationReplay(ctx context.Context, tx pgx.Tx, actor, reservationID string, prior protocol.Assignment, version int, vm claimableReservation) (*protocol.Assignment, bool, error) {
@@ -189,7 +189,7 @@ func finishReservationReplay(ctx context.Context, tx pgx.Tx, actor, reservationI
 	return &prior, true, nil
 }
 
-func loadBoundTask(ctx context.Context, tx pgx.Tx, agent agentIdentity, reservationID string, facts protocol.HostFacts, tasks *catalog.Catalog, trustedCommit string) (boundTaskCandidate, bool, error) {
+func loadBoundTask(ctx context.Context, tx pgx.Tx, agent agentIdentity, facts protocol.HostFacts, tasks *catalog.Catalog, vm claimableReservation) (boundTaskCandidate, bool, error) {
 	var c boundTaskCandidate
 	var cancelRequested bool
 	var taskArguments []byte
@@ -197,7 +197,7 @@ func loadBoundTask(ctx context.Context, tx pgx.Tx, agent agentIdentity, reservat
 		r.snapshot_sha256, r.catalog_sha256, r.cancel_requested_at IS NOT NULL,
 		t.id::text, t.name, t.state, t.version, t.deadline_seconds, t.arguments
 		FROM tasks t JOIN runs r ON r.id=t.run_id
-		WHERE t.reservation_id=$1 FOR UPDATE OF r, t`, reservationID).Scan(
+		WHERE t.reservation_id=$1 FOR UPDATE OF r, t`, vm.ID).Scan(
 		&c.RunID, &c.RunState, &c.Repository, &c.CommitSHA,
 		&c.SnapshotSHA, &c.CatalogSHA, &cancelRequested,
 		&c.TaskID, &c.TaskName, &c.TaskState, &c.TaskVersion, &c.DeadlineSeconds, &taskArguments)
@@ -211,7 +211,7 @@ func loadBoundTask(ctx context.Context, tx pgx.Tx, agent agentIdentity, reservat
 		return boundTaskCandidate{}, false, err
 	}
 	if cancelRequested || (c.RunState != "queued" && c.RunState != "running") ||
-		c.CatalogSHA != tasks.Digest() || c.CommitSHA != trustedCommit || c.TaskState != "scheduled" {
+		c.CatalogSHA != tasks.Digest() || c.Repository != vm.Repository || c.CommitSHA != vm.CommitSHA || c.TaskState != "scheduled" {
 		return boundTaskCandidate{}, false, ErrConflict
 	}
 	var blocked bool

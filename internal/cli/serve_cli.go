@@ -34,7 +34,7 @@ func serve(ctx context.Context) error {
 	if dsn == "" || certPath == "" || keyPath == "" || caPath == "" || listenAddress == "" || stateKeyPath == "" {
 		return errors.New("server requires BENCHCI_DATABASE_URL, BENCHCI_TLS_CERT, BENCHCI_TLS_KEY, BENCHCI_CLIENT_CA, BENCHCI_LISTEN_ADDR, and BENCHCI_TERRAFORM_STATE_KEY_FILE")
 	}
-	boardRepositories, err := server.LoadBoardRepositories(envnames.Get("DEPLOYMENT_FILE"))
+	deployment, err := server.LoadDeployment(envnames.Get("DEPLOYMENT_FILE"))
 	if err != nil {
 		return fmt.Errorf("load deployment configuration: %w", err)
 	}
@@ -98,7 +98,7 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	api, err := server.NewWithBoardRepositories(st, cat, boardVerifier, envnames.Get("AGENT_TRUSTED_COMMIT"), boardRepositories)
+	api, err := server.NewWithDeployment(st, cat, boardVerifier, envnames.Get("AGENT_TRUSTED_COMMIT"), deployment)
 	if err != nil {
 		return err
 	}
