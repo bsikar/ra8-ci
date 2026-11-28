@@ -5,6 +5,8 @@ Edit the external task manifest in `catalog/tasks.json` and run
 in `catalog/sha256.txt`. The recipe uses the pinned BenchCI source from
 `BENCHCI_SOURCE_DIR` or a sibling BenchCI clone. Set `RA8CI_ENGINE` to an
 already built engine to validate against that binary.
+The recipe refreshes the pin only after that engine reports the exact
+digest of the external catalog it loaded.
 
 ## Reviewing a catalog change
 

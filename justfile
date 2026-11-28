@@ -19,7 +19,7 @@ default:
     @echo "  just check-integration  Run the store integration tests (needs podman)"
     @echo "  just setup-python   Create .venv from uv.lock"
     @echo "  just setup-ansible  Install pinned Ansible Galaxy collections"
-    @echo "  just catalog-regen  Regenerate catalog/tasks.json + digest, validate, print review checklist"
+    @echo "  just catalog-regen  Validate the external catalog, print its review checklist, and refresh its pin"
     @echo ""
     @echo "Run 'just --list' or 'just infra' for available commands."
 
@@ -98,14 +98,20 @@ catalog-regen:
     export BENCHCI_CATALOG_FILE="$PWD/catalog/tasks.json"
     BENCHCI_CATALOG_SHA256="$(go run scripts/catalog/canonical_digest.go "$BENCHCI_CATALOG_FILE")"
     export BENCHCI_CATALOG_SHA256
+    export RA8CI_CATALOG_FILE="$BENCHCI_CATALOG_FILE"
+    export RA8CI_CATALOG_SHA256="$BENCHCI_CATALOG_SHA256"
     if [ -n "${RA8CI_ENGINE:-}" ]; then
-        tasks="$("$RA8CI_ENGINE" tasks)"
+        loaded_digest="$("$RA8CI_ENGINE" tasks --digest)"
     else
-        tasks="$(just _engine-run tasks)"
+        loaded_digest="$(just _engine-run tasks --digest)"
     fi
-    printf '%s\n' "$BENCHCI_CATALOG_SHA256" > catalog/sha256.txt
-    printf 'manifest validates: %s tasks at digest %s\n' "$(wc -l <<<"$tasks")" "$BENCHCI_CATALOG_SHA256"
+    if [ "$loaded_digest" != "$BENCHCI_CATALOG_SHA256" ]; then
+        printf 'engine did not load the expected external catalog digest\n' >&2
+        exit 1
+    fi
     python3 scripts/catalog/review_checklist.py
+    printf '%s\n' "$BENCHCI_CATALOG_SHA256" > catalog/sha256.txt
+    printf 'manifest validates at digest %s\n' "$BENCHCI_CATALOG_SHA256"
 
 # Create or update .venv from uv.lock (the dev and infra dependency groups)
 setup-python:
