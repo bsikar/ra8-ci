@@ -31,7 +31,8 @@ The playbook requires these out-of-band inputs:
   controller-supplied reviewed artifacts/settings. The binary is hashed both
   before and after transfer. `ra8ci_agent_trusted_commit` must be the exact
   lowercase 40-character commit SHA of the approved task checkout. The server
-  uses `RA8CI_AGENT_TRUSTED_COMMIT` to match the submitted run's source revision.
+  uses `BENCHCI_AGENT_TRUSTED_COMMIT` (or the legacy
+  `RA8CI_AGENT_TRUSTED_COMMIT` alias) to match the submitted run's source revision.
   One server configuration permits one such revision. Guests receive their own
   credentials. The listener must bind the approved management address, and
   host/firewall policy must limit 8443 (or the chosen port) to
@@ -52,8 +53,8 @@ The playbook requires these out-of-band inputs:
   path to the reviewed task manifest and `ra8ci_catalog_sha256` as the SHA-256 of
   its canonical JSON. Use the same catalog and pin on runner controllers and
   agents. The playbook installs the manifest at `/etc/ra8ci/tasks.json`.
-  The service environment sets the canonical `BENCHCI_*` catalog and deployment
-  names alongside their `RA8CI_*` aliases for older binaries. A legacy binary
+  The playbook emits canonical `BENCHCI_*` runtime and migration settings
+  alongside matching `RA8CI_*` aliases for older binaries. A legacy binary
   with an embedded catalog can omit both catalog values.
 - `ra8ci_deployment_src` is the controller-local path to the private deployment
   YAML. Set it before upgrading a service that uses board leasing. List each
