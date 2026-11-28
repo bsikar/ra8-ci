@@ -21,3 +21,33 @@ carry the `sha256.txt` re-pin in the same change, and the engine rejects a misma
    task needs its runner leases and spool rows retired.
 3. After review, the digest recorded on an attempt, a HIL claim or a local
    spool entry is how a row is reconciled against the binary that ran.
+
+## Offline inputs for the Linux EIL worker
+
+Prepare inputs on a trusted Linux machine before launching the isolated worker.
+Use the reviewed Zig and Arm GNU distributions, the Just binary, and an unpacked
+Zig package cache. Keep a package lock with one Zig package ID per line, including
+the transitive packages from the firmware and its pinned emulator. The checked-in
+lock covers firmware `283313a3fbbb` and emulator `93a7a724c116`. Review the lock
+along with any change to these source revisions.
+
+```sh
+python3 scripts/dev/stage_eil_toolchain.py \
+  --zig-root "$ZIG_ROOT" --arm-root "$ARM_ROOT" --just "$JUST_BINARY" \
+  --package-cache "$ZIG_PACKAGE_CACHE" --package-lock catalog/eil-packages.txt \
+  --checkout "$DISPOSABLE_FIRMWARE_CHECKOUT" "$STAGING_DIRECTORY"
+```
+
+The command prints the new bundle directory after Zig has verified each package
+against its pin. It also checks the emulator gitlink and seeds the two checkout-local
+package directories. Keep both seeds with the disposable checkout when transferring
+it to the worker. Nested builds use the bundle's shared package directory through
+the Zig launcher. The emulator uses its checkout-local directory for relative
+dependencies.
+
+Point `BENCHCI_AGENT_TOOLCHAIN_DIR` at the bundle on the worker when launching a
+BenchCI reservation agent with isolation enabled. Install the bundle with read
+and search access for the dedicated worker account. The worker image supplies
+Bubblewrap, CMake, Make, Ninja, Bash, Python, and the standard Linux build utilities.
+Keep the worker TLS key outside the bundle and checkout. Remove the disposable
+checkout and bundle when the run ends.
