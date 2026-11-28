@@ -109,12 +109,13 @@ func showRunLogs(ctx context.Context, args []string) error {
 
 // submitUsage is the one place the submit grammar is stated. Arguments follow
 // the task they belong to, so several parameterised tasks fit in one run.
-const submitUsage = "usage: benchci run submit --idempotency-key KEY TASK [NAME=VALUE...] [TASK [NAME=VALUE...]]..."
+const submitUsage = "usage: benchci run submit --idempotency-key KEY [--reservation ID] TASK [NAME=VALUE...] [TASK [NAME=VALUE...]]..."
 
 func submitRun(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("run submit", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	key := flags.String("idempotency-key", "", "stable caller-generated retry key")
+	reservation := flags.String("reservation", "", "disposable worker reservation for a single task")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("%s: %w", submitUsage, err)
 	}
@@ -124,6 +125,9 @@ func submitRun(ctx context.Context, args []string) error {
 	submitted, err := splitSubmitTasks(flags.Args())
 	if err != nil {
 		return fmt.Errorf("%s: %w", submitUsage, err)
+	}
+	if *reservation != "" && (!store.ValidID(*reservation) || len(submitted) != 1) {
+		return fmt.Errorf("%s: a reservation must be a valid ID and bind exactly one task", submitUsage)
 	}
 	root, err := findCheckoutRoot()
 	if err != nil {
@@ -160,7 +164,7 @@ func submitRun(ctx context.Context, args []string) error {
 		if _, err := definition.BindArguments(values); err != nil {
 			return fmt.Errorf("task %q: %w (accepts %s)", entry.Name, err, argumentUsage(definition))
 		}
-		if definition.Scope != "safe-local-read-only" || definition.BoardPolicy != "none" {
+		if !definition.WorkerScopeAllowed(*reservation != "") {
 			return fmt.Errorf("task %q is not eligible for remote dispatch", entry.Name)
 		}
 		identity := submissionIdentity(entry.Name, values)
@@ -169,7 +173,7 @@ func submitRun(ctx context.Context, args []string) error {
 		}
 		seen[identity] = true
 		tasks = append(tasks, runclient.Task{Key: fmt.Sprintf("task-%03d", index+1), Name: entry.Name,
-			Args: []string{}, Values: values, DependsOnKeys: []string{}})
+			Args: []string{}, Values: values, DependsOnKeys: []string{}, ReservationID: *reservation})
 	}
 	repository, err := configuredRepository()
 	if err != nil {

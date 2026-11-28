@@ -303,6 +303,13 @@ func (c *Catalog) Task(name string) (Task, bool) {
 }
 
 // IsSafeLocal reports whether the task may run without the server.
+// WorkerScopeAllowed applies to non-board worker tasks. Writable tasks
+// require a caller that has established a disposable isolated reservation.
+func (t Task) WorkerScopeAllowed(writable bool) bool {
+	return t.BoardPolicy == "none" &&
+		(t.Scope == "safe-local-read-only" || (writable && t.Scope == "safe-local-write-working-tree"))
+}
+
 func (t Task) IsSafeLocal() bool {
 	return t.Scope == "safe-local-read-only" || t.Scope == "safe-local-write-working-tree"
 }
