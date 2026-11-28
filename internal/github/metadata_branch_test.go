@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -57,10 +58,16 @@ func TestResolvePRMetadataUsesTargetBranchAndSourceJob(t *testing.T) {
 	const sha = "6867872491a11150b69b96d310b4ea173fba232e"
 	for _, tc := range []struct {
 		name, jobBranch string
+		requestID       int64
+		matches         []int64
 		wantID          int64
+		wantError       string
 	}{
-		{"job matches the source branch", "topic", 24},
-		{"job incorrectly claims the target branch", "main", 0},
+		{name: "direct job matches the source branch", jobBranch: "topic", matches: []int64{24}, wantID: 24},
+		{name: "requested job matches the source branch", jobBranch: "topic", requestID: 17, matches: []int64{24}, wantID: 24},
+		{name: "job incorrectly claims the target branch", jobBranch: "main", matches: []int64{24}, wantError: "does not contain"},
+		{name: "ambiguous direct job", jobBranch: "topic", matches: []int64{24, 25}, wantError: "is ambiguous"},
+		{name: "ambiguous requested job", jobBranch: "topic", requestID: 17, matches: []int64{24, 25}, wantError: "is ambiguous"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -71,7 +78,11 @@ func TestResolvePRMetadataUsesTargetBranchAndSourceJob(t *testing.T) {
 						"repository":{"id":19,"full_name":"example/firmware"},"pull_requests":[{"number":8,
 						"base":{"ref":"main","repo":{"id":19}},"head":{"ref":"topic","sha":%q}}]}`, sha, sha)
 				case "/repos/example/firmware/actions/runs/42/attempts/2/jobs":
-					fmt.Fprintf(w, `{"total_count":1,"jobs":[{"id":24,"run_id":42,"name":"verify","head_sha":%q,"head_branch":%q}]}`, sha, tc.jobBranch)
+					jobs := make([]string, 0, len(tc.matches))
+					for _, id := range tc.matches {
+						jobs = append(jobs, fmt.Sprintf(`{"id":%d,"run_id":42,"name":"verify","head_sha":%q,"head_branch":%q}`, id, sha, tc.jobBranch))
+					}
+					fmt.Fprintf(w, `{"total_count":%d,"jobs":[%s]}`, len(jobs), strings.Join(jobs, ","))
 				default:
 					http.NotFound(w, req)
 				}
@@ -89,11 +100,11 @@ func TestResolvePRMetadataUsesTargetBranchAndSourceJob(t *testing.T) {
 			result, err := resolver.Resolve(context.Background(), Job{
 				Owner: "example", Repository: "firmware", WorkflowRunID: 42, JobID: "assignment",
 				WorkflowRef: "example/firmware/.github/workflows/verify.yml@refs/heads/main",
-				DisplayName: "verify", EventName: "pull_request",
+				DisplayName: "verify", EventName: "pull_request", RunnerRequestID: tc.requestID,
 			})
-			if tc.wantID == 0 {
-				if err == nil {
-					t.Fatal("job from the wrong branch was accepted")
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("Resolve() = %+v, %v, want error containing %q", result, err, tc.wantError)
 				}
 				return
 			}
