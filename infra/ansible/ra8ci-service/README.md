@@ -46,12 +46,15 @@ The playbook requires these out-of-band inputs:
   Supply that executable as `ra8ci_binary_src` and verify its build revision
   separately with `go version -m`. Run Ansible on a controller that can execute
   the server artifact. The preflight runs its read-only `tasks --digest` command
-  before making changes to the VM.
+  with the reviewed catalog inputs and requires the reported digest to match
+  the configured pin before making changes to the VM.
 - For a standalone BenchCI binary, provide `ra8ci_catalog_src` as the absolute
   path to the reviewed task manifest and `ra8ci_catalog_sha256` as the SHA-256 of
   its canonical JSON. Use the same catalog and pin on runner controllers and
   agents. The playbook installs the manifest at `/etc/ra8ci/tasks.json`.
-  A legacy binary with an embedded catalog can omit both values.
+  The service environment sets the canonical `BENCHCI_*` catalog and deployment
+  names alongside their `RA8CI_*` aliases for older binaries. A legacy binary
+  with an embedded catalog can omit both catalog values.
 - `ra8ci_deployment_src` is the controller-local path to the private deployment
   YAML. Set it before upgrading a service that uses board leasing. List each
   existing board ID and its repository in `board_repositories`. An omitted
