@@ -114,7 +114,7 @@ type Ledger interface {
 	GetRunnerVMByJob(context.Context, int64, string) (store.RunnerVM, error)
 	GetRunnerVM(context.Context, string) (store.RunnerVM, error)
 	GetRunnerVMOperation(context.Context, string) (store.RunnerVMOperation, error)
-	ReserveRunnerVM(context.Context, string, store.RunnerVMInput, time.Time) (store.RunnerVM, bool, error)
+	ReserveRunnerVM(context.Context, string, store.RunnerVMInput, time.Duration) (store.RunnerVM, bool, error)
 	BeginRunnerVMOperation(context.Context, string, string, int64, string, store.RunnerVMSafetyEvidence) (store.RunnerVMOperation, error)
 	RecordRunnerVMProviderTaskID(context.Context, string, string, int64, string, string) error
 	ResolveRunnerVMOperation(context.Context, string, string, int64, string, store.RunnerVMResolution) (store.RunnerVM, error)
@@ -339,11 +339,7 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 		if err != nil {
 			return store.RunnerVM{}, err
 		}
-		deadline, err := store.UnclaimedDeadline(time.Now().UTC(), h.config.unclaimedLease())
-		if err != nil {
-			return store.RunnerVM{}, err
-		}
-		vm, _, err := h.ledger.ReserveRunnerVM(ctx, h.config.Actor, input, deadline)
+		vm, _, err := h.ledger.ReserveRunnerVM(ctx, h.config.Actor, input, h.config.unclaimedLease())
 		if err == nil {
 			return vm, nil
 		}
