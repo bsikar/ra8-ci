@@ -290,6 +290,10 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	}
 	sum := sha256.Sum256(raw)
 	input.RequestSHA256 = hex.EncodeToString(sum[:])
+	taskNames := make(map[string]string, len(req.Tasks))
+	for _, task := range req.Tasks {
+		taskNames[task.Key] = task.Name
+	}
 	for _, requested := range req.Tasks {
 		definition, found := s.catalog.Task(requested.Name)
 		if !found {
@@ -298,6 +302,10 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := checkSubmittedArgumentsAreBound(definition, requested); err != nil {
 			problem(w, http.StatusBadRequest, "invalid_argument", "unknown task or invalid task arguments", false)
+			return
+		}
+		if definition.HIL != nil && !hasUniqueArtifactProducer(requested.DependsOnKeys, taskNames, definition.HIL.Artifact.FromTask) {
+			problem(w, http.StatusBadRequest, "invalid_argument", "HIL task requires exactly one direct dependency on its catalog artifact producer", false)
 			return
 		}
 		arguments, err := persistedTaskArguments(definition, requested.Values)
@@ -320,6 +328,16 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", "/v1/runs/"+run.ID)
 	writeJSON(w, http.StatusCreated, runapi.Receipt{ID: run.ID, State: run.State})
+}
+
+func hasUniqueArtifactProducer(dependencies []string, taskNames map[string]string, producer string) bool {
+	count := 0
+	for _, key := range dependencies {
+		if name, exists := taskNames[key]; exists && name == producer {
+			count++
+		}
+	}
+	return count == 1
 }
 
 func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
