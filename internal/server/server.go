@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"benchci/internal/catalog"
-	"benchci/internal/protocol"
 	"benchci/internal/runapi"
 	"benchci/internal/store"
 	"benchci/migrations"
@@ -55,14 +54,14 @@ type denialAuditor interface {
 }
 
 type Server struct {
-	store              *store.Store
-	logReader          runLogReader
-	audit              denialAuditor
-	catalog            *catalog.Catalog
-	auth               Authorizer
-	mux                *http.ServeMux
-	trustedAgentCommit string
-	readinessChecks    []func(context.Context) error
+	store           *store.Store
+	logReader       runLogReader
+	audit           denialAuditor
+	catalog         *catalog.Catalog
+	auth            Authorizer
+	mux             *http.ServeMux
+	workerSources   store.WorkerSourcePolicy
+	readinessChecks []func(context.Context) error
 }
 
 // certificateActor is the only identifier a denial may record for a peer: the
@@ -129,11 +128,21 @@ func NewWithOptions(st *store.Store, cat *catalog.Catalog, verifier store.Neutra
 // A nil or empty map disables board access.
 func NewWithBoardRepositories(st *store.Store, cat *catalog.Catalog, verifier store.NeutralReceiptVerifier,
 	trustedAgentCommit string, boardRepositories map[string]string, readinessChecks ...func(context.Context) error) (*Server, error) {
+	return NewWithDeployment(st, cat, verifier, trustedAgentCommit, Deployment{BoardRepositories: boardRepositories}, readinessChecks...)
+}
+
+// NewWithDeployment applies reviewed worker source pins and board repository bindings.
+func NewWithDeployment(st *store.Store, cat *catalog.Catalog, verifier store.NeutralReceiptVerifier,
+	trustedAgentCommit string, deployment Deployment, readinessChecks ...func(context.Context) error) (*Server, error) {
 	if st == nil || cat == nil || cat.Digest() == "" {
 		return nil, fmt.Errorf("%w: missing server dependency", store.ErrInvalid)
 	}
-	if trustedAgentCommit != "" && !protocol.ValidCommit(trustedAgentCommit) {
-		return nil, fmt.Errorf("%w: invalid trusted agent commit", store.ErrInvalid)
+	workerSources, err := store.NewWorkerSourcePolicy(trustedAgentCommit, nil)
+	if err != nil {
+		return nil, err
+	}
+	if deployment.workerSources != nil {
+		workerSources = *deployment.workerSources
 	}
 	for _, check := range readinessChecks {
 		if check == nil {
@@ -141,7 +150,7 @@ func NewWithBoardRepositories(st *store.Store, cat *catalog.Catalog, verifier st
 		}
 	}
 	s := &Server{store: st, logReader: st, audit: st, catalog: cat, auth: MTLSAuthorizer{Store: st},
-		mux: http.NewServeMux(), trustedAgentCommit: trustedAgentCommit,
+		mux: http.NewServeMux(), workerSources: workerSources,
 		readinessChecks: append([]func(context.Context) error(nil), readinessChecks...)}
 	s.mux.HandleFunc("GET /health/live", s.live)
 	s.mux.HandleFunc("GET /health/ready", s.ready)
@@ -164,6 +173,7 @@ func NewWithBoardRepositories(st *store.Store, cat *catalog.Catalog, verifier st
 	// actually answer one. A test double that cannot leaves the door closed
 	// at 503, which is the documented behaviour, rather than open with the
 	// estimate skipped.
+	boardRepositories := deployment.BoardRepositories
 	if boardRepositories == nil {
 		boardRepositories = map[string]string{}
 	}

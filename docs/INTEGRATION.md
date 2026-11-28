@@ -71,6 +71,30 @@ The deny-by-default contract, held by tests in
 - an explicit empty `board_repositories: {}` map is valid and denies every
   board.
 
+## Worker source approvals
+
+Set the optional worker_source_commits map in the private deployment YAML
+when workers serve independently reviewed revisions from multiple repositories:
+
+~~~yaml
+version: 1
+board_repositories: {}
+worker_source_commits:
+  example/firmware:
+    - "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  example/emulator:
+    - "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+~~~
+
+Each key must match the exact owner/repository in the run and agent grant.
+Each value lists exact lowercase commit SHAs reviewed for that repository.
+Both ordinary and reservation-bound worker claims use this policy. It does not
+replace repository grants, the reviewed catalog, or snapshot verification.
+When omitted, the existing global RA8CI_AGENT_TRUSTED_COMMIT pin still applies.
+An explicit empty map disables worker claims even when the legacy pin is set.
+Board agents continue to use the separately enforced board repository bindings
+and the existing commit pin.
+
 ## 3. The serving environment
 
 The server (`serve`) requires: `RA8CI_DATABASE_URL`, `RA8CI_TLS_CERT`,

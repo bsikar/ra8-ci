@@ -84,7 +84,8 @@ func agentMayExecute(ctx context.Context, tx pgx.Tx, agent agentIdentity, reposi
 const claimableRunQuery = `SELECT r.id::text, r.state, r.repository, r.commit_sha,
 	r.snapshot_sha256, r.catalog_sha256 FROM runs r
 	WHERE r.state IN ('queued','running') AND r.cancel_requested_at IS NULL
-	AND r.catalog_sha256=$1 AND r.commit_sha=$4
+	AND r.catalog_sha256=$1
+	AND (r.commit_sha=$4 OR ($5::jsonb -> r.repository) ? r.commit_sha)
 	AND EXISTS (SELECT 1 FROM api_grants g WHERE g.principal_id=$2
 		AND g.repository=r.repository AND g.role='agent_executor')
 	AND EXISTS (SELECT 1 FROM tasks t WHERE t.run_id=r.id AND t.state='scheduled'
@@ -94,8 +95,8 @@ const claimableRunQuery = `SELECT r.id::text, r.state, r.repository, r.commit_sh
 			ON d.id=e.depends_on_task_id WHERE e.task_id=t.id AND d.state<>'succeeded'))
 	ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE OF r`
 
-func (s *Store) ClaimAgentTask(ctx context.Context, certDER []byte, facts protocol.HostFacts, tasks *catalog.Catalog, trustedCommit string) (*protocol.Assignment, error) {
-	if err := facts.Validate(); err != nil || tasks == nil || tasks.Digest() == "" || !protocol.ValidCommit(trustedCommit) {
+func (s *Store) ClaimAgentTask(ctx context.Context, certDER []byte, facts protocol.HostFacts, tasks *catalog.Catalog, sources WorkerSourcePolicy) (*protocol.Assignment, error) {
+	if err := facts.Validate(); err != nil || tasks == nil || tasks.Digest() == "" || !sources.Enabled() {
 		return nil, fmt.Errorf("%w: claim facts or catalog", ErrInvalid)
 	}
 	var names []string
@@ -157,7 +158,7 @@ func (s *Store) ClaimAgentTask(ctx context.Context, certDER []byte, facts protoc
 			return nil, err
 		}
 		if priorState != "issued" || prior.CatalogSHA256 != tasks.Digest() ||
-			prior.Source.Commit != trustedCommit {
+			!sources.allows(priorRepository, prior.Source.Commit) {
 			return nil, nil
 		}
 		definition, found := tasks.Task(prior.Task.Name)
@@ -191,7 +192,7 @@ func (s *Store) ClaimAgentTask(ctx context.Context, certDER []byte, facts protoc
 	var runID, runState, repository, commitSHA, snapshotSHA, catalogSHA string
 	scanRun := func(locking string) error {
 		return tx.QueryRow(ctx, claimableRunQuery+locking,
-			tasks.Digest(), agent.Principal, names, trustedCommit).Scan(&runID, &runState,
+			tasks.Digest(), agent.Principal, names, sources.legacyCommit, sources.commits).Scan(&runID, &runState,
 			&repository, &commitSHA, &snapshotSHA, &catalogSHA)
 	}
 	// Prefer a run no other agent is claiming from, so a fleet spreads across
