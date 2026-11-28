@@ -85,10 +85,11 @@ func (agent *Agent) claimReservation(ctx context.Context, reservationID string) 
 		return protocol.Assignment{}, err
 	}
 	claim := protocol.ClaimRequest{
-		SchemaVersion: protocol.Version,
-		HostFacts:     facts,
-		PollWaitMS:    0,
-		ReservationID: reservationID,
+		SchemaVersion:    protocol.Version,
+		HostFacts:        facts,
+		PollWaitMS:       0,
+		ReservationID:    reservationID,
+		IsolatedWorktree: agent.isolateReservation,
 	}
 	if err := claim.Validate(); err != nil {
 		return protocol.Assignment{}, err

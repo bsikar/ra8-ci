@@ -156,6 +156,10 @@ The task sees its checkout at /workspace, the image's system tool directories,
 and a scratch directory. It starts with a clean environment and a private
 network namespace. Install required offline tools in the image and place
 the worker TLS key outside all task mounts. The worker refuses a key path
-inside a mounted directory. Ordinary worker claims retain their existing
-admission policy. A reservation still needs the existing catalog and source
-approval before its task can run.
+inside a mounted directory. For a writable task, provision a running Linux VM and enroll its worker
+certificate for the exact reservation. Set isolated_worktree to JSON true
+in that agent's reviewed database capabilities and enable isolation when
+launching the one-shot worker. Bind exactly one catalog task with
+benchci run submit --idempotency-key KEY --reservation ID TASK.
+The catalog and source approvals still apply. Ordinary workers can claim
+read-only tasks only.

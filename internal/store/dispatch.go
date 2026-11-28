@@ -25,6 +25,7 @@ type agentIdentity struct {
 	State                   string
 	Capacity                int
 	EnrollmentReservationID string
+	IsolatedWorktree        bool
 }
 
 // agentForCertificate authenticates a live, enrolled mTLS identity inside the
@@ -38,13 +39,14 @@ func agentForCertificate(ctx context.Context, tx pgx.Tx, certDER []byte) (agentI
 	var agent agentIdentity
 	err := tx.QueryRow(ctx, `SELECT a.id::text, a.principal_id, a.host_class,
 		COALESCE(a.capabilities->>'os',''), a.state, a.capacity,
-		COALESCE(a.enrollment_reservation_id::text,'') FROM api_principals p
+		COALESCE(a.enrollment_reservation_id::text,''), a.capabilities @> '{"isolated_worktree":true}'::jsonb
+		FROM api_principals p
 		JOIN agents a ON a.principal_id=p.principal_id
 		WHERE p.cert_sha256=$1 AND p.kind='agent' AND p.revoked_at IS NULL
 		AND p.expires_at>clock_timestamp() AND a.revoked_at IS NULL
 		AND a.state IN ('enrolled','healthy','draining')`, hex.EncodeToString(sum[:])).Scan(
 		&agent.ID, &agent.Principal, &agent.HostClass, &agent.OS, &agent.State,
-		&agent.Capacity, &agent.EnrollmentReservationID)
+		&agent.Capacity, &agent.EnrollmentReservationID, &agent.IsolatedWorktree)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return agentIdentity{}, ErrDenied
 	}
@@ -646,7 +648,7 @@ func (s *Store) CompleteAgentAttempt(ctx context.Context, certDER []byte, receip
 		return fmt.Errorf("%w: terminal task: %v", ErrUnavailable, err)
 	}
 	definition, found := tasks.Task(taskName)
-	if !found || len(receipt.Steps) > len(definition.Steps) || definition.Scope != "safe-local-read-only" {
+	if !found || len(receipt.Steps) > len(definition.Steps) || !definition.WorkerScopeAllowed(agent.canWriteReservation(attempt.ReservationID)) {
 		return ErrConflict
 	}
 	if receipt.Outcome == "succeeded" && len(receipt.Steps) != len(definition.Steps) {

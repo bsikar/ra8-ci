@@ -231,10 +231,10 @@ func (agent *Agent) execute(parent context.Context, assignment protocol.Assignme
 
 func (agent *Agent) executeAttempt(parent context.Context, assignment protocol.Assignment) (protocol.TerminalReceipt, bool, error) {
 	task, found := agent.catalog.Task(assignment.Task.Name)
-	if !found || task.Version != assignment.Task.Version ||
-		assignment.CatalogSHA256 != agent.catalog.Digest() || task.Scope != "safe-local-read-only" ||
-		task.BoardPolicy != "none" || !task.SupportsOS(runtime.GOOS) {
-		return protocol.TerminalReceipt{}, false, fmt.Errorf("%w: task is not an embedded read-only non-board definition", ErrUnsafeAssignment)
+	writable := agent.isolateReservation && assignment.ReservationID != "" && runtime.GOOS == "linux"
+	if !found || task.Version != assignment.Task.Version || assignment.CatalogSHA256 != agent.catalog.Digest() ||
+		!task.WorkerScopeAllowed(writable) || !task.SupportsOS(runtime.GOOS) {
+		return protocol.TerminalReceipt{}, false, fmt.Errorf("%w: task is not approved for this worker scope", ErrUnsafeAssignment)
 	}
 	budget, err := assignmentBudget(assignment, task.DeadlineSeconds)
 	if err != nil {

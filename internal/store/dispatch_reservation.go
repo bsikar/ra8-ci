@@ -44,7 +44,7 @@ type boundTaskCandidate struct {
 // ClaimAgentReservationTask issues or replays only the fenced assignment bound
 // to reservationID. Unbound tasks and other reservations' tasks are never
 // offered, and an enrolled agent bound to a different reservation is denied.
-func (s *Store) ClaimAgentReservationTask(ctx context.Context, certDER []byte, reservationID string, facts protocol.HostFacts, tasks *catalog.Catalog, sources WorkerSourcePolicy) (*protocol.Assignment, error) {
+func (s *Store) ClaimAgentReservationTask(ctx context.Context, certDER []byte, reservationID string, facts protocol.HostFacts, tasks *catalog.Catalog, sources WorkerSourcePolicy, isolated bool) (*protocol.Assignment, error) {
 	if !protocol.ValidID(reservationID) || facts.Validate() != nil || tasks == nil ||
 		tasks.Digest() == "" || !sources.Enabled() {
 		return nil, fmt.Errorf("%w: reservation claim facts or catalog", ErrInvalid)
@@ -71,15 +71,22 @@ func (s *Store) ClaimAgentReservationTask(ctx context.Context, certDER []byte, r
 	if err != nil {
 		return nil, err
 	}
-	replayed, handled, err := replayReservationAttempt(ctx, tx, agent, tasks, vm)
+	writable := isolated && agent.canWriteReservation(reservationID) &&
+		(vm.State == "running" || vm.State == "registered")
+	replayed, handled, err := replayReservationAttempt(ctx, tx, agent, tasks, vm, writable)
 	if err != nil || handled {
 		return replayed, err
 	}
-	candidate, ready, err := loadBoundTask(ctx, tx, agent, facts, tasks, vm)
+	candidate, ready, err := loadBoundTask(ctx, tx, agent, facts, tasks, vm, writable)
 	if err != nil || !ready {
 		return nil, err
 	}
 	return issueReservationTask(ctx, tx, agent, reservationID, facts, candidate, vm)
+}
+
+func (agent agentIdentity) canWriteReservation(reservationID string) bool {
+	return reservationID != "" && agent.EnrollmentReservationID == reservationID &&
+		agent.HostClass == "linux-vm" && agent.OS == "linux" && agent.IsolatedWorktree
 }
 
 func lockClaimableReservation(ctx context.Context, tx pgx.Tx, agent agentIdentity, reservationID string, sources WorkerSourcePolicy) (claimableReservation, error) {
@@ -124,7 +131,7 @@ func markReservationClaimedTx(ctx context.Context, tx pgx.Tx, actor string, vm c
 	return nil
 }
 
-func replayReservationAttempt(ctx context.Context, tx pgx.Tx, agent agentIdentity, tasks *catalog.Catalog, vm claimableReservation) (*protocol.Assignment, bool, error) {
+func replayReservationAttempt(ctx context.Context, tx pgx.Tx, agent agentIdentity, tasks *catalog.Catalog, vm claimableReservation, writable bool) (*protocol.Assignment, bool, error) {
 	var prior protocol.Assignment
 	var priorState, priorReservationID, priorRepository string
 	var priorArguments []byte
@@ -157,8 +164,8 @@ func replayReservationAttempt(ctx context.Context, tx pgx.Tx, agent agentIdentit
 		return nil, false, ErrConflict
 	}
 	definition, found := tasks.Task(prior.Task.Name)
-	if !found || definition.Scope != "safe-local-read-only" || len(definition.Steps) == 0 ||
-		definition.BoardPolicy != "none" || !definition.SupportsOS(agent.OS) {
+	if !found || !definition.WorkerScopeAllowed(writable) || len(definition.Steps) == 0 ||
+		!definition.SupportsOS(agent.OS) {
 		return nil, false, ErrConflict
 	}
 	if _, err := checkedAssignableArguments(priorArguments, definition); err != nil {
@@ -189,7 +196,7 @@ func finishReservationReplay(ctx context.Context, tx pgx.Tx, actor, reservationI
 	return &prior, true, nil
 }
 
-func loadBoundTask(ctx context.Context, tx pgx.Tx, agent agentIdentity, facts protocol.HostFacts, tasks *catalog.Catalog, vm claimableReservation) (boundTaskCandidate, bool, error) {
+func loadBoundTask(ctx context.Context, tx pgx.Tx, agent agentIdentity, facts protocol.HostFacts, tasks *catalog.Catalog, vm claimableReservation, writable bool) (boundTaskCandidate, bool, error) {
 	var c boundTaskCandidate
 	var cancelRequested bool
 	var taskArguments []byte
@@ -223,7 +230,7 @@ func loadBoundTask(ctx context.Context, tx pgx.Tx, agent agentIdentity, facts pr
 		return boundTaskCandidate{}, false, nil
 	}
 	definition, found := tasks.Task(c.TaskName)
-	if !found || definition.Scope != "safe-local-read-only" || definition.BoardPolicy != "none" ||
+	if !found || !definition.WorkerScopeAllowed(writable) ||
 		len(definition.Steps) == 0 || !definition.SupportsOS(facts.OS) || c.DeadlineSeconds != definition.DeadlineSeconds {
 		return boundTaskCandidate{}, false, fmt.Errorf("%w: unreviewed bound task definition", ErrConflict)
 	}

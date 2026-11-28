@@ -72,10 +72,11 @@ type Assignment struct {
 
 // ClaimRequest asks the server to make one durable assignment for this mTLS identity.
 type ClaimRequest struct {
-	SchemaVersion int       `json:"schema_version"`
-	HostFacts     HostFacts `json:"host_facts"`
-	PollWaitMS    int64     `json:"poll_wait_ms"`
-	ReservationID string    `json:"reservation_id,omitempty"`
+	SchemaVersion    int       `json:"schema_version"`
+	HostFacts        HostFacts `json:"host_facts"`
+	PollWaitMS       int64     `json:"poll_wait_ms"`
+	ReservationID    string    `json:"reservation_id,omitempty"`
+	IsolatedWorktree bool      `json:"isolated_worktree,omitempty"`
 }
 
 // Ack confirms exact grant identity and verified local source before execution.
@@ -210,7 +211,8 @@ func (assignment Assignment) Validate() error {
 // Validate bounds long polling before the server allocates an assignment.
 func (claim ClaimRequest) Validate() error {
 	if claim.SchemaVersion != Version || claim.PollWaitMS < 0 || claim.PollWaitMS > 25000 ||
-		(claim.ReservationID != "" && !ValidID(claim.ReservationID)) {
+		(claim.ReservationID != "" && !ValidID(claim.ReservationID)) ||
+		(claim.IsolatedWorktree && (claim.ReservationID == "" || claim.HostFacts.OS != "linux")) {
 		return ErrInvalid
 	}
 	return claim.HostFacts.Validate()
