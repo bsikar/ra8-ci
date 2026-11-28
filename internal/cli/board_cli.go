@@ -16,6 +16,7 @@ import (
 
 	"benchci/internal/board"
 	"benchci/internal/boardclient"
+	"benchci/internal/envnames"
 	"benchci/internal/store"
 )
 
@@ -275,7 +276,7 @@ func validBoardIDArgument(id string) bool {
 	return true
 }
 func newBoardClient() (*boardclient.Client, error) {
-	endpoint, err := resolveClientEndpoint("ra8ci board", roleOperator, os.Getenv)
+	endpoint, err := resolveClientEndpoint("ra8ci board", roleOperator, envnames.GetVariable)
 	if err != nil {
 		return nil, err
 	}

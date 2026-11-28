@@ -24,15 +24,15 @@ import (
 )
 
 func serve(ctx context.Context) error {
-	dsn := os.Getenv("RA8CI_DATABASE_URL")
-	certPath := os.Getenv("RA8CI_TLS_CERT")
-	keyPath := os.Getenv("RA8CI_TLS_KEY")
-	caPath := os.Getenv("RA8CI_CLIENT_CA")
-	listenAddress := os.Getenv("RA8CI_LISTEN_ADDR")
-	stateKeyPath := os.Getenv("RA8CI_TERRAFORM_STATE_KEY_FILE")
-	boardAgentKeyPath := os.Getenv("RA8CI_BOARD_AGENT_KEYS_FILE")
+	dsn := envnames.Get("DATABASE_URL")
+	certPath := envnames.Get("TLS_CERT")
+	keyPath := envnames.Get("TLS_KEY")
+	caPath := envnames.Get("CLIENT_CA")
+	listenAddress := envnames.Get("LISTEN_ADDR")
+	stateKeyPath := envnames.Get("TERRAFORM_STATE_KEY_FILE")
+	boardAgentKeyPath := envnames.Get("BOARD_AGENT_KEYS_FILE")
 	if dsn == "" || certPath == "" || keyPath == "" || caPath == "" || listenAddress == "" || stateKeyPath == "" {
-		return errors.New("server requires RA8CI_DATABASE_URL, RA8CI_TLS_CERT, RA8CI_TLS_KEY, RA8CI_CLIENT_CA, RA8CI_LISTEN_ADDR, and RA8CI_TERRAFORM_STATE_KEY_FILE")
+		return errors.New("server requires BENCHCI_DATABASE_URL, BENCHCI_TLS_CERT, BENCHCI_TLS_KEY, BENCHCI_CLIENT_CA, BENCHCI_LISTEN_ADDR, and BENCHCI_TERRAFORM_STATE_KEY_FILE")
 	}
 	boardRepositories, err := server.LoadBoardRepositories(envnames.Get("DEPLOYMENT_FILE"))
 	if err != nil {
@@ -98,7 +98,7 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	api, err := server.NewWithBoardRepositories(st, cat, boardVerifier, os.Getenv("RA8CI_AGENT_TRUSTED_COMMIT"), boardRepositories)
+	api, err := server.NewWithBoardRepositories(st, cat, boardVerifier, envnames.Get("AGENT_TRUSTED_COMMIT"), boardRepositories)
 	if err != nil {
 		return err
 	}

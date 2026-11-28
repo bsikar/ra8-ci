@@ -9,10 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"time"
 
+	"benchci/internal/envnames"
 	"benchci/internal/github"
 	"benchci/internal/scaler"
 	"benchci/internal/store"
@@ -55,7 +55,7 @@ func openReapStore(ctx context.Context, dsn, controllerCfgPath string) (*store.S
 	if err != nil {
 		return nil, nil, err
 	}
-	stateKey, err := loadTerraformStateKey(os.Getenv(envTerraformStateKeyFile))
+	stateKey, err := loadTerraformStateKey(envnames.GetVariable(envTerraformStateKeyFile))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -132,14 +132,14 @@ func githubReapUnclaimed(ctx context.Context, out io.Writer) error {
 	if !enabled {
 		return errors.New("GitHub scale-set integration is not configured")
 	}
-	if err := validateReapSessionConfig(config, os.Getenv); err != nil {
+	if err := validateReapSessionConfig(config, envnames.GetVariable); err != nil {
 		return err
 	}
-	dsn := os.Getenv("RA8CI_DATABASE_URL")
+	dsn := envnames.Get("DATABASE_URL")
 	if strings.TrimSpace(dsn) == "" {
-		return errors.New("ra8ci github reap-unclaimed requires RA8CI_DATABASE_URL")
+		return errors.New("ra8ci github reap-unclaimed requires BENCHCI_DATABASE_URL")
 	}
-	ctrlCfgPath := strings.TrimSpace(os.Getenv(envControllerConfigFile))
+	ctrlCfgPath := strings.TrimSpace(envnames.GetVariable(envControllerConfigFile))
 	st, ctrlCfg, err := openReapStore(ctx, dsn, ctrlCfgPath)
 	if err != nil {
 		return err

@@ -9,7 +9,10 @@
 // does.
 package envnames
 
-import "os"
+import (
+	"os"
+	"strings"
+)
 
 // Lookup reads name (the un-prefixed setting, for example CATALOG_FILE) and
 // returns its value, reading BENCHCI_<name> first and RA8CI_<name> as the
@@ -39,4 +42,19 @@ func Get(name string) string {
 func Defined(name string) bool {
 	_, set := Lookup(name)
 	return set
+}
+
+// LookupVariable reads an existing full environment variable name. A legacy
+// BenchCI name honors the canonical prefix. Other names use the OS unchanged.
+func LookupVariable(name string) (string, bool) {
+	if setting, ok := strings.CutPrefix(name, "RA8CI_"); ok {
+		return Lookup(setting)
+	}
+	return os.LookupEnv(name)
+}
+
+// GetVariable returns a full environment variable's value or the empty string.
+func GetVariable(name string) string {
+	value, _ := LookupVariable(name)
+	return value
 }

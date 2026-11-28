@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"benchci/internal/catalog"
+	"benchci/internal/envnames"
 	"benchci/internal/github"
 	"benchci/internal/provision"
 	"benchci/internal/scaler"
@@ -376,10 +377,10 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	if !enabled {
 		return errors.New("GitHub scale-set integration is not configured")
 	}
-	if err := validateReapSessionConfig(sessionCfg, os.Getenv); err != nil {
+	if err := validateReapSessionConfig(sessionCfg, envnames.GetVariable); err != nil {
 		return err
 	}
-	ctrlPath := strings.TrimSpace(os.Getenv(envControllerConfigFile))
+	ctrlPath := strings.TrimSpace(envnames.GetVariable(envControllerConfigFile))
 	if ctrlPath == "" {
 		return fmt.Errorf("ra8ci github listen requires %s", envControllerConfigFile)
 	}
@@ -395,11 +396,11 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("validate worker task catalog: %w", err)
 	}
-	dsn := strings.TrimSpace(os.Getenv("RA8CI_DATABASE_URL"))
+	dsn := strings.TrimSpace(envnames.Get("DATABASE_URL"))
 	if dsn == "" {
-		return errors.New("ra8ci github listen requires RA8CI_DATABASE_URL")
+		return errors.New("ra8ci github listen requires BENCHCI_DATABASE_URL")
 	}
-	stateKey, err := loadTerraformStateKey(os.Getenv(envTerraformStateKeyFile))
+	stateKey, err := loadTerraformStateKey(envnames.GetVariable(envTerraformStateKeyFile))
 	if err != nil {
 		return err
 	}

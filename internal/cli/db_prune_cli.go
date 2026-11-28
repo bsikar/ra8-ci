@@ -8,9 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"time"
 
+	"benchci/internal/envnames"
 	"benchci/internal/store"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -28,7 +28,7 @@ func runDBPrune(ctx context.Context, args []string, out io.Writer) error {
 		return errors.New("usage: benchci db migrate | ra8ci db prune [--dry-run]")
 	}
 
-	dsn := os.Getenv("RA8CI_MIGRATION_DATABASE_URL")
+	dsn := envnames.Get("MIGRATION_DATABASE_URL")
 	if dsn == "" {
 		return errors.New("RA8CI_MIGRATION_DATABASE_URL is required")
 	}

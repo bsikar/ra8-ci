@@ -11,6 +11,7 @@ import (
 	"os"
 	"time"
 
+	"benchci/internal/envnames"
 	"benchci/internal/spool"
 	"benchci/internal/syncclient"
 	"benchci/mtls"
@@ -19,7 +20,7 @@ import (
 // syncLocalRuns reports historical evidence. It cannot schedule a task, and
 // it never upgrades an unverified local run into a trusted CI result.
 func syncLocalRuns(ctx context.Context) error {
-	endpoint, err := resolveClientEndpoint("ra8ci sync", roleOperator, os.Getenv)
+	endpoint, err := resolveClientEndpoint("ra8ci sync", roleOperator, envnames.GetVariable)
 	if err != nil {
 		return err
 	}

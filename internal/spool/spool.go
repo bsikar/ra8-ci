@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"benchci/internal/envnames"
 	"benchci/internal/executor"
 	"benchci/privatefile"
 )
@@ -65,7 +66,7 @@ type Spool struct{ directory string }
 
 // DefaultDirectory chooses a per-user state directory, not a checkout path.
 func DefaultDirectory() (string, error) {
-	return defaultDirectory(runtime.GOOS, os.Getenv, os.UserHomeDir)
+	return defaultDirectory(runtime.GOOS, envnames.GetVariable, os.UserHomeDir)
 }
 
 func defaultDirectory(goos string, getenv func(string) string, userHome func() (string, error)) (string, error) {

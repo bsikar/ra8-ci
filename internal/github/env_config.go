@@ -6,11 +6,12 @@ package github
 import (
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"benchci/internal/envnames"
 )
 
 const (
@@ -54,7 +55,7 @@ func LoadSessionConfigFromEnv() (config SessionConfig, enabled bool, err error) 
 	present := make(map[string]bool, len(sessionEnvironmentNames))
 	anyPresent := false
 	for _, name := range sessionEnvironmentNames {
-		value, ok := os.LookupEnv(name)
+		value, ok := envnames.LookupVariable(name)
 		values[name], present[name] = value, ok
 		anyPresent = anyPresent || ok
 	}

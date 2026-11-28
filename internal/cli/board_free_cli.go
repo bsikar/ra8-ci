@@ -16,6 +16,7 @@ import (
 
 	"benchci/internal/board"
 	"benchci/internal/boardclient"
+	"benchci/internal/envnames"
 	"benchci/internal/neutral"
 	"benchci/internal/store"
 )
@@ -120,7 +121,7 @@ func boardFreeCommand(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	producer, err := resolveNeutralProducer(os.Getenv)
+	producer, err := resolveNeutralProducer(envnames.GetVariable)
 	if err != nil {
 		return err
 	}
@@ -143,7 +144,7 @@ func boardFinishRecoveryCommand(ctx context.Context, args []string) error {
 	if len(args) != 1 || !validBoardIDArgument(args[0]) {
 		return errors.New("usage: benchci board finish-recovery <board-id>")
 	}
-	producer, err := resolveNeutralProducer(os.Getenv)
+	producer, err := resolveNeutralProducer(envnames.GetVariable)
 	if err != nil {
 		return err
 	}

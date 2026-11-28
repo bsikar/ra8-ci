@@ -5,9 +5,10 @@ package github
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"unicode"
+
+	"benchci/internal/envnames"
 )
 
 // check_run_env_config.go reads which mode a publisher runs in and which
@@ -52,7 +53,7 @@ var checkRunCredentialNames = []string{
 // Nothing here opens the private key. NewCheckRunPublisher owns protected-file
 // and key validation, the division LoadSessionConfigFromEnv already draws.
 func LoadCheckRunPublisherConfigFromEnv(mode CheckRunMode) (CheckRunPublisherConfig, bool, error) {
-	repository, set := os.LookupEnv(EnvCheckRunRepository)
+	repository, set := envnames.LookupVariable(EnvCheckRunRepository)
 	if !set {
 		return CheckRunPublisherConfig{}, false, nil
 	}
@@ -74,7 +75,7 @@ func LoadCheckRunPublisherConfigFromEnv(mode CheckRunMode) (CheckRunPublisherCon
 
 	values := make(map[string]string, len(checkRunCredentialNames))
 	for _, name := range checkRunCredentialNames {
-		value, present := os.LookupEnv(name)
+		value, present := envnames.LookupVariable(name)
 		if err := usableEnvironmentValue(name, value, present); err != nil {
 			return CheckRunPublisherConfig{}, false, err
 		}

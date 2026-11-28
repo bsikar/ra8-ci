@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"benchci/internal/agent"
+	"benchci/internal/envnames"
 	"benchci/internal/protocol"
 )
 
@@ -81,7 +82,7 @@ func newConfiguredAgent(lookup func(string) string) (*agent.Agent, error) {
 }
 
 func runAgent(ctx context.Context) error {
-	client, err := newConfiguredAgent(os.Getenv)
+	client, err := newConfiguredAgent(envnames.GetVariable)
 	if err != nil {
 		return err
 	}
@@ -93,7 +94,7 @@ func runAgent(ctx context.Context) error {
 }
 
 func runReservationAgent(ctx context.Context, reservationID string) int {
-	client, err := newConfiguredAgent(os.Getenv)
+	client, err := newConfiguredAgent(envnames.GetVariable)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "benchci:", err)
 		return exitAgentClaimRefused

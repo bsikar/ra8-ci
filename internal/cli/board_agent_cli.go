@@ -7,12 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"runtime"
 	"time"
 
 	"benchci/internal/boardagent"
 	"benchci/internal/boardclient"
+	"benchci/internal/envnames"
 )
 
 // runBoardAgent operates with a board-agent-only certificate and a durable,
@@ -21,12 +21,12 @@ func runBoardAgent(ctx context.Context) error {
 	if runtime.GOOS != "linux" {
 		return errors.New("board-agent service mode is supported only on Linux")
 	}
-	endpoint, err := resolveClientEndpoint("ra8ci board-agent", roleBoardAgent, os.Getenv, envBoardID, envBoardStateFile)
+	endpoint, err := resolveClientEndpoint("ra8ci board-agent", roleBoardAgent, envnames.GetVariable, envBoardID, envBoardStateFile)
 	if err != nil {
 		return err
 	}
-	boardID := os.Getenv(envBoardID)
-	stateFile := os.Getenv(envBoardStateFile)
+	boardID := envnames.GetVariable(envBoardID)
+	stateFile := envnames.GetVariable(envBoardStateFile)
 	config := boardclient.Config{
 		ServerURL: endpoint.ServerURL,
 		CAFile:    endpoint.CAFile,
@@ -34,7 +34,7 @@ func runBoardAgent(ctx context.Context) error {
 		KeyFile:   endpoint.KeyFile,
 	}
 	interval := time.Second
-	if value := os.Getenv("RA8CI_BOARD_AGENT_POLL_INTERVAL"); value != "" {
+	if value := envnames.Get("BOARD_AGENT_POLL_INTERVAL"); value != "" {
 		parsed, err := time.ParseDuration(value)
 		if err != nil || parsed < 250*time.Millisecond || parsed > 30*time.Second {
 			return errors.New("RA8CI_BOARD_AGENT_POLL_INTERVAL must be between 250ms and 30s")
