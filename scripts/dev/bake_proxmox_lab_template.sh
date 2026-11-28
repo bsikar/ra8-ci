@@ -196,7 +196,8 @@ fi
 
 # Install substrate
 sudo apt-get update -qq
-sudo apt-get install -y -qq podman git git-lfs python3 curl ca-certificates fuse-overlayfs
+sudo apt-get install -y -qq podman git git-lfs python3 curl ca-certificates fuse-overlayfs bubblewrap
+test -x /usr/bin/bwrap
 sudo git lfs install --system >/dev/null 2>&1 || true
 
 # Configure container runtime
