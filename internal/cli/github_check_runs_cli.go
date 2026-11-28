@@ -5,7 +5,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,12 +21,14 @@ const maxCheckRunPublishBytes = 256 << 10
 // checkRunPublishInput is the wire shape publish-check-run reads: one commit,
 // and what the plane observed for each task it ran.
 type checkRunPublishInput struct {
-	HeadSHA string `json:"head_sha"`
-	Runs    []struct {
-		Task    string `json:"task"`
-		State   string `json:"state"`
-		Summary string `json:"summary"`
-	} `json:"runs"`
+	HeadSHA string            `json:"head_sha"`
+	Runs    []checkRunOutcome `json:"runs"`
+}
+
+type checkRunOutcome struct {
+	Task    string `json:"task"`
+	State   string `json:"state"`
+	Summary string `json:"summary"`
 }
 
 // plannedCheckRun is one check run and the body it will carry, built and
@@ -372,17 +373,26 @@ func githubPublishCheckRuns(ctx context.Context, in io.Reader, out io.Writer) er
 			github.EnvCheckRunRepository)
 	}
 
-	var document checkRunPublishInput
-	decoder := json.NewDecoder(io.LimitReader(in, maxCheckRunPublishBytes+1))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&document); err != nil {
-		return fmt.Errorf("read task outcomes: %w", err)
+	input, err := readCheckRunPublishRequest(in)
+	if err != nil {
+		return err
 	}
-	if decoder.More() {
-		return errors.New("read task outcomes: trailing content after the document")
-	}
-	if decoder.InputOffset() > maxCheckRunPublishBytes {
-		return fmt.Errorf("read task outcomes: larger than %d bytes", maxCheckRunPublishBytes)
+	document := input.checkRunPublishInput
+	if input.RunID != "" {
+		client, err := newRunClient()
+		if err != nil {
+			return err
+		}
+		defer client.Close()
+		run, err := client.Get(ctx, input.RunID)
+		if err != nil {
+			return fmt.Errorf("read completed run: %w", err)
+		}
+		repository := publisherConfig.Owner + "/" + publisherConfig.Repository
+		document, err = checkRunOutcomesFromRun(run, repository, loaded.Digest(), config.Correspondence)
+		if err != nil {
+			return err
+		}
 	}
 
 	planned, err := planCheckRuns(config.Mode, config.Correspondence, document)
