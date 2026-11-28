@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -133,5 +134,50 @@ func TestFetchAndPinArtifactRefusesCheckoutEscape(t *testing.T) {
 	if err := a.fetchAndPinArtifact(context.Background(), t.TempDir(), assignment); err == nil ||
 		!strings.Contains(err.Error(), "escapes") {
 		t.Fatalf("expected checkout escape refusal, got %v", err)
+	}
+}
+
+func TestFetchAndPinArtifactConfinesDirectoryWrites(t *testing.T) {
+	root, other := t.TempDir(), t.TempDir()
+	if err := os.Symlink(other, filepath.Join(root, "out")); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("directory symlink unavailable: %v", err)
+		}
+		t.Fatal(err)
+	}
+	data := []byte("verified firmware")
+	a := artifactAgent(&stubArtifactClient{data: data})
+	if err := a.fetchAndPinArtifact(context.Background(), root, pinnedAssignment("out/fw.bin", "build-attempt", data)); err == nil {
+		t.Fatal("staging accepted a directory outside the checkout")
+	}
+	if entries, err := os.ReadDir(other); err != nil || len(entries) != 0 {
+		t.Fatalf("staging changed the directory outside the checkout: %v", err)
+	}
+}
+
+func TestFetchAndPinArtifactReplacesExistingEntry(t *testing.T) {
+	root := t.TempDir()
+	old := filepath.Join(root, "previous.bin")
+	if err := os.WriteFile(old, []byte("previous bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "fw.bin")
+	if err := os.Link(old, target); err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("verified firmware")
+	a := artifactAgent(&stubArtifactClient{data: data})
+	if err := a.fetchAndPinArtifact(context.Background(), root, pinnedAssignment("fw.bin", "build-attempt", data)); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{target: string(data), old: "previous bytes"} {
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want {
+			t.Errorf("read %s = %q, %v, want %q", filepath.Base(path), got, err, want)
+		}
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("unexpected files after staging: %v, %v", entries, err)
 	}
 }

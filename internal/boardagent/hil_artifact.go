@@ -5,13 +5,15 @@ package boardagent
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"benchci/internal/protocol"
 	"benchci/internal/store"
 )
 
@@ -36,6 +38,9 @@ func (a *Agent) fetchAndPinArtifact(ctx context.Context, checkoutRoot string,
 	if assignment.Task.HIL == nil || assignment.Task.HIL.Artifact.Path != assignment.ArtifactPath {
 		return fmt.Errorf("%w: assignment and catalog disagree on the pinned artifact", ErrInvalidAgent)
 	}
+	if !protocol.ValidArtifactPath(assignment.ArtifactPath) {
+		return fmt.Errorf("%w: pinned artifact escapes the checkout or has an invalid path", ErrInvalidAgent)
+	}
 	client, ok := a.client.(HILArtifactClient)
 	if !ok {
 		return fmt.Errorf("%w: HIL artifact client is unavailable", ErrInvalidAgent)
@@ -52,32 +57,33 @@ func (a *Agent) fetchAndPinArtifact(ctx context.Context, checkoutRoot string,
 	if hex.EncodeToString(sum[:]) != assignment.ArtifactSHA256 {
 		return fmt.Errorf("pinned artifact %s: digest does not match the pin", assignment.ArtifactPath)
 	}
-	target, err := checkoutPath(checkoutRoot, assignment.ArtifactPath)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return fmt.Errorf("create pinned artifact directory: %v", err)
-	}
-	if err := os.WriteFile(target, data, 0o644); err != nil {
-		return fmt.Errorf("write pinned artifact: %v", err)
-	}
-	return nil
+	return stagePinnedArtifact(checkoutRoot, filepath.FromSlash(assignment.ArtifactPath), data)
 }
 
-// checkoutPath resolves one checkout-relative path under the checkout root
-// and refuses anything that would land outside it.
-func checkoutPath(root, relative string) (string, error) {
-	base, err := filepath.Abs(root)
+// stagePinnedArtifact confines all writes to the checkout. Installing the
+// verified bytes by rename also replaces an existing destination entry
+// without opening or modifying the file it may refer to.
+func stagePinnedArtifact(checkoutRoot, target string, data []byte) error {
+	root, err := os.OpenRoot(checkoutRoot)
 	if err != nil {
-		return "", fmt.Errorf("resolve checkout root: %v", err)
+		return fmt.Errorf("open pinned-artifact checkout: %w", err)
 	}
-	target, err := filepath.Abs(filepath.Join(root, filepath.FromSlash(relative)))
+	defer root.Close()
+	if err := root.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return fmt.Errorf("create pinned artifact directory: %w", err)
+	}
+	temporary := filepath.Join(filepath.Dir(target), ".benchci-artifact-"+rand.Text())
+	file, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
-		return "", fmt.Errorf("resolve pinned artifact path: %v", err)
+		return fmt.Errorf("create temporary pinned artifact: %w", err)
 	}
-	if target == base || !strings.HasPrefix(target, base+string(filepath.Separator)) {
-		return "", fmt.Errorf("%w: pinned artifact escapes the checkout", ErrInvalidAgent)
+	defer root.Remove(temporary)
+	_, writeErr := file.Write(data)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return fmt.Errorf("write pinned artifact: %w", err)
 	}
-	return target, nil
+	if err := root.Rename(temporary, target); err != nil {
+		return fmt.Errorf("install pinned artifact: %w", err)
+	}
+	return nil
 }
