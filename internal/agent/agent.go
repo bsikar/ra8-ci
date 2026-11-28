@@ -59,21 +59,23 @@ var (
 // Root names the firmware checkout the agent tests; task definitions come from
 // the catalog embedded in the binary.
 type Config struct {
-	ServerURL string
-	CAFile    string
-	CertFile  string
-	KeyFile   string
-	Root      string
-	PollWait  time.Duration
+	ServerURL          string
+	CAFile             string
+	CertFile           string
+	KeyFile            string
+	Root               string
+	IsolateReservation bool
+	PollWait           time.Duration
 }
 
 // Agent has no listener, incoming shell endpoint, or board device access.
 type Agent struct {
 	base string
 	// root is the firmware checkout the agent tests.
-	root     string
-	pollWait time.Duration
-	beat     time.Duration
+	root               string
+	isolateReservation bool
+	pollWait           time.Duration
+	beat               time.Duration
 	// flush bounds the kept-back log chunk's last offer. Zero means the
 	// reviewed logFlushWindow; see flushWindow.
 	flush   time.Duration
@@ -135,6 +137,11 @@ func New(config Config) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
+	if config.IsolateReservation {
+		if err := executor.CheckIsolation(root, config.KeyFile); err != nil {
+			return nil, err
+		}
+	}
 	definitions, err := catalog.Load()
 	if err != nil {
 		return nil, err
@@ -149,7 +156,7 @@ func New(config Config) (*Agent, error) {
 	transport := &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{
 		MinVersion: tls.VersionTLS13, RootCAs: roots, GetClientCertificate: present,
 	}}
-	return &Agent{base: strings.TrimSuffix(config.ServerURL, "/"), root: root, pollWait: wait,
+	return &Agent{base: strings.TrimSuffix(config.ServerURL, "/"), root: root, pollWait: wait, isolateReservation: config.IsolateReservation,
 		client: &http.Client{Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		}}, catalog: definitions, authorities: authorities}, nil
@@ -260,7 +267,11 @@ func (agent *Agent) runAndReportAttempt(parent, ctx context.Context, cancel cont
 	hbCtx, hbCancel := context.WithCancel(ctx)
 	hbDone := make(chan error, 1)
 	go func() { hbDone <- agent.heartbeat(hbCtx, assignment, cancel) }()
-	result, runErr := executor.Run(ctx, agent.root, task, io.Discard, io.Discard, func(stepName string) (io.Writer, io.Writer) {
+	run := executor.Run
+	if agent.isolateReservation && assignment.ReservationID != "" {
+		run = executor.RunIsolated
+	}
+	result, runErr := run(ctx, agent.root, task, io.Discard, io.Discard, func(stepName string) (io.Writer, io.Writer) {
 		return &streamWriter{uploader: uploader, stream: "stdout", stepName: stepName}, &streamWriter{uploader: uploader, stream: "stderr", stepName: stepName}
 	})
 	hbCancel()

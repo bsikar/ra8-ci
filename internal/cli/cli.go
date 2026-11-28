@@ -109,6 +109,20 @@ func topLevelCommands() []topLevelCommand {
 			}
 			return reportError(serve(ctx))
 		}},
+		{Name: "exec-gate", Usage: "exec-gate PROGRAM [ARG...]", Run: func(ctx context.Context, args []string) int {
+			if len(args) == 0 {
+				return usageError("exec-gate requires a reviewed gate name")
+			}
+			root, err := os.Getwd()
+			if err != nil {
+				return reportError(err)
+			}
+			code, err := executor.RunGateStep(ctx, root, args[0], args[1:], os.Stdout, os.Stderr)
+			if err != nil {
+				return reportError(err)
+			}
+			return code
+		}},
 		{Name: "agent", Usage: "agent [--reservation <id>]", Run: func(ctx context.Context, args []string) int {
 			return agentCommand(ctx, args)
 		}},

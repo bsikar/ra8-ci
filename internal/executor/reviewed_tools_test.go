@@ -32,7 +32,7 @@ func TestEveryReviewedToolProgramIsDispatchedInProcess(t *testing.T) {
 	for _, program := range programs {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		step := catalog.Step{Name: "reviewed-tool", Program: program, Args: []string{"--selftest"}}
-		_, err := runStep(ctx, root, nil, step, io.Discard, io.Discard, time.Second)
+		_, err := runStep(ctx, root, nil, step, io.Discard, io.Discard, time.Second, false)
 		cancel()
 		if errors.Is(err, ErrToolMissing) {
 			t.Fatalf("reviewed tool %q was looked up as a program rather than dispatched in process", program)
@@ -52,7 +52,7 @@ func TestAnUnlistedToolProgramFallsThroughToTheProgramLookup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	step := catalog.Step{Name: "unlisted-tool", Program: "ra8ci:not-a-tool"}
-	result, err := runStep(ctx, t.TempDir(), nil, step, io.Discard, io.Discard, time.Second)
+	result, err := runStep(ctx, t.TempDir(), nil, step, io.Discard, io.Discard, time.Second, false)
 	if !errors.Is(err, ErrToolMissing) {
 		t.Fatalf("runStep error = %v, want ErrToolMissing", err)
 	}
