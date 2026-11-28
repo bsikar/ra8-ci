@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"benchci/internal/catalog"
+	"benchci/internal/checkoutartifact"
 	"benchci/internal/protocol"
 )
 
@@ -129,25 +130,13 @@ func (collector *ArtifactCollector) collectOne(ctx context.Context, stepName, ou
 		return protocol.ArtifactManifest{}, false, err
 	}
 	defer root.Close()
-	name := filepath.FromSlash(output)
-	if err := collector.refuseSymlinkParents(root, name, output); err != nil {
-		return protocol.ArtifactManifest{}, false, err
-	}
-	info, err := root.Lstat(name)
+	file, err := checkoutartifact.Open(root, output)
 	if errors.Is(err, os.ErrNotExist) {
 		return protocol.ArtifactManifest{}, false, nil
 	}
-	if err != nil {
-		return protocol.ArtifactManifest{}, false, err
+	if errors.Is(err, checkoutartifact.ErrUnsafe) {
+		return protocol.ArtifactManifest{}, false, fmt.Errorf("%w: %v", ErrUnsafeArtifact, err)
 	}
-	// Lstat, not Stat: a symlink is refused rather than followed, so a task
-	// cannot hand back /etc/shadow by planting a link inside the checkout.
-	if !info.Mode().IsRegular() {
-		return protocol.ArtifactManifest{}, false, fmt.Errorf("%w: %q is not a plain file", ErrUnsafeArtifact, output)
-	}
-	// Root.Open prevents a concurrent parent replacement from redirecting the
-	// read outside the checkout after the component checks above.
-	file, err := root.Open(name)
 	if err != nil {
 		return protocol.ArtifactManifest{}, false, err
 	}
@@ -157,32 +146,6 @@ func (collector *ArtifactCollector) collectOne(ctx context.Context, stepName, ou
 		return protocol.ArtifactManifest{}, false, err
 	}
 	return manifest, true, nil
-}
-
-// refuseSymlinkParents rejects each existing parent component independently.
-// Checking only the final path with Lstat misses a symlink in an ancestor,
-// which would make Open read a file outside the checkout.
-func (collector *ArtifactCollector) refuseSymlinkParents(root *os.Root, name, output string) error {
-	var parents []string
-	for parent := filepath.Dir(name); parent != "." && parent != string(filepath.Separator); parent = filepath.Dir(parent) {
-		parents = append(parents, parent)
-	}
-	for left, right := 0, len(parents)-1; left < right; left, right = left+1, right-1 {
-		parents[left], parents[right] = parents[right], parents[left]
-	}
-	for _, parent := range parents {
-		info, err := root.Lstat(parent)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return fmt.Errorf("%w: parent of %q is not a plain directory", ErrUnsafeArtifact, output)
-		}
-	}
-	return nil
 }
 
 func (collector *ArtifactCollector) stream(ctx context.Context, stepName, output string, reader io.Reader) (protocol.ArtifactManifest, error) {
