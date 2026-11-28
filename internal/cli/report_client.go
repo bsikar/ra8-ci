@@ -16,6 +16,7 @@ import (
 	"os"
 	"time"
 
+	"benchci/internal/envnames"
 	"benchci/internal/store"
 	"benchci/mtls"
 )
@@ -28,7 +29,7 @@ type slowReportPayload struct {
 
 // fetchSlowReport asks the server; a CLI on a laptop never opens PostgreSQL.
 func fetchSlowReport(ctx context.Context, repository string, window time.Duration, limit int) (slowReportPayload, error) {
-	endpoint, err := resolveClientEndpoint("ra8ci report slow", roleOperator, os.Getenv)
+	endpoint, err := resolveClientEndpoint("ra8ci report slow", roleOperator, envnames.GetVariable)
 	if err != nil {
 		return slowReportPayload{}, err
 	}

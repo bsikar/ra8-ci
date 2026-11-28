@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"benchci/internal/envnames"
 )
 
 // shadow_correspondence.go says the task-to-job correspondence is operator
@@ -61,8 +63,8 @@ type CheckRunEnvConfig struct {
 // definition carries is refused at startup rather than at the first
 // comparison.
 func LoadCheckRunConfigFromEnv(knownTasks []string) (config CheckRunEnvConfig, enabled bool, err error) {
-	path, pathSet := os.LookupEnv(EnvShadowCorrespondenceFile)
-	mode, modeSet := os.LookupEnv(EnvCheckRunMode)
+	path, pathSet := envnames.LookupVariable(EnvShadowCorrespondenceFile)
+	mode, modeSet := envnames.LookupVariable(EnvCheckRunMode)
 	if !pathSet && !modeSet {
 		return CheckRunEnvConfig{}, false, nil
 	}

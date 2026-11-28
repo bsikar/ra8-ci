@@ -7,11 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"unicode"
 
 	"github.com/actions/scaleset"
+
+	"benchci/internal/envnames"
 )
 
 // EnvScaleSetName configures the GitHub runner scale-set name for creation and
@@ -54,7 +55,7 @@ func LoadScaleSetRegistrationConfigFromEnv() (ScaleSetRegistrationConfig, bool, 
 	present := make(map[string]bool, len(scaleSetRegistrationEnvironmentNames))
 	anyPresent := false
 	for _, name := range scaleSetRegistrationEnvironmentNames {
-		value, ok := os.LookupEnv(name)
+		value, ok := envnames.LookupVariable(name)
 		values[name], present[name] = value, ok
 		anyPresent = anyPresent || ok
 	}

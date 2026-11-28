@@ -37,6 +37,12 @@ alias. Name a configuration knob by its `BENCHCI_` spelling:
 - `BENCHCI_DEPLOYMENT_FILE`: the optional YAML file the server reads
   board-to-repository bindings from.
 
+- Server and migration settings use `BENCHCI_DATABASE_URL`,
+  `BENCHCI_MIGRATION_DATABASE_URL`, `BENCHCI_LISTEN_ADDR`, and the
+  `BENCHCI_TLS_*` certificate settings. Scale-set controller and check-run
+  settings use `BENCHCI_GITHUB_*`. Existing runtime files may still use
+  the same setting names with the `RA8CI_` prefix.
+
 The staleness report accepts a pin inventory through `--inventory`.
 
 ## Downstream integration

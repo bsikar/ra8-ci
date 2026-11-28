@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"benchci/internal/catalog"
+	"benchci/internal/envnames"
 	"benchci/internal/runclient"
 	"benchci/internal/source"
 	"benchci/internal/store"
@@ -257,7 +258,7 @@ func showRun(ctx context.Context, args []string) error {
 }
 
 func newRunClient() (*runclient.Client, error) {
-	endpoint, err := resolveClientEndpoint("ra8ci run", roleOperator, os.Getenv)
+	endpoint, err := resolveClientEndpoint("ra8ci run", roleOperator, envnames.GetVariable)
 	if err != nil {
 		return nil, err
 	}

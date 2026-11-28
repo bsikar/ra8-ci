@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"benchci/internal/envnames"
 	"benchci/internal/hilspec"
 	"benchci/internal/store"
 )
@@ -112,7 +113,7 @@ func hilBudgetCommand(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("load HIL manifest: %w", err)
 	}
-	dsn := os.Getenv("RA8CI_DATABASE_URL")
+	dsn := envnames.Get("DATABASE_URL")
 	if strings.TrimSpace(dsn) == "" {
 		return errors.New("ra8ci hil budget requires RA8CI_DATABASE_URL")
 	}

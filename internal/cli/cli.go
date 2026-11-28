@@ -332,7 +332,7 @@ func localSourceIdentity(ctx context.Context, root string) (spool.SourceIdentity
 }
 
 func migrate(ctx context.Context) error {
-	dsn := os.Getenv("RA8CI_MIGRATION_DATABASE_URL")
+	dsn := envnames.Get("MIGRATION_DATABASE_URL")
 	if dsn == "" {
 		return errors.New("RA8CI_MIGRATION_DATABASE_URL is required")
 	}
