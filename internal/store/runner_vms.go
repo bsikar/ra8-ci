@@ -260,12 +260,13 @@ func validRunnerVMInput(in RunnerVMInput) bool {
 // what says when an unused one stops being live. A replay returns the
 // original row with its original deadline, so a repeated delivery can never
 // extend the life of a reservation nobody ever claimed.
-func (s *Store) ReserveRunnerVM(ctx context.Context, actor string, in RunnerVMInput, unclaimedDeadline time.Time) (RunnerVM, bool, error) {
+func (s *Store) ReserveRunnerVM(ctx context.Context, actor string, in RunnerVMInput, unclaimedLease time.Duration) (RunnerVM, bool, error) {
 	if s == nil || s.pool == nil || actor == "" || len(actor) > 256 || !validRunnerVMInput(in) {
 		return RunnerVM{}, false, ErrInvalid
 	}
-	if err := ValidUnclaimedDeadline(time.Now().UTC(), unclaimedDeadline); err != nil {
-		return RunnerVM{}, false, err
+	if !ValidUnclaimedLease(unclaimedLease) {
+		return RunnerVM{}, false, fmt.Errorf("%w: unclaimed lease %s outside [%s,%s]",
+			ErrInvalid, unclaimedLease, MinUnclaimedLease, MaxUnclaimedLease)
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
@@ -295,15 +296,18 @@ func (s *Store) ReserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 	if err != nil {
 		return RunnerVM{}, false, fmt.Errorf("%w: creation operation ID: %v", ErrUnavailable, err)
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO runner_vms
+	var unclaimedDeadline time.Time
+	err = tx.QueryRow(ctx, `INSERT INTO runner_vms
 		(id,scale_set_id,job_id,runner_request_id,workflow_run_id,workflow_attempt,
 		repository,workflow_ref,commit_sha,vmid,node,pool,storage,vm_name,
-		template_vmid,template_name,template_digest,creation_operation_id,state,unclaimed_deadline)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'reserved',$19)`,
+		template_vmid,template_name,template_digest,creation_operation_id,state,created_at,unclaimed_deadline)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'reserved',
+			statement_timestamp(), statement_timestamp() + $19::bigint * interval '1 microsecond')
+		RETURNING unclaimed_deadline`,
 		id, in.ScaleSetID, in.JobID, in.RunnerRequestID, in.WorkflowRunID,
 		in.WorkflowAttempt, in.Repository, in.WorkflowRef, in.CommitSHA, in.VMID,
 		in.Node, in.Pool, in.Storage, in.Name, in.TemplateVMID, in.TemplateName, in.TemplateDigest,
-		creationID, unclaimedDeadline.UTC())
+		creationID, unclaimedLease.Microseconds()).Scan(&unclaimedDeadline)
 	if err != nil {
 		return RunnerVM{}, false, fmt.Errorf("%w: reserve exact VM: %v", ErrConflict, err)
 	}

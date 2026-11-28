@@ -47,7 +47,7 @@ func validLifecycleVMID(vmid int) bool {
 // provisioner and the PostgreSQL control store.
 type TerraformRunnerLedger interface {
 	GetRunnerVM(context.Context, string) (store.RunnerVM, error)
-	ReserveRunnerVM(context.Context, string, store.RunnerVMInput, time.Time) (store.RunnerVM, bool, error)
+	ReserveRunnerVM(context.Context, string, store.RunnerVMInput, time.Duration) (store.RunnerVM, bool, error)
 	GetRunnerVMOperation(context.Context, string) (store.RunnerVMOperation, error)
 	RecordRunnerVMTerraformPlan(context.Context, string, string, int64, string, store.RunnerVMTerraformPlanEvidence) error
 	BeginRunnerVMTerraformApply(context.Context, string, string, int64, string, string) (bool, error)

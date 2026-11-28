@@ -3,10 +3,7 @@
 
 package store
 
-import (
-	"fmt"
-	"time"
-)
+import "time"
 
 // A just-in-time runner credential is single use and is minted before the
 // guest that will consume it exists. Between the mint and the job starting,
@@ -34,35 +31,6 @@ const (
 // ValidUnclaimedLease reports whether a lease duration is inside the bounds.
 func ValidUnclaimedLease(lease time.Duration) bool {
 	return lease >= MinUnclaimedLease && lease <= MaxUnclaimedLease
-}
-
-// UnclaimedDeadline is the deadline a reservation made at now carries. It is
-// computed once, at reservation, and never recomputed: extending a deadline
-// on replay would let a repeated delivery keep a dead credential alive.
-func UnclaimedDeadline(now time.Time, lease time.Duration) (time.Time, error) {
-	if now.IsZero() {
-		return time.Time{}, fmt.Errorf("%w: unclaimed deadline needs a clock", ErrInvalid)
-	}
-	if !ValidUnclaimedLease(lease) {
-		return time.Time{}, fmt.Errorf("%w: unclaimed lease %s outside [%s,%s]",
-			ErrInvalid, lease, MinUnclaimedLease, MaxUnclaimedLease)
-	}
-	return now.Add(lease).UTC(), nil
-}
-
-// ValidUnclaimedDeadline checks a deadline supplied by a caller against the
-// same bounds. The database CHECK only knows the deadline is after the row's
-// creation; this is what stops a one second lease or a lease into next year.
-func ValidUnclaimedDeadline(now, deadline time.Time) error {
-	if now.IsZero() || deadline.IsZero() {
-		return fmt.Errorf("%w: unclaimed deadline is unset", ErrInvalid)
-	}
-	lease := deadline.Sub(now)
-	if !ValidUnclaimedLease(lease) {
-		return fmt.Errorf("%w: unclaimed deadline is %s away, want [%s,%s]",
-			ErrInvalid, lease, MinUnclaimedLease, MaxUnclaimedLease)
-	}
-	return nil
 }
 
 // unclaimedCandidate is the reaper's candidate set, written once. The Go
