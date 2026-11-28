@@ -72,6 +72,9 @@ func newConfiguredAgent(lookup func(string) string, isolateReservation bool) (*a
 		Root:               environmentValue(lookup, envAgentRoot),
 		IsolateReservation: isolateReservation,
 	}
+	if isolateReservation {
+		config.ToolchainDirectory = environmentValue(lookup, "BENCHCI_AGENT_TOOLCHAIN_DIR")
+	}
 	if text := environmentValue(lookup, "RA8CI_AGENT_POLL_WAIT"); text != "" {
 		wait, err := time.ParseDuration(text)
 		if err != nil || wait < 0 || wait > 25*time.Second {
