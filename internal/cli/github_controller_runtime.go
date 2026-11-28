@@ -400,14 +400,12 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	if dsn == "" {
 		return errors.New("ra8ci github listen requires BENCHCI_DATABASE_URL")
 	}
-	stateKey, err := loadTerraformStateKey(envnames.GetVariable(envTerraformStateKeyFile))
+	policy, err := ctrlCfg.Policy.newPolicy(sessionCfg.Owner)
 	if err != nil {
 		return err
 	}
-	policy, err := github.NewPolicy(sessionCfg.Owner, ctrlCfg.Policy.Repository,
-		ctrlCfg.Policy.WorkflowRefs, ctrlCfg.Policy.Events, ctrlCfg.Policy.JobNames, ctrlCfg.Policy.Labels)
+	stateKey, err := loadTerraformStateKey(envnames.GetVariable(envTerraformStateKeyFile))
 	if err != nil {
-		clear(stateKey)
 		return err
 	}
 	metadata, err := github.NewMetadataResolver(github.MetadataConfig{

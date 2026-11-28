@@ -68,14 +68,9 @@ func openReapStore(ctx context.Context, dsn, controllerCfgPath string) (*store.S
 }
 
 func buildReapGuestDestroyer(ctx context.Context, config github.SessionConfig, st *store.Store,
-	session *github.Session, revoker *github.RegistrationRevoker, ctrlCfg *controllerConfig) (scaler.GuestDestroyer, func(), error) {
+	session *github.Session, revoker *github.RegistrationRevoker, ctrlCfg *controllerConfig, policy *github.Policy) (scaler.GuestDestroyer, func(), error) {
 	if ctrlCfg == nil {
 		return failClosedUnclaimedGuestDestroyer{}, func() {}, nil
-	}
-	policy, err := github.NewPolicy(config.Owner, ctrlCfg.Policy.Repository,
-		ctrlCfg.Policy.WorkflowRefs, ctrlCfg.Policy.Events, ctrlCfg.Policy.JobNames, ctrlCfg.Policy.Labels)
-	if err != nil {
-		return nil, nil, err
 	}
 	metadata, err := github.NewMetadataResolver(github.MetadataConfig{
 		AppClientID:    config.AppClientID,
@@ -145,6 +140,13 @@ func githubReapUnclaimed(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	defer st.Close()
+	var policy *github.Policy
+	if ctrlCfg != nil {
+		policy, err = ctrlCfg.Policy.newPolicy(config.Owner)
+		if err != nil {
+			return err
+		}
+	}
 	session, err := github.OpenSession(ctx, config)
 	if err != nil {
 		return err
@@ -158,7 +160,7 @@ func githubReapUnclaimed(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	destroyer, closeStack, err := buildReapGuestDestroyer(ctx, config, st, session, revoker, ctrlCfg)
+	destroyer, closeStack, err := buildReapGuestDestroyer(ctx, config, st, session, revoker, ctrlCfg, policy)
 	if err != nil {
 		return err
 	}

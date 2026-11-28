@@ -62,3 +62,11 @@ by the deployment's controller binary. The RA8 integration builds that
 binary with its Proxmox provider using the pinned BenchCI source and its
 `just adapter-build` recipe. The standalone BenchCI binary serves the API
 and runs workers without the Proxmox provider.
+
+In the scale-set controller JSON, give each `policy.workflow_rules` entry a
+full `workflow_ref`, its allowed `events`, and its exact `job_names`. For
+example, allow `pull_request` on a trusted `dev` workflow ref with the PR job,
+and `push` on the trusted `main` ref with the merge job. The enclosing
+`policy.repository` names the repository without its owner, and
+`policy.labels` applies to every entry. Keep legacy `workflow_refs`, `events`
+and `job_names` out of the policy when using `workflow_rules`.
