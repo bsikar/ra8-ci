@@ -238,11 +238,8 @@ func (r *MetadataResolver) findWorkflowJob(ctx context.Context, token string, jo
 		for _, candidate := range jobs.Jobs {
 			if candidate.ID > 0 && candidate.RunID == run.ID && candidate.Name == job.DisplayName &&
 				candidate.HeadBranch == run.HeadBranch && strings.EqualFold(candidate.HeadSHA, run.HeadSHA) {
-				if job.RunnerRequestID > 0 {
-					return candidate.ID, nil
-				}
 				if found != 0 && found != candidate.ID {
-					return 0, errors.New("direct scale-set job is ambiguous in its workflow attempt")
+					return 0, errors.New("scale-set job is ambiguous in its workflow attempt")
 				}
 				found = candidate.ID
 			}
