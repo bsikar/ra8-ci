@@ -57,7 +57,7 @@ MIT
 
 ### Board repository bindings
 
-Set `RA8CI_DEPLOYMENT_FILE` on the server to load a versioned YAML file:
+Set `BENCHCI_DEPLOYMENT_FILE` on the server to load a versioned YAML file:
 
 ```yaml
 version: 1
