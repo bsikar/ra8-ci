@@ -90,9 +90,8 @@ type HILTask struct {
 	Artifact HILArtifact `json:"artifact"`
 }
 
-// HILArtifact names the produced file this task's flash is pinned to: the
-// task in the same run that produced it, and the checkout-relative path
-// the plane files the bytes under.
+// HILArtifact pins the flash input to a catalog task name in the same run
+// and the checkout-relative path where that task produces the artifact.
 type HILArtifact struct {
 	FromTask string `json:"from_task"`
 	Path     string `json:"path"`

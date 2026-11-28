@@ -371,12 +371,16 @@ func pinArtifactResolution(rows []pinnedArtifactRow, artifact catalog.HILArtifac
 // returns either the pinned evidence or the contradiction that refuses
 // the claim.
 func readPinnedArtifactRows(ctx context.Context, tx pgx.Tx, runID, taskID, fromTask string) ([]pinnedArtifactRow, error) {
-	rows, err := tx.Query(ctx, `SELECT a.id::text,ar.path,ar.sha256,ar.total_bytes
-		FROM task_edges e
-		JOIN tasks p ON p.run_id=e.run_id AND p.id=e.depends_on_task_id AND p.task_key=$3
-		JOIN task_attempts a ON a.task_id=p.id AND a.state='succeeded'
-		JOIN agent_artifacts ar ON ar.attempt_id=a.id AND ar.closed_at IS NOT NULL
-		WHERE e.run_id=$1 AND e.task_id=$2`, runID, taskID, fromTask)
+	rows, err := tx.Query(ctx, `WITH producers AS (
+		SELECT p.id FROM task_edges e
+		JOIN tasks p ON p.run_id=e.run_id AND p.id=e.depends_on_task_id AND p.name=$3
+		WHERE e.run_id=$1 AND e.task_id=$2
+	)
+	SELECT a.id::text,ar.path,ar.sha256,ar.total_bytes
+	FROM producers p
+	JOIN task_attempts a ON a.task_id=p.id AND a.state='succeeded'
+	JOIN agent_artifacts ar ON ar.attempt_id=a.id AND ar.closed_at IS NOT NULL
+	WHERE (SELECT count(*) FROM producers)=1`, runID, taskID, fromTask)
 	if err != nil {
 		return nil, fmt.Errorf("%w: read pinned artifact: %v", ErrUnavailable, err)
 	}
