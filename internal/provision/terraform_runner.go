@@ -58,6 +58,7 @@ type TerraformRunnerLedger interface {
 // TerraformRunnerProfile contains only reviewed, fixed guest-network settings.
 // The registered provider supplies the reviewed topology before any job is admitted.
 type TerraformRunnerProfile struct {
+	VMName       string
 	TemplateVMID int
 	TemplateName string
 	Node         string
@@ -146,7 +147,7 @@ func NewTerraformRunnerProvisioner(runtime interface {
 	config.Profiles = maps.Clone(config.Profiles)
 	config.ProviderEndpoint = endpoint
 	for vmid, profile := range config.Profiles {
-		if !validLifecycleVMID(vmid) || profile.TemplateVMID <= 0 || vmid == profile.TemplateVMID ||
+		if !validLifecycleVMID(vmid) || !scaleset.ValidVMName(profile.VMName) || profile.TemplateVMID < 100 || vmid == profile.TemplateVMID ||
 			!terraformRunnerNamePattern.MatchString(profile.TemplateName) ||
 			!terraformRunnerNamePattern.MatchString(profile.Node) ||
 			!terraformRunnerNamePattern.MatchString(profile.Pool) ||
@@ -337,7 +338,7 @@ func (p *TerraformRunnerProvisioner) reservation(ctx context.Context, identity s
 	}
 	profile, ok := p.config.Profiles[vm.VMID]
 	if !ok || profile.Node != vm.Node || profile.Pool != vm.Pool || profile.DatastoreID != vm.Storage ||
-		profile.TemplateVMID != vm.TemplateVMID {
+		profile.TemplateVMID != vm.TemplateVMID || profile.VMName != vm.Name || profile.TemplateName != vm.TemplateName {
 		return store.RunnerVM{}, errors.New("durable runner reservation differs from its fixed Terraform profile")
 	}
 	return vm, nil
@@ -346,7 +347,7 @@ func (p *TerraformRunnerProvisioner) reservation(ctx context.Context, identity s
 func (p *TerraformRunnerProvisioner) validIdentity(identity scaleset.Identity) bool {
 	profile, ok := p.config.Profiles[identity.VMID]
 	return ok && validLifecycleVMID(identity.VMID) &&
-		identity.Name == fmt.Sprintf("ra8-lab-ci-%d", identity.VMID) && identity.Node == profile.Node &&
+		identity.Name == profile.VMName && identity.Node == profile.Node &&
 		identity.Pool == profile.Pool && identity.Storage == profile.DatastoreID &&
 		store.ValidID(identity.ReservationID) && store.ValidID(identity.CreationOperationID) &&
 		terraformRunnerRunIDPattern.MatchString(identity.RunID) &&

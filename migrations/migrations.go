@@ -18,7 +18,7 @@ import (
 //go:embed *.sql
 var sqlFiles embed.FS
 
-const currentVersion = 31
+const currentVersion = 32
 
 // CurrentVersion is the exact schema version accepted by the runtime store.
 func CurrentVersion() int { return currentVersion }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"time"
 
@@ -24,21 +25,22 @@ type runnerAdmin interface {
 // absence through GitHub's scale-set-scoped runner administration API.
 type GitHubRunnerObserver struct {
 	scaleSetID int64
+	vmNames    map[int]string
 	admin      runnerAdmin
 }
 
-func NewGitHubRunnerObserver(scaleSetID int64, admin runnerAdmin) (*GitHubRunnerObserver, error) {
-	if scaleSetID <= 0 || admin == nil {
-		return nil, errors.New("GitHub runner observer requires a positive scale-set ID and admin client")
+func NewGitHubRunnerObserver(scaleSetID int64, vmNames map[int]string, admin runnerAdmin) (*GitHubRunnerObserver, error) {
+	if scaleSetID <= 0 || len(vmNames) == 0 || admin == nil {
+		return nil, errors.New("GitHub runner observer requires a positive scale-set ID, approved VM names and admin client")
 	}
-	return &GitHubRunnerObserver{scaleSetID: scaleSetID, admin: admin}, nil
+	return &GitHubRunnerObserver{scaleSetID: scaleSetID, vmNames: maps.Clone(vmNames), admin: admin}, nil
 }
 
 func (o *GitHubRunnerObserver) Registered(ctx context.Context, vm store.RunnerVM, job github.Job) (RunnerObservation, error) {
 	if o == nil || o.admin == nil || ctx == nil || ctx.Err() != nil ||
-		vm.ScaleSetID != o.scaleSetID || vm.VMID < 9000 || vm.VMID > 9099 ||
+		vm.ScaleSetID != o.scaleSetID || vm.Name == "" ||
 		vm.State != "running" || vm.Generation <= 0 || vm.UnknownOutcome || vm.CleanupRequested ||
-		!store.ValidID(vm.ID) || vm.Name != fmt.Sprintf("ra8-lab-ci-%d", vm.VMID) {
+		!store.ValidID(vm.ID) || vm.Name != o.vmNames[vm.VMID] {
 		return RunnerObservation{}, errors.New("invalid or mismatched runner registration observation")
 	}
 	if !provesRunnerStarted(job) {
@@ -74,9 +76,9 @@ func (o *GitHubRunnerObserver) Registered(ctx context.Context, vm store.RunnerVM
 
 func (o *GitHubRunnerObserver) DrainAndDeregister(ctx context.Context, vm store.RunnerVM, job github.Job) (RunnerObservation, error) {
 	if o == nil || o.admin == nil || ctx == nil || ctx.Err() != nil ||
-		vm.ScaleSetID != o.scaleSetID || vm.VMID < 9000 || vm.VMID > 9099 ||
+		vm.ScaleSetID != o.scaleSetID || vm.Name == "" ||
 		(vm.State != "draining" && vm.State != "stopped") || !vm.CleanupRequested || vm.UnknownOutcome ||
-		!store.ValidID(vm.ID) || vm.Name != fmt.Sprintf("ra8-lab-ci-%d", vm.VMID) ||
+		!store.ValidID(vm.ID) || vm.Name != o.vmNames[vm.VMID] ||
 		vm.ExternalRunnerID <= 0 || vm.ExternalRunnerName != "runner-"+strconv.Itoa(vm.VMID) {
 		return RunnerObservation{}, errors.New("invalid durable runner identity for drain")
 	}

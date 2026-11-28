@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"strconv"
 	"time"
@@ -21,14 +22,14 @@ import (
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var infrastructurePart = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-var runnerName = regexp.MustCompile(`^ra8-lab-[a-z0-9][a-z0-9-]{0,54}$`)
 
 // Options are operator-approved infrastructure facts, never job fields.
-// The persistent ra8ci service VM must not be in VMIDs or this pool.
+// The provider must approve each VM ID and name for disposable use.
 type Options struct {
 	Actor             string
 	ScaleSetID        int64
 	VMIDs             []int
+	VMNames           map[int]string
 	Node              string
 	Pool              string
 	Storage           string
@@ -144,13 +145,13 @@ var _ Ledger = (*store.Store)(nil)
 // implementation and the disposable VM/template approvals are exact.
 func NewHandler(cfg Options, ledger Ledger, vms Provisioner, metadata MetadataResolver, bootstrap Bootstrapper, runners RunnerObserver, admission github.Admission) (*Handler, error) {
 	if ledger == nil || vms == nil || metadata == nil || bootstrap == nil || runners == nil || admission == nil ||
-		cfg.Actor == "" || len(cfg.Actor) > 256 || cfg.ScaleSetID <= 0 || !infrastructurePart.MatchString(cfg.Node) || !infrastructurePart.MatchString(cfg.Pool) || cfg.Pool == "ra8ci-control" || !infrastructurePart.MatchString(cfg.Storage) ||
-		cfg.TemplateVMID < 9000 || !runnerName.MatchString(cfg.TemplateName) || !digestPattern.MatchString(cfg.TemplateDigest) || !store.ValidID(cfg.CleanupApprovalID) || len(cfg.VMIDs) == 0 {
+		cfg.Actor == "" || len(cfg.Actor) > 256 || cfg.ScaleSetID <= 0 || !infrastructurePart.MatchString(cfg.Node) || !infrastructurePart.MatchString(cfg.Pool) || !infrastructurePart.MatchString(cfg.Storage) ||
+		cfg.TemplateVMID < 100 || !scaleset.ValidVMName(cfg.TemplateName) || !digestPattern.MatchString(cfg.TemplateDigest) || !store.ValidID(cfg.CleanupApprovalID) || len(cfg.VMIDs) == 0 {
 		return nil, errors.New("scaler requires approved infrastructure and trusted service interfaces")
 	}
 	seen := make(map[int]struct{}, len(cfg.VMIDs))
 	for _, vmid := range cfg.VMIDs {
-		if vmid < 9000 || vmid == cfg.TemplateVMID {
+		if vmid < 100 || vmid == cfg.TemplateVMID || !scaleset.ValidVMName(cfg.VMNames[vmid]) {
 			return nil, errors.New("scaler VMID is outside disposable reservation pool")
 		}
 		if _, duplicate := seen[vmid]; duplicate {
@@ -165,6 +166,7 @@ func NewHandler(cfg Options, ledger Ledger, vms Provisioner, metadata MetadataRe
 		return nil, errors.New("scaler reconciliation batch out of range")
 	}
 	cfg.VMIDs = append([]int(nil), cfg.VMIDs...)
+	cfg.VMNames = maps.Clone(cfg.VMNames)
 	return &Handler{config: cfg, ledger: ledger, vms: vms, metadata: metadata, bootstrap: bootstrap, runners: runners, admission: admission}, nil
 }
 
@@ -257,7 +259,7 @@ func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
 
 func (h *Handler) identity(vm store.RunnerVM) (scaleset.Identity, error) {
 	if vm.ScaleSetID != h.config.ScaleSetID || vm.Node != h.config.Node || vm.Pool != h.config.Pool || vm.Storage != h.config.Storage ||
-		vm.TemplateVMID != h.config.TemplateVMID || vm.TemplateName != h.config.TemplateName || vm.TemplateDigest != h.config.TemplateDigest || !containsID(h.config.VMIDs, vm.VMID) {
+		vm.TemplateVMID != h.config.TemplateVMID || vm.TemplateName != h.config.TemplateName || vm.TemplateDigest != h.config.TemplateDigest || !containsID(h.config.VMIDs, vm.VMID) || vm.Name != h.config.VMNames[vm.VMID] {
 		return scaleset.Identity{}, errors.New("durable VM identity differs from current approvals")
 	}
 	return scaleset.Identity{
@@ -317,7 +319,7 @@ func (h *Handler) jobInput(ctx context.Context, job github.Job, vmid int) (store
 		WorkflowRunID: job.WorkflowRunID, WorkflowAttempt: metadata.WorkflowAttempt,
 		Repository: metadata.Repository, WorkflowRef: job.WorkflowRef, CommitSHA: metadata.CommitSHA,
 		VMID: vmid, Node: h.config.Node, Pool: h.config.Pool, Storage: h.config.Storage,
-		Name: "ra8-lab-ci-" + strconv.Itoa(vmid), TemplateVMID: h.config.TemplateVMID,
+		Name: h.config.VMNames[vmid], TemplateVMID: h.config.TemplateVMID,
 		TemplateName: h.config.TemplateName, TemplateDigest: h.config.TemplateDigest}, nil
 }
 

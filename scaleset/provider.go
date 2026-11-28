@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"time"
 )
 
@@ -25,6 +26,13 @@ var (
 	ErrUnknownOutcome = errors.New("provider mutation outcome unknown; reconcile before retry")
 	ErrProtocol       = errors.New("invalid provider API response")
 )
+
+var vmNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// ValidVMName checks the storage format for a provider-approved VM name.
+func ValidVMName(name string) bool {
+	return vmNamePattern.MatchString(name)
+}
 
 // Provider is the scale-set seam: the guest lifecycle the scaler and reaper
 // drive, regardless of which lab adapter implements it.
