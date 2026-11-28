@@ -24,6 +24,12 @@ the bench Pi hosting the physical hardware and `ra8ci-board-agent.service`. CI
 dispatch, disposable Proxmox runner scaling, and authoritative board leases are
 owned by BenchCI (`VM 9100`).
 
+The Windows emulator suite uses the disposable Windows guest profile for lab
+acceptance. Its guest playbook provisions the Windows toolchain. Both disposable
+guest profiles run their configuration self-tests under `just check`. A
+Windows cutover still needs a successful BenchCI receipt from the provisioned
+guest before the hosted Windows workflow can be retired.
+
 ```sh
 just infra::ssh_config              turn THIS machine into a control node
 just infra::list                    what is declared, and what each host runs
