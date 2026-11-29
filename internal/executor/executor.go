@@ -345,8 +345,12 @@ func cleanEnvironment(root string) ([]string, error) {
 		}
 		env = append(env, item)
 	}
-	if runtime.GOOS == "windows" && os.Getenv("SYSTEMROOT") == "" {
-		return nil, fmt.Errorf("%w: SYSTEMROOT is missing", ErrUnsafeEnvironment)
+	if runtime.GOOS == "windows" {
+		if os.Getenv("SYSTEMROOT") == "" {
+			return nil, fmt.Errorf("%w: SYSTEMROOT is missing", ErrUnsafeEnvironment)
+		}
+		// Zig and other native tools need the executable suffixes for PATH lookup.
+		env = append(env, "PATHEXT=.COM;.EXE;.BAT;.CMD")
 	}
 	env = append(env, "GOTOOLCHAIN=local")
 	return env, nil
