@@ -263,6 +263,52 @@
     scope: machine
     state: present
 
+- name: Check for the verified Windows Zig installation
+  ansible.windows.win_stat:
+    path: "{{ lab_ci_zig_marker }}"
+  register: lab_ci_zig_installation
+
+- name: Install the pinned Windows Zig distribution
+  when: not lab_ci_zig_installation.stat.exists
+  block:
+    - name: Download and verify the Zig archive
+      ansible.windows.win_get_url:
+        url: "{{ lab_ci_zig_url }}"
+        dest: "{{ lab_ci_zig_zip }}"
+        checksum: "{{ lab_ci_zig_sha256 }}"
+        checksum_algorithm: sha256
+        force: false
+
+    - name: Extract the verified Zig archive
+      community.windows.win_unzip:
+        src: "{{ lab_ci_zig_zip }}"
+        dest: "{{ lab_ci_zig_dir }}"
+        delete_archive: true
+
+- name: Check the installed Zig compiler and standard library
+  ansible.windows.win_shell: |
+    $compiler = '{{ lab_ci_zig_bin }}\zig.exe'
+    if (!(Test-Path -LiteralPath '{{ lab_ci_zig_bin }}\lib\std\std.zig' -PathType Leaf)) {
+      throw 'The pinned Zig distribution is missing its standard library.'
+    }
+    $version = & $compiler version
+    if ($LASTEXITCODE -ne 0 -or $version -ne '{{ lab_ci_zig_version }}') {
+      throw 'The installed Zig compiler does not match the version pin.'
+    }
+  changed_when: false
+
+- name: Record the verified Zig archive pin
+  ansible.windows.win_copy:
+    dest: "{{ lab_ci_zig_marker }}"
+    content: "{{ lab_ci_zig_sha256 }}"
+
+- name: Add pinned Zig to the machine PATH
+  ansible.windows.win_path:
+    elements:
+      - "{{ lab_ci_zig_bin }}"
+    scope: machine
+    state: present
+
 - name: Create Windows CI tools directory
   ansible.windows.win_file:
     path: "{{ lab_ci_tools_dir }}"
@@ -336,7 +382,7 @@
   ansible.windows.win_shell: |
     Import-Module "$env:ChocolateyInstall\helpers\chocolateyProfile.psm1"
     Update-SessionEnvironment
-    $pathEntries = @('C:\ProgramData\chocolatey\bin', '{{ lab_ci_mingit_dir }}\\cmd', '{{ lab_ci_mingit_dir }}\\bin', '{{ lab_ci_mingit_dir }}\\mingw64\\bin', '{{ lab_ci_mingit_dir }}\\usr\\bin', '{{ lab_ci_git_lfs_dir }}', '{{ lab_ci_cmake_bin }}', '{{ lab_ci_ninja_dir }}', '{{ lab_ci_arm_bin }}', '{{ lab_ci_python_dir }}', '{{ lab_ci_python_scripts_dir }}', '{{ lab_ci_go_bin }}', '{{ lab_ci_tools_dir }}', '{{ lab_ci_cppcheck_dir }}')
+    $pathEntries = @('{{ lab_ci_zig_bin }}', 'C:\ProgramData\chocolatey\bin', '{{ lab_ci_mingit_dir }}\\cmd', '{{ lab_ci_mingit_dir }}\\bin', '{{ lab_ci_mingit_dir }}\\mingw64\\bin', '{{ lab_ci_mingit_dir }}\\usr\\bin', '{{ lab_ci_git_lfs_dir }}', '{{ lab_ci_cmake_bin }}', '{{ lab_ci_ninja_dir }}', '{{ lab_ci_arm_bin }}', '{{ lab_ci_python_dir }}', '{{ lab_ci_python_scripts_dir }}', '{{ lab_ci_go_bin }}', '{{ lab_ci_tools_dir }}', '{{ lab_ci_cppcheck_dir }}')
     $executableNames = @('git.exe', 'git-lfs.exe', 'cmake.exe', 'ninja.exe', 'python.exe', 'arm-none-eabi-gcc.exe', 'go.exe', 'jq.exe', 'hadolint.exe', 'shfmt.exe', 'shellcheck.exe')
     foreach ($searchRoot in @($env:ChocolateyInstall + '\lib', 'C:\Program Files', 'C:\Program Files (x86)')) {
       if (Test-Path $searchRoot) {
@@ -353,6 +399,10 @@
     $pathEntries += Get-ChildItem '{{ lab_ci_arm_dir }}' -Recurse -File -Filter 'arm-none-eabi-gcc.exe' -ErrorAction SilentlyContinue |
       Select-Object -ExpandProperty DirectoryName -Unique
     $env:Path = (($pathEntries + [Environment]::GetEnvironmentVariable('Path', 'Machine') + [Environment]::GetEnvironmentVariable('Path', 'User')) -join ';')
+    $zig = Get-Command zig.exe -ErrorAction Stop
+    if ($zig.Source -ne '{{ lab_ci_zig_bin }}\zig.exe') {
+      throw 'The Windows CI PATH did not resolve the pinned Zig compiler.'
+    }
     $tools = @(
       @{ Name = 'just'; Command = '{{ lab_ci_just_dir }}\\just.exe'; Arguments = @('--version') },
       @{ Name = 'git'; Command = '{{ lab_ci_mingit_dir }}\\cmd\\git.exe'; Arguments = @('--version') },
