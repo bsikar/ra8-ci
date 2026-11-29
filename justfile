@@ -5,7 +5,7 @@
 
 mod infra 'just/infra.just'
 
-benchci_revision := "3265d0c6a6947e41197fb24a9509ad662be6deb4"
+benchci_revision := "461b960e78d68a08309f66cbca3642aa987fc9d5"
 
 # Show help menu
 default:
