@@ -109,7 +109,7 @@ def _exec_failure_case(
         if result.returncode == 0 or body_marker.exists() or descendant_marker.exists():
             _fail(f"{variant.name}/{failure}/{mode}: failed exec reached body")
         if mode == "execfail" and "could not enter sanitized process" not in result.stderr:
-            _fail(f"{variant.name}/{failure}: explicit refusal did not run")
+            _fail(_execfail_mismatch(variant, failure, command, result))
 
 
 def _ignore_usr1() -> None:
@@ -198,6 +198,40 @@ exit 37"""
     _assert_preservation(result, expected, variant.name)
 
 
+def _stderr_tail(stderr: str, lines: int = 5) -> str:
+    """Return the last non-empty stderr lines, for a failure message."""
+    kept = [line for line in stderr.splitlines() if line.strip()]
+    return " | ".join(kept[-lines:]) or "<empty>"
+
+
+def _bash_identity(bash: str = "/bin/bash") -> str:
+    """Return a one-line identity of the host bash, for diagnostics."""
+    probe = subprocess.run(  # noqa: S603 - fixed absolute executable version probe.
+        [bash, "--version"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    first = probe.stdout.splitlines()[0] if probe.stdout.strip() else ""
+    return first or f"{bash} --version exited {probe.returncode}"
+
+
+def _execfail_mismatch(
+    variant: WrapperVariant,
+    failure: str,
+    command: tuple[str, ...],
+    result: subprocess.CompletedProcess[str],
+) -> str:
+    """Describe an execfail refusal mismatch with the host diagnostics."""
+    probe = "accepted" if _bash_accepts_dash_o() else "rejected"
+    return (
+        f"{variant.name}/{failure}: explicit refusal did not run: "
+        f"command={command!r} status={result.returncode} "
+        f"{_bash_identity()} -O execfail probe {probe} "
+        f"stderr tail: {_stderr_tail(result.stderr)}"
+    )
+
+
 @functools.cache
 def _bash_accepts_dash_o(bash: str = "/bin/bash") -> bool:
     """Return whether this bash accepts the -O invocation option."""
@@ -210,9 +244,7 @@ def _bash_accepts_dash_o(bash: str = "/bin/bash") -> bool:
     return probe.returncode == 0
 
 
-
-def run_privileged_wrapper_runtime_cases(
-base: Path, variants: tuple[WrapperVariant, ...]) -> int:
+def run_privileged_wrapper_runtime_cases(base: Path, variants: tuple[WrapperVariant, ...]) -> int:
     """Exercise all three live wrapper variants in both directions."""
     if not _bash_accepts_dash_o():
         _fail(
