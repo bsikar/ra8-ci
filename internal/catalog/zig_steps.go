@@ -10,25 +10,28 @@ import (
 
 const (
 	// DispatchZig is the Zig toolchain entrypoint admitted only for reviewed
-	// `zig build <step>` targets in ra8-firmware/build.zig and `zig fmt --check .`.
+	// `zig build <step>` targets and `zig fmt --check .`.
 	DispatchZig = "zig"
 
 	zigBuildSubcommand = "build"
 	zigFmtSubcommand   = "fmt"
 )
 
-// The reviewed `zig build <step>` surface of ra8-firmware/build.zig.
+// The reviewed `zig build <step>` targets across the supported build graphs.
 //
 // Bare `zig`, compiler subcommands (`zig cc`, `zig run`, `zig test`, `zig version`)
 // and bare `zig build` remain refused with ErrFrontDoorProgram: an unreviewed
 // Zig invocation pins the word "zig" and nothing about what the checkout
 // builds. Each step listed here is a named top-level step in build.zig whose
 // command graph is reviewed, and a catalog step naming one may pass only
-// ["build", "<step>"] on its literal argv; any build configuration arrives as
-// typed -D<name>=<value> arguments declared in args_schema.defines.
+// ["build", "<step>"] on its literal argv, with a fixed serial limit for
+// the hosted lint equivalents. Build configuration arrives as typed
+// -D<name>=<value> arguments declared in args_schema.defines.
 var reviewedZigBuildSteps = []string{
 	"abi",
 	"arm",
+	"lint",
+	"lint-test",
 	"parity",
 	"shapes",
 	"test",
@@ -44,7 +47,7 @@ func ReviewedZigBuildSteps() []string {
 }
 
 // IsReviewedZigBuildStep reports whether step is an allowlisted `zig build`
-// target of ra8-firmware/build.zig.
+// target.
 func IsReviewedZigBuildStep(step string) bool {
 	for _, candidate := range reviewedZigBuildSteps {
 		if step == candidate {
@@ -96,6 +99,9 @@ func validateZigStepDispatch(step Step) error {
 	if !IsReviewedZigBuildStep(target) {
 		return fmt.Errorf("%w: step %q runs \"%s build %s\": %w, only reviewed build steps (%s) may be dispatched",
 			ErrInvalidCatalog, step.Name, DispatchZig, target, ErrFrontDoorProgram, strings.Join(reviewedZigBuildSteps, ", "))
+	}
+	if (target == "lint" || target == "lint-test") && len(step.Args) == 3 && step.Args[2] == "-j1" {
+		return nil
 	}
 	if len(step.Args) > 2 {
 		return fmt.Errorf("%w: step %q passes extra argument %q to \"%s build %s\"; a reviewed zig step states only [\"build\", %q] and binds any -D options through args_schema.defines",
