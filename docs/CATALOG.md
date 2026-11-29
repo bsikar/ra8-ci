@@ -51,3 +51,22 @@ and search access for the dedicated worker account. The worker image supplies
 Bubblewrap, CMake, Make, Ninja, Bash, Python, and the standard Linux build utilities.
 Keep the worker TLS key outside the bundle and checkout. Remove the disposable
 checkout and bundle when the run ends.
+
+## Zig packages for a disposable emulator checkout
+
+On Linux or Windows, seed the workspace with the reviewed packages before
+launching the task. The package lock covers the emulator root build graph at
+`93a7a724c116` and `f7828e284f0a`. Review the lock with source changes.
+
+```powershell
+python scripts/dev/stage_eil_toolchain.py --zig-root $ZigRoot `
+  --package-cache $ZigPackageCache --package-lock catalog/emulator-packages.txt `
+  --emulator-checkout $EmulatorCheckout --emulator-commit $Commit `
+  $StagingDirectory
+```
+
+Use the installed Zig distribution and an unpacked package cache. The command
+verifies the checkout commit and every package ID before creating `zig-pkg`.
+It refuses an existing seed. The printed directory contains the verified package
+bundle for transfer, and the seeded checkout is ready for the Zig build steps.
+Keep both in disposable staging and remove them after qualification.
