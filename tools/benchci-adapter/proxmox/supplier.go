@@ -42,6 +42,7 @@ func resolveTopology(topology labsupply.Topology) (map[int]labsupply.RunnerNetwo
 			continue
 		}
 		profiles[vmid] = labsupply.RunnerNetwork{
+			VMName:      fmt.Sprintf("ra8-lab-ci-%d", vmid),
 			IPv4Address: fmt.Sprintf("10.250.19.%d/24", vmid-8990),
 			IPv4Gateway: "10.250.19.1",
 			UserName:    "ra8ci",
