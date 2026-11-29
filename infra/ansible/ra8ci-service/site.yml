@@ -645,7 +645,6 @@
         argv: [/usr/local/bin/benchci, db, migrate]
       become_user: ra8ci_migrate
       environment:
-        BENCHCI_MIGRATION_DATABASE_URL: "{{ ra8ci_migration_dsn }}"
         RA8CI_MIGRATION_DATABASE_URL: "{{ ra8ci_migration_dsn }}"
       changed_when: false
 

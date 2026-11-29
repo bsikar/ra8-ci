@@ -104,24 +104,8 @@ else
   bao_address="${BAO_ADDR:-}"
 fi
 
-# Use the same TLS settings for readiness, direct AppRole requests and OpenTofu.
-bao_cacert=""
 case "$bao_address" in
-  https://*)
-    curl_transport=(--proto '=https' --tlsv1.2)
-    if [[ -r "$bao_env_file" ]]; then
-      bao_cacert="$(awk -F= '$1 == "BAO_CACERT" {sub(/^[^=]*=/, ""); print; exit}' "$bao_env_file")"
-    fi
-    bao_cacert="${bao_cacert:-${BAO_CACERT:-}}"
-    if [[ -n "$bao_cacert" ]]; then
-      [[ -f "$bao_cacert" && -r "$bao_cacert" ]] || {
-        printf '%s\n' 'error: BAO_CACERT does not name a readable file.' >&2
-        exit 1
-      }
-      curl_transport+=(--cacert "$bao_cacert")
-    fi
-    ;;
-  http://*) curl_transport=(--proto '=http') ;;
+  http://* | https://*) ;;
   *)
     printf '%s\n' 'error: OpenBao address is missing or is not HTTP(S).' >&2
     exit 1
@@ -129,24 +113,13 @@ case "$bao_address" in
 esac
 
 if [[ "${1:-}" == --check-openbao-health && $# -eq 1 ]]; then
-  if ! response="$(curl --disable --silent "${curl_transport[@]}" --max-filesize 65536 \
-    --write-out $'\n%{http_code}' --connect-timeout 5 --max-time 10 -- "${bao_address%/}/v1/sys/health")"; then
-    printf '%s\n' 'error: configured OpenBao health response is unavailable.' >&2
+  if ! status="$(curl --disable --silent --output /dev/null --write-out '%{http_code}' \
+    --connect-timeout 5 --max-time 10 -- "${bao_address%/}/v1/sys/health")"; then
+    printf '%s\n' 'error: configured OpenBao health endpoint is unreachable.' >&2
     exit 1
   fi
-  status="${response##*$'\n'}"
   if [[ "$status" != 200 ]]; then
     printf 'error: configured OpenBao is not ready (HTTP %s).\n' "$status" >&2
-    exit 1
-  fi
-  command -v jq >/dev/null || {
-    printf '%s\n' 'error: jq is required to verify OpenBao readiness.' >&2
-    exit 1
-  }
-  if ! printf '%s' "${response%$'\n'*}" | jq -es '
-    length == 1 and (.[0] | type == "object" and .initialized == true and .sealed == false and .standby == false)
-  ' >/dev/null 2>&1; then
-    printf '%s\n' 'error: configured OpenBao health response does not identify a ready active instance.' >&2
     exit 1
   fi
   exit 0
@@ -230,9 +203,32 @@ if [[ "${1:-}" == "--write-proxmox-token" ]]; then
   }
 
   bao_api_root="${bao_address%/}/v1"
+  # Match curl's transport to the configured OpenBao scheme, the same scheme
+  # the OpenTofu vault provider already uses. An https address may name a
+  # private CA through BAO_CACERT in the OpenBao env file or the environment.
+  case "$bao_address" in
+    https://*)
+      curl_transport=(--proto '=https' --tlsv1.2)
+      bao_cacert=""
+      if [[ -r "$bao_env_file" ]]; then
+        bao_cacert="$(awk -F= '$1 == "BAO_CACERT" {sub(/^[^=]*=/, ""); print; exit}' "$bao_env_file")"
+      fi
+      bao_cacert="${bao_cacert:-${BAO_CACERT:-}}"
+      if [[ -n "$bao_cacert" ]]; then
+        [[ -f "$bao_cacert" && -r "$bao_cacert" ]] || {
+          printf '%s\n' 'error: BAO_CACERT does not name a readable file.' >&2
+          exit 1
+        }
+        curl_transport+=(--cacert "$bao_cacert")
+      fi
+      ;;
+    http://*)
+      curl_transport=(--proto '=http')
+      ;;
+  esac
   login_payload="$(printf '%s\n%s' "$terraform_role_id" "$terraform_secret_id" |
     jq -R -s 'split("\n") | {role_id: .[0], secret_id: .[1]}')"
-  login_response="$(printf '%s' "$login_payload" | curl --disable --silent --show-error --fail \
+  login_response="$(printf '%s' "$login_payload" | curl --silent --show-error --fail \
     "${curl_transport[@]}" --header 'Content-Type: application/json' \
     --data-binary @- "$bao_api_root/auth/approle/login" 2>/dev/null)" || {
     printf 'error: OpenBao AppRole login failed (curl exit %s).\n' "$?" >&2
@@ -247,7 +243,7 @@ if [[ "${1:-}" == "--write-proxmox-token" ]]; then
   revoke_openbao_token() {
     [[ -n "${bao_token:-}" ]] || return 0
     printf 'header = "X-Vault-Token: %s"\n' "$bao_token" |
-      curl --disable --config - --silent --show-error --fail "${curl_transport[@]}" \
+      curl --config - --silent --show-error --fail "${curl_transport[@]}" \
         --request POST --data '{}' "$bao_api_root/auth/token/revoke-self" >/dev/null 2>&1 || true
     bao_token=""
   }
@@ -258,7 +254,7 @@ if [[ "${1:-}" == "--write-proxmox-token" ]]; then
   }
   trap cleanup_token_export EXIT
   secret_response="$(printf 'header = "X-Vault-Token: %s"\n' "$bao_token" |
-    curl --disable --config - --silent --show-error --fail "${curl_transport[@]}" \
+    curl --config - --silent --show-error --fail "${curl_transport[@]}" \
       "$bao_api_root/secret/data/terraform/proxmox-lab" 2>/dev/null)" || {
     printf 'error: OpenBao Proxmox token read failed (curl exit %s).\n' "$?" >&2
     exit 1
@@ -288,7 +284,7 @@ if [[ "${1:-}" == "--write-proxmox-token" ]]; then
   }
 
   if ! printf 'header = "X-Vault-Token: %s"\n' "$bao_token" |
-    curl --disable --config - --silent --show-error --fail "${curl_transport[@]}" \
+    curl --config - --silent --show-error --fail "${curl_transport[@]}" \
       --request POST --data '{}' "$bao_api_root/auth/token/revoke-self" >/dev/null 2>&1; then
     rm -f -- "$token_file"
     printf '%s\n' 'error: OpenBao token revocation failed.' >&2
@@ -306,8 +302,15 @@ if [[ -z "$terraform_role_id" || -z "$terraform_secret_id" || -z "$terraform_sta
   exit 1
 fi
 
-if [[ -n "$bao_cacert" ]]; then
-  export VAULT_CACERT="$bao_cacert"
+if [[ "$bao_address" == https://* ]]; then
+  bao_cacert=""
+  if [[ -r "$bao_env_file" ]]; then
+    bao_cacert="$(awk -F= '$1 == "BAO_CACERT" {sub(/^[^=]*=/, ""); print; exit}' "$bao_env_file")"
+  fi
+  bao_cacert="${bao_cacert:-${BAO_CACERT:-}}"
+  if [[ -n "$bao_cacert" ]]; then
+    export VAULT_CACERT="$bao_cacert"
+  fi
 fi
 
 export TF_VAR_openbao_address="$bao_address"
