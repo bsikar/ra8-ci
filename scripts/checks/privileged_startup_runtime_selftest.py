@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 import signal
 import subprocess
@@ -197,8 +198,27 @@ exit 37"""
     _assert_preservation(result, expected, variant.name)
 
 
-def run_privileged_wrapper_runtime_cases(base: Path, variants: tuple[WrapperVariant, ...]) -> int:
+@functools.cache
+def _bash_accepts_dash_o(bash: str = "/bin/bash") -> bool:
+    """Return whether this bash accepts the -O invocation option."""
+    probe = subprocess.run(  # noqa: S603 - fixed absolute executable capability probe.
+        [bash, "-O", "execfail", "-c", "exit 0"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return probe.returncode == 0
+
+
+
+def run_privileged_wrapper_runtime_cases(
+base: Path, variants: tuple[WrapperVariant, ...]) -> int:
     """Exercise all three live wrapper variants in both directions."""
+    if not _bash_accepts_dash_o():
+        _fail(
+            "host /bin/bash rejects the -O invocation option (macOS ships bash 3.2);"
+            " the execfail refusal cases need a bash that accepts -O"
+        )
     for variant in variants:
         for failure in ("missing", "e2big"):
             _exec_failure_case(base, variant, failure)
