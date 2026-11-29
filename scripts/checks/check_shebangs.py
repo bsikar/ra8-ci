@@ -6,9 +6,7 @@
 from __future__ import annotations
 
 import dataclasses
-import json
 import os
-import shutil
 import stat
 import subprocess
 import sys
@@ -39,6 +37,7 @@ from shell_entrypoint_policy import (
 )
 from shell_entrypoint_policy_ci import CI_POLICY_ROWS
 from shell_entrypoint_policy_hil import HIL_POLICY_ROWS
+from shell_structure import single_outer_if
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXIT_OK = 0
@@ -243,29 +242,6 @@ def _active_lines(text: str) -> tuple[str, ...]:
         if line.strip() and not line.lstrip().startswith("#")
     )
 
-
-def _single_outer_if(text: str) -> bool:
-    """Return whether shfmt parses the whole program as one outer if."""
-    shfmt = shutil.which("shfmt", path="/usr/local/bin:/usr/bin:/opt/homebrew/bin:/opt/local/bin")
-    if shfmt is None:
-        return False
-    result = subprocess.run(  # noqa: S603 - fixed absolute executable from a closed path.
-        [shfmt, "--to-json"],
-        input=text,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        return False
-    try:
-        tree = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        return False
-    statements = tree.get("Stmts", [])
-    return len(statements) == 1 and statements[0].get("Cmd", {}).get("Type") == "IfClause"
-
-
 def privileged_body_findings(
     rel: str,
     text: str,
@@ -288,7 +264,10 @@ def privileged_body_findings(
         )
     if active[-len(PRIVILEGED_BODY_CLOSE) :] != PRIVILEGED_BODY_CLOSE:
         findings.append(f"{rel}: privileged-body wrapper does not close the entire real body")
-    if not _single_outer_if(text):
+    single = single_outer_if(text)
+    if single is None:
+        findings.append(f"{rel}: structural parse could not run (shfmt unavailable)")
+    elif not single:
         findings.append(f"{rel}: active code escapes the outer privileged branch")
     if any(token in text for token in FORBIDDEN_REEXEC_TOKENS):
         findings.append(f"{rel}: unsafe in-script sanitization/re-exec remains")
@@ -668,8 +647,9 @@ def _guard_structure_selftest_failures() -> list[str]:
     """Exercise exact outer-wrapper structure in both directions."""
     failures: list[str] = []
     safe = _fixture_text()
-    if privileged_body_findings("fixture.sh", safe):
-        failures.append("exact privileged-body wrapper was rejected")
+    rejected = privileged_body_findings("fixture.sh", safe)
+    if rejected:
+        failures.append("exact privileged-body wrapper was rejected: " + "; ".join(rejected))
     mutations = _guard_structure_mutations(safe)
     SELFTEST_TALLY["structural_mutations"] += len(mutations)
     if any(text == safe for text in mutations):
