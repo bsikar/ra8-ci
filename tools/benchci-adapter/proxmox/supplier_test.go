@@ -19,7 +19,8 @@ func TestResolveTopologyPreservesApprovedLinuxPool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(profiles) != 19 || profiles[9020].IPv4Address != "10.250.19.30/24" {
+	if len(profiles) != 19 || profiles[9020].IPv4Address != "10.250.19.30/24" ||
+		profiles[9020].VMName != "ra8-lab-ci-9020" {
 		t.Fatalf("unexpected Linux profile set")
 	}
 	if _, exists := profiles[9021]; exists {
