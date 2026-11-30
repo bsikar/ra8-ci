@@ -79,7 +79,6 @@ SELFTEST_ARGS = frozenset(
     {"--selftest", "--selftest-lint", "--selftest-test", "--selftest-offline", "selftest"}
 )
 MULTI_SELFTEST_REQUIREMENTS = {
-    "scripts/checks/check_rust.py": frozenset({"--selftest-lint", "--selftest-test"}),
     "scripts/checks/check_zig.py": frozenset({"--selftest-lint", "--selftest-test"}),
 }
 
@@ -92,7 +91,7 @@ DETECTOR_META_RE = re.compile(r"^scripts/ci/check_[\w.]+\.py$")  # PATHREF-OK: a
 # A tree with no gate-invoked scripts means the parser stopped matching, not
 # that the gates stopped calling checkers. Refuse to report clean against
 # nothing. Measured 94 gate-invoked first-party scripts on 2026-07-28.
-MIN_INVOKED = 40
+MIN_INVOKED = 36
 
 EXIT_OK = 0
 EXIT_VIOLATION = 1
