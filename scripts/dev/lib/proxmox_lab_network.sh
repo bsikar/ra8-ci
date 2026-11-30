@@ -300,9 +300,11 @@ REMOTE
 
 cleanup_lab_network() {
   ((network_ready)) || return 0
+  local teardown_log
   if [[ "$LAB_BRIDGE" == "$LINUX_BRIDGE" ]]; then
-    remote_root "$NFT_TABLE" "$LAB_BRIDGE" "$LAB_GATEWAY" "$LAB_SUBNET" <<'REMOTE'
+    teardown_log="$(remote_root "$NFT_TABLE" "$LAB_BRIDGE" "$LAB_GATEWAY" "$LAB_SUBNET" 2>&1 <<'REMOTE'
 set -euo pipefail
+set -o errtrace
 trap 'printf "lab network teardown failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 table="$1"
 bridge="$2"
@@ -346,11 +348,17 @@ ip link delete "$bridge" type bridge
 sysctl -w "net.ipv4.ip_forward=$old_forward" >/dev/null
 rm -f -- "$state"
 REMOTE
+)" || {
+    printf 'the lab network teardown script failed; its output follows\n%s\n' "$teardown_log" >&2
+    return 1
+  }
+  [[ -n "$teardown_log" ]] && printf '%s\n' "$teardown_log" >&2
     network_ready=0
     return
   fi
-  remote_root "$NFT_TABLE" "$network_ip_forward_before" "$LAB_BRIDGE" <<'REMOTE'
+  teardown_log="$(remote_root "$NFT_TABLE" "$network_ip_forward_before" "$LAB_BRIDGE" 2>&1 <<'REMOTE'
 set -euo pipefail
+set -o errtrace
 trap 'printf "lab network teardown failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 table="$1"
 old_forward="$2"
@@ -374,5 +382,10 @@ ip link delete "$bridge" type bridge
 }
 sysctl -w "net.ipv4.ip_forward=$old_forward" >/dev/null
 REMOTE
+)" || {
+  printf 'the lab network teardown script failed; its output follows\n%s\n' "$teardown_log" >&2
+  return 1
+}
+[[ -n "$teardown_log" ]] && printf '%s\n' "$teardown_log" >&2
   network_ready=0
 }
