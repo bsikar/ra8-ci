@@ -63,6 +63,21 @@
         name: systemd-resolved
         state: restarted
 
+    - name: Wait for the guest's first-boot package activity to release the dpkg lock
+      ansible.builtin.shell:
+        cmd: |
+          attempts=0
+          until ! fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock >/dev/null 2>&1; do
+            attempts=$((attempts + 1))
+            if [ "$attempts" -ge 60 ]; then
+              echo "the guest's package manager still holds the dpkg lock after 5 minutes" >&2
+              fuser -v /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock >&2 || true
+              exit 1
+            fi
+            sleep 5
+          done
+      changed_when: false
+
     - name: Update the disposable guest package index
       ansible.builtin.apt:
         update_cache: true
