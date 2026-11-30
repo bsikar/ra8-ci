@@ -273,7 +273,14 @@ if [ -z "${_RA8_LANG_TOOLCHAINS_SH:-}" ]; then
   # and neither failure aborts: a gate that needs neither must still run on a
   # box that cannot reach either download host.
   use_pinned_lang_toolchains() {
-    local zig_rc rust_rc
+    local zig_rc rust_rc errexit_entry=0
+    # `set -e` below is process-global in bash, never scoped to a function:
+    # run_one_gate dispatches gates under `set +e` (run_gate_capture's window),
+    # so leaving errexit armed here re-arms it out from under the runner and
+    # the next failing gate kills the suite instead of returning a FAIL row
+    # (seen 2026-11-30: the errexit self-test probe failure ended the whole
+    # lab run with exit 1 and no gate output). Restore the caller's state.
+    case $- in *e*) errexit_entry=1 ;; esac
 
     # `|| true` would leave the callee running OUTSIDE errexit, so a failure
     # part-way through its body would be swallowed instead of returning. Disable
@@ -285,6 +292,7 @@ if [ -z "${_RA8_LANG_TOOLCHAINS_SH:-}" ]; then
     use_pinned_rust
     rust_rc=$?
     set -e
+    if (( errexit_entry == 0 )); then set +e; fi
 
     if [ "${zig_rc}" -ne 0 ]; then
       _ra8_lang_log "note: no pinned zig; gates needing it will fail with their own message"
