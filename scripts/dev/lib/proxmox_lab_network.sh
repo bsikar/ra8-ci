@@ -319,7 +319,10 @@ flock -x 9
 [[ -d "$state_dir" && ! -L "$state_dir" && "$(stat -c %u "$state_dir")" == 0 && "$(stat -c %a "$state_dir")" == 700 ]] || {
   printf '%s\n' 'refusing shared network cleanup with an unsafe lifecycle directory' >&2; exit 1;
 }
-read -r old_forward saved_gateway saved_subnet <"$state"
+read -r old_forward saved_gateway saved_subnet <"$state" || {
+  printf '%s\n' 'the lab lifecycle marker is missing its fields' >&2
+  exit 1
+}
 [[ "$old_forward" == 0 || "$old_forward" == 1 ]] || { printf '%s\n' 'invalid saved ip_forward state' >&2; exit 1; }
 [[ "$saved_gateway" == "$gateway" && "$saved_subnet" == "$subnet" ]] || {
   printf '%s\n' 'shared network marker does not match the active lab network' >&2; exit 1;
@@ -357,7 +360,9 @@ children="$(ip -o link show master "$bridge" 2>/dev/null | awk -F': ' '{print $2
   exit 1
 }
 
-nft list table ip "$table" >/dev/null 2>&1 && nft delete table ip "$table"
+if nft list table ip "$table" >/dev/null 2>&1; then
+  nft delete table ip "$table"
+fi
 ip addr flush dev "$bridge" scope global
 ip link set "$bridge" down
 ip link delete "$bridge" type bridge
