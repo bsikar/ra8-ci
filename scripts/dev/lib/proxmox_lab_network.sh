@@ -303,6 +303,7 @@ cleanup_lab_network() {
   if [[ "$LAB_BRIDGE" == "$LINUX_BRIDGE" ]]; then
     remote_root "$NFT_TABLE" "$LAB_BRIDGE" "$LAB_GATEWAY" "$LAB_SUBNET" <<'REMOTE'
 set -euo pipefail
+trap 'printf "lab network teardown failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 table="$1"
 bridge="$2"
 gateway="$3"
@@ -350,6 +351,7 @@ REMOTE
   fi
   remote_root "$NFT_TABLE" "$network_ip_forward_before" "$LAB_BRIDGE" <<'REMOTE'
 set -euo pipefail
+trap 'printf "lab network teardown failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 table="$1"
 old_forward="$2"
 bridge="$3"
