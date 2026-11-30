@@ -944,7 +944,27 @@ main() {
     shift
   done
   [[ -n "$profile" ]] || die '--profile is required'
-  run_ci "$profile"
+  if [[ "$profile" == "both" ]]; then
+    run_ci_sequence
+  else
+    run_ci "$profile"
+  fi
+}
+
+# The usage documents `ci --profile both`; run it as two sequential isolated
+# runs so each profile keeps its own run id, cleanup, and exit status. Linux
+# goes first so the faster profile fails before the slow Windows boot.
+run_ci_sequence() {
+  local keep_args=()
+  if ((keep_guest)); then
+    keep_args=(--keep)
+  fi
+  local profile
+  for profile in linux windows; do
+    printf 'starting %s lab CI run\n' "$profile"
+    "$BASH_SOURCE" ci --profile "$profile" ${keep_args[@]+"${keep_args[@]}"} || exit $?
+    printf '%s lab CI run complete\n' "$profile"
+  done
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
