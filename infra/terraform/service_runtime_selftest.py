@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """Offline service contract tests; external tools and POSIX metadata are mocked."""
 
 from __future__ import annotations

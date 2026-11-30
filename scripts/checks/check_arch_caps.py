@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """A capability flag must be backed by something, and a cleared one must say why.
 
 `arch/arch.h` gates whole declaration blocks on the capability flags a core
