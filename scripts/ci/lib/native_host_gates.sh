@@ -27,7 +27,6 @@
 
 # name|required os (uname -s)|required arch (uname -m)|why a container cannot answer it
 RA8_NATIVE_HOST_GATES=(
-  "macos-host-build|Darwin|arm64|it measures the active macOS SDK's libSystem stub and the native Mach-O link path (RA8FW-330)"
 )
 
 _ra8_native_host_row() {
