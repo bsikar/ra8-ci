@@ -27,6 +27,13 @@ fire, clean fixtures and asserts silence, tests the race detector, exercises cov
 floor enforcement, and verifies the worktree-scope exclusion check. A collapsed scope
 trips the file floor instead of reporting a clean tree.
 
+The benchci-adapter module requires the bare module ``benchci``, which no module
+proxy serves: the helper binds it to a provisioned checkout (``RA8CI_BENCHCI_DIR``,
+else ``/opt/benchci``) through a generated ``-modfile`` replace, verifies the
+checkout's HEAD against the revision go.mod pins, and when the checkout is missing,
+not a repo, or drifted, reports that prerequisite instead of letting ``go`` flood
+the log with misleading missing-go.sum errors.
+
 Run::
 
     check_go.py                         # lint gate (vet, staticcheck)
@@ -43,12 +50,14 @@ error or a scope that collapsed below the file floor.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -126,25 +135,143 @@ def _module_roots(files: list[str]) -> list[Path]:
             directory = directory.parent
     return sorted(roots)
 
+# ---------------------------------------------------------------------------
+# The benchci-adapter module
+#
+# tools/benchci-adapter requires the bare module `benchci`, which no module
+# proxy serves: the checked-in go.mod/go.sum cannot resolve it on their own.
+# The only buildable path is a modfile replace against a local benchci
+# checkout, which is how RA8CI-190 verified the pin. These helpers make that
+# replace explicit and fail safely when the prerequisite is missing, so the
+# gate names what it needs instead of letting `go` flood the log with
+# misleading missing-go.sum errors.
+# ---------------------------------------------------------------------------
+
+#: The module whose go.mod requires the local-only benchci module.
+_BENCHCI_MODULE = "benchci"
+#: The require line's pseudo-version form: v0.0.0-<timestamp>-<revision>.
+_BENCHCI_REQUIRE_RE = re.compile(
+    r"^require\s+benchci\s+v0\.0\.0-\d{14}-([0-9a-f]{8,12})\b", re.MULTILINE
+)
+#: The generated modfile fed to `go -modfile`; its `.sum` sibling is derived.
+_BENCHCI_MODFILE = "go.ci.mod"
+
+
+def _benchci_pinned_rev(root: Path) -> str | None:
+    """Return the 12-hex revision `root`'s go.mod pins benchci to, or None."""
+    text = (root / "go.mod").read_text(encoding="utf-8")
+    match = _BENCHCI_REQUIRE_RE.search(text)
+    return match.group(1) if match else None
+
+
+def _benchci_checkout() -> Path | None:
+    """Return the provisioned benchci checkout, or None when absent.
+
+    ``RA8CI_BENCHCI_DIR`` wins when set; otherwise the CI image's
+    ``/opt/benchci`` is used when it holds a module.
+    """
+    env_dir = os.environ.get("RA8CI_BENCHCI_DIR")
+    if env_dir:
+        return Path(env_dir)
+    image_dir = Path("/opt/benchci")
+    return image_dir if (image_dir / "go.mod").is_file() else None
+
+
+def _git_head_rev(checkout: Path) -> str | None:
+    """Return the checkout's full HEAD revision, or None when not a repo."""
+    proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
+        ["git", "-C", str(checkout), "rev-parse", "HEAD"],  # noqa: S607 -- trusted: fixed git argv
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.strip()
+
+
+@contextlib.contextmanager
+def _benchci_env(root: Path) -> Iterator[tuple[str | None, str | None]]:
+    """Yield (go_modfile_flag, error) for go invocations on `root`.
+
+    A module requiring benchci binds it to the provisioned checkout through a
+    generated ``-modfile`` pair (removed on exit). `error` carries the
+    fail-safe prerequisite message when the checkout is missing, not a repo,
+    or drifted off the revision go.mod pins.
+    """
+    pinned = _benchci_pinned_rev(root)
+    if pinned is None:
+        yield None, None
+        return
+    checkout = _benchci_checkout()
+    if checkout is None:
+        yield None, (
+            "the benchci-adapter module requires the benchci module, which no "
+            "module proxy serves; provision a benchci checkout at the revision "
+            f"go.mod pins ({pinned}) and point RA8CI_BENCHCI_DIR at it (the CI "
+            "image mounts it at /opt/benchci)"
+        )
+        return
+    head = _git_head_rev(checkout)
+    if head is None:
+        yield None, (
+            f"RA8CI_BENCHCI_DIR points at {checkout}, which is not a git checkout"
+        )
+        return
+    # The require line's pseudo-version may carry a shortened revision; the
+    # checkout matches when its HEAD starts with the pinned prefix.
+    if not head.startswith(pinned):
+        yield None, (
+            f"the benchci checkout at {checkout} is at {head[:12]}, but go.mod "
+            f"pins {pinned}; check out the pinned revision"
+        )
+        return
+    modfile = root / _BENCHCI_MODFILE
+    modsum = root / (_BENCHCI_MODFILE[:-4] + ".sum")
+    try:
+        modtext = (root / "go.mod").read_text(encoding="utf-8")
+        modfile.write_text(
+            modtext.rstrip("\n") + f"\n\nreplace {_BENCHCI_MODULE} => {checkout}\n",
+            encoding="utf-8",
+        )
+        gosum = root / "go.sum"
+        modsum.write_text(
+            gosum.read_text(encoding="utf-8") if gosum.is_file() else "",
+            encoding="utf-8",
+        )
+        yield f"-modfile={_BENCHCI_MODFILE}", None
+    finally:
+        modfile.unlink(missing_ok=True)
+        modsum.unlink(missing_ok=True)
+
 
 def _run_vet(go: str, roots: list[Path]) -> dict[str, str]:
     """Run `go vet ./...` per module root; map root to stderr on failure."""
     findings: dict[str, str] = {}
     for root in roots:
-        proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
-            [go, "vet", "./..."],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=False,
+        rel = (
+            str(root.relative_to(_repo_root()))
+            if root.is_relative_to(_repo_root())
+            else str(root)
         )
-        if proc.returncode != 0:
-            rel = (
-                str(root.relative_to(_repo_root()))
-                if root.is_relative_to(_repo_root())
-                else str(root)
+        with _benchci_env(root) as (goflags, benchci_error):
+            if benchci_error is not None:
+                findings[rel] = benchci_error
+                continue
+            env = None
+            if goflags:
+                env = os.environ.copy()
+                env["GOFLAGS"] = goflags
+            proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
+                [go, "vet", "./..."],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
             )
-            findings[rel] = (proc.stdout + proc.stderr).strip()
+            if proc.returncode != 0:
+                findings[rel] = (proc.stdout + proc.stderr).strip()
     return findings
 
 
@@ -152,43 +279,59 @@ def _run_staticcheck(staticcheck: str, roots: list[Path]) -> dict[str, str]:
     """Run `staticcheck ./...` per module root; map root to output on failure."""
     findings: dict[str, str] = {}
     for root in roots:
-        proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
-            [staticcheck, "./..."],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=False,
+        rel = (
+            str(root.relative_to(_repo_root()))
+            if root.is_relative_to(_repo_root())
+            else str(root)
         )
-        if proc.returncode != 0:
-            rel = (
-                str(root.relative_to(_repo_root()))
-                if root.is_relative_to(_repo_root())
-                else str(root)
+        with _benchci_env(root) as (goflags, benchci_error):
+            if benchci_error is not None:
+                findings[rel] = benchci_error
+                continue
+            env = None
+            if goflags:
+                env = os.environ.copy()
+                env["GOFLAGS"] = goflags
+            proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
+                [staticcheck, "./..."],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
             )
-            findings[rel] = (proc.stdout + proc.stderr).strip()
+            if proc.returncode != 0:
+                findings[rel] = (proc.stdout + proc.stderr).strip()
     return findings
 
 
 def _run_tests(go: str, roots: list[Path]) -> dict[str, str]:
     failures: dict[str, str] = {}
-    env = os.environ.copy()
-    env["GOWORK"] = "off"
+    base_env = os.environ.copy()
+    base_env["GOWORK"] = "off"
     for root in roots:
-        proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
-            [go, "test", "-race", "-v", "./..."],
-            cwd=root,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
+        rel = (
+            str(root.relative_to(_repo_root()))
+            if root.is_relative_to(_repo_root())
+            else str(root)
         )
-        if proc.returncode != 0:
-            rel = (
-                str(root.relative_to(_repo_root()))
-                if root.is_relative_to(_repo_root())
-                else str(root)
+        with _benchci_env(root) as (goflags, benchci_error):
+            if benchci_error is not None:
+                failures[rel] = benchci_error
+                continue
+            env = base_env.copy()
+            if goflags:
+                env["GOFLAGS"] = goflags
+            proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
+                [go, "test", "-race", "-v", "./..."],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
             )
-            failures[rel] = (proc.stdout + proc.stderr).strip()
+            if proc.returncode != 0:
+                failures[rel] = (proc.stdout + proc.stderr).strip()
     return failures
 
 
@@ -217,20 +360,27 @@ def _run_coverage(
     """Run `go test -cover` across module roots, verifying coverage >= floor."""
     successes: dict[str, str] = {}
     failures: dict[str, str] = {}
-    env = os.environ.copy()
-    env["GOWORK"] = "off"
+    base_env = os.environ.copy()
+    base_env["GOWORK"] = "off"
     for root in roots:
         rel = (
             str(root.relative_to(_repo_root())) if root.is_relative_to(_repo_root()) else str(root)
         )
-        proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
-            [go, "test", "-cover", "-coverpkg=./...", "./..."],
-            cwd=root,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        with _benchci_env(root) as (goflags, benchci_error):
+            if benchci_error is not None:
+                failures[rel] = benchci_error
+                continue
+            env = base_env.copy()
+            if goflags:
+                env["GOFLAGS"] = goflags
+            proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
+                [go, "test", "-cover", "-coverpkg=./...", "./..."],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
         if proc.returncode != 0:
             failures[rel] = (proc.stdout + proc.stderr).strip()
             continue
@@ -344,6 +494,85 @@ def _staticcheck_fails(staticcheck: str, source: str) -> bool:
             check=False,
         )
         return proc.returncode != 0
+
+
+def _selftest_benchci(failures: list[str]) -> None:
+    """Exercise the benchci-adapter fail-safe and the pinned-revision binding."""
+    # The benchci-adapter fail-safe: a module requiring the local-only benchci
+    # module must name a non-checkout or drifted RA8CI_BENCHCI_DIR, and a
+    # matching checkout must hand go the -modfile override and leave no
+    # generated modfile behind.
+    saved_benchci_dir = os.environ.get("RA8CI_BENCHCI_DIR")
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "mod"
+            root.mkdir()
+            (root / "go.mod").write_text(
+                "module selftest\n\ngo 1.27.1\n\nrequire benchci "
+                "v0.0.0-20260101000000-abcdefabcdef\n",
+                encoding="utf-8",
+            )
+            os.environ["RA8CI_BENCHCI_DIR"] = str(Path(tmp) / "absent")
+            with _benchci_env(root) as (goflags, benchci_error):
+                if benchci_error is None or goflags is not None:
+                    failures.append(
+                        "  must-fire: benchci dir outside a checkout was not reported"
+                    )
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "checkout"
+            fake.mkdir()
+            for argv in (
+                ["git", "init", "-q", "."],
+                [
+                    "git",
+                    "-c",
+                    "user.name=selftest",
+                    "-c",
+                    "user.email=selftest@example.invalid",
+                    "commit",
+                    "--allow-empty",
+                    "-q",
+                    "-m",
+                    "selftest",
+                ],
+            ):
+                subprocess.run(  # noqa: S603 -- fixed argv, selftest fixture
+                    argv, cwd=fake, capture_output=True, text=True, check=True
+                )
+            root = Path(tmp) / "mod"
+            root.mkdir()
+            (root / "go.mod").write_text(
+                "module selftest\n\ngo 1.27.1\n\nrequire benchci "
+                "v0.0.0-20260101000000-abcdefabcdef\n",
+                encoding="utf-8",
+            )
+            os.environ["RA8CI_BENCHCI_DIR"] = str(fake)
+            with _benchci_env(root) as (goflags, benchci_error):
+                if benchci_error is None or goflags is not None:
+                    failures.append(
+                        "  must-fire: a drifted benchci checkout was not reported"
+                    )
+            head = _git_head_rev(fake)
+            if head is None:
+                failures.append("  the selftest checkout lost its HEAD mid-test")
+            else:
+                (root / "go.mod").write_text(
+                    "module selftest\n\ngo 1.27.1\n\nrequire benchci "
+                    f"v0.0.0-20260101000000-{head[:12]}\n",
+                    encoding="utf-8",
+                )
+                with _benchci_env(root) as (goflags, benchci_error):
+                    if benchci_error is not None or goflags is None:
+                        failures.append(
+                            "  must-stay-quiet: a matching benchci checkout was reported"
+                        )
+                if (root / "go.ci.mod").exists():
+                    failures.append("  the generated modfile pair leaked past the exit")
+    finally:
+        if saved_benchci_dir is None:
+            os.environ.pop("RA8CI_BENCHCI_DIR", None)
+        else:
+            os.environ["RA8CI_BENCHCI_DIR"] = saved_benchci_dir
 
 
 def _selftest_vet(go: str, failures: list[str]) -> None:
@@ -485,6 +714,8 @@ def selftest(go: str, staticcheck: str | None = None) -> int:
     if parsed_blank:
         failures.append("  _parse_coverage did not ignore non-test 0.0% package line")
 
+    _selftest_benchci(failures)
+
     # Scope check
     with tempfile.TemporaryDirectory() as tmp:
         fixture_root = Path(tmp)
@@ -499,7 +730,7 @@ def selftest(go: str, staticcheck: str | None = None) -> int:
         return 1
 
     sc_str = "staticcheck, " if staticcheck else ""
-    print(f"check_go.py --selftest: OK (vet, {sc_str}test, race, coverage, floor).")
+    print(f"check_go.py --selftest: OK (vet, {sc_str}test, race, coverage, floor, benchci).")
     return 0
 
 
