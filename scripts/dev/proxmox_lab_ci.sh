@@ -446,6 +446,9 @@ build_linux_tfvar() {
     --arg name "ra8-lab-linux-$run_id" \
     --arg node "$RA8_LAB_NODE" \
     --arg user "$RA8_LAB_LINUX_USER" \
+    --arg bridge "$RA8_LAB_CI_BRIDGE" \
+    --arg address "$LAB_HOST/24" \
+    --arg gateway "$RA8_LAB_CI_GATEWAY" \
     --arg public_key "$public_key" \
     '{
       enabled: true,
@@ -458,9 +461,9 @@ build_linux_tfvar() {
       node_name: $node,
       cores: 4,
       memory_mb: 8192,
-      bridge: "$RA8_LAB_CI_BRIDGE",
-      ipv4_address: "${LAB_HOST}/24",
-      ipv4_gateway: "$RA8_LAB_CI_GATEWAY",
+      bridge: $bridge,
+      ipv4_address: $address,
+      ipv4_gateway: $gateway,
       ssh_public_keys: [$public_key],
       user_name: $user,
       started: true,
