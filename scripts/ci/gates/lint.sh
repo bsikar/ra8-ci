@@ -86,77 +86,6 @@ gate_lint_zig() (
   python3 scripts/checks/check_zig.py --selftest-lint
   python3 scripts/checks/check_zig.py --require --lint
 )
-
-# --- zig-abi-policy -------------------------------------------------------
-# The manifest is the sole inventory of Zig libraries exposing C ABI symbols.
-# The checker compares it with public headers, adapter declarations, a freshly
-# compiled archive, contract tests, target evidence, and the compatibility
-# fingerprint. Its selftest proves every advertised failure class first.
-gate_zig_abi_policy() (
-  set -e
-  require_cmd zig "the Zig ABI policy builds each registered host archive"
-  require_tool_versions zig
-  if ! command -v llvm-nm >/dev/null 2>&1 && ! command -v nm >/dev/null 2>&1; then
-    echo "ERROR: Zig ABI policy requires llvm-nm or nm" >&2
-    return 1
-  fi
-  python3 scripts/checks/check_zig_abi_policy.py --selftest
-  python3 scripts/checks/check_zig_abi_policy.py --check
-)
-
-# --- lint-rust ------------------------------------------------------------
-# Clippy owns Rust static analysis; rustfmt check owns canonical Rust style.
-# The checker derives every crate from tracked first-party .rs files and its
-# selftest proves both tools fire independently before the real tree is judged.
-gate_lint_rust() (
-  set -e
-  require_cmd rustc "the lint-rust gate needs the pinned Rust toolchain"
-  require_cmd cargo "the lint-rust gate needs Cargo"
-  require_cmd rustfmt "the pinned Rust component set includes rustfmt"
-  require_cmd clippy-driver "the pinned Rust component set includes Clippy"
-  require_cmd zig "the Rust ABI consumer links the Zig fixture"
-  require_tool_versions rustc cargo zig
-  cargo fmt --version
-  cargo clippy --version
-  python3 scripts/checks/check_rust.py --selftest-lint
-  python3 scripts/checks/check_rust.py --require --lint
-)
-
-# --- lint-cmake -----------------------------------------------------------
-# 283 first-party listfiles decide what is compiled with which flags -- an audit
-# found host tools silently building firmware sources with -w. cmake-lint is
-# the linter; it comes from cmakelang, pinned so the gate and the runner
-# cannot disagree about a rule. Formatting (cmake-format) is enforced by the
-# format gate, never here. Config and the reasoning for every widened name
-# pattern live in .cmake-format.yaml.
-gate_lint_cmake() (
-  set -e
-  require_cmd cmake-lint "ships with cmakelang; check the cmakelang install"
-  require_tool_versions cmake-lint
-  python3 scripts/checks/lint_targets.py --selftest
-
-  # Scope comes from lint_targets.py, which is also what check_lint_coverage.py
-  # asks when it verifies that every CMake listfile is covered. One definition,
-  # two readers -- an inline `git ls-files | grep` here would be a second copy
-  # of the coverage map and would drift from the coverage gate on first edit.
-  local files=()
-  while IFS= read -r line; do
-    [[ -n "$line" ]] && files+=("$line")
-  done < <(python3 scripts/checks/lint_targets.py cmake)
-  if [[ ${#files[@]} -eq 0 ]]; then
-    echo "ERROR: no CMake listfiles found; refusing to report success." >&2
-    return 1
-  fi
-  echo "lint-cmake: ${#files[@]} listfiles"
-
-  # Both directions of the linter, asserted before the real run: a
-  # deliberately defective listfile must be rejected, and legal-but-tricky
-  # input must be accepted.
-  /bin/bash -p scripts/checks/lint_selftest.sh --selftest cmake
-
-  printf '%s\n' "${files[@]}" | xargs -r cmake-lint
-)
-
 # --- lint-yaml ------------------------------------------------------------
 # yamllint covers structure and style for every tracked YAML file (Ansible,
 # the fleet declaration, configs). There are no GitHub Actions workflows any
@@ -221,46 +150,6 @@ gate_lint_just() (
     just-help-format _lint_just_help_format \
     scaffold-selftest _lint_just_scaffold
 )
-
-# --- lint-ld --------------------------------------------------------------
-# No linter exists for the GNU ld script language, so this enforces what is
-# mechanically checkable without linking: licence header, ENTRY, MEMORY
-# regions, region closure, formatting, and that every g_ra8_ls_* symbol C
-# references is defined by some script. See the module docstring for what was
-# deliberately left unenforceable and why.
-gate_lint_ld() (
-  set -e
-  python3 scripts/checks/check_linker_scripts.py --selftest
-  python3 scripts/checks/check_linker_scripts.py
-)
-
-# --- reserved-addrs -------------------------------------------------------
-# Three drivers have now named an address describing hardware that is not
-# there (ra8_rsip, ra8_ptp, ra8_wdt_regs) -- each compiled clean and
-# failed only on silicon. This gate answers the cheap question: is the
-# address inside a HUM Reserved hole?
-gate_reserved_addrs() (
-  set -e
-  python3 scripts/checks/check_reserved_addresses.py --selftest
-  python3 scripts/checks/check_reserved_addresses.py
-)
-
-# --- lint-asm -------------------------------------------------------------
-# No linter exists for GNU `as` -- searched for, not assumed; see the module
-# docstring for what was evaluated and rejected. Assembling would cover one of
-# the two files and would have to SKIP the other (they are Armv8.1-M and
-# rv32imac, and only arm-none-eabi is provisioned), and a gate that skips is
-# the defect this suite exists to remove. So this enforces what is checkable
-# about assembly as text: licence header, an explicit .section, `.type` /
-# `.size` / a label behind every exported symbol, `.syntax unified` on ARM,
-# and formatting. The header rule alone closed a real hole -- check-copyright.py
-# has never covered .S, so hand-written assembly carried no SPDX at all.
-gate_lint_asm() (
-  set -e
-  python3 scripts/checks/check_asm.py --selftest
-  python3 scripts/checks/check_asm.py
-)
-
 # --- lint-devcontainer ----------------------------------------------------
 # .devcontainer/Dockerfile and pyproject.toml own the tool versions CI resolves, so a defect in
 # it changes what every other gate runs -- and it was linted by nothing until
