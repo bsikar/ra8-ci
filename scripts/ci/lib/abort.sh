@@ -101,7 +101,7 @@ if [ -z "${_RA8_ABORT_SH:-}" ]; then
     "scripts/ci.sh"
     "scripts/ci/gates"
     "justfile"
-    "CMakeLists.txt"
+    ".devcontainer/Dockerfile"
   )
 
   # Non-vacuity floor for the sentinel set. A guard whose expected set has
