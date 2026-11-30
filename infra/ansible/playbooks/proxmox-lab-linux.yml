@@ -22,6 +22,7 @@
     lab_ci_repo_dir: "/home/{{ lab_ci_user }}/ra8-lab-ci"
     lab_ci_history_dir: "/home/{{ lab_ci_user }}/ra8-lab-history"
     lab_ci_tmp_dir: "/home/{{ lab_ci_user }}/ra8-lab-tmp"
+    lab_ci_benchci_dir: "/home/{{ lab_ci_user }}/ra8-lab-benchci"
   pre_tasks:
     - name: Require the controller-supplied lab inputs
       ansible.builtin.assert:
@@ -331,6 +332,38 @@
         owner: "{{ lab_ci_user }}"
         group: "{{ lab_ci_user }}"
 
+    - name: Provision the pinned benchci checkout for the adapter gates
+      when: (lab_ci_benchci_archive | default('')) | length > 0
+      block:
+        - name: Create the benchci checkout directory
+          ansible.builtin.file:
+            path: "{{ lab_ci_benchci_dir }}"
+            state: directory
+            owner: "{{ lab_ci_user }}"
+            group: "{{ lab_ci_user }}"
+            mode: "0755"
+
+        - name: Extract the pinned benchci checkout
+          ansible.builtin.unarchive:
+            src: "{{ lab_ci_benchci_archive }}"
+            dest: "{{ lab_ci_benchci_dir }}"
+            copy: true
+            owner: "{{ lab_ci_user }}"
+            group: "{{ lab_ci_user }}"
+
+        - name: Verify the provisioned benchci checkout resolves its revision
+          become_user: "{{ lab_ci_user }}"
+          ansible.builtin.command:
+            argv: [git, -C, "{{ lab_ci_benchci_dir }}", rev-parse, HEAD]
+          register: lab_ci_benchci_rev
+          changed_when: false
+
+    - name: Bind the benchci checkout into the CI container when provisioned
+      ansible.builtin.set_fact:
+        lab_ci_benchci_args: >-
+          {{ ((lab_ci_benchci_archive | default('')) | length > 0)
+             | ternary('-v ' ~ lab_ci_benchci_dir ~ ':/opt/benchci:ro', '') }}
+
     - name: Verify the disposable history archive contains real commits
       become_user: "{{ lab_ci_user }}"
       ansible.builtin.command:
@@ -372,7 +405,7 @@
         XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.getent_passwd[lab_ci_user][1] }}"
         DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ ansible_facts.getent_passwd[lab_ci_user][1] }}/bus"
         RA8_CI_COMMIT_RANGE: "HEAD~1..HEAD"
-        RA8_CI_CONTAINER_ARGS: "-v {{ lab_ci_history_dir }}:/ra8-ci-history:ro -v {{ lab_ci_tmp_dir }}:/ra8-ci-tmp:rw -e TMPDIR=/ra8-ci-tmp -e RA8_CI_HISTORY_REPO=/ra8-ci-history"
+        RA8_CI_CONTAINER_ARGS: "-v {{ lab_ci_history_dir }}:/ra8-ci-history:ro -v {{ lab_ci_tmp_dir }}:/ra8-ci-tmp:rw -e TMPDIR=/ra8-ci-tmp -e RA8_CI_HISTORY_REPO=/ra8-ci-history {{ lab_ci_benchci_args }}"
         RA8_CI_HISTORY_REPO: /ra8-ci-history
       register: lab_ci_result
       changed_when: false
