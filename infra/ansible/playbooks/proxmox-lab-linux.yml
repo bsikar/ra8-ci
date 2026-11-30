@@ -78,6 +78,12 @@
           done
       changed_when: false
 
+    - name: Keep the guest's boot-time package automation from re-grabbing the dpkg lock
+      ansible.builtin.command:
+        cmd: /bin/systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service
+      changed_when: true
+      failed_when: false
+
     - name: Update the disposable guest package index
       ansible.builtin.apt:
         update_cache: true
