@@ -1,0 +1,16 @@
+.{
+    .name = .check_build_shard_union,
+    .version = "0.1.0",
+    .fingerprint = 0x424c514ad6cf776d,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        // Shared host-target selection (RA8FW-330; see ../zig_build).
+        .ra8_zig_build = .{ .path = "../zig_build" },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "tests",
+    },
+}

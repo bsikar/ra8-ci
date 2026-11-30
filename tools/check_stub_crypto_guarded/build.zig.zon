@@ -1,0 +1,16 @@
+.{
+    .name = .check_stub_crypto_guarded,
+    .version = "0.1.0",
+    .fingerprint = 0xb3e3c71281990aac,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        // Shared host-target selection (RA8FW-330; see ../zig_build).
+        .ra8_zig_build = .{ .path = "../zig_build" },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "tests",
+    },
+}
