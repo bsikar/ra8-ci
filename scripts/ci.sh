@@ -412,6 +412,11 @@ if [[ "$-" == *p* ]]; then
       registry_names | sed 's/^/  /' >&2
       return 2
     fi
+    # Bash shell options are process-global, not scoped to functions: any
+    # library called above can re-arm errexit inside run_gate_capture's
+    # `set +e` window. Re-assert it around the dispatch itself so a failing
+    # gate returns its status instead of ending the runner.
+    set +e
     "$fn"
   }
 
