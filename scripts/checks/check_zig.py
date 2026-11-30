@@ -193,46 +193,62 @@ def _run_tests(zig: str, roots: list[Path]) -> tuple[dict[str, str], int]:
     failures: dict[str, str] = {}
     executed_total = 0
 
-    for root in roots:
-        rel_root = (
-            str(root.relative_to(_repo_root())) if root.is_relative_to(_repo_root()) else str(root)
-        )
-        proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
-            [zig, "build", "test", "--summary", "all", "--verbose"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if proc.returncode != 0:
-            failures[rel_root] = (proc.stdout + proc.stderr).strip()
-            continue
+    # Zig caches a test run step's result: an unchanged test binary replays
+    # its cached outcome and prints no executed-test summary, so the gate
+    # would lose the count it checks against the contract floor and
+    # false-fail with "omitted summary" on a warm cache. A fresh cache per
+    # gate run forces every test binary to compile and execute, the same
+    # state a fresh CI container starts from.
+    cache_root = Path(tempfile.mkdtemp(prefix="check_zig-test-cache-"))
+    try:
+        for root in roots:
+            rel_root = (
+                str(root.relative_to(_repo_root()))
+                if root.is_relative_to(_repo_root())
+                else str(root)
+            )
+            env = dict(os.environ)
+            env["ZIG_GLOBAL_CACHE_DIR"] = str(cache_root / "global")
+            env["ZIG_LOCAL_CACHE_DIR"] = str(cache_root / "local")
+            proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
+                [zig, "build", "test", "--summary", "all", "--verbose"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+                env=env,
+            )
+            if proc.returncode != 0:
+                failures[rel_root] = (proc.stdout + proc.stderr).strip()
+                continue
 
-        combined = proc.stdout + proc.stderr
-        test_roots, _, _, contract_errors = _load_test_contract(root)
-        if contract_errors:
-            failures[rel_root] = "; ".join(contract_errors)
-            continue
-        missing_roots = [
-            path for path in test_roots if not _test_root_compiled(path, root, combined)
-        ]
-        if missing_roots:
-            rendered = ", ".join(str(path.relative_to(root)) for path in missing_roots)
-            failures[rel_root] = f"zig build test did not compile declared test root(s): {rendered}"
-            continue
-        matches = re.findall(r"(\d+)/(\d+) tests passed", combined)
-        if not matches:
-            failures[rel_root] = "successful build omitted Zig's executed-test summary"
-            continue
-        passed, executed = (int(value) for value in matches[-1])
-        if passed != executed:
-            failures[rel_root] = f"Zig summary reported only {passed}/{executed} tests passed"
-            continue
-        _, _, floor, contract_errors = _load_test_contract(root)
-        if contract_errors or executed < floor:
-            failures[rel_root] = f"executed Zig test count {executed} is below floor {floor}"
-            continue
-        executed_total += executed
+            combined = proc.stdout + proc.stderr
+            test_roots, _, _, contract_errors = _load_test_contract(root)
+            if contract_errors:
+                failures[rel_root] = "; ".join(contract_errors)
+                continue
+            missing_roots = [
+                path for path in test_roots if not _test_root_compiled(path, root, combined)
+            ]
+            if missing_roots:
+                rendered = ", ".join(str(path.relative_to(root)) for path in missing_roots)
+                failures[rel_root] = f"zig build test did not compile declared test root(s): {rendered}"
+                continue
+            matches = re.findall(r"(\d+)/(\d+) tests passed", combined)
+            if not matches:
+                failures[rel_root] = "successful build omitted Zig's executed-test summary"
+                continue
+            passed, executed = (int(value) for value in matches[-1])
+            if passed != executed:
+                failures[rel_root] = f"Zig summary reported only {passed}/{executed} tests passed"
+                continue
+            _, _, floor, contract_errors = _load_test_contract(root)
+            if contract_errors or executed < floor:
+                failures[rel_root] = f"executed Zig test count {executed} is below floor {floor}"
+                continue
+            executed_total += executed
+    finally:
+        shutil.rmtree(cache_root, ignore_errors=True)
 
     return failures, executed_total
 
