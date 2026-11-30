@@ -78,20 +78,56 @@
           done
       changed_when: false
 
-    - name: Keep the guest's boot-time package automation from re-grabbing the dpkg lock
-      ansible.builtin.command:
-        cmd: /bin/systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service
+    - name: Stop the guest's boot-time package automation so nothing re-grabs the dpkg lock
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          # The timers only START these units. An in-flight instance keeps
+          # running past their disable (and its apt-get child holds the dpkg
+          # frontend lock), so stop the instances too before any package work.
+          /bin/systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service >/dev/null 2>&1 || true
+          /bin/systemctl stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >/dev/null 2>&1 || true
+          attempts=0
+          until ! fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock >/dev/null 2>&1; do
+            attempts=$((attempts + 1))
+            if [ "$attempts" -eq 1 ]; then
+              # Exact process names, never a -f pattern: the pattern text would
+              # match this very script's command line.
+              pkill -TERM -x apt-get >/dev/null 2>&1 || true
+              pkill -TERM -x apt.systemd.dai >/dev/null 2>&1 || true
+              pkill -TERM -x unattended-upgr >/dev/null 2>&1 || true
+              sleep 5
+              continue
+            fi
+            if [ "$attempts" -ge 12 ]; then
+              pkill -KILL -x apt-get >/dev/null 2>&1 || true
+              pkill -KILL -x apt.systemd.dai >/dev/null 2>&1 || true
+              pkill -KILL -x unattended-upgr >/dev/null 2>&1 || true
+              sleep 2
+              break
+            fi
+            sleep 5
+          done
+          if fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock >/dev/null 2>&1; then
+            echo "the guest's package automation still holds the dpkg lock after being stopped" >&2
+            fuser -v /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock >&2 || true
+            exit 1
+          fi
+          # A terminated upgrade can leave packages half-configured; reconcile
+          # that state before the substrate install builds on it.
+          /usr/bin/dpkg --configure -a
       changed_when: true
-      failed_when: false
 
     - name: Update the disposable guest package index
       ansible.builtin.apt:
         update_cache: true
+        lock_timeout: 300
 
     - name: Install the disposable guest CI substrate
       ansible.builtin.apt:
         name: "{{ lab_ci_packages }}"
         state: present
+        lock_timeout: 300
 
     - name: Expand root partition to the full virtual disk size
       ansible.builtin.shell:
