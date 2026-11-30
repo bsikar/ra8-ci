@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """Plan-only development service runtime; no provisioning or credential fallback."""
 
 from __future__ import annotations

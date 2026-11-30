@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """A count written into a document is a measurement, so measure it.
 
 Several pages in this tree argue a decision from counts of the tree itself:

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """Offline import guards. POSIX ownership and children mocked on Windows."""
 
 from __future__ import annotations

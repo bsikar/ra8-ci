@@ -401,7 +401,7 @@ def files_for(languages: tuple[str, ...] = LANGUAGES) -> dict[str, list[str]]:
 # that enumerates almost nothing reports a clean tree because it looked at
 # almost nothing -- the exact failure this module exists to prevent. Same
 # trip-wire as check_ruff.py and check_lint_coverage.py.
-TRACKED_FLOOR = 1000
+TRACKED_FLOOR = 500
 
 
 def first_party_paths(

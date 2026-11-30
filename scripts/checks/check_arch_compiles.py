@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """Compile the arch tier contract, for every core, in every capability state.
 
 `arch/arch.h` is the contract every `arch/<isa>/` backend implements (RA8FW-300). It

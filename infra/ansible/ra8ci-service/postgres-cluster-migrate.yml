@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 ---
 - name: Check that no task or bench lease is active
   community.postgresql.postgresql_query:

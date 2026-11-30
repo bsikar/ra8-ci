@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """Offline regression tests for live-holder evidence, cleanup and encrypted envelopes."""
 
 from __future__ import annotations

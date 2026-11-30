@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """Keep a migrated Zig library from quietly regrowing a C implementation.
 
 Every zig-port change is supposed to say whether it deletes the C it replaced or

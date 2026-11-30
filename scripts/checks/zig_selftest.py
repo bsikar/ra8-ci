@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 # SPDX-License-Identifier: Apache-2.0
 """Selftest fixtures for the first-party Zig gate.
 

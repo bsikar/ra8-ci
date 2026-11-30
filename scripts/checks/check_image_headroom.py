@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """Fail-closed headroom canary for linked firmware images.
 
 The linker already refuses an image that overflows a region, but that is a wall

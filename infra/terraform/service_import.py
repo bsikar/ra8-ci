@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """Explicit state-only import. Linux coordinator boundary, no provider apply."""
 
 from __future__ import annotations
