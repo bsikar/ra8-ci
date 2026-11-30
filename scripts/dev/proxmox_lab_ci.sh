@@ -649,8 +649,16 @@ remove_state_address() {
   local address="$1"
   local state_file="$run_dir/terraform.tfstate"
   [[ -f "$state_file" ]] || return 0
-  if TF_DATA_DIR="$run_dir/tf-data" run_iac state list 2>/dev/null | grep -Fxq "$address"; then
-    TF_DATA_DIR="$run_dir/tf-data" run_iac state rm "$address" >/dev/null
+  local listed rm_out
+  if ! listed="$(TF_DATA_DIR="$run_dir/tf-data" run_iac state list 2>&1)"; then
+    printf 'cleanup: the run state listing failed; keeping the run directory\n%s\n' "$listed" >&2
+    return 1
+  fi
+  if grep -Fxq "$address" <<<"$listed"; then
+    if ! rm_out="$(TF_DATA_DIR="$run_dir/tf-data" run_iac state rm "$address" 2>&1)"; then
+      printf 'cleanup: could not remove %s from the run state; keeping the run directory\n%s\n' "$address" "$rm_out" >&2
+      return 1
+    fi
   fi
 }
 
@@ -662,14 +670,14 @@ cleanup_run() {
     return
   fi
   if [[ "${ci_profile:-}" == "linux" || "${ci_profile:-}" == "both" || -z "${ci_profile:-}" ]]; then
-    cleanup_vm "$LINUX_VM_ID" "ra8-lab-linux-$run_id" || return
-    remove_state_address 'module.lab_linux_vm[0].proxmox_virtual_environment_vm.this' || cleanup_failed=1
+    cleanup_vm "$LINUX_VM_ID" "ra8-lab-linux-$run_id" || { printf 'cleanup: the linux guest teardown failed\n' >&2; return 1; }
+    remove_state_address 'module.lab_linux_vm[0].proxmox_virtual_environment_vm.this' || { printf 'cleanup: the linux run state could not be updated\n' >&2; cleanup_failed=1; }
   fi
   if [[ "${ci_profile:-}" == "windows" || "${ci_profile:-}" == "both" || -z "${ci_profile:-}" ]]; then
-    cleanup_vm "$WINDOWS_VM_ID" "ra8-lab-win-$run_id" || return
-    remove_state_address 'module.lab_windows_vm[0].proxmox_virtual_environment_vm.this' || cleanup_failed=1
+    cleanup_vm "$WINDOWS_VM_ID" "ra8-lab-win-$run_id" || { printf 'cleanup: the windows guest teardown failed\n' >&2; return 1; }
+    remove_state_address 'module.lab_windows_vm[0].proxmox_virtual_environment_vm.this' || { printf 'cleanup: the windows run state could not be updated\n' >&2; cleanup_failed=1; }
   fi
-  cleanup_lab_network || return
+  cleanup_lab_network || { printf 'cleanup: the lab network teardown failed\n' >&2; return 1; }
   if ((cleanup_failed)); then
     printf 'cleanup did not complete; refusing to remove the run directory\n' >&2
     return
