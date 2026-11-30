@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """Every completed bench/silicon verification claim must say where its evidence lives.
 
 A verification claim that names no evidence cannot go stale, because there is

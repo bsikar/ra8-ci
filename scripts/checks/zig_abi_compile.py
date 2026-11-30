@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 # SPDX-License-Identifier: Apache-2.0
 """Compile and archive rules for the Zig ABI policy checker.
 

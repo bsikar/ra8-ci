@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """Check that a Zig library's overridable default lives in its own archive member.
 
 A Zig static library compiles its whole module graph into a SINGLE object file,

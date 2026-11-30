@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
 """Bounded S3 and opt-in encrypted OpenTofu backend probes."""
 
 from __future__ import annotations
