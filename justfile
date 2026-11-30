@@ -17,11 +17,17 @@ default:
     @echo "  just engine-build <checkout> <output>  Build the pinned hosted engine"
     @echo "  just adapter-build <checkout> <output>  Build the pinned Proxmox controller"
     @echo "  just check-integration  Run the store integration tests (needs podman)"
+    @echo "  just ci             Run the full CI gate suite (the pinned-container entry)"
     @echo "  just setup-python   Create .venv from uv.lock"
     @echo "  just setup-ansible  Install pinned Ansible Galaxy collections"
     @echo "  just catalog-regen  Regenerate catalog/tasks.json + digest, validate, print review checklist"
     @echo ""
     @echo "Run 'just --list' or 'just infra' for available commands."
+
+# Run the full CI gate suite. The disposable lab guest and the devcontainer
+# image documentation both enter the suite through this recipe.
+ci *args:
+    bash -p scripts/ci.sh {{ args }}
 
 # Run report-only staleness report of pinned vs latest upstream versions
 staleness *args:
