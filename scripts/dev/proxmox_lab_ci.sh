@@ -692,7 +692,14 @@ finish() {
 
 preflight_tools() {
   local profile="${1:-linux}"
-  for tool in ssh ssh-keygen ansible-playbook git jq python3 "$IAC_BIN" security; do
+  local required_tools=(ssh ssh-keygen ansible-playbook git jq python3 "$IAC_BIN")
+  # The macOS keychain client is only needed where the OpenBao Terraform
+  # wrapper reads credentials from the keychain (Darwin); Linux hosts read a
+  # credentials file instead, so the requirement is host-specific.
+  case "$(uname -s)" in
+    Darwin) required_tools+=("security") ;;
+  esac
+  for tool in "${required_tools[@]}"; do
     require_cmd "$tool"
   done
   [[ -x "$TF_WRAPPER" ]] || die "OpenBao Terraform wrapper is unavailable"
