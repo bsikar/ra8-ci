@@ -183,14 +183,14 @@ def _selftest() -> int:
     """Exercise aligned, misaligned, missing-description, and whitespace cases."""
     aligned = "\n".join(
         (
-            f"{'  just checks::list':<48}List registered checks",
-            f"{'  just checks::run <name>':<48}Run one registered check",
+            f"{'  just quality::gate::list':<48}List registered checks",
+            f"{'  just quality::gate::run <name>':<48}Run one registered check",
         )
     )
     misaligned = "\n".join(
         (
-            f"{'  just checks::list':<44}List registered checks",
-            f"{'  just checks::run <name>':<40}Run one registered check",
+            f"{'  just quality::gate::list':<44}List registered checks",
+            f"{'  just quality::gate::run <name>':<40}Run one registered check",
         )
     )
     failures: list[str] = []
@@ -203,12 +203,12 @@ def _selftest() -> int:
         failures.append("misaligned command descriptions were accepted")
     if not any(
         "no description column" in finding
-        for finding in _audit_screen("checks", "  just checks::list")
+        for finding in _audit_screen("checks", "  just quality::gate::list")
     ):
         failures.append("missing command description was accepted")
     if not any(
         "trailing whitespace" in finding
-        for finding in _audit_screen("checks", "  just checks::list  List \t")
+        for finding in _audit_screen("checks", "  just quality::gate::list  List \t")
     ):
         failures.append("trailing whitespace was accepted")
     if failures:

@@ -245,7 +245,7 @@ EOF
     local d
     d="$(find "$_bc_root/examples" -type d -name "$1" -print 2>/dev/null | head -1)"
     [ -n "$d" ] || {
-      bc_say "app '$1' not found -- build it first: just apps::build $1"
+      bc_say "app '$1' not found -- build it first with the firmware repo's apps::build"
       return 1
     }
     printf '%s' "$d"
@@ -264,7 +264,7 @@ EOF
     for app in "${BC_APPS[@]}"; do
       dir="$(bc_app_dir "$app")" || return 1
       [ -f "$dir/build/$app.hex" ] || {
-        bc_say "missing $dir/build/$app.hex -- run: just apps::build $app"
+        bc_say "missing $dir/build/$app.hex -- build it with the firmware repo's apps::build"
         return 1
       }
       if [ -f "$dir/build/$app.elf" ]; then

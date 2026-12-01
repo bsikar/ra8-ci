@@ -15,8 +15,6 @@ default:
     @echo "  just workspace::list                     List all active agent workspaces"
     @echo "  just workspace::reap                     Prune stale/orphaned workspaces"
     @echo "  just workspace::doctor                   Check workspace environment sanity"
-    @echo "  just workspace::status                   Query CI status from shared monitor"
-    @echo "  just workspace::quota                    Query remaining GitHub API quota"
     @echo ""
 
 # Create isolated agent git-worktree workspace on shared verification box

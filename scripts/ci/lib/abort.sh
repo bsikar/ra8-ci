@@ -149,8 +149,6 @@ if [ -z "${_RA8_ABORT_SH:-}" ]; then
     echo "would describe nothing about the tree under test." >&2
     echo "" >&2
     echo "Exit $RA8_CI_EXIT_ABORTED is UNKNOWN: neither a pass nor a fail," >&2
-    echo "the same contract 'just workspace::status' uses. Re-run the suite" >&2
-    echo "to get a" >&2
     echo "verdict; do not read this as one." >&2
     echo "" >&2
     echo "A run started as a detached background job over ssh is killed this" >&2

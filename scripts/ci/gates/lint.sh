@@ -92,7 +92,7 @@ gate_lint_zig() (
 # more, so actionlint is gone.
 gate_lint_yaml() (
   set -e
-  require_cmd yamllint "run 'just setup_python'"
+  require_cmd yamllint "run 'just setup-python'"
   require_tool_versions yamllint
   python3 scripts/checks/lint_targets.py --selftest
 
@@ -110,6 +110,12 @@ gate_lint_yaml() (
   /bin/bash -p scripts/checks/lint_selftest.sh --selftest yaml
 
   yamllint --strict "${files[@]}"
+  # Prove the extends-override path works: a 600-column line the base rule
+  # rejects must pass under the relaxed derived config.
+  local wide_line_file
+  wide_line_file="$(mktemp "${TMPDIR:-/tmp}/ra8ci-lint-yaml-wide.XXXXXX.yml")"
+  trap 'rm -f "$wide_line_file"' EXIT
+  printf -- '---\nkey: "%s"\n' "$(printf '%0.sA' $(seq 600))" > "$wide_line_file"
   yamllint --strict \
     -d '{extends: .yamllint.yaml, rules: {line-length: {max: 1000, level: error}}}' \
     "$wide_line_file"
@@ -137,18 +143,13 @@ _lint_just_help_format() {
   python3 scripts/checks/check_just_help_format.py
 }
 
-_lint_just_scaffold() {
-  python3 scripts/dev/scaffold.py --selftest
-}
-
 gate_lint_just() (
   set -e
   ci_run_all \
     justfiles _lint_justfiles \
     just-references _lint_just_references \
     just-navigation _lint_just_navigation \
-    just-help-format _lint_just_help_format \
-    scaffold-selftest _lint_just_scaffold
+    just-help-format _lint_just_help_format
 )
 # --- lint-devcontainer ----------------------------------------------------
 # .devcontainer/Dockerfile and pyproject.toml own the tool versions CI resolves, so a defect in

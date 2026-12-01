@@ -271,7 +271,7 @@ def _selftest_nested_just() -> tuple[int, str | None]:
     nested_cases = (
         ("    just quality::run\n", True, "direct nested lookup fires"),
         ("    @just hooks\n", True, "quiet nested lookup fires"),
-        ("    if ok; then just tests::build; fi\n", True, "shell-chain lookup fires"),
+        ("    if ok; then just hil::status; fi\n", True, "shell-chain lookup fires"),
         (
             '    "{{ just_executable() }}" quality::run\n',
             False,
