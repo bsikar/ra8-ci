@@ -125,6 +125,7 @@ _ra8_native_host_gate_body() {
 
 ra8_native_host_gates_selftest() {
   local root registry gate_dir row name body fails=0
+  local saved_gates=("${RA8_NATIVE_HOST_GATES[@]}")
 
   check() {
     if [ "$1" = "yes" ]; then
@@ -138,6 +139,10 @@ ra8_native_host_gates_selftest() {
   # helpers rather than a leading `!` argument, which is not a command.
   yn() { if "$@" > /dev/null 2>&1; then printf 'yes\n'; else printf 'no\n'; fi; }
   nn() { if "$@" > /dev/null 2>&1; then printf 'no\n'; else printf 'yes\n'; fi; }
+
+  # Exercise the predicate, routing, and announcement helpers against a
+  # synthetic row even when the live registry declares no native-host gates.
+  RA8_NATIVE_HOST_GATES=("macos-host-build|Darwin|arm64|needs native arm64 macOS SDK")
 
   # The predicate, both directions.
   check "$(yn ra8_gate_requires_native_host macos-host-build)" \
@@ -170,6 +175,8 @@ ra8_native_host_gates_selftest() {
     "the announcement is silent for an ordinary gate"
   check "$([ -n "$(ra8_native_host_gate_announce macos-host-build 2>&1)" ] && echo yes || echo no)" \
     "the announcement speaks for a declared gate"
+
+  RA8_NATIVE_HOST_GATES=("${saved_gates[@]}")
 
   root="$(_ra8_native_host_repo_root)"
   registry="${root}/scripts/ci.sh"

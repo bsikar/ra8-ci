@@ -287,39 +287,60 @@ if [ -z "${_RA8_ABORT_SH:-}" ]; then
   # this fixture produces exactly the invented FAIL row the self-test asserts
   # can no longer appear.
   _ci_abort_probe_fixtures() {
-    # shellcheck disable=SC2329  # dispatched indirectly, by registry name.
-    gate_ra8_probe_hang() (
-      set -e
-      # Publish this shell's PID and block. The self-test waits for the file
-      # before signalling: killing a run that had not yet entered a gate would
-      # prove nothing about what happens mid-gate.
-      printf '%s\n' "$$" >"${RA8_CI_PROBE_MARKER:?the abort probe needs RA8_CI_PROBE_MARKER}"
-      sleep 60
-    )
-    # shellcheck disable=SC2329  # dispatched indirectly, by registry name.
-    gate_ra8_probe_destroy() (
-      set -e
-      # Exactly what the trap did: delete the tree the suite is standing
-      # in, from under the still-running runner.
-      rm -rf "${RA8_CI_SNAPSHOT_DIR:?the destroy probe needs an armed snapshot}"
-    )
-    # shellcheck disable=SC2329  # dispatched indirectly, by registry name.
-    gate_ra8_probe_after() (
-      set -e
-      echo "RA8-PROBE-AFTER-RAN"
-      false
-    )
-    # shellcheck disable=SC2329  # dispatched indirectly, by registry name.
-    gate_ra8_probe_ok() (
-      set -e
-      echo "RA8-PROBE-OK-RAN"
-    )
-    # shellcheck disable=SC2329  # dispatched indirectly, by registry name.
-    gate_ra8_probe_fail() (
-      set -e
-      false
-      echo "RA8-PROBE-FAIL-CONTINUED"
-    )
+    local mode="$1" fn
+    # Remove the real registered gate_* functions (and any prior probe
+    # helpers) so list_gates()'s strict orphan-function check only sees the
+    # two probe gates registered for this mode.
+    while IFS= read -r fn; do
+      [[ -n "$fn" ]] && unset -f "$fn"
+    done < <(declare -F | awk '$3 ~ /^gate_/ {print $3}')
+    case "$mode" in
+      hang)
+        # shellcheck disable=SC2329  # dispatched indirectly, by registry name.
+        gate_ra8_probe_hang() (
+          set -e
+          # Publish this shell's PID and block. The self-test waits for the file
+          # before signalling: killing a run that had not yet entered a gate would
+          # prove nothing about what happens mid-gate.
+          printf '%s\n' "$$" >"${RA8_CI_PROBE_MARKER:?the abort probe needs RA8_CI_PROBE_MARKER}"
+          sleep 60
+        )
+        # shellcheck disable=SC2329  # dispatched indirectly, by registry name.
+        gate_ra8_probe_after() (
+          set -e
+          echo "RA8-PROBE-AFTER-RAN"
+          false
+        )
+        ;;
+      destroy)
+        # shellcheck disable=SC2329  # dispatched indirectly, by registry name.
+        gate_ra8_probe_destroy() (
+          set -e
+          # Exactly what the trap did: delete the tree the suite is standing
+          # in, from under the still-running runner.
+          rm -rf "${RA8_CI_SNAPSHOT_DIR:?the destroy probe needs an armed snapshot}"
+        )
+        # shellcheck disable=SC2329  # dispatched indirectly, by registry name.
+        gate_ra8_probe_after() (
+          set -e
+          echo "RA8-PROBE-AFTER-RAN"
+          false
+        )
+        ;;
+      fail)
+        # shellcheck disable=SC2329  # dispatched indirectly, by registry name.
+        gate_ra8_probe_ok() (
+          set -e
+          echo "RA8-PROBE-OK-RAN"
+        )
+        # shellcheck disable=SC2329  # dispatched indirectly, by registry name.
+        gate_ra8_probe_fail() (
+          set -e
+          false
+          echo "RA8-PROBE-FAIL-CONTINUED"
+        )
+        ;;
+    esac
   }
 
   # Swap the registry for the two fixture rows this mode needs.
@@ -354,8 +375,8 @@ if [ -z "${_RA8_ABORT_SH:-}" ]; then
 
   ci_abort_probe() {
     local mode="$1"
-    _ci_abort_probe_fixtures
     _ci_abort_probe_registry "$mode" || return 2
+    _ci_abort_probe_fixtures "$mode"
     echo "ci.sh: ABORT-PROBE (mode=$mode) -- fixture gates driven by" >&2
     echo "       suite_abort_selftest. This is NOT a suite verdict." >&2
     run_suite_on_snapshot 0
