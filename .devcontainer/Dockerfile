@@ -43,16 +43,16 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN printf '%s\n' \
       'APT::Sandbox::User "root";' \
       'Acquire::ForceIPv4 "true";' \
-      'Acquire::http::Timeout "15";' \
+      'Acquire::http::Timeout "10";' \
       'Acquire::Retries "3";' \
       > /etc/apt/apt.conf.d/01sandbox \
-    && printf '%s\n' \
-      'http://archive.ubuntu.com/ubuntu/ priority:1' \
-      'http://azure.archive.ubuntu.com/ubuntu/ priority:2' \
-      'http://mirrors.edge.kernel.org/ubuntu/ priority:3' \
+    && printf '%s\tpriority:%d\n' \
+      'http://azure.archive.ubuntu.com/ubuntu/' 1 \
+      'http://archive.ubuntu.com/ubuntu/' 2 \
+      'http://mirrors.edge.kernel.org/ubuntu/' 3 \
       > /etc/apt/ubuntu-mirrors.txt \
     && sed -i -E \
-      's|https?://(archive|security)\.ubuntu\.com/ubuntu/?|mirror+file:/etc/apt/ubuntu-mirrors.txt|g' \
+      's#https?://(archive|security)\.ubuntu\.com/ubuntu/?#mirror+file:/etc/apt/ubuntu-mirrors.txt#g' \
       /etc/apt/sources.list.d/ubuntu.sources
 
 # Arm GNU Toolchain 15.2.rel1 -- pinned by URL + sha256 so the devcontainer's
