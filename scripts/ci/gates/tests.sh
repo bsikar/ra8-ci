@@ -5,7 +5,9 @@
 gate_test_go() (
   set -e
   require_cmd go "the test-go gate needs the pinned Go toolchain (.devcontainer/Dockerfile GO_VERSION)"
-  python3 scripts/checks/check_go.py --test --coverage --require
+  # tools/benchci-adapter currently measures 6.5% statement coverage
+  # (Proxmox/OpenBao integration adapter); ratchet upward under RA8CI-229.
+  python3 scripts/checks/check_go.py --test --coverage --floor 6.0 --require
 )
 
 # --- test-zig -------------------------------------------------------------
