@@ -52,7 +52,7 @@ TARGET_CHECKS: dict[str, TargetPostRunSpec] = {
     "ek-ra8d2": TargetPostRunSpec(
         board_id="ek-ra8d2",
         jlink_device="Cortex-M85",
-        expected_cpuid=0x410FD232,
+        expected_cpuid=0x411FD231,
         min_vtref_v=MIN_VTREF_V,
         default_mode="swd",
         default_uart_forbid_regex=DEFAULT_FORBID_REGEX,
@@ -342,21 +342,28 @@ def run_gate(args: argparse.Namespace, suite_cmd: list[str]) -> tuple[int, dict[
 
 def _assert_selftest_swd() -> None:
     """Assert SWD parser passes good reads and rejects bad CPUID/VTref/lockup."""
-    m85 = TARGET_CHECKS["ek-ra8d2"]
-    m33 = TARGET_CHECKS["fpb-ra4t1"]
-    ok_m85 = "VTref=3.300V\nE000ED00 = 410FD232\nE000EDF0 = 00000001\n"
-    ok_m33 = "VTref=3.300V\nE000ED00 = 410FD214\nE000EDF0 = 00000000\n"
-    if not parse_swd_output(ok_m85, m85)["passed"] or not parse_swd_output(ok_m33, m33)["passed"]:
+    d2 = TARGET_CHECKS["ek-ra8d2"]
+    e1 = TARGET_CHECKS["fpb-ra8e1"]
+    t1 = TARGET_CHECKS["fpb-ra4t1"]
+    ok_d2 = "VTref=3.300V\nE000ED00 = 411FD231\nE000EDF0 = 01150001\n"
+    ok_e1 = "VTref=3.300V\nE000ED00 = 410FD232\nE000EDF0 = 00150001\n"
+    ok_t1 = "VTref=3.300V\nE000ED00 = 410FD214\nE000EDF0 = 00140001\n"
+    if not (
+        parse_swd_output(ok_d2, d2)["passed"]
+        and parse_swd_output(ok_e1, e1)["passed"]
+        and parse_swd_output(ok_t1, t1)["passed"]
+    ):
         msg = "valid SWD sample rejected"
         raise AssertionError(msg)
     bad_samples = (
+        "VTref=3.300V\nE000ED00 = 410FD232\nE000EDF0 = 00000001\n",
         "VTref=3.300V\nE000ED00 = 410FD214\nE000EDF0 = 00000001\n",
-        "VTref=0.000V\nE000ED00 = 410FD232\nE000EDF0 = 00000001\n",
-        "VTref=3.300V\nE000ED00 = 410FD232\nE000EDF0 = 00080001\n",
+        "VTref=0.000V\nE000ED00 = 411FD231\nE000EDF0 = 00000001\n",
+        "VTref=3.300V\nE000ED00 = 411FD231\nE000EDF0 = 00080001\n",
         "VTref=3.300V\nNo target connection\n",
     )
     for sample in bad_samples:
-        if parse_swd_output(sample, m85)["passed"]:
+        if parse_swd_output(sample, d2)["passed"]:
             msg = f"accepted invalid SWD sample: {sample!r}"
             raise AssertionError(msg)
 
