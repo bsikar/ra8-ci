@@ -665,3 +665,11 @@ gate_script_references() (
   python3 scripts/checks/check_script_references.py --selftest
   python3 scripts/checks/check_script_references.py
 )
+
+# --- fleet-declaration ----------------------------------------------------
+gate_fleet_declaration() (
+  set -e
+  require_python_mod yaml "run 'just setup-python'"
+  python3 scripts/checks/check_fleet_declaration.py --selftest
+  python3 scripts/checks/check_fleet_declaration.py
+)

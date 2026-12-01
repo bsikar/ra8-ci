@@ -31,7 +31,7 @@ JUST_REFERENCE_CHECKER = "scripts/checks/check_just_references.py"
 ENTRYPOINT_POLICY = "scripts/checks/shell_entrypoint_policy.py"
 SHEBANG_CHECKER = "scripts/checks/check_shebangs.py"
 DEV_BOX_DEFAULTS = "infra/ansible/roles/dev_box/defaults/main.yml"
-FULL_GATE = "scripts/ci/gates/checks.sh"  # PATHREF-OK: cross-repo
+FULL_GATE = "scripts/ci/gates/hygiene.sh"
 CORE_INPUT_FILES = (
     PLAYBOOK,
     DRIVER,
