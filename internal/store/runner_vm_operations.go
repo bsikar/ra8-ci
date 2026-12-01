@@ -124,7 +124,7 @@ func getRunnerVMOperation(ctx context.Context, tx pgx.Tx, operationID string) (R
 	var providerTaskID, providerKind, terraformVersion, planSHA, moduleSHA, inputSHA, providerLockSHA, stateIdentitySHA, reconciliationSHA sql.NullString
 	var terraformApplyStartedAt sql.NullTime
 	err := tx.QueryRow(ctx, `SELECT id::text,runner_vm_id::text,kind,from_state,pending_state,
-		generation,provider_task_id,provider_kind,terraform_version,plan_sha256,module_sha256,input_sha256,
+		generation,status,provider_task_id,provider_kind,terraform_version,plan_sha256,module_sha256,input_sha256,
 		provider_lock_sha256,state_identity_sha256,reconciliation_sha256,terraform_apply_started_at FROM runner_vm_operations WHERE id=$1`, operationID).
 		Scan(&op.ID, &op.RunnerVMID, &op.Kind, &op.FromState, &op.PendingState,
 			&op.Generation, &op.Status, &providerTaskID, &providerKind, &terraformVersion, &planSHA,
