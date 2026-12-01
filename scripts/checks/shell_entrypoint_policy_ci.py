@@ -60,9 +60,6 @@ CI_POLICY_ROWS: tuple[ShellPolicyRow, ...] = (
         True,
     ),
     ("scripts/ci/devcontainer_run.sh", "portable", "entry", "bash", True, False),
-    ("scripts/ci/gates/analysis.sh", "portable", "sourced-only", "bash", False, False),
-    ("scripts/ci/gates/build.sh", "portable", "sourced-only", "bash", False, False),
-    ("scripts/ci/gates/checks.sh", "portable", "entry", "bash", True, False),
     (
         "scripts/ci/gates/checks_standalone.sh",
         "portable",
@@ -71,10 +68,8 @@ CI_POLICY_ROWS: tuple[ShellPolicyRow, ...] = (
         False,
         False,
     ),
-    ("scripts/ci/gates/emu.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/gates/hygiene.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/gates/lint.sh", "portable", "sourced-only", "bash", False, False),
-    ("scripts/ci/gates/manual.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/gates/tests.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/lib/abort.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/lib/arm_toolchain.sh", "portable", "sourced-only", "bash", False, False),
@@ -87,6 +82,7 @@ CI_POLICY_ROWS: tuple[ShellPolicyRow, ...] = (
     ("scripts/ci/lib/macos_sdk.sh", "portable", "dual-use", "bash", True, False),
     ("scripts/ci/lib/nofile.sh", "portable", "entry", "bash", True, False),
     ("scripts/ci/lib/native_host_gates.sh", "portable", "dual-use", "bash", True, False),
+    ("scripts/ci/lib/parallelism.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/lib/snapshot.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/lib/tool_env.sh", "portable", "dual-use", "bash", False, False),
 )
