@@ -22,7 +22,7 @@
 # build uses, so the gate suite and CI build byte-reproducible codegen. It
 # bundles libstdc++ (the apt gcc-arm-none-eabi did not, so the C++ apps could not
 # build here) and its own newlib, so neither apt package is installed anymore.
-FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS base
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -385,49 +385,6 @@ RUN if id -u ubuntu >/dev/null 2>&1; then userdel -r ubuntu; fi \
 USER ${USERNAME}
 WORKDIR /workspace
 
-# ---------------------------------------------------------------------------
-# Shell: zsh + oh-my-zsh + powerlevel10k (matches the maintainer's local
-# setup). The container defaulted to a bare `sh`, which is a poor interactive
-# experience; this makes the terminal a first-class dev shell -- git-aware
-# prompt, autosuggestions, and syntax highlighting. Installed into the vscode
-# user's $HOME. The login shell is set separately via `useradd -s`, and the
-# .zshrc is the committed one copied below, so no interactive installer is
-# needed -- everything is a plain, pinned git clone.
-#
-# NOTE: powerlevel10k's icons need a Nerd Font in the *client* terminal, which
-# is a VS Code / host-side setting we cannot install from the image. Set
-# `"terminal.integrated.fontFamily": "MesloLGS NF"` (and install that font on
-# your machine) for the full prompt; without it the shell still works, just
-# with fallback glyphs.
-# ---------------------------------------------------------------------------
-# Pinned to immutable refs so a rebuild is reproducible and cannot drift when
-# these upstreams move (same discipline as the ARM_GCC_SHA256 / *_VERSION pins
-# above). oh-my-zsh publishes no release tags, so it is pinned by commit; the
-# rest use release tags. Bump deliberately, never implicitly. A plain
-# `git clone` at a pinned ref also avoids piping a live installer script into a
-# shell (`curl | sh`).
-ARG OMZ_COMMIT=677a4592b18c08ddea737f8aca70bac0e9fc9313
-ARG P10K_TAG=v1.20.0
-ARG ZSH_AUTOSUGGESTIONS_TAG=v0.7.1
-ARG ZSH_SYNTAX_HIGHLIGHTING_TAG=0.8.0
-RUN set -eux; \
-    export HOME="/home/${USERNAME}"; \
-    ZSH="${HOME}/.oh-my-zsh"; \
-    ZSH_CUSTOM="${ZSH}/custom"; \
-    git clone https://github.com/ohmyzsh/ohmyzsh.git "${ZSH}"; \
-    git -C "${ZSH}" checkout --quiet "${OMZ_COMMIT}"; \
-    git clone --branch "${P10K_TAG}" --depth=1 https://github.com/romkatv/powerlevel10k.git \
-        "${ZSH_CUSTOM}/themes/powerlevel10k"; \
-    git clone --branch "${ZSH_AUTOSUGGESTIONS_TAG}" --depth=1 \
-        https://github.com/zsh-users/zsh-autosuggestions.git \
-        "${ZSH_CUSTOM}/plugins/zsh-autosuggestions"; \
-    git clone --branch "${ZSH_SYNTAX_HIGHLIGHTING_TAG}" --depth=1 \
-        https://github.com/zsh-users/zsh-syntax-highlighting.git \
-        "${ZSH_CUSTOM}/plugins/zsh-syntax-highlighting"
-
-COPY --chown=${USERNAME}:${USERNAME} .devcontainer/zshrc    /home/${USERNAME}/.zshrc
-COPY --chown=${USERNAME}:${USERNAME} .devcontainer/p10k.zsh /home/${USERNAME}/.p10k.zsh
-
 # Git config for the workspace. `feature.manyFiles` (index v4 + untracked cache)
 # speeds up `git status` on this large tree, which is otherwise slow over the
 # bind-mounted workspace on non-Linux hosts. `safe.directory` preempts git's
@@ -454,3 +411,56 @@ RUN /usr/bin/python3 -I /opt/ra8-uv-bootstrap/managed_python_env.py write \
       --env "${PYTHON_TOOL_VENV}" --pyproject /opt/ra8-python-project/pyproject.toml \
       --lock /opt/ra8-python-project/uv.lock --group ci
 USER ${USERNAME}
+
+# ---------------------------------------------------------------------------
+# Interactive-only stage. Everything above is the lean `base` stage the CI
+# image builds (`--target base`); this `dev` stage is what a plain build or a
+# devcontainer open gets, and adds only interactive-shell comfort. The gates
+# never read any of it.
+# ---------------------------------------------------------------------------
+FROM base AS dev
+
+ARG USERNAME=vscode
+
+# Shell: zsh + oh-my-zsh + powerlevel10k (matches the maintainer's local
+# setup). Installed into the vscode user's $HOME; the login shell is set via
+# `useradd -s` in the base stage, and the .zshrc is the committed one copied
+# below, so no interactive installer is needed.
+#
+# NOTE: powerlevel10k's icons need a Nerd Font in the *client* terminal, which
+# is a VS Code / host-side setting we cannot install from the image. Set
+# `"terminal.integrated.fontFamily": "MesloLGS NF"` (and install that font on
+# your machine) for the full prompt; without it the shell still works, just
+# with fallback glyphs.
+#
+# Pinned to immutable commits so a rebuild is reproducible and cannot drift
+# when these upstreams move (same discipline as the ARM_GCC_SHA256 /
+# *_VERSION pins above; oh-my-zsh publishes no release tags, so it was always
+# commit-pinned). Bump deliberately, never implicitly. A plain `git clone` at
+# a pinned ref also avoids piping a live installer script into a shell
+# (`curl | sh`).
+ARG OMZ_COMMIT=677a4592b18c08ddea737f8aca70bac0e9fc9313
+ARG P10K_COMMIT=35833ea15f14b71dbcebc7e54c104d8d56ca5268
+ARG ZSH_AUTOSUGGESTIONS_COMMIT=e52ee8ca55bcc56a17c828767a3f98f22a68d4eb
+ARG ZSH_SYNTAX_HIGHLIGHTING_COMMIT=db085e4661f6aafd24e5acb5b2e17e4dd5dddf3e
+RUN set -eux; \
+    export HOME="/home/${USERNAME}"; \
+    ZSH="${HOME}/.oh-my-zsh"; \
+    ZSH_CUSTOM="${ZSH}/custom"; \
+    git clone https://github.com/ohmyzsh/ohmyzsh.git "${ZSH}"; \
+    git -C "${ZSH}" checkout --quiet "${OMZ_COMMIT}"; \
+    clone_at_commit() { \
+        git init --quiet "$2"; \
+        git -C "$2" remote add origin "$1"; \
+        git -C "$2" fetch --quiet --depth=1 origin "$3"; \
+        git -C "$2" checkout --quiet "$3"; \
+    }; \
+    clone_at_commit https://github.com/romkatv/powerlevel10k.git \
+        "${ZSH_CUSTOM}/themes/powerlevel10k" "${P10K_COMMIT}"; \
+    clone_at_commit https://github.com/zsh-users/zsh-autosuggestions.git \
+        "${ZSH_CUSTOM}/plugins/zsh-autosuggestions" "${ZSH_AUTOSUGGESTIONS_COMMIT}"; \
+    clone_at_commit https://github.com/zsh-users/zsh-syntax-highlighting.git \
+        "${ZSH_CUSTOM}/plugins/zsh-syntax-highlighting" "${ZSH_SYNTAX_HIGHLIGHTING_COMMIT}"
+
+COPY --chown=${USERNAME}:${USERNAME} .devcontainer/zshrc    /home/${USERNAME}/.zshrc
+COPY --chown=${USERNAME}:${USERNAME} .devcontainer/p10k.zsh /home/${USERNAME}/.p10k.zsh
