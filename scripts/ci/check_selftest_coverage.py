@@ -32,7 +32,7 @@ Rule B is keyed on the taxonomy ``CLAUDE.md`` already documents, in which
 detectors, and a detector is exactly the thing that can stop detecting.
 ``builders/`` produce a build output, ``report/`` "never fails on content",
 and ``hil/`` drives the bench; demanding a both-directions selftest of
-``scripts/builders/docs.sh`` would be ceremony, and a gate that demands
+``scripts/builders/docs.sh`` (PATHREF-OK: sibling repo) would be ceremony, and a gate
 ceremony gets disabled.  Scoping by the repo's own stated organisation is a
 principle, not an allowlist.
 
@@ -543,8 +543,14 @@ def _taxonomy_cases() -> list[tuple[str, bool]]:
             "scripts/ci/check_*.py is classified as a detector",
             is_detector("scripts/ci/check_gate_bodies.py"),
         ),
-        ("scripts/builders/ is NOT a detector", not is_detector("scripts/builders/docs.sh")),
-        ("scripts/report/ is NOT a detector", not is_detector("scripts/report/app_sizes.py")),
+        (
+            "scripts/builders/ is NOT a detector",  # PATHREF-OK: fixture
+            not is_detector("scripts/builders/docs.sh"),  # PATHREF-OK: fixture
+        ),
+        (
+            "scripts/report/ is NOT a detector",  # PATHREF-OK: fixture
+            not is_detector("scripts/report/app_sizes.py"),  # PATHREF-OK: fixture
+        ),
         ("the flag selftest spelling is detected", has_selftest("scripts/checks/check_asm.py")),
         ("the subcommand selftest spelling is detected", has_selftest("scripts/hil/bench.sh")),
     ]

@@ -334,7 +334,7 @@ test "a build directory is build output only where a build tree is produced" {
     try testing.expect(implementation.isBuildOutput("tests/build/a.c"));
     try testing.expect(implementation.isBuildOutput("build/a.c"));
     try testing.expect(implementation.isBuildOutput("tools/x/cmake-build-debug/a.c"));
-    try testing.expect(!implementation.isBuildOutput("scripts/build/a.c"));
+    try testing.expect(!implementation.isBuildOutput("scripts/build/a.c")); // PATHREF-OK: fixture
     try testing.expect(!implementation.isBuildOutput("libs/builders/a.c"));
 }
 
@@ -343,7 +343,7 @@ test "a FILE named build is not a build tree" {
 }
 
 test "tool output directory names match at any depth" {
-    try testing.expect(implementation.isBuildOutput("scripts/x/__pycache__/a.c"));
+    try testing.expect(implementation.isBuildOutput("scripts/x/__pycache__/a.c")); // PATHREF-OK: fixture
     try testing.expect(implementation.isBuildOutput("libs/x/.zig-cache/a.c"));
     try testing.expect(implementation.isBuildOutput("libs/x/CMakeFiles/a.c"));
 }

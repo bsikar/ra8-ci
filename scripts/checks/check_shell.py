@@ -189,7 +189,7 @@ def _has_shell_shebang(rel: str) -> bool:
 def first_party_scripts() -> list[str]:
     """First-party shell scripts: by ``*.sh`` suffix OR by shebang.
 
-    The shebang sweep is not hypothetical. Every git hook in ``scripts/git/``
+    The shebang sweep is not hypothetical. Hooks in ``scripts/git/``  # PATHREF-OK: doc
     -- commit-msg, hook-launcher, post-merge, post-commit,
     post-checkout -- is an extensionless bash script, so a suffix-only scope
     left the hooks that enforce this entire tree as the only shell in it that

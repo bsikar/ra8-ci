@@ -20,7 +20,7 @@ and every reference you forgot to update is a named, located failure.
 Reference forms understood
 --------------------------
 ``scripts/ci.sh``                 repo-relative -- resolved against the repo root
-``../../scripts/dev/flash.sh``        relative -- resolved against the citing file
+``../../scripts/dev/flash.sh``  relative -- from citing file (PATHREF-OK: doc)
 ``scripts/checks/``               trailing slash -- must be a directory
 ``scripts/hil/*.sh``              glob -- must match at least one path
 ``scripts/{flash,debug}.sh``      brace / ``$VAR`` interpolation -- the longest
@@ -62,6 +62,7 @@ Exit 0 if every reference resolves, 1 on findings, 2 on tool error.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -82,6 +83,9 @@ ROOT_PREFIX = "scripts"
 
 # Per-line opt-out marker.
 OPT_OUT = "PATHREF-OK"
+
+# Task catalog declaring cross-repo step entrypoints.
+CATALOG_TASKS_PATH = "catalog/tasks.json"
 
 # Vendored / generated / build trees. Their prose is the upstream maintainer's
 # call, and several vendor script trees (mbedtls, zephyr) legitimately mention
@@ -149,7 +153,8 @@ _TOKEN_RE = re.compile(
 )
 
 # A sibling-directory reference built from segments rather than written as a
-# ``scripts/...`` path: ``. "$SCRIPT_DIR/../builders/select_host_compiler.sh"``.
+# ``scripts/...`` path (PATHREF-OK: illustrative example):
+# ``. "$SCRIPT_DIR/../builders/select_host_compiler.sh"``.  # PATHREF-OK: example
 # _TOKEN_RE cannot see these -- there is no ``scripts/`` token anywhere in the
 # line -- and that blind spot took ``dev`` red once already. The incident: a
 # rename moved the builder directory, and the ``# shellcheck source=`` directive
@@ -217,9 +222,41 @@ def _git_ls_files(root: Path) -> list[str]:
 
 HISTORICAL_DATA_FILES = frozenset(
     {
+        ".github/emulator-matrix-baseline.txt",
+        ".github/font-coverage-declaration.txt",
         ".github/suppression-review-ledger.tsv",
     }
 )
+
+
+def _catalog_cross_repo_scripts(root: Path) -> frozenset[str]:
+    """Return declared ``scripts/...`` entrypoints from ``catalog/tasks.json`` steps."""
+    catalog_file = root / CATALOG_TASKS_PATH
+    if not catalog_file.is_file():
+        return frozenset()
+    try:
+        payload = json.loads(catalog_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return frozenset()
+    tasks = payload.get("tasks", [])
+    if not isinstance(tasks, list):
+        return frozenset()
+    prefix = f"{ROOT_PREFIX}/"
+    paths: set[str] = set()
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
+        for step in task.get("steps", []):
+            if not isinstance(step, dict):
+                continue
+            candidates: list[object] = [step.get("program")]
+            args = step.get("args")
+            if isinstance(args, list):
+                candidates.extend(args)
+            for value in candidates:
+                if isinstance(value, str) and value.startswith(prefix):
+                    paths.add(value)
+    return frozenset(paths)
 
 
 def _is_excluded(rel: str) -> bool:
@@ -333,8 +370,15 @@ def _unescape(token: str) -> str:
     return head
 
 
-def _scan_text(rel_file: str, text: str, root: Path = REPO_ROOT) -> list[Finding]:
+def _scan_text(
+    rel_file: str,
+    text: str,
+    root: Path = REPO_ROOT,
+    cross_repo_scripts: frozenset[str] | None = None,
+) -> list[Finding]:
     """Every unresolved ``scripts/...`` reference in one file's text."""
+    if cross_repo_scripts is None:
+        cross_repo_scripts = _catalog_cross_repo_scripts(root)
     findings: list[Finding] = []
     for line_no, line in enumerate(text.splitlines(), start=1):
         if OPT_OUT in line:
@@ -346,6 +390,8 @@ def _scan_text(rel_file: str, text: str, root: Path = REPO_ROOT) -> list[Finding
             base, rest = _resolve_base(root, rel_file, token)
             reason = _classify(base, rest, token)
             if reason is not None:
+                if base == root and rest in cross_repo_scripts:
+                    continue
                 findings.append(Finding(rel_file, line_no, token, reason))
         findings.extend(_scan_sibling_refs(rel_file, line, line_no, root))
     return findings
@@ -387,20 +433,25 @@ def _scan_sibling_refs(rel_file: str, line: str, line_no: int, root: Path) -> li
     return findings
 
 
-def _scan_file(root: Path, rel: str) -> list[Finding]:
+def _scan_file(
+    root: Path,
+    rel: str,
+    cross_repo_scripts: frozenset[str] | None = None,
+) -> list[Finding]:
     try:
         text = (root / rel).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    return _scan_text(rel, text, root)
+    return _scan_text(rel, text, root, cross_repo_scripts)
 
 
 def scan_repo(root: Path = REPO_ROOT) -> list[Finding]:
     """Every unresolved ``scripts/...`` reference in the first-party tree."""
+    cross_repo_scripts = _catalog_cross_repo_scripts(root)
     findings: list[Finding] = []
     for rel in _git_ls_files(root):
         if _scannable(rel):
-            findings.extend(_scan_file(root, rel))
+            findings.extend(_scan_file(root, rel, cross_repo_scripts))
     return findings
 
 
@@ -490,15 +541,36 @@ def _selftest_body() -> int:
         if scan_repo(tmp_root):
             failures += 1
             print("  FAIL end-to-end: a live tree reported findings", file=sys.stderr)
+        (tmp_root / "catalog").mkdir()
+        (tmp_root / "catalog" / "tasks.json").write_text(
+            json.dumps(
+                {
+                    "tasks": [
+                        {
+                            "name": "cross",
+                            "steps": [{"program": "bash", "args": [f"{_P}/cross_repo.sh"]}],
+                        }
+                    ]
+                }
+            )
+        )
+        (tmp_root / "README.md").write_text(f"cross: {_P}/cross_repo.sh\n")
+        if scan_repo(tmp_root):
+            failures += 1
+            print("  FAIL catalog cross-repo script reported findings", file=sys.stderr)
         (tmp_root / "README.md").write_text(f"bad: {_P}/dead.sh\n")
         if len(scan_repo(tmp_root)) != 1:
             failures += 1
             print("  FAIL end-to-end: a dead reference was not reported", file=sys.stderr)
+        (tmp_root / "README.md").write_text(f"dead: {_P}/nope.sh\n")
+        if len(scan_repo(tmp_root)) != 1:
+            failures += 1
+            print("  FAIL end-to-end: undeclared missing reference not reported", file=sys.stderr)
 
     if failures:
         print(f"check_script_references.py: --selftest FAILED ({failures})", file=sys.stderr)
         return 1
-    total = len(_SELFTEST_CASES) + len(rel_cases) + 2
+    total = len(_SELFTEST_CASES) + len(rel_cases) + 4
     print(f"check_script_references.py: --selftest OK ({total} cases, both directions)")
     return 0
 

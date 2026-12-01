@@ -128,7 +128,7 @@ it was retired with the CI-era gates).
 - **Enforcement:**
   - the citation policy rejects any reason text
     containing a `<file>.<ext>:<line>` token.
-  - `scripts/fix/regen_mcdc_gaps.py` tallies `RA8_MCDC_DEACTIVATED`
+  - `scripts/fix/regen_mcdc_gaps.py` tallies `RA8_MCDC_DEACTIVATED`  <!-- PATHREF-OK: sibling repo -->
     annotations into `docs/MCDC_DEACTIVATIONS.md`.
 - **Example:**
 
@@ -141,7 +141,7 @@ it was retired with the CI-era gates).
 ### 9. `RA8_MAX_STACK(bytes)`
 
 - **Purpose:** per-function stack-frame budget.
-- **Enforcement:** `scripts/checks/stack_usage_check.py` cross-checks
+- **Enforcement:** `scripts/checks/stack_usage_check.py` cross-checks  <!-- PATHREF-OK: sibling repo -->
   against GCC `-fstack-usage` `.su` files.
 - **Example:**
 
@@ -458,7 +458,7 @@ The script depends on the `libclang` Python wheel, which ships its own
 `libclang.{so,dylib}` so no system-wide LLVM install is required:
 
 ```sh
-python3 scripts/dev/setup_python.sh
+python3 scripts/dev/setup_python.sh  # PATHREF-OK: retired bootstrap script
 ```
 
 That script creates the repository `.venv` and installs the project-pinned
@@ -474,7 +474,7 @@ failing is a gate that hides the gap.
 
 ### Pre-commit wiring
 
-The pre-commit wiring (the `scripts/ci/gates/checks.sh` hook that ran this
+The pre-commit wiring (the `scripts/ci/gates/checks.sh` hook that ran this  <!-- PATHREF-OK: retired gate -->
 checker between the static gates and the stack-usage aggregator) was retired
 with the CI-era gates. The contracts stay the documented policy.
 

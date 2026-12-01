@@ -15,7 +15,7 @@
 # unit-tests, ubsan, scan-build, mcdc, coverage, format and the whole
 # pre-commit suite all configure a tree whose cmake/zig_abi_contract.cmake
 # requires zig on PATH. .devcontainer/Dockerfile carries both pins; this makes
-# the gates work on an image built before those layers existed, the same way scripts/builders/provision_doxygen.sh makes
+# the gates work on an image built before those layers existed, the same way scripts/builders/provision_doxygen.sh makes  # PATHREF-OK: historical/cross-repo reference
 # the docs gate work without a system doxygen.
 #
 # The pins are READ FROM .devcontainer/Dockerfile rather than copied here, so

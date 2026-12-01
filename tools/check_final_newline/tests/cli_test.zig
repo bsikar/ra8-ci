@@ -68,8 +68,8 @@ test "a clean sweep exits 0 and reports the scanned count" {
     var harness = try Harness.init(std.testing.allocator);
     defer harness.deinit();
     try harness.write("libs/a/x.c", "int main(void) { return 0; }\n");
-    try harness.write("scripts/dev/tool.py", "x = 1\n");
-    const census = [_][]const u8{ "libs/a/x.c", "scripts/dev/tool.py" };
+    try harness.write("scripts/dev/tool.py", "x = 1\n"); // PATHREF-OK: fixture
+    const census = [_][]const u8{ "libs/a/x.c", "scripts/dev/tool.py" }; // PATHREF-OK: fixture
 
     const status = try harness.run(&.{}, &census, relaxed);
     try std.testing.expectEqual(@as(u8, 0), status);
@@ -81,13 +81,13 @@ test "a file with no trailing newline exits 1 and is listed" {
     var harness = try Harness.init(std.testing.allocator);
     defer harness.deinit();
     try harness.write("libs/a/x.c", "int main(void) { return 0; }\n");
-    try harness.write("scripts/dev/tool.py", "x = 1");
-    const census = [_][]const u8{ "libs/a/x.c", "scripts/dev/tool.py" };
+    try harness.write("scripts/dev/tool.py", "x = 1"); // PATHREF-OK: fixture
+    const census = [_][]const u8{ "libs/a/x.c", "scripts/dev/tool.py" }; // PATHREF-OK: fixture
 
     const status = try harness.run(&.{}, &census, relaxed);
     try std.testing.expectEqual(@as(u8, 1), status);
     try std.testing.expect(std.mem.indexOf(u8, harness.err.written(), "1 file(s) missing a trailing newline:") != null);
-    try std.testing.expect(std.mem.indexOf(u8, harness.err.written(), "  scripts/dev/tool.py\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, harness.err.written(), "  scripts/dev/tool.py\n") != null); // PATHREF-OK: fixture
     try std.testing.expect(std.mem.indexOf(u8, harness.err.written(), "Add a single newline at end of file.") != null);
 }
 

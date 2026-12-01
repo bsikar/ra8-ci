@@ -358,7 +358,7 @@ test "only the six scan roots are swept" {
     defer harness.deinit();
     try seedFloor(&harness);
     // scripts/ is not a scan root, so an offender there is invisible.
-    try harness.write("scripts/m/src/widget.h");
+    try harness.write("scripts/m/src/widget.h"); // PATHREF-OK: fixture
     try testing.expectEqual(@as(u8, 0), try harness.run(&[_][]const u8{}));
 }
 

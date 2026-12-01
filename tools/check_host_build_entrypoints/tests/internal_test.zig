@@ -543,7 +543,7 @@ test "rawCompiler fires on plain clang with -std=" {
 }
 
 test "rawCompiler stays quiet on the wrapper the gate wants" {
-    try testing.expect(!impl.rawCompiler("bash scripts/builders/host_cmake.sh tools/x tools/x/build"));
+    try testing.expect(!impl.rawCompiler("bash scripts/builders/host_cmake.sh tools/x tools/x/build")); // PATHREF-OK: fixture
 }
 
 test "rawCompiler stays quiet on empty text" {
@@ -567,7 +567,7 @@ test "rawCompiler fires when the driver sits mid command" {
 test "recipeErrors accepts the wrapper body" {
     try testing.expectEqual(@as(usize, 0), try errorCount(
         "good",
-        "build:\n    bash scripts/builders/host_cmake.sh tools/x tools/x/build\n",
+        "build:\n    bash scripts/builders/host_cmake.sh tools/x tools/x/build\n", // PATHREF-OK: fixture
     ));
 }
 

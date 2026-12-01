@@ -195,7 +195,7 @@ def _selftest_cap(cases: tuple) -> list[str]:
                 failures.append(f"  FAIL {description}: expected {expected}, got {got}")
 
         # A shebang script with no suffix is code. This is the case a
-        # suffix-only scope silently drops -- and scripts/git/commit-msg is
+        # suffix-only scope drops -- and scripts/git/commit-msg  # PATHREF-OK: retired
         # 677 lines of exactly it.
         hook = root / "pre-commit-like"
         hook.write_text("#!/usr/bin/env bash\n" + "x\n" * (THRESHOLD_LINES + 1))

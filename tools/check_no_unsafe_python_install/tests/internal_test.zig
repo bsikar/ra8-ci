@@ -39,7 +39,7 @@ test "generated sbom copies and fixture corpora are excluded" {
 }
 
 test "authored trees are in scope" {
-    try std.testing.expect(!implementation.isExcluded("scripts/ci/gates/checks.sh"));
+    try std.testing.expect(!implementation.isExcluded("scripts/ci/gates/checks.sh")); // PATHREF-OK: fixture
     try std.testing.expect(!implementation.isExcluded("docs/DOCS.md"));
     try std.testing.expect(!implementation.isExcluded("libs/ra8_ui/src/ui.c"));
 }

@@ -111,7 +111,7 @@ test "the failure summary names the fixer" {
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "bad.c", .data = bad_source });
     const result = try invoke(arena.allocator(), tmp.dir, ".", &[_][]const u8{"bad.c"});
     try std.testing.expectEqualStrings(
-        "\n2 redundant cast(s) in TEST_ASSERT_EQ.\nRun scripts/fix/strip_assert_casts.py to fix automatically.\n",
+        "\n2 redundant cast(s) in TEST_ASSERT_EQ.\nRun scripts/fix/strip_assert_casts.py to fix automatically.\n", // PATHREF-OK: fixture
         result.err,
     );
 }

@@ -54,21 +54,21 @@ test "a build directory at the repository root is build output" {
 }
 
 test "a source directory called build outside a product root stays visible" {
-    try std.testing.expect(!implementation.isBuildOutput("scripts/build/helper.sh"));
+    try std.testing.expect(!implementation.isBuildOutput("scripts/build/helper.sh")); // PATHREF-OK: fixture
     try std.testing.expect(!implementation.isBuildOutput("internal/build/helper.sh"));
 }
 
 test "tool-owned directory names are excluded at any depth" {
     try std.testing.expect(implementation.isBuildOutput("apps/host/reg_gen/.zig-cache/cache.zig"));
-    try std.testing.expect(implementation.isBuildOutput("scripts/checks/__pycache__/x.py"));
+    try std.testing.expect(implementation.isBuildOutput("scripts/checks/__pycache__/x.py")); // PATHREF-OK: fixture
     try std.testing.expect(implementation.isBuildOutput("a/b/c/CMakeFiles/link.txt"));
     try std.testing.expect(implementation.isBuildOutput("x/node_modules/y/index.yml"));
     try std.testing.expect(implementation.isBuildOutput("x/_deps/y/z.c"));
 }
 
 test "a FILE called build is not a build tree" {
-    try std.testing.expect(!implementation.isBuildOutput("scripts/build"));
-    try std.testing.expect(!implementation.isBuildOutput("scripts/dev/build"));
+    try std.testing.expect(!implementation.isBuildOutput("scripts/build")); // PATHREF-OK: fixture
+    try std.testing.expect(!implementation.isBuildOutput("scripts/dev/build")); // PATHREF-OK: fixture
 }
 
 test "a single-component path is never build output" {
@@ -104,7 +104,7 @@ test "language comes from the basename before the suffix" {
     try std.testing.expectEqualStrings("cmake", implementation.rawLanguage("port/threadx/CMakeLists.txt").?);
     try std.testing.expectEqualStrings("just", implementation.rawLanguage("just/tests.just").?);
     try std.testing.expectEqualStrings("c", implementation.rawLanguage("libs/ra8_mpu/src/mpu.c").?);
-    try std.testing.expectEqualStrings("python", implementation.rawLanguage("scripts/dev/x.py").?);
+    try std.testing.expectEqualStrings("python", implementation.rawLanguage("scripts/dev/x.py").?); // PATHREF-OK: fixture
 }
 
 test "a scanned suffix with no language entry answers null" {
@@ -113,7 +113,7 @@ test "a scanned suffix with no language entry answers null" {
 }
 
 test "an extensionless name answers null rather than reading a shebang" {
-    try std.testing.expect(implementation.rawLanguage("scripts/git/pre-commit") == null);
+    try std.testing.expect(implementation.rawLanguage("scripts/git/pre-commit") == null); // PATHREF-OK: fixture
 }
 
 test "vendored SOUP and generated tables are excluded for every language" {
@@ -179,12 +179,12 @@ test "derived scope drops build output and vendored trees" {
         "tools/demo/build/generated.c",
         "libs/third_party/lz4/lz4.c",
         "libs/ra8_fonts/literata.h",
-        "scripts/build/helper.sh",
+        "scripts/build/helper.sh", // PATHREF-OK: fixture
     };
     const scope = try implementation.derivedScope(allocator, &census);
     defer allocator.free(scope);
     try std.testing.expectEqual(@as(usize, 1), scope.len);
-    try std.testing.expectEqualStrings("scripts/build/helper.sh", scope[0]);
+    try std.testing.expectEqualStrings("scripts/build/helper.sh", scope[0]); // PATHREF-OK: fixture
 }
 
 test "derived scope drops a name-suffixed impostor listfile" {

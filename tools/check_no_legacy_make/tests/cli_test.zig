@@ -114,21 +114,21 @@ test "a positional path is a usage error, this gate takes no file list" {
     defer tree.deinit();
     var streams = Streams.init();
     defer streams.deinit();
-    const status = try runWith(&tree, &.{"scripts/a.sh"}, &.{}, .{}, &streams);
+    const status = try runWith(&tree, &.{"scripts/a.sh"}, &.{}, .{}, &streams); // PATHREF-OK: fixture
     try testing.expectEqual(@as(u8, 2), status);
 }
 
 test "a clean scope exits 0 and prints the file count" {
     var tree = try seededTree();
     defer tree.deinit();
-    try tree.write("scripts/a.sh", "set -eu\njust ci\n");
+    try tree.write("scripts/a.sh", "set -eu\njust ci\n"); // PATHREF-OK: fixture
     try tree.write("docs/a.md", "GNU Make is an upstream dependency.\n");
     var streams = Streams.init();
     defer streams.deinit();
     const status = try runWith(
         &tree,
         &.{},
-        &.{ "scripts/a.sh", "docs/a.md" },
+        &.{ "scripts/a.sh", "docs/a.md" }, // PATHREF-OK: fixture
         .{ .floor = 2 },
         &streams,
     );
@@ -140,15 +140,15 @@ test "a clean scope exits 0 and prints the file count" {
 test "a finding exits 1 and names the path, line and invocation" {
     var tree = try seededTree();
     defer tree.deinit();
-    try tree.write("scripts/a.sh", "set -eu\nmake ci\n");
+    try tree.write("scripts/a.sh", "set -eu\nmake ci\n"); // PATHREF-OK: fixture
     var streams = Streams.init();
     defer streams.deinit();
-    const status = try runWith(&tree, &.{}, &.{"scripts/a.sh"}, .{ .floor = 1 }, &streams);
+    const status = try runWith(&tree, &.{}, &.{"scripts/a.sh"}, .{ .floor = 1 }, &streams); // PATHREF-OK: fixture
     try testing.expectEqual(@as(u8, 1), status);
     try testing.expectEqualStrings("", streams.out.written());
     try testing.expectEqualStrings(
         "check_no_legacy_make: legacy repository task references:\n" ++
-            "  scripts/a.sh:2: legacy repository task: make ci\n" ++
+            "  scripts/a.sh:2: legacy repository task: make ci\n" ++ // PATHREF-OK: fixture
             "Use the authoritative namespaced Just recipe instead.\n",
         streams.err.written(),
     );
@@ -157,30 +157,30 @@ test "a finding exits 1 and names the path, line and invocation" {
 test "findings are reported in sorted path order" {
     var tree = try seededTree();
     defer tree.deinit();
-    try tree.write("scripts/b.sh", "make b\n");
+    try tree.write("scripts/b.sh", "make b\n"); // PATHREF-OK: fixture
     try tree.write("docs/a.md", "Please run make a\n");
     var streams = Streams.init();
     defer streams.deinit();
     const status = try runWith(
         &tree,
         &.{},
-        &.{ "scripts/b.sh", "docs/a.md" },
+        &.{ "scripts/b.sh", "docs/a.md" }, // PATHREF-OK: fixture
         .{ .floor = 1 },
         &streams,
     );
     try testing.expectEqual(@as(u8, 1), status);
     const first = std.mem.indexOf(u8, streams.err.written(), "docs/a.md").?;
-    const second = std.mem.indexOf(u8, streams.err.written(), "scripts/b.sh").?;
+    const second = std.mem.indexOf(u8, streams.err.written(), "scripts/b.sh").?; // PATHREF-OK: fixture
     try testing.expect(first < second);
 }
 
 test "a scope below the floor is an error, never a pass" {
     var tree = try seededTree();
     defer tree.deinit();
-    try tree.write("scripts/a.sh", "just ci\n");
+    try tree.write("scripts/a.sh", "just ci\n"); // PATHREF-OK: fixture
     var streams = Streams.init();
     defer streams.deinit();
-    const status = try runWith(&tree, &.{}, &.{"scripts/a.sh"}, .{ .floor = 650 }, &streams);
+    const status = try runWith(&tree, &.{}, &.{"scripts/a.sh"}, .{ .floor = 650 }, &streams); // PATHREF-OK: fixture
     try testing.expectEqual(@as(u8, 2), status);
     try testing.expect(std.mem.indexOf(u8, streams.err.written(), "scope collapsed to 2 file(s)") != null);
     try testing.expect(std.mem.indexOf(u8, streams.err.written(), self_rel) != null);
@@ -189,10 +189,10 @@ test "a scope below the floor is an error, never a pass" {
 test "a scope missing this gate's own source is an error" {
     var tree = Tree.init();
     defer tree.deinit();
-    try tree.write("scripts/a.sh", "just ci\n");
+    try tree.write("scripts/a.sh", "just ci\n"); // PATHREF-OK: fixture
     var streams = Streams.init();
     defer streams.deinit();
-    const status = try runWith(&tree, &.{}, &.{"scripts/a.sh"}, .{ .floor = 1 }, &streams);
+    const status = try runWith(&tree, &.{}, &.{"scripts/a.sh"}, .{ .floor = 1 }, &streams); // PATHREF-OK: fixture
     try testing.expectEqual(@as(u8, 2), status);
     try testing.expect(std.mem.indexOf(u8, streams.err.written(), "scope collapsed to 1 file(s)") != null);
 }
@@ -237,12 +237,12 @@ test "a vendored path is excluded before selection" {
 test "a census entry that is not a regular file is dropped" {
     var tree = try seededTree();
     defer tree.deinit();
-    try tree.dir.dir.createDirPath(testing.io, "scripts/subdir.sh");
+    try tree.dir.dir.createDirPath(testing.io, "scripts/subdir.sh"); // PATHREF-OK: fixture
     var streams = Streams.init();
     defer streams.deinit();
     const status = try runWith(
         &tree,
-        &.{ "scripts/subdir.sh", "scripts/missing.sh" },
+        &.{ "scripts/subdir.sh", "scripts/missing.sh" }, // PATHREF-OK: fixture
         &.{},
         .{ .floor = 1 },
         &streams,
@@ -317,13 +317,13 @@ test "a source that does not decode is skipped, not scanned" {
 test "a duplicated census entry is counted once" {
     var tree = try seededTree();
     defer tree.deinit();
-    try tree.write("scripts/a.sh", "just ci\n");
+    try tree.write("scripts/a.sh", "just ci\n"); // PATHREF-OK: fixture
     var streams = Streams.init();
     defer streams.deinit();
     const status = try runWith(
         &tree,
         &.{},
-        &.{ "scripts/a.sh", "scripts/a.sh" },
+        &.{ "scripts/a.sh", "scripts/a.sh" }, // PATHREF-OK: fixture
         .{ .floor = 2 },
         &streams,
     );
@@ -344,21 +344,21 @@ test "the empty census entry git prints after its final NUL is ignored" {
 test "a CRLF source keeps the predecessor's line numbers" {
     var tree = try seededTree();
     defer tree.deinit();
-    try tree.write("scripts/a.sh", "one\r\ntwo\r\nmake ci\r\n");
+    try tree.write("scripts/a.sh", "one\r\ntwo\r\nmake ci\r\n"); // PATHREF-OK: fixture
     var streams = Streams.init();
     defer streams.deinit();
-    const status = try runWith(&tree, &.{}, &.{"scripts/a.sh"}, .{ .floor = 1 }, &streams);
+    const status = try runWith(&tree, &.{}, &.{"scripts/a.sh"}, .{ .floor = 1 }, &streams); // PATHREF-OK: fixture
     try testing.expectEqual(@as(u8, 1), status);
-    try testing.expect(std.mem.indexOf(u8, streams.err.written(), "scripts/a.sh:3:") != null);
+    try testing.expect(std.mem.indexOf(u8, streams.err.written(), "scripts/a.sh:3:") != null); // PATHREF-OK: fixture
 }
 
 test "every finding in a source is reported, not just the first" {
     var tree = try seededTree();
     defer tree.deinit();
-    try tree.write("scripts/a.sh", "make a\nmake b\ncmd=(gmake c)\n");
+    try tree.write("scripts/a.sh", "make a\nmake b\ncmd=(gmake c)\n"); // PATHREF-OK: fixture
     var streams = Streams.init();
     defer streams.deinit();
-    const status = try runWith(&tree, &.{}, &.{"scripts/a.sh"}, .{ .floor = 1 }, &streams);
+    const status = try runWith(&tree, &.{}, &.{"scripts/a.sh"}, .{ .floor = 1 }, &streams); // PATHREF-OK: fixture
     try testing.expectEqual(@as(u8, 1), status);
     try testing.expectEqual(@as(usize, 3), std.mem.count(u8, streams.err.written(), "legacy repository task: "));
 }
@@ -388,14 +388,14 @@ test "a source far past any read ceiling is still scanned" {
     // had no cap at all.
     try tree.dir.dir.createDirPath(testing.io, "scripts");
     {
-        const file = try tree.dir.dir.createFile(testing.io, "scripts/big.sh", .{});
+        const file = try tree.dir.dir.createFile(testing.io, "scripts/big.sh", .{}); // PATHREF-OK: fixture
         defer file.close(testing.io);
         try file.writePositionalAll(testing.io, "\nmake ci\n", 17 * 1024 * 1024);
     }
     var streams = Streams.init();
     defer streams.deinit();
-    const status = try runWith(&tree, &.{}, &.{"scripts/big.sh"}, .{ .floor = 1 }, &streams);
+    const status = try runWith(&tree, &.{}, &.{"scripts/big.sh"}, .{ .floor = 1 }, &streams); // PATHREF-OK: fixture
     try testing.expectEqual(@as(u8, 1), status);
-    try testing.expect(std.mem.indexOf(u8, streams.err.written(), "scripts/big.sh:2: legacy repository task: make ci") != null);
+    try testing.expect(std.mem.indexOf(u8, streams.err.written(), "scripts/big.sh:2: legacy repository task: make ci") != null); // PATHREF-OK: fixture
     try testing.expect(std.mem.indexOf(u8, streams.err.written(), "cannot read") == null);
 }

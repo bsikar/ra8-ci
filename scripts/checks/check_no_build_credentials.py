@@ -231,7 +231,8 @@ def _selftest_cases() -> tuple[tuple[PurePosixPath, str, bool], ...]:
         ),
         (
             PurePosixPath("scripts/hil/run.sh"),
-            "python3 scripts/secrets/wifi_provision.py emit | ssh bench cat",
+            "python3 scripts/secrets/wifi_provision.py "  # PATHREF-OK: fixture
+            "emit | ssh bench cat",
             False,
         ),
     )

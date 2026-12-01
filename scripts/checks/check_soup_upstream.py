@@ -12,7 +12,7 @@ already wrong at vendor-in hashes faithfully and reports clean forever.
 
 How upstream identity is established
 ------------------------------------
-Each component pins an upstream revision in ``scripts/gen/sbom_registry.py``.
+Components pin revisions in ``scripts/gen/sbom_registry.py``.  # PATHREF-OK: sibling repo
 ``--refresh`` fetches that revision **from the upstream project** and writes
 what upstream publishes for every file we vendor into
 ``docs/sbom/upstream/<key>.manifest``.  For a git upstream that is

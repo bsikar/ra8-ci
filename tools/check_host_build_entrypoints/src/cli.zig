@@ -3,7 +3,7 @@
 //!
 //! argv membrane, repository discovery and exit contract for the
 //! host-build-entrypoint gate (RA8FW-335), replacing the argparse `main` of
-//! scripts/checks/check_host_build_entrypoints.py.
+//! scripts/checks/check_host_build_entrypoints.py. (PATHREF-OK: sibling repo)
 
 const std = @import("std");
 const impl = @import("internal/root.zig");
@@ -242,7 +242,7 @@ pub fn sharedDispatchErrors(allocator: std.mem.Allocator, io: std.Io, repo_root:
         try out.append(allocator, try allocator.dupe(u8, "just/shared.just is unreadable"));
     }
 
-    const dispatcher = try readFileAt(allocator, io, repo_root, "scripts/builders/build_shared_libs.sh");
+    const dispatcher = try readFileAt(allocator, io, repo_root, "scripts/builders/build_shared_libs.sh"); // PATHREF-OK: sibling repo
     defer if (dispatcher) |t| allocator.free(t);
     try appendMissingContract(
         allocator,
@@ -349,7 +349,7 @@ pub fn dispatcherErrors(
         "just/tools.just lacks discovery contract: {s}",
     );
 
-    const wrapper = try readFileAt(allocator, io, repo_root, "scripts/builders/host_cmake.sh");
+    const wrapper = try readFileAt(allocator, io, repo_root, "scripts/builders/host_cmake.sh"); // PATHREF-OK: sibling repo
     defer if (wrapper) |t| allocator.free(t);
     try appendMissingContract(
         allocator,
@@ -430,7 +430,7 @@ pub fn audit(
 
 // -- the selftest ------------------------------------------------------------
 
-pub const good_fixture = "build:\n    bash scripts/builders/host_cmake.sh tools/x tools/x/build\n";
+pub const good_fixture = "build:\n    bash scripts/builders/host_cmake.sh tools/x tools/x/build\n"; // PATHREF-OK: sibling repo
 pub const cross_fixture = "build:\n    cmake -S x -B b -DCMAKE_TOOLCHAIN_FILE=cmake/arm.cmake\n    cmake --build b\n";
 pub const bad_cmake_fixture = "build:\n    cmake -S tools/x -B tools/x/build\n";
 pub const mixed_cmake_fixture = "build:\n    cmake -S arm -B arm/build -DCMAKE_TOOLCHAIN_FILE=cmake/arm.cmake\n    cmake -S tools/x -B tools/x/build\n";

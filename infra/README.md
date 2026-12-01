@@ -320,7 +320,7 @@ an arm64 `just ci` container keeps apt's.
 
 The dev-box role stages its recipes and `.devcontainer` input from the control
 node's candidate worktree, not from the intentionally non-updating base checkout
-on the managed host. `scripts/dev/stage_worktree_context.py` builds a
+on the managed host. `scripts/dev/stage_worktree_context.py` builds a  <!-- PATHREF-OK: retired helper -->
 deterministic archive from present cached files plus non-ignored untracked
 files. It reads current worktree bytes, preserves portable executable and
 symlink modes, and excludes ignored caches and worktree-deleted paths. The role

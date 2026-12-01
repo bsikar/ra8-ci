@@ -57,7 +57,7 @@ pub const excluded_prefixes = [_][]const u8{
 pub const c_excluded_prefixes = [_][]const u8{};
 
 /// Top-level roots beneath which a build tree legitimately appears at any
-/// depth. Deliberately not "any directory anywhere": `scripts/build/` is
+/// depth. Deliberately not "any directory anywhere": `scripts/build/` is (PATHREF-OK: sibling repo)
 /// source and has to stay visible.
 pub const build_tree_roots = [_][]const u8{
     "docs", "examples", "local-poc", "port", "tests", "tools", "apps",

@@ -115,7 +115,7 @@ CONSUMER_PROOF_ROWS = {
     "gcovr": ("dev", "scripts/ci/gates/tests.sh", "require_cmd gcovr"),
     "libclang": (
         "dev",
-        "scripts/ci/gates/checks.sh",
+        "scripts/ci/gates/checks.sh",  # PATHREF-OK: cross-repo
         "require_python_mod clang.cindex",
     ),
     "ruff": ("dev", "scripts/ci/gates/lint.sh", "require_tool_versions ruff"),

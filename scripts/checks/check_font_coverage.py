@@ -6,7 +6,7 @@
 Which characters the e-reader can draw with no SD card at all is decided by the
 ``cmap`` of the subset checked in under ``libs/ra8_fonts/``. Until this gate
 there was no declaration of that set anywhere: the only record was a docstring
-recipe in ``scripts/gen/font_to_c.py`` naming the ``pyftsubset --unicodes``
+recipe in ``scripts/gen/font_to_c.py`` (PATHREF-OK: sibling repo) naming ``pyftsubset``
 argument somebody once typed in a throwaway venv. Nothing read the font back,
 so the recipe and the committed bytes were free to disagree -- and they do, by
 33 codepoints: the recipe says ``0020-00FF`` while the committed subset stops

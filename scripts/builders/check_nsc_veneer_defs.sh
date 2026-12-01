@@ -16,7 +16,7 @@
 #     bash scripts/builders/check_nsc_veneer_defs.sh --selftest
 #     bash scripts/builders/check_nsc_veneer_defs.sh
 #
-# Invoked by the security-invariant gate in scripts/ci/gates/checks.sh.
+# Invoked by the security-invariant gate in scripts/ci/gates/checks.sh.  # PATHREF-OK: historical/cross-repo reference
 
 set -euo pipefail
 

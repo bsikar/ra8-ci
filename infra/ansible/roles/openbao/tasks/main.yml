@@ -156,7 +156,7 @@
       sealed={{ openbao_state.get('sealed') }}.
       {{ 'ACTION REQUIRED: run `bao operator init` on the pod and store the
           unseal keys and root token OUT of this repo -- see
-          scripts/secrets/README.md.'
+          docs/INFRASTRUCTURE.md.'
          if not openbao_state.get('initialized', false)
          else ('ACTION REQUIRED: the vault is sealed (normal after any
                 restart) -- run scripts/secrets/openbao_unseal.sh.'

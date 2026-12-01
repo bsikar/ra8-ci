@@ -183,12 +183,12 @@ test "a build directory under examples is build output at any depth" {
 }
 
 test "a build directory under scripts is source, not build output" {
-    try testing.expect(!implementation.isBuildOutput("scripts/build/helper.c"));
+    try testing.expect(!implementation.isBuildOutput("scripts/build/helper.c")); // PATHREF-OK: fixture
 }
 
 test "builders is not a build directory" {
     try testing.expect(!implementation.isBuildDirName("builders"));
-    try testing.expect(!implementation.isBuildOutput("scripts/builders/x.c"));
+    try testing.expect(!implementation.isBuildOutput("scripts/builders/x.c")); // PATHREF-OK: fixture
 }
 
 test "the build- build_ and cmake-build- prefixes are build directories" {
@@ -200,7 +200,7 @@ test "the build- build_ and cmake-build- prefixes are build directories" {
 
 test "tool-owned directory names are build output at any depth" {
     try testing.expect(implementation.isBuildOutput("libs/ra8_core/__pycache__/x.c"));
-    try testing.expect(implementation.isBuildOutput("scripts/a/.zig-cache/x.c"));
+    try testing.expect(implementation.isBuildOutput("scripts/a/.zig-cache/x.c")); // PATHREF-OK: fixture
     try testing.expect(implementation.isBuildOutput("a/b/CMakeFiles/x.c"));
     try testing.expect(implementation.isBuildOutput("a/b/_deps/x.c"));
     try testing.expect(implementation.isBuildOutput("a/b/node_modules/x.c"));

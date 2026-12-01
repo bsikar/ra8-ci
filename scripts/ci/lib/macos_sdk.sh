@@ -452,7 +452,7 @@ if [ -z "${_RA8_MACOS_SDK_SH:-}" ]; then
     # The gate really consumes this, rather than the old presence check: the
     # body must call ra8_macos_sdk_require and must no longer require_cmd xcrun.
     local gate_body
-    gate_body="$(awk '/^gate_macos_host_build\(\)/,/^\)$/' scripts/ci/gates/manual.sh 2>/dev/null)"
+    gate_body="$(awk '/^gate_macos_host_build\(\)/,/^\)$/' scripts/ci/gates/manual.sh 2>/dev/null)"  # PATHREF-OK: optional manual gate
     check "$(nn test -z "${gate_body}")" "the macos-host-build gate body was located"
     check "$(has 'ra8_macos_sdk_require' "${gate_body}")" "the gate calls ra8_macos_sdk_require"
     check "$(has 'macos_sdk.sh' "${gate_body}")" "the gate sources this library"

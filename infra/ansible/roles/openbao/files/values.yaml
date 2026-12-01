@@ -10,7 +10,7 @@
 #
 # No credential appears here and none can: OpenBao generates its own unseal
 # keys and root token at `bao operator init` time, on the node, into the
-# operator's hands. See scripts/secrets/README.md.
+# operator's hands. See docs/INFRASTRUCTURE.md.
 global:
   enabled: true
 

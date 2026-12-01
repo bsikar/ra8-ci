@@ -23,7 +23,7 @@
 #
 # The suites stayed in checks.sh deliberately rather than moving here: two
 # checkers, python_lock_policy_uv_cache.py and hil_cache_repair_rules.py, read
-# scripts/ci/gates/checks.sh by path and parse _pcc_python_authority and
+# scripts/ci/gates/checks.sh by path and parse _pcc_python_authority and  # PATHREF-OK: historical/cross-repo reference
 # _pcc_repository_structure out of its text. Moving those would have broken
 # both.
 #

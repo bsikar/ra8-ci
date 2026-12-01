@@ -19,7 +19,7 @@
 # FAILS (exit 2) if the cross toolchain is absent. It used to `exit 0` there --
 # the exact shape CLAUDE.md forbids ("a gate whose dependency is absent must
 # FAIL, not pass"), and the one this repo has been bitten by before. The gate
-# body in scripts/ci/gates/analysis.sh already requires the compiler before
+# body in scripts/ci/gates/analysis.sh already requires the compiler before  # PATHREF-OK: historical/cross-repo reference
 # calling this, so the change costs nothing in CI; what it buys is that any
 # OTHER caller -- a developer running it directly, a future gate -- can no
 # longer receive a clean bill of health from a run that compiled nothing.

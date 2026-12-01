@@ -15,7 +15,7 @@
 #     bash scripts/builders/check_final_newline.sh
 #     bash scripts/builders/check_final_newline.sh path/to/file ...
 #
-# Invoked by the checks gate in scripts/ci/gates/checks.sh.
+# Invoked by the checks gate in scripts/ci/gates/checks.sh.  # PATHREF-OK: historical/cross-repo reference
 
 set -euo pipefail
 

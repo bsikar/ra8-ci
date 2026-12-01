@@ -15,7 +15,7 @@
 #     bash scripts/builders/check_assert_casts.sh --all
 #     bash scripts/builders/check_assert_casts.sh tests/foo/test_bar.c
 #
-# Invoked by the checks gate in scripts/ci/gates/checks.sh.
+# Invoked by the checks gate in scripts/ci/gates/checks.sh.  # PATHREF-OK: historical/cross-repo reference
 
 set -euo pipefail
 

@@ -254,7 +254,7 @@ The gate still refuses under translation, because a translated `zig` links the
 x86_64 path and cannot observe the missing `arm64-macos` slice at all, but it
 now names Rosetta and prints the native re-run:
 
-    arch -arm64 /bin/zsh -lc "scripts/checks/macos_host_gates.sh"   # the gate moved to the ra8ci repo; its self-check prints this line
+    arch -arm64 /bin/zsh -lc "scripts/checks/macos_host_gates.sh"   # PATHREF-OK: retired path; moved into ra8-ci
 
 A genuine Intel Mac answers neither sysctl and is still reported as
 `Darwin/x86_64`, and an unreadable `sysctl` fails closed to whatever `uname`

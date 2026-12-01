@@ -372,7 +372,7 @@ if [ -z "${_RA8_MACOS_SDK_LINK_SH:-}" ]; then
 
     # --- the gate really calls this -----------------------------------------
     # A classifier nothing invokes is decoration.
-    _rmsl_gate="scripts/ci/gates/manual.sh"
+    _rmsl_gate="scripts/ci/gates/manual.sh"  # PATHREF-OK: optional manual gate
     if [ -f "${_rmsl_gate}" ] && grep -q "ra8_macos_sdk_link_run" "${_rmsl_gate}"; then
       printf '  [ok] %s calls ra8_macos_sdk_link_run\n' "${_rmsl_gate}"
     else

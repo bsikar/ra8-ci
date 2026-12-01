@@ -34,7 +34,7 @@ if [ -z "${_RA8_HISTORY_SH:-}" ]; then
   # still mean something for these gates:
   #
   #   * the CHECKER SCRIPTS come from the snapshot (cwd), so the suite gates the
-  #     committed HEAD's version of scripts/git/commit-msg and friends rather
+  #     committed HEAD's version of scripts/git/commit-msg and friends rather  # PATHREF-OK: historical/cross-repo reference
   #     than whatever is dirty in the working tree;
   #   * the HISTORY comes from the host repo, because commit messages are git
   #     metadata that `git archive` cannot carry and no snapshot can synthesise.

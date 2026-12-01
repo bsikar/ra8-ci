@@ -502,7 +502,7 @@ def _check_device_region_fit(path: pathlib.Path, code: str, regions: set[str]) -
 # Real RA8D2 option-setting layout, HUM Ch 7 Figure 7.1 p 279 (secure aliases;
 # OFS1/OFS3/BPS/PBPS are listed at the Non-secure alias 0x12.., the secure alias
 # below addresses the same cell). This is the authority the linker scripts are
-# checked against, and it is the same table scripts/gen has no business owning:
+# checked against, and it is a table scripts/gen should not own:  # PATHREF-OK: doc
 # a wrong option-byte address silently programs the wrong OTP cell.
 OPTION_SETTING_ADDR = {
     "OFS0_ADDR": 0x02C9F040,

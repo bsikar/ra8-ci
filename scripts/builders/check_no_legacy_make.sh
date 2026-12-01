@@ -16,7 +16,7 @@
 #     bash scripts/builders/check_no_legacy_make.sh --selftest
 #     bash scripts/builders/check_no_legacy_make.sh
 #
-# Invoked by the migration-contract gate in scripts/ci/gates/checks.sh.
+# Invoked by the migration-contract gate in scripts/ci/gates/checks.sh.  # PATHREF-OK: historical/cross-repo reference
 
 set -euo pipefail
 

@@ -233,7 +233,7 @@ test "path names and pathlib suffix semantics" {
     try testing.expectEqualStrings("b.md", implementation.pathName("a/b.md"));
     try testing.expectEqualStrings("justfile", implementation.pathName("justfile"));
     try testing.expectEqualStrings(".md", implementation.pathSuffix("docs/a.md"));
-    try testing.expectEqualStrings("", implementation.pathSuffix("scripts/.bashrc"));
+    try testing.expectEqualStrings("", implementation.pathSuffix("scripts/.bashrc")); // PATHREF-OK: fixture
     try testing.expectEqualStrings("", implementation.pathSuffix("docs/trailing."));
     try testing.expectEqualStrings(".rst", implementation.pathSuffix("docs/a.b.rst"));
 }
@@ -258,7 +258,7 @@ test "the baseline pattern is anchored to one .github component" {
 test "selection covers exact files, authored trees, docs and Dockerfiles" {
     try testing.expect(implementation.isSelected("justfile"));
     try testing.expect(implementation.isSelected(".clangd"));
-    try testing.expect(implementation.isSelected("scripts/ci/gates/checks.sh"));
+    try testing.expect(implementation.isSelected("scripts/ci/gates/checks.sh")); // PATHREF-OK: fixture
     try testing.expect(implementation.isSelected("tools/mcp/server.py"));
     try testing.expect(implementation.isSelected("docs/DOCS.md"));
     try testing.expect(implementation.isSelected(".devcontainer/Dockerfile"));
@@ -276,7 +276,7 @@ test "vendored and fixture trees are excluded" {
 }
 
 test "active surfaces are the ones that execute their lines" {
-    try testing.expect(implementation.activeCommands("scripts/a.sh"));
+    try testing.expect(implementation.activeCommands("scripts/a.sh")); // PATHREF-OK: fixture
     try testing.expect(implementation.activeCommands(".github/workflows/ci.yml"));
     try testing.expect(implementation.activeCommands("a/b.yaml"));
     try testing.expect(implementation.activeCommands(".devcontainer/Dockerfile"));
@@ -324,10 +324,10 @@ test "scanning a source numbers findings by line" {
         findings.deinit(testing.allocator);
     }
     const text = "#!/usr/bin/env bash\nset -eu\nmake ci\necho done\ncmd=(gmake x)\n";
-    try implementation.scanText(testing.allocator, testing.allocator, "scripts/a.sh", text, &findings);
+    try implementation.scanText(testing.allocator, testing.allocator, "scripts/a.sh", text, &findings); // PATHREF-OK: fixture
     try testing.expectEqual(@as(usize, 2), findings.items.len);
-    try testing.expectEqualStrings("scripts/a.sh:3: legacy repository task: make ci", findings.items[0]);
-    try testing.expectEqualStrings("scripts/a.sh:5: legacy repository task: gmake x", findings.items[1]);
+    try testing.expectEqualStrings("scripts/a.sh:3: legacy repository task: make ci", findings.items[0]); // PATHREF-OK: fixture
+    try testing.expectEqualStrings("scripts/a.sh:5: legacy repository task: gmake x", findings.items[1]); // PATHREF-OK: fixture
 }
 
 test "a documentation source is scanned without the active forms" {
@@ -349,9 +349,9 @@ test "CRLF sources keep the predecessor's line numbers" {
         findings.deinit(testing.allocator);
     }
     const text = "one\r\ntwo\r\nmake ci\r\n";
-    try implementation.scanText(testing.allocator, testing.allocator, "scripts/a.sh", text, &findings);
+    try implementation.scanText(testing.allocator, testing.allocator, "scripts/a.sh", text, &findings); // PATHREF-OK: fixture
     try testing.expectEqual(@as(usize, 1), findings.items.len);
-    try testing.expectEqualStrings("scripts/a.sh:3: legacy repository task: make ci", findings.items[0]);
+    try testing.expectEqualStrings("scripts/a.sh:3: legacy repository task: make ci", findings.items[0]); // PATHREF-OK: fixture
 }
 
 test "the floor and this source's own path are carried as constants" {

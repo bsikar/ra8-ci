@@ -264,7 +264,7 @@ MAX_FINDINGS_SHOWN = 50
 SELF_EXEMPT_FILES: frozenset[str] = frozenset(
     {
         "scripts/checks/check_inclusive_terminology.py",
-        "scripts/fix/fix_inclusive_terminology.py",
+        "scripts/fix/fix_inclusive_terminology.py",  # PATHREF-OK: cross-repo
         "docs/STYLE_GUIDE.md",
         "CLAUDE.md",
         ".claude/agents/style-reviewer.md",
