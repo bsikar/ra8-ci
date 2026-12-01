@@ -603,14 +603,22 @@ build_benchci_archive() {
     echo "ERROR: RA8CI_BENCHCI_DIR points at '$benchci_dir', which is not a git checkout." >&2
     exit 1
   fi
-  local benchci_head benchci_tree
-  benchci_head="$(git -C "$benchci_dir" rev-parse HEAD)" || {
-    echo "ERROR: could not read the HEAD revision of $benchci_dir." >&2
-    exit 1
-  }
+  local pinned_rev benchci_head benchci_tree
+  pinned_rev="$(sed -nE 's/^require[[:space:]]+benchci[[:space:]]+v0\.0\.0-[0-9]{14}-([0-9a-f]{8,12})([[:space:]]|$).*/\1/p' "$REPO_ROOT/tools/benchci-adapter/go.mod" | head -n 1)"
+  if [[ -n "$pinned_rev" ]]; then
+    benchci_head="$(git -C "$benchci_dir" rev-parse --verify "${pinned_rev}^{commit}")" || {
+      echo "ERROR: $benchci_dir does not contain the go.mod-pinned benchci commit '$pinned_rev'." >&2
+      exit 1
+    }
+  else
+    benchci_head="$(git -C "$benchci_dir" rev-parse HEAD)" || {
+      echo "ERROR: could not read the HEAD revision of $benchci_dir." >&2
+      exit 1
+    }
+  fi
   benchci_tree="$run_dir/benchci-tree"
   rm -rf -- "$benchci_tree"
-  git clone --quiet --no-local --depth=1 "$benchci_dir" "$benchci_tree"
+  git clone --quiet --no-local --no-checkout "$benchci_dir" "$benchci_tree"
   git -C "$benchci_tree" checkout --quiet --detach "$benchci_head"
   git -C "$benchci_tree" remote remove origin
   # The guest runs rootless Podman with user-namespace remapping. Git creates
