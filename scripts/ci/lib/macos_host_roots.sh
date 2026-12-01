@@ -248,6 +248,7 @@ ra8_macos_host_roots_selftest() {
   done
 
   # The consumption predicate, both directions, then live against the gate.
+  # shellcheck disable=SC2016  # literal shell snippet passed to predicate under test.
   check "$(yn _ra8_macos_host_gate_consumes 'for root in $(ra8_macos_host_covered_roots); do')" \
     "a body reading the covered list counts as consuming it"
   check "$(nn _ra8_macos_host_gate_consumes 'for root in tools/zig_build; do')" \

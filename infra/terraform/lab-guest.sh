@@ -314,7 +314,9 @@ start_api_tunnel() {
   export TF_VAR_disk_size_gb="$DISK_SIZE_GB"
   # The provider writes this controller-only key into the Proxmox config-2 drive;
   # the template's AtStartup bootstrap script installs it for Administrator.
-  export TF_VAR_ssh_public_key="$(<"$STATE_DIR/id_ed25519.pub")"
+  local ssh_public_key
+  ssh_public_key="$(<"$STATE_DIR/id_ed25519.pub")"
+  export TF_VAR_ssh_public_key="$ssh_public_key"
   export RA8_TOFU_ENV=lab-guest
   export TF_DATA_DIR="$STATE_DIR/tf-data"
 }
@@ -553,8 +555,9 @@ EOF
       ;;
     *) say_error "guest profile selftest failed its allowlist" ;;
   esac
-  grep -Fq 'TF_VAR_ssh_public_key=' "$0" && grep -Fq 'id_ed25519.pub' "$0" ||
+  if ! grep -Fq 'TF_VAR_ssh_public_key=' "$0" || ! grep -Fq 'id_ed25519.pub' "$0"; then
     say_error "controller SSH-key export selftest failed"
+  fi
   grep -Fq 'keys     = [var.ssh_public_key]' "$REPO_ROOT/infra/terraform/environments/lab-guest/main.tf" ||
     say_error "Proxmox config-2 SSH-key selftest failed"
   policy --selftest

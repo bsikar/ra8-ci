@@ -243,6 +243,7 @@ if [ -z "${_RA8_MACOS_SDK_SH:-}" ]; then
         printf '    xcode-select --install\n'
         ;;
       *)
+        # shellcheck disable=SC2016  # literal Markdown backticks in user-facing diagnostic.
         printf 'Run `bash scripts/ci/lib/macos_sdk.sh --report` and read the state it names.\n'
         ;;
     esac
@@ -320,7 +321,7 @@ if [ -z "${_RA8_MACOS_SDK_SH:-}" ]; then
     local fails=0 got scratch sdk
     local _RA8_MACOS_SDK_CALLLOG
     scratch="$(mktemp -d "${TMPDIR:-/tmp}/ra8-macos-sdk-selftest.XXXXXXXX")"
-    # shellcheck disable=SC2064 -- expand the path now, while it is still set.
+    # shellcheck disable=SC2064  # expand the path now, while it is still set.
     trap "rm -rf '${scratch}'" RETURN
     _RA8_MACOS_SDK_CALLLOG="${scratch}/xcrun-calls"
 

@@ -192,10 +192,10 @@ if [[ "${1:-}" == "--write-proxmox-token" ]]; then
     printf '%s\n' 'error: token destination must be new in an owner-only directory.' >&2
     exit 1
   }
-  command -v curl >/dev/null && command -v jq >/dev/null || {
+  if ! command -v curl >/dev/null || ! command -v jq >/dev/null; then
     printf '%s\n' 'error: curl and jq are required for protected token retrieval.' >&2
     exit 1
-  }
+  fi
 
   [[ -n "$terraform_role_id" && -n "$terraform_secret_id" ]] || {
     printf '%s\n' 'error: protected OpenBao credentials are unavailable.' >&2
@@ -240,6 +240,7 @@ if [[ "${1:-}" == "--write-proxmox-token" ]]; then
     exit 1
   }
   temporary_token_file=""
+  # shellcheck disable=SC2329  # invoked via cleanup_token_export in EXIT trap.
   revoke_openbao_token() {
     [[ -n "${bao_token:-}" ]] || return 0
     printf 'header = "X-Vault-Token: %s"\n' "$bao_token" |
@@ -247,6 +248,7 @@ if [[ "${1:-}" == "--write-proxmox-token" ]]; then
         --request POST --data '{}' "$bao_api_root/auth/token/revoke-self" >/dev/null 2>&1 || true
     bao_token=""
   }
+  # shellcheck disable=SC2329  # registered via `trap cleanup_token_export EXIT`.
   cleanup_token_export() {
     [[ -z "${temporary_token_file:-}" || ! -e "$temporary_token_file" ]] ||
       rm -f -- "$temporary_token_file"
