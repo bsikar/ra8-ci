@@ -182,6 +182,7 @@ check-scripts:
     python3 -B -I infra/network/tailscale_route_guard.py --selftest
     python3 -B -I infra/bench/custodian_preflight.py --selftest
     python3 -B -I infra/bench/custodian_sign_neutral.py --selftest
+    python3 -B -I infra/bench/post_run_check.py --selftest
     python3 -B -I scripts/dev/fleet_mutation_lock.py --selftest
     python3 -B -I infra/proxmox/plane/ra8ci_plane_firewall.py --selftest
     python3 -B -I scripts/dev/bootstrap_uv.py --selftest
