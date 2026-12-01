@@ -22,6 +22,8 @@ Exit status:
 
 from __future__ import annotations
 
+import argparse
+import os
 import re
 import sys
 from collections.abc import Iterable
@@ -225,7 +227,7 @@ RX_AI_EMAIL = re.compile(
 # (``claude[bot]``, ``copilot[bot]``, ``cursor[bot]``) both use this
 # suffix. Project policy: zero bot authorship. Per-line ``AI-OK:``
 # opt-out is the escape hatch when a bot commit is genuinely desired.
-RX_AI_BOT_USER = re.compile(r"\[bot\]\b")
+RX_AI_BOT_USER = re.compile(r"\[bot\](?![A-Za-z0-9_])")
 
 # 7. ``<verb> by/with/using <AI>`` and similar.
 RX_GENERATED = re.compile(
@@ -353,6 +355,14 @@ def _scan_text(text: str) -> list[str]:
     return hits
 
 
+def _scan_commit_message(message: str, identity: str = "") -> list[str]:
+    """Return AI-attribution findings across a commit message and identity."""
+    findings = [f"commit message: {tok}" for tok in _scan_text(message)]
+    if identity and not _line_has_opt_out(identity):
+        findings.extend(f"commit identity: {tok}" for tok in _scan_line(identity))
+    return findings
+
+
 def selftest() -> int:
     """Prove the ban fires, stays quiet on legal prose, and now enumerates tools/."""
     print("check_no_ai_attribution.py --selftest")
@@ -376,6 +386,34 @@ def selftest() -> int:
         "the live enumeration actually reaches tools/",
         failures,
     )
+    expect(
+        not _scan_commit_message(
+            "RA8CI-1: clean subject\n",
+            "Brighton Sikarskie <bsikar@tuta.io>",
+        ),
+        "clean commit message and identity pass",
+        failures,
+    )
+    expect(
+        bool(
+            _scan_commit_message(
+                "RA8CI-1: subject\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n",
+                "Brighton Sikarskie <bsikar@tuta.io>",
+            )
+        ),
+        "commit message trailer fires",
+        failures,
+    )
+    expect(
+        bool(_scan_commit_message("RA8CI-1: subject\n", "dependabot[bot] <bot@example.invalid>")),
+        "bot commit identity fires",
+        failures,
+    )
+    expect(
+        bool(_scan_commit_message("RA8CI-1: subject\n", "Helper <dev@anthropic.com>")),
+        "AI email commit identity fires",
+        failures,
+    )
     return report(failures)
 
 
@@ -394,8 +432,32 @@ def main(argv: list[str]) -> int:
 
     Returns 1 with each hit printed as ``path:line``, 0 when the tree is clean.
     """
-    if "--selftest" in argv[1:]:
+    parser = argparse.ArgumentParser(
+        description="Ban AI attribution across tracked files and commit messages."
+    )
+    parser.add_argument("--selftest", action="store_true", help="run self-tests")
+    parser.add_argument("--commit-msg", type=Path, help="check one commit message file")
+    parser.add_argument(
+        "--identity",
+        default=None,
+        help="author/committer identity string (defaults to COMMIT_IDENTITY)",
+    )
+    args = parser.parse_args(argv[1:])
+
+    if args.selftest:
         return selftest()
+
+    if args.commit_msg is not None:
+        identity = (
+            args.identity if args.identity is not None else os.environ.get("COMMIT_IDENTITY", "")
+        )
+        msg_text = args.commit_msg.read_text(encoding="utf-8", errors="replace")
+        findings = _scan_commit_message(msg_text, identity)
+        if findings:
+            for item in findings:
+                print(f"{args.commit_msg}: AI attribution found ({item})", file=sys.stderr)
+            return 1
+        return 0
     # Self-exempt files legitimately spell the banned tokens; they are
     # matched explicitly so every internal line need not carry AI-OK.
     self_exempt_resolved = {q.resolve() for q in SELF_EXEMPT_FILES}
