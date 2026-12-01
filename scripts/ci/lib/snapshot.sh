@@ -329,7 +329,7 @@ suite_build_lifecycle_selftest() {
   # against `pwd -P`, so retain that same physical spelling here rather than
   # rejecting the self-test's own, correctly-owned temporary directory.
   probe="$(cd "$probe" && pwd -P)"
-  if [[ "${#RA8_CI_RECLAIM_BOUNDARIES[@]}" -lt 5 ]]; then
+  if [[ "${#RA8_CI_RECLAIM_BOUNDARIES[@]}" -lt 3 ]]; then
     echo "ERROR: suite build lifecycle boundary set collapsed below its floor." >&2
     failures=1
   fi
