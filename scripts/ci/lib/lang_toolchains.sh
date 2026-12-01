@@ -480,7 +480,7 @@ if [ -z "${_RA8_LANG_TOOLCHAINS_SH:-}" ]; then
   # refusing before the cache lookup would have broken a Mac whose toolchain
   # was placed there by hand or by an earlier workflow step.
   _ra8_lang_selftest_macos_cache_hit() {
-    local scratch="$1"
+    local scratch="$1" saved_path="${PATH}" rc=0
     _RA8_LANG_SELFTEST_OS="Darwin"
     _RA8_LANG_SELFTEST_MACHINE="arm64"
     : >"${_RA8_LANG_SELFTEST_FETCH_LOG}"
@@ -489,11 +489,16 @@ if [ -z "${_RA8_LANG_TOOLCHAINS_SH:-}" ]; then
       >"${scratch}/tools/zig-${_RA8_LANG_SELFTEST_PIN_ZIG}/zig"
     chmod +x "${scratch}/tools/zig-${_RA8_LANG_SELFTEST_PIN_ZIG}/zig"
 
-    if ! PATH="${scratch}/empty:${PATH}" use_pinned_zig >/dev/null 2>&1; then
+    # Assign PATH outside the function call: Bash 5.3 restores a prefix
+    # `PATH=... fn` assignment on return, discarding `_ra8_lang_prepend_path`.
+    PATH="${scratch}/empty:${PATH}"
+    if ! use_pinned_zig >/dev/null 2>&1; then
+      PATH="${saved_path}"
       _ra8_lang_selftest_fail "a Darwin host with a cached pinned zig was refused"
       return 1
     fi
     if [ "$(_ra8_lang_selftest_fetch_count)" != "0" ]; then
+      PATH="${saved_path}"
       _ra8_lang_selftest_fail "a Darwin cache hit still reached the download path"
       return 1
     fi
@@ -501,10 +506,12 @@ if [ -z "${_RA8_LANG_TOOLCHAINS_SH:-}" ]; then
       *":${scratch}/tools/zig-${_RA8_LANG_SELFTEST_PIN_ZIG}:"*) ;;
       *)
         _ra8_lang_selftest_fail "the cached zig was not put on PATH"
-        return 1
+        rc=1
         ;;
     esac
+    PATH="${saved_path}"
     rm -rf "${scratch}/tools/zig-${_RA8_LANG_SELFTEST_PIN_ZIG}"
+    return "${rc}"
   }
 
   # The arch mapping both callers share, including its closed default.
