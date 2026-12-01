@@ -379,7 +379,7 @@ class RuntimeTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         with patch.dict(sys.modules, {spec.name: module}):
             spec.loader.exec_module(module)
-        with patch.object(module, "_single_outer_if", return_value=True):
+        with patch.object(module, "single_outer_if", return_value=True):
             rel = "infra/terraform/run-with-openbao.sh"
             runtime.require(not module.privileged_body_findings(rel, wrapper), "guard rejected")
             weakened = wrapper.replace(

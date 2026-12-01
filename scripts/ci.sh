@@ -163,6 +163,7 @@ if [[ "$-" == *p* ]]; then
     "zig-override-members|fast|every overridable Zig default is reachable from the member that overrides it"
     "shebangs|fast|first-party shell scripts carry an env-based shebang"
     "script-references|fast|every tracked scripts/ reference resolves"
+    "fleet-declaration|fast|declared fleet hosts and HIL cache repair contract"
     "lint-py-shell|fast|ruff check + shellcheck"
     "lint-go|fast|go vet + staticcheck over first-party Go"
     "lint-zig|fast|zig fmt over first-party Zig"
