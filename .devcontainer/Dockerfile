@@ -40,7 +40,20 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # In unprivileged/rootless container engines (e.g. rootless podman), apt's privilege
 # dropping to the _apt user fails setgroups(65534). Configure apt to keep sandbox
 # execution under root.
-RUN echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/01sandbox
+RUN printf '%s\n' \
+      'APT::Sandbox::User "root";' \
+      'Acquire::ForceIPv4 "true";' \
+      'Acquire::http::Timeout "15";' \
+      'Acquire::Retries "3";' \
+      > /etc/apt/apt.conf.d/01sandbox \
+    && printf '%s\n' \
+      'http://archive.ubuntu.com/ubuntu/ priority:1' \
+      'http://azure.archive.ubuntu.com/ubuntu/ priority:2' \
+      'http://mirrors.edge.kernel.org/ubuntu/ priority:3' \
+      > /etc/apt/ubuntu-mirrors.txt \
+    && sed -i -E \
+      's|https?://(archive|security)\.ubuntu\.com/ubuntu/?|mirror+file:/etc/apt/ubuntu-mirrors.txt|g' \
+      /etc/apt/sources.list.d/ubuntu.sources
 
 # Arm GNU Toolchain 15.2.rel1 -- pinned by URL + sha256 so the devcontainer's
 # cross-compiler is byte-identical to the runner's /opt/arm-gnu-toolchain-15.2.
