@@ -618,10 +618,8 @@ gate_no_ai_attribution() (
 
 # --- no-ai-attribution-commits --------------------------------------------
 # The file scanner cannot see commit messages -- trailers live in git
-# metadata, not tracked files. Run the real scripts/git/commit-msg gate (the
-# single source of truth for the brand list) over the push/PR range.
-# CHECK_ONLY=ai runs just the attribution half, so a stray legacy term is
-# attributed to -- and fails -- the inclusive-terminology gate instead.
+# metadata, not tracked files. Run check_no_ai_attribution.py --commit-msg over
+# the push/PR range, checking both message bodies and author/committer identity.
 gate_no_ai_attribution_commits() (
   set -uo pipefail
   local range rc=0 sha f hook_out repo identity
@@ -639,7 +637,7 @@ gate_no_ai_attribution_commits() (
     f="$(mktemp)"
     ci_history_git "$repo" log -1 --format=%B "$sha" >"$f"
     identity="$(ci_history_git "$repo" log -1 --format='%an %ae %cn %ce' "$sha")"
-    if ! hook_out="$(COMMIT_IDENTITY="$identity" CHECK_ONLY=ai /bin/bash -p scripts/git/commit-msg "$f" 2>&1)"; then
+    if ! hook_out="$(python3 scripts/checks/check_no_ai_attribution.py --commit-msg "$f" --identity "$identity" 2>&1)"; then
       echo "$hook_out"
       echo "::error::Commit $sha carries a forbidden trailer in its message"
       rc=1
