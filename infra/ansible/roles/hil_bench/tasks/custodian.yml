@@ -290,6 +290,15 @@
         mode: "0755"
       notify: Restart ra8ci board agent
 
+    - name: Custodian -- install the target-specific post-run check helper
+      become: true
+      ansible.builtin.copy:
+        src: "{{ role_path }}/../../../bench/post_run_check.py"
+        dest: /usr/local/libexec/ra8ci-post-run-check.py
+        owner: root
+        group: root
+        mode: "0755"
+
     - name: Custodian -- install the ek-ra8d2 neutral fixture profile
       become: true
       ansible.builtin.copy:
