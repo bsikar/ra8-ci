@@ -16,7 +16,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ARTEFACT = Path("docs/reference/CHAPTER_MAP.md")
 SOURCE_PDF = Path("docs/reference/ra8d2-hardware-user-manual.pdf")
-GENERATOR = Path("scripts/gen/build_chapter_map.sh")
+GENERATOR = Path("scripts/gen/build_chapter_map.sh")  # PATHREF-OK: cross-repo
 CHAPTER_ROW_RE = re.compile(r"^\|\s+\d+\s+\|")
 EXPECTED_CHAPTERS = 69
 
@@ -115,7 +115,8 @@ def check() -> int:
     reason = freshness_reason((REPO_ROOT / ARTEFACT).read_bytes(), fresh)
     if reason is not None:
         print(
-            f"check_chapter_map_freshness.py: FAIL: {reason}; run scripts/gen/build_chapter_map.sh",
+            f"check_chapter_map_freshness.py: FAIL: {reason}; "
+            "run scripts/gen/build_chapter_map.sh",  # PATHREF-OK: sibling repo
             file=sys.stderr,
         )
         return 1

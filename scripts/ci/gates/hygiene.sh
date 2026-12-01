@@ -656,3 +656,12 @@ gate_inclusive_terminology() (
   python3 scripts/checks/check_inclusive_terminology.py --selftest
   python3 scripts/checks/check_inclusive_terminology.py
 )
+
+# --- script-references ----------------------------------------------------
+gate_script_references() (
+  set -e
+  # --selftest FIRST: proves unresolved scripts/ references fail and declared
+  # cross-repo catalog entries resolve before trusting the live repo scan.
+  python3 scripts/checks/check_script_references.py --selftest
+  python3 scripts/checks/check_script_references.py
+)

@@ -7,7 +7,7 @@
 # (hardware-in-the-loop) and EIL (emulator-in-the-loop) suites.
 #
 # Both scripts/hil/all.sh (flash a real board, scrape its UART) and
-# scripts/emu/eil_all.sh (boot the same .elf in tools/ra8_emulator, scrape the
+# scripts/emu/eil_all.sh (boot the same .elf in tools/ra8_emulator, scrape the  # PATHREF-OK: historical/cross-repo reference
 # emulated UART) discover the SAME apps under
 # examples/ek_ra8d2/hw_validated/hil/ and read the SAME per-app hil.conf
 # manifests. Factoring the two shared steps here keeps the two suites in

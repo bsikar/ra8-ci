@@ -175,7 +175,7 @@ BASENAME_LANG = {
 }
 
 # Directories whose extensionless executables are shell by construction. The
-# git hooks are the case that matters: scripts/git/commit-msg is 670 lines of
+# git hooks matter: scripts/git/commit-msg was 670 lines  # PATHREF-OK: retired
 # shell that no suffix-driven scope has ever seen.
 SHEBANG_LANG = {
     "sh": "shell",
@@ -606,11 +606,14 @@ def selftest() -> int:
     with tempfile.TemporaryDirectory(prefix="lint-targets-selftest-") as raw:
         root = Path(raw)
         (root / "enumeration").mkdir()
-        hook = root / "scripts/git/commit-msg"
+        hook = root / "scripts/git/commit-msg"  # PATHREF-OK: cross-repo
         hook.parent.mkdir(parents=True)
         hook.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="ascii")
         cases = (
-            (language_of("scripts/git/commit-msg", root) == "shell", "shebang-only hook is shell"),
+            (
+                language_of("scripts/git/commit-msg", root) == "shell",  # PATHREF-OK: fixture
+                "shebang-only hook is shell",
+            ),
             (
                 language_of("internal/build/helper.sh", root) == "shell",
                 "source build dir is visible",

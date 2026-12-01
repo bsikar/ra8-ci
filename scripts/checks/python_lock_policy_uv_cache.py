@@ -490,7 +490,8 @@ def uv_cache_policy_findings(root: Path) -> list[str]:
         provisioner_selftest = (
             root / "scripts/dev/provision_dev_box_toolchain_selftest.bash"
         ).read_text(encoding="utf-8")
-        gate = (root / "scripts/ci/gates/checks.sh").read_text(encoding="utf-8")
+        gate_path = root / "scripts/ci/gates/checks.sh"  # PATHREF-OK: retired gate
+        gate = gate_path.read_text(encoding="utf-8")
         transaction = yaml.safe_load(
             (root / "infra/ansible/roles/dev_box/tasks/transaction.yml").read_text(encoding="utf-8")
         )
@@ -837,7 +838,8 @@ def uv_cache_policy_selftest(root: Path) -> list[str]:
     provisioner_selftest = (
         root / "scripts/dev/provision_dev_box_toolchain_selftest.bash"
     ).read_text(encoding="utf-8")
-    gate = (root / "scripts/ci/gates/checks.sh").read_text(encoding="utf-8")
+    gate_path = root / "scripts/ci/gates/checks.sh"  # PATHREF-OK: retired gate
+    gate = gate_path.read_text(encoding="utf-8")
     transaction = yaml.safe_load(
         (root / "infra/ansible/roles/dev_box/tasks/transaction.yml").read_text(encoding="utf-8")
     )

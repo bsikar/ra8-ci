@@ -175,7 +175,7 @@ if [[ "$-" == *p* ]]; then
   rig_require JLINK_SN
   PI_HOST="${PI_HOST:-}"
 
-  # Shared app discovery + hil.conf sourcing (also used by scripts/emu/eil_all.sh).
+  # Shared app discovery + hil.conf sourcing (also used by scripts/emu/eil_all.sh).  # PATHREF-OK: historical/cross-repo reference
   # shellcheck source=scripts/hil/lib/hil_conf.sh
   source "${REPO_ROOT}/scripts/hil/lib/hil_conf.sh"
 

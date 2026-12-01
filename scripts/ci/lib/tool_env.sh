@@ -189,7 +189,7 @@ if [ -z "${_RA8_TOOL_ENV_SH:-}" ]; then
   }
 
   # Persistent PINNED-TOOL cache. The docs gate builds with a
-  # version-pinned doxygen that scripts/builders/provision_doxygen.sh downloads +
+  # version-pinned doxygen that scripts/builders/provision_doxygen.sh downloads +  # PATHREF-OK: historical/cross-repo reference
   # sha256-verifies on first use. Every suite run builds in a fresh mktemp
   # snapshot whose build/tools/ is destroyed on exit, so without a persistent
   # location that download repeats every run and FAILS outright with no network.

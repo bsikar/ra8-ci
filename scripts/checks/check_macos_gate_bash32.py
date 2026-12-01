@@ -26,7 +26,7 @@ the gate starts, whatever the gate was going to do.
 die at the moment they run: ``mapfile: command not found``.  They are therefore
 only a hazard in code the Mac actually executes, which is why they are scoped
 to the native-host gate bodies rather than to the whole tree.  ``mapfile`` is
-used today in ``scripts/ci/gates/analysis.sh`` and ``scripts/ci/gates/tests.sh``
+used today in ``scripts/ci/gates/analysis.sh`` (PATHREF-OK: doc) and ``tests.sh``
 -- both parsed on the Mac, neither run there, and both correctly quiet here.
 
 Scope, derived rather than listed
@@ -448,7 +448,7 @@ def _selftest_roster(parsed: list[str]) -> list[str]:
     failures: list[str] = []
     required_files = (
         CI_ENTRY,
-        "scripts/ci/gates/manual.sh",
+        "scripts/ci/gates/manual.sh",  # PATHREF-OK: cross-repo
         "scripts/ci/lib/lang_toolchains.sh",
         "scripts/ci/lib/native_host_gates.sh",
     )

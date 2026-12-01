@@ -2,7 +2,7 @@
 //! Copyright (c) 2026 Brighton Sikarskie
 //!
 //! Pure host-build-entrypoint contract logic (RA8FW-335), replacing
-//! scripts/checks/check_host_build_entrypoints.py.
+//! scripts/checks/check_host_build_entrypoints.py. (PATHREF-OK: sibling repo)
 //!
 //! Nothing here touches the file system, the environment, argv or a child
 //! process: this module is the predecessor's parsing and matching, lifted out

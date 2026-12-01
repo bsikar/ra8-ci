@@ -216,7 +216,7 @@ ci_ccache_run_args() {
 # Persistent PINNED-TOOL cache for the containerised path.
 #
 # The docs gate builds with a version-pinned doxygen that
-# scripts/builders/provision_doxygen.sh downloads + sha256-verifies on first
+# scripts/builders/provision_doxygen.sh downloads + sha256-verifies on first  # PATHREF-OK: historical/cross-repo reference
 # use. Every gate run builds in a fresh mktemp snapshot whose build/tools/ is
 # destroyed on exit (trap rm -rf), so without a persistent mount that download
 # repeats every run and FAILS outright with no network. This mount is to pinned

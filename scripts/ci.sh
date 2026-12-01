@@ -162,6 +162,7 @@ if [[ "$-" == *p* ]]; then
     "inclusive-terminology|fast|OSHWA inclusive terminology (tracked files)"
     "zig-override-members|fast|every overridable Zig default is reachable from the member that overrides it"
     "shebangs|fast|first-party shell scripts carry an env-based shebang"
+    "script-references|fast|every tracked scripts/ reference resolves"
     "lint-py-shell|fast|ruff check + shellcheck"
     "lint-go|fast|go vet + staticcheck over first-party Go"
     "lint-zig|fast|zig fmt over first-party Zig"
@@ -244,7 +245,7 @@ if [[ "$-" == *p* ]]; then
 
   # use_pinned_arm_toolchain() -- put the pinned Arm GNU Toolchain (cortex-m85
   # aware) on PATH. One home for the policy so ci.sh's cross-build gates and
-  # scripts/checks/clang_tidy.sh (its firmware pass, and the pre-commit hook that
+  # scripts/checks/clang_tidy.sh (its firmware pass, and the pre-commit hook that  # PATHREF-OK: historical/cross-repo reference
   # runs it) resolve the SAME arm-none-eabi-gcc. Sourced like parallelism.sh.
   # shellcheck source=scripts/ci/lib/arm_toolchain.sh
   . "${SCRIPT_DIR}/ci/lib/arm_toolchain.sh"

@@ -5,7 +5,7 @@
 //! host-build-entrypoint gate (#1335, part of RA8FW-335).
 //!
 //! Every case pins a status, a stream or an enumeration that
-//! `scripts/ci/gates/checks.sh` and the trusted launcher depend on. Two
+//! `scripts/ci/gates/checks.sh` and the trusted launcher depend on. Two (PATHREF-OK: fixture)
 //! properties matter more than the rest: a usage error is status 2 and never a
 //! verdict, and an audit that enumerated nothing never reads as a clean tree.
 

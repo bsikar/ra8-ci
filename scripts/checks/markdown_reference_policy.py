@@ -369,10 +369,19 @@ DECLARED_BARE_CODE_FILES = {
     ("infra/network/PI_PROVISIONING.md", "userconf.txt"): "Raspberry Pi boot-media file",
     ("infra/network/PI_PROVISIONING.md", "cmdline.txt"): "Raspberry Pi boot-media file",
     ("infra/network/PI_PROVISIONING.md", "config.txt"): "Raspberry Pi boot-media file",
-    ("scripts/emu/README.md", "eil.conf"): "explicitly absent EIL configuration file",
-    ("scripts/secrets/README.md", "init.json"): "external OpenBao initialization response",
-    ("scripts/secrets/README.md", "approle.env"): "operator-owned credential output",
-    ("scripts/secrets/README.md", "values.env"): "operator-owned secret input",
+    # PATHREF-OK: historical sibling-repo documentation paths
+    ("scripts/emu/README.md", "eil.conf"): (  # PATHREF-OK: sibling repo
+        "explicitly absent EIL configuration file"
+    ),
+    ("scripts/secrets/README.md", "init.json"): (  # PATHREF-OK: historical path
+        "external OpenBao initialization response"
+    ),
+    ("scripts/secrets/README.md", "approle.env"): (  # PATHREF-OK: historical path
+        "operator-owned credential output"
+    ),
+    ("scripts/secrets/README.md", "values.env"): (  # PATHREF-OK: historical path
+        "operator-owned secret input"
+    ),
     (
         "tests/golden/ereader_chrome/README.md",
         "ereader_ui.elf",
@@ -567,16 +576,16 @@ DECLARED_BARE_CONTEXT_SHA256 = {
         "71b05004f1e2a83c58de5431019be9b09413ca261a671ec61cd37ba9a1dc43c0",
         "ebd8f286df9340e424d154a58d7c1803158f1ef227d8dadc447c74aac86b178f",
     ),
-    ("scripts/emu/README.md", "eil.conf"): (
+    ("scripts/emu/README.md", "eil.conf"): (  # PATHREF-OK: cross-repo
         "08c3c36c3dbe49e3a52fc345986238560cd81ba66c83f9ad540cffaa8a11a14c",
     ),
-    ("scripts/secrets/README.md", "approle.env"): (
+    ("scripts/secrets/README.md", "approle.env"): (  # PATHREF-OK: cross-repo
         "497d4653c87cac05a67b18d4adb9458dde7152c4690fa0fde79f5a95e2cbf824",
     ),
-    ("scripts/secrets/README.md", "init.json"): (
+    ("scripts/secrets/README.md", "init.json"): (  # PATHREF-OK: cross-repo
         "6388a4c6a0a5069bf77c99e5200330936b08d046f5f3eb741f8a956e22ad39eb",
     ),
-    ("scripts/secrets/README.md", "values.env"): (
+    ("scripts/secrets/README.md", "values.env"): (  # PATHREF-OK: cross-repo
         "497d4653c87cac05a67b18d4adb9458dde7152c4690fa0fde79f5a95e2cbf824",
     ),
     ("tests/fixtures/webp/README.md", "pattern.png"): (

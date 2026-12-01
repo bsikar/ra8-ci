@@ -177,7 +177,7 @@ def consumer_findings(root: Path) -> list[str]:
     paths: dict[str, Path] = {
         "Dockerfile": root / ".devcontainer/Dockerfile",
     }
-    setup_path = root / "scripts/dev/setup_python.sh"
+    setup_path = root / "scripts/dev/setup_python.sh"  # PATHREF-OK: cross-repo
     if setup_path.is_file():
         paths["setup_python.sh"] = setup_path
     sources = {label: path.read_text(encoding="ascii") for label, path in paths.items()}
@@ -205,7 +205,7 @@ def consumer_findings(root: Path) -> list[str]:
 
 def consumer_runtime_findings(root: Path, run_command: CommandRunner) -> list[str]:
     """Drive direct setup and real root-Just evaluation in both directions."""
-    setup = root / "scripts/dev/setup_python.sh"
+    setup = root / "scripts/dev/setup_python.sh"  # PATHREF-OK: cross-repo
     if not setup.is_file():
         return []
     findings: list[str] = []
@@ -307,7 +307,7 @@ def consumer_contract_selftest() -> list[str]:
     with tempfile.TemporaryDirectory(prefix="ra8-managed-consumers-") as tmp:
         root = Path(tmp)
         paths = {
-            "setup_python.sh": "scripts/dev/setup_python.sh",
+            "setup_python.sh": "scripts/dev/setup_python.sh",  # PATHREF-OK: cross-repo
             "Dockerfile": ".devcontainer/Dockerfile",
         }
         grouped = {label: [] for label in paths}
@@ -334,12 +334,12 @@ def consumer_contract_selftest() -> list[str]:
         dockerfile = root / ".devcontainer/Dockerfile"
         dockerfile.write_text(good_dockerfile, encoding="ascii")
         findings = consumer_findings(root)
-        (root / "scripts/dev/setup_python.sh").write_text(
+        (root / "scripts/dev/setup_python.sh").write_text(  # PATHREF-OK: cross-repo
             '[[ -x "$RA8_TOOL_VENV/bin/python3" ]]\n', encoding="ascii"
         )
         if not consumer_findings(root):
             findings.append("consumer selftest missed an executable-only managed environment")
-        (root / "scripts/dev/setup_python.sh").write_text(
+        (root / "scripts/dev/setup_python.sh").write_text(  # PATHREF-OK: cross-repo
             "\n".join(grouped["setup_python.sh"]) + "\n", encoding="ascii"
         )
         multistage = (

@@ -19,7 +19,7 @@
 #
 # The key file is the JSON `bao operator init` emitted. It contains the unseal
 # keys AND the root token, so it lives at mode 0600 outside any checkout and is
-# NEVER committed -- see scripts/secrets/README.md.
+# NEVER committed -- see docs/INFRASTRUCTURE.md.
 #
 # Usage:
 #   /bin/bash -p scripts/secrets/openbao_unseal.sh  # use the default key file
@@ -143,7 +143,7 @@ If the vault has never been initialised, initialise it first:
 
 If it HAS been initialised and this file is gone, the vault's data is
 unrecoverable -- that is what a Shamir seal means. See
-scripts/secrets/README.md.
+docs/INFRASTRUCTURE.md.
 EOF
     exit 1
   fi

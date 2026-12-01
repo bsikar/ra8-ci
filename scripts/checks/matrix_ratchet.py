@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Brighton Sikarskie
 """matrix_ratchet.py -- ra8_emulator example-matrix ratchet (compare vs baseline).
 
-`scripts/emu/matrix.sh` boots EVERY example under `examples/ek_ra8d2/` on the
+`scripts/emu/matrix.sh` (PATHREF-OK: sibling repo) boots examples under `examples/`
 board emulator and writes one `app<pad>VERDICT` row per app to
 `build/ra8_emulator_matrix.txt`. That sweep measures the emulator's own headline success
 criterion -- "every example runs in the emulator" -- and until this ratchet it was
@@ -54,7 +54,7 @@ USAGE
     python3 scripts/checks/matrix_ratchet.py --update      # re-baseline
 
 `--check` and `--update` read `build/ra8_emulator_matrix.txt`; produce it first:
-    bash scripts/emu/matrix.sh
+    bash scripts/emu/matrix.sh  # PATHREF-OK: cross-repo
 
 Copyright (c) 2026 Brighton Sikarskie
 SPDX-License-Identifier: MIT
@@ -219,7 +219,7 @@ def render_baseline(debt: dict[str, str], causes: dict[str, str] | None = None) 
     lines = [
         "# ra8_emulator example-matrix baseline -- see scripts/checks/matrix_ratchet.py",
         "#",
-        "# Recorded debt from `bash scripts/emu/matrix.sh`, one",
+        "# Recorded debt from `bash scripts/emu/matrix.sh`, one",  # PATHREF-OK: cross-repo
         "# `app<TAB>verdict<TAB>cause` row each. This is a RATCHET: growth fails,",
         "# shrinking is free, and the end state is an EMPTY file. It is not an",
         "# allowlist -- no row here is a permanent exemption, and every one is work",
@@ -229,7 +229,8 @@ def render_baseline(debt: dict[str, str], causes: dict[str, str] | None = None) 
         "# MEASURE THIS ON THE CI RUNNER, NEVER ON A DEVELOPER BOX.",
         "#",
         "# Re-baseline after burning debt down (causes are carried forward):",
-        "#   bash scripts/emu/matrix.sh; python3 scripts/checks/matrix_ratchet.py --update",
+        "#   bash scripts/emu/matrix.sh; "  # PATHREF-OK: sibling repo
+        "python3 scripts/checks/matrix_ratchet.py --update",
         f"# total: {len(debt)}",
     ]
     for app, verdict in sorted(debt.items()):
@@ -333,7 +334,7 @@ def report_attestation(problems: list[str], baseline_file: Path = BASELINE_FILE)
         "\n  A generated baseline is machine-written. Editing it by hand goes\n"
         "  around the ratchet's own refusal, and a parseable hand edit used to\n"
         "  survive indefinitely. Regenerate it instead:\n"
-        "      bash scripts/emu/matrix.sh\n"
+        "      bash scripts/emu/matrix.sh\n"  # PATHREF-OK: cross-repo
         "      python3 scripts/checks/matrix_ratchet.py --update\n"
         "  Causes are carried forward, so re-baselining does not lose them.\n"
     )
@@ -375,7 +376,7 @@ def report_growth(grown: dict[str, str], baseline: dict[str, str]) -> None:
         "  count may shrink freely and may never grow. Either fix the example /\n"
         "  the ra8_emulator model gap, or -- if this is a verdict CHANGE rather than\n"
         "  a regression -- explain it in the commit and re-baseline with:\n"
-        "      bash scripts/emu/matrix.sh\n"
+        "      bash scripts/emu/matrix.sh\n"  # PATHREF-OK: cross-repo
         "      python3 scripts/checks/matrix_ratchet.py --update\n"
     )
 
@@ -397,7 +398,8 @@ def check(report_file: Path = REPORT_FILE, baseline_file: Path = BASELINE_FILE) 
     if not report_file.exists():
         sys.stderr.write(
             f"matrix_ratchet.py: FATAL -- no report at {report_file}.\n"
-            "       Run `bash scripts/emu/matrix.sh` first. A missing report is a\n"
+            "       Run `bash scripts/emu/matrix.sh` first. "  # PATHREF-OK: sibling repo
+            "A missing report is a\n"
             "       hard failure, never a silent pass -- a gate that reports\n"
             "       nothing for work never done is the defect this closes.\n"
         )

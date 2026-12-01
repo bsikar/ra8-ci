@@ -6,7 +6,7 @@
 Two of this repository's three SOUP catalogues are hand-maintained Markdown:
 ``THIRD_PARTY_LICENSES.md`` (the aggregated attribution inventory) and
 ``docs/SOUP/README.md`` (the qualification index).  Both files told the reader
-they were "generated and validated by ``scripts/gen/gen_sbom.py``" -- and
+they were "validated by ``scripts/gen/gen_sbom.py``" (PATHREF-OK: sibling repo) --
 neither was.  ``gen_sbom.py --write`` writes exactly one artifact, the SBOM at
 ``docs/sbom/ra8-firmware.cdx.json``; ``--check`` validates registry against
 tree against SBOM.  Nothing read either Markdown file, so nothing could notice
@@ -189,7 +189,8 @@ def orphan_inventory_failures(components: tuple, licenses_text: str) -> list[str
     registered = {comp.path for comp in components}
     return [
         f"{LICENSES_REL}: inventory row '{path}' has no entry in "
-        "scripts/gen/sbom_registry.py, so it reaches neither the SBOM nor the OSV scan."
+        "scripts/gen/sbom_registry.py, "  # PATHREF-OK: sibling repo
+        "so it reaches neither the SBOM nor the OSV scan."
         for path in sorted(inventory_claimed_paths(licenses_text) - registered)
     ]
 

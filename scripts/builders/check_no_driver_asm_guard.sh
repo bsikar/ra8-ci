@@ -16,7 +16,7 @@
 #     bash scripts/builders/check_no_driver_asm_guard.sh --selftest
 #     bash scripts/builders/check_no_driver_asm_guard.sh
 #
-# Invoked by the source-form gate in scripts/ci/gates/checks.sh.
+# Invoked by the source-form gate in scripts/ci/gates/checks.sh.  # PATHREF-OK: historical/cross-repo reference
 
 set -euo pipefail
 

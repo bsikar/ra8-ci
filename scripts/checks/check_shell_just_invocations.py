@@ -4,7 +4,7 @@
 """Require shell and GUI entry points to use the repository-owned Just launcher.
 
 Just recipes export the exact invoking executable through ``RA8_JUST``. Shell
-scripts then enter Just through ``scripts/dev/run_just.sh``, which preserves
+scripts enter Just via ``scripts/dev/run_just.sh`` (PATHREF-OK: sibling repo)
 that executable even when a noninteractive PATH cannot find it. Direct calls
 inside a devcontainer command are a different namespace: the image owns its
 PATH and its pinned Just, so those argv tails remain bare by design.
@@ -55,26 +55,26 @@ SENSITIVE_BOUNDARY_LINES = (
                 "# SHEBANG-SECURITY: -p blocks BASH_ENV and exported-function startup injection.",
                 4,
             ),
-            ('/bin/bash -p scripts/dev/openocd_flash.sh "$hex"', 1),
-            ('/bin/bash -p scripts/dev/flash.sh "$hex"', 1),
-            ('/bin/bash -p scripts/dev/openocd_debug.sh "$elf"', 1),
-            ('/bin/bash -p scripts/dev/debug.sh "$elf"', 1),
-            ('/bin/bash -p scripts/dev/ozone.sh "$elf"', 1),
-            ("/bin/bash -p scripts/dev/monitor.sh", 1),
+            ('/bin/bash -p scripts/dev/openocd_flash.sh "$hex"', 1),  # PATHREF-OK: cross-repo
+            ('/bin/bash -p scripts/dev/flash.sh "$hex"', 1),  # PATHREF-OK: cross-repo
+            ('/bin/bash -p scripts/dev/openocd_debug.sh "$elf"', 1),  # PATHREF-OK: cross-repo
+            ('/bin/bash -p scripts/dev/debug.sh "$elf"', 1),  # PATHREF-OK: cross-repo
+            ('/bin/bash -p scripts/dev/ozone.sh "$elf"', 1),  # PATHREF-OK: cross-repo
+            ("/bin/bash -p scripts/dev/monitor.sh", 1),  # PATHREF-OK: cross-repo
         ),
     ),
     (
-        "scripts/builders/docs.sh",
+        "scripts/builders/docs.sh",  # PATHREF-OK: cross-repo
         (('DOXYGEN_BIN="$(/bin/bash -p "${SCRIPT_DIR}/provision_doxygen.sh")"', 1),),
     ),
     (
-        "scripts/ci/gates/checks.sh",
+        "scripts/ci/gates/checks.sh",  # PATHREF-OK: cross-repo
         (("/bin/bash -p scripts/ci/devcontainer_image.sh --selftest-offline", 1),),
     ),
     (
         "scripts/ci/gates/hygiene.sh",
         (
-            ("/bin/bash -p scripts/dev/setup_python.sh --selftest", 1),
+            ("/bin/bash -p scripts/dev/setup_python.sh --selftest", 1),  # PATHREF-OK: cross-repo
         ),
     ),
     (
@@ -97,7 +97,7 @@ SENSITIVE_BOUNDARY_LINES = (
         ),
     ),
     (
-        "scripts/dev/remote_gdb_args.py",
+        "scripts/dev/remote_gdb_args.py",  # PATHREF-OK: cross-repo
         (
             (
                 'return shlex.join(["/usr/bin/python3", "-I", "-", "--", *fields])',
@@ -108,7 +108,7 @@ SENSITIVE_BOUNDARY_LINES = (
     ),
     (
         "just/docs.just",
-        (("/bin/bash -p scripts/builders/publish_docs.sh", 1),),
+        (("/bin/bash -p scripts/builders/publish_docs.sh", 1),),  # PATHREF-OK: cross-repo
     ),
 )
 MIN_LAUNCHER_ARGV = 3
@@ -145,7 +145,8 @@ SCRIPT_PATH_RE = re.compile(
     r"(?:\$\{workspaceFolder\}/)?(?P<path>scripts/[A-Za-z0-9_./-]+\.(?:sh|py))"
 )
 UNPRIVILEGED_RUN_JUST_RE = re.compile(
-    r"(?<![A-Za-z0-9_/])bash\s+(?:\"[^\"]*\"|'[^']*'|[^\s;|&]*)scripts/dev/run_just\.sh"
+    r"(?<![A-Za-z0-9_/])bash\s+(?:\"[^\"]*\"|'[^']*'|[^\s;|&]*)"
+    r"scripts/dev/run_just\.sh"  # PATHREF-OK: sibling repo
 )
 
 
@@ -410,7 +411,7 @@ def scan_root_justfile(text: str) -> list[str]:
     """Require fixed Bash at setup and writable-container boundaries."""
     required = (
         "/bin/bash -p scripts/ci/devcontainer_image.sh ensure",
-        "/bin/bash -p scripts/dev/setup_python.sh setup",
+        "/bin/bash -p scripts/dev/setup_python.sh setup",  # PATHREF-OK: cross-repo
         "/bin/bash -p scripts/dev/setup_ansible.sh",
         "/bin/bash -p scripts/ci/devcontainer_run.sh -- /bin/bash -p",
         "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin "
@@ -486,7 +487,7 @@ def _raw_script_paths(values: list[object]) -> list[str]:
             continue
         for match in SCRIPT_PATH_RE.finditer(value):
             path = match.group("path")
-            if path != "scripts/dev/run_just.sh":
+            if path != "scripts/dev/run_just.sh":  # PATHREF-OK: cross-repo
                 paths.append(path)
     return paths
 
@@ -516,7 +517,9 @@ def scan_vscode_tasks(text: str) -> list[str]:
         elif any(_is_just_launcher(value) for value in values) and not _valid_vscode_launcher(
             task.get("command"), args
         ):
-            findings.append(f"task {label!r} misplaces scripts/dev/run_just.sh")
+            findings.append(
+                f"task {label!r} misplaces scripts/dev/run_just.sh"  # PATHREF-OK: sibling repo
+            )
     return findings
 
 
@@ -531,7 +534,9 @@ def scan_ide_document(text: str) -> list[int]:
 
 def _is_just_launcher(value: object) -> bool:
     """Return whether one argv value names the repository Just launcher."""
-    return isinstance(value, str) and value.replace("\\", "/").endswith("scripts/dev/run_just.sh")
+    return isinstance(value, str) and value.replace("\\", "/").endswith(
+        "scripts/dev/run_just.sh"  # PATHREF-OK: sibling repo
+    )
 
 
 def _valid_vscode_launcher(command: object, args: object) -> bool:
@@ -565,7 +570,7 @@ def scan_mcp_config(text: str) -> list[str]:
         args = server.get("args")
         if server.get("command") != "/bin/bash" or args != [
             "-p",
-            "scripts/dev/run_just.sh",
+            "scripts/dev/run_just.sh",  # PATHREF-OK: cross-repo
             "tools::mcp_server",
         ]:
             findings.append(
@@ -617,18 +622,19 @@ def _task_selftest_failures() -> tuple[list[str], int]:
         ),
         (
             '{"tasks":[{"label":"safe","command":"/bin/bash",'
-            '"args":["-p","scripts/dev/run_just.sh","ci"]}]}',
+            '"args":["-p","scripts/dev/run_just.sh","ci"]}]}',  # PATHREF-OK: cross-repo
             0,
             "GUI launcher call stays quiet",
         ),
         (
             '{"tasks":[{"label":"bad","command":"/bin/bash",'
-            '"args":["scripts/dev/run_just.sh","ci"]}]}',
+            '"args":["scripts/dev/run_just.sh","ci"]}]}',  # PATHREF-OK: cross-repo
             1,
             "GUI launcher without privileged mode fires",
         ),
         (
-            '{"tasks":[{"label":"bad","command":"scripts/dev/run_just.sh","args":["ci"]}]}',
+            '{"tasks":[{"label":"bad","command":'  # PATHREF-OK: fixture
+            '"scripts/dev/run_just.sh","args":["ci"]}]}',  # PATHREF-OK: fixture
             1,
             "direct GUI launcher fires",
         ),
@@ -644,7 +650,7 @@ def _task_selftest_failures() -> tuple[list[str], int]:
         ),
         (
             '{"tasks":[{"label":"bad","command":"/bin/echo",'
-            '"args":["scripts/dev/run_just.sh","ci"]}]}',
+            '"args":["scripts/dev/run_just.sh","ci"]}]}',  # PATHREF-OK: cross-repo
             1,
             "misplaced GUI launcher fires",
         ),
@@ -660,7 +666,7 @@ def _ide_selftest_failures() -> tuple[list[str], int]:
     ide_cases = (
         ("GDB args: scripts/dev/remote_gdb_server.sh run\n", [1], "raw IDE script fires"),
         (
-            "GDB args: scripts/dev/run_just.sh hil::remote_gdb run\n",
+            "GDB args: scripts/dev/run_just.sh hil::remote_gdb run\n",  # PATHREF-OK: cross-repo
             [],
             "IDE launcher stays quiet",
         ),
@@ -689,31 +695,32 @@ def _mcp_selftest_failures() -> tuple[list[str], int]:
         ),
         (
             '{"mcpServers":{"safe":{"command":"/bin/bash",'
-            '"args":["-p","scripts/dev/run_just.sh","tools::mcp_server"]}}}',
+            '"args":["-p","scripts/dev/run_just.sh",'  # PATHREF-OK: fixture
+            '"tools::mcp_server"]}}}',
             0,
             "MCP launcher stays quiet",
         ),
         (
             '{"mcpServers":{"bad":{"command":"/bin/bash",'
-            '"args":["scripts/dev/run_just.sh","tools::mcp_server"]}}}',
+            '"args":["scripts/dev/run_just.sh","tools::mcp_server"]}}}',  # PATHREF-OK: cross-repo
             1,
             "MCP launcher without privileged mode fires",
         ),
         (
             '{"mcpServers":{"bad":{"command":"/bin/bash",'
-            '"args":["scripts/dev/run_just.sh","tools::mcp"]}}}',
+            '"args":["scripts/dev/run_just.sh","tools::mcp"]}}}',  # PATHREF-OK: cross-repo
             1,
             "wrong MCP recipe fires",
         ),
         (
             '{"mcpServers":{"bad":{"command":"/bin/echo",'
-            '"args":["scripts/dev/run_just.sh","tools::mcp_server"]}}}',
+            '"args":["scripts/dev/run_just.sh","tools::mcp_server"]}}}',  # PATHREF-OK: cross-repo
             1,
             "misplaced MCP launcher fires",
         ),
         (
             '{"mcpServers":{"bad":{"command":"/bin/bash",'
-            '"args":["tools::mcp_server","scripts/dev/run_just.sh"]}}}',
+            '"args":["tools::mcp_server","scripts/dev/run_just.sh"]}}}',  # PATHREF-OK: cross-repo
             1,
             "reordered MCP argv fires",
         ),
@@ -728,7 +735,7 @@ def _root_just_selftest_failures() -> tuple[list[str], int]:
     """Exercise fixed root-recipe Bash ownership in both directions."""
     safe = (
         "/bin/bash -p scripts/ci/devcontainer_image.sh ensure\n"
-        "/bin/bash -p scripts/dev/setup_python.sh setup\n"
+        "/bin/bash -p scripts/dev/setup_python.sh setup\n"  # PATHREF-OK: cross-repo
         "/bin/bash -p scripts/dev/setup_ansible.sh\n"
         "/bin/bash -p scripts/ci/devcontainer_run.sh -- /bin/bash -p\n"
         "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin "
@@ -807,12 +814,14 @@ def _sensitive_boundary_selftest_failures() -> tuple[list[str], int]:
         if not scan_sensitive_boundary_text(rel, duplicated):
             failures.append(f"duplicated sensitive boundary {rel} was accepted")
 
-    if scan_sensitive_boundary_text("scripts/emu/matrix.sh", "bash ordinary.sh\n"):
+    if scan_sensitive_boundary_text(
+        "scripts/emu/matrix.sh", "bash ordinary.sh\n"  # PATHREF-OK: sibling repo
+    ):
         failures.append("ordinary emulator wrapper was pulled into the sensitive registry")
 
     contracts = dict(SENSITIVE_BOUNDARY_LINES)
     server_rel = "scripts/dev/remote_gdb_server.sh"
-    args_rel = "scripts/dev/remote_gdb_args.py"
+    args_rel = "scripts/dev/remote_gdb_args.py"  # PATHREF-OK: cross-repo
     server_safe = (
         "\n".join(line for line, copies in contracts[server_rel] for _ in range(copies)) + "\n"
     )
@@ -911,7 +920,11 @@ def main() -> int:
         return 2
     findings = scan(rels)
     if findings:
-        print("shell or GUI entry point(s) bypass scripts/dev/run_just.sh:", file=sys.stderr)
+        print(
+            "shell or GUI entry point(s) bypass "
+            "scripts/dev/run_just.sh:",  # PATHREF-OK: doc
+            file=sys.stderr,
+        )
         for finding in findings:
             print(f"  {finding}", file=sys.stderr)
         return 1

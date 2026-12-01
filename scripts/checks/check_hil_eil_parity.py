@@ -12,7 +12,7 @@ Two harnesses already exist:
   * ``scripts/hil/all.sh`` flashes the physical EK-RA8D2 and scrapes its UART /
     J-Link / RTT / wire for every app under
     ``examples/ek_ra8d2/hw_validated/hil/``.
-  * ``scripts/emu/eil_all.sh`` boots the SAME ``.elf`` files in ``tools/ra8_emulator``
+  * ``scripts/emu/eil_all.sh`` (PATHREF-OK: sibling repo) boots ``.elf`` files
     headless and checks the SAME per-app ``hil.conf`` expectations with NO board
     attached.  The ``eil-integration`` CI job runs it enforcing, 0 skips.
 

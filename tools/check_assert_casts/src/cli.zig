@@ -75,7 +75,7 @@ pub fn run(
     for (rows.items) |row| try out.print("{s}\n", .{row});
     if (rows.items.len != 0) {
         try err.print(
-            "\n{d} redundant cast(s) in TEST_ASSERT_EQ.\nRun scripts/fix/strip_assert_casts.py to fix automatically.\n",
+            "\n{d} redundant cast(s) in TEST_ASSERT_EQ.\nRun scripts/fix/strip_assert_casts.py to fix automatically.\n", // PATHREF-OK: sibling repo
             .{rows.items.len},
         );
         return 1;

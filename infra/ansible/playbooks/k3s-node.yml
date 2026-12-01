@@ -10,7 +10,7 @@
 #
 # The vault is deployed but deliberately NOT initialised or unsealed -- both
 # produce secrets. The play reports what it left for the operator; the steps are
-# in scripts/secrets/README.md.
+# in docs/INFRASTRUCTURE.md.
 - name: Provision the k3s node and its vault
   hosts: k3s_nodes
   gather_facts: true

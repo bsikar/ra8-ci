@@ -7,7 +7,7 @@
 #
 # SOURCED, NEVER EXECUTED. One home for "how a caller reaches the pinned
 # cross-compiler", so scripts/ci.sh (every cross-build gate) and
-# scripts/checks/clang_tidy.sh (its firmware pass, and the pre-commit hook that
+# scripts/checks/clang_tidy.sh (its firmware pass, and the pre-commit hook that  # PATHREF-OK: historical/cross-repo reference
 # runs it) resolve the SAME arm-none-eabi-gcc. Sourced the same way as
 # parallelism.sh / tool_env.sh.
 #

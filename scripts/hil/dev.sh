@@ -164,7 +164,7 @@ if [[ "$-" == *p* ]]; then
 
   echo "[hil-dev] Uploading manifests and firmware artifacts..."
   declare -a STAGE_FILES=(
-    scripts/dev/ra8_apps.py
+    scripts/dev/ra8_apps.py  # PATHREF-OK: sibling repo
     scripts/checks/check_no_antirecovery.py
     scripts/checks/check_image_no_antirecovery.py
     scripts/ci/lib/arm_toolchain.sh

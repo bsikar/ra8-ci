@@ -179,7 +179,7 @@ test "an exact build component is a build tree at the root" {
 
 test "the separator is required, so builders is source" {
     try testing.expect(!implementation.isBuildDirName("builders"));
-    try testing.expect(!implementation.isBuildOutput("scripts/builders/src/a.h"));
+    try testing.expect(!implementation.isBuildOutput("scripts/builders/src/a.h")); // PATHREF-OK: fixture
 }
 
 test "the three build prefixes are recognised" {
@@ -190,7 +190,7 @@ test "the three build prefixes are recognised" {
 
 test "a deeper build directory only counts under a build-tree root" {
     try testing.expect(implementation.isBuildOutput("tests/module/build/src/a.h"));
-    try testing.expect(!implementation.isBuildOutput("scripts/build/src/a.h"));
+    try testing.expect(!implementation.isBuildOutput("scripts/build/src/a.h")); // PATHREF-OK: fixture
 }
 
 test "each build-tree root is honoured" {

@@ -319,7 +319,7 @@ NAME_CLASS: dict[str, str] = {
 
 # ---------------------------------------------------------------------------
 # Shebang interpreter -> class. Consulted for files the tables above miss,
-# which is how `scripts/git/commit-msg` (extensionless, #!/usr/bin/env bash)
+# which is how `scripts/git/commit-msg` (#!/usr/bin/env bash; PATHREF-OK: retired)
 # is recognised as shell rather than falling through as unclassified.
 # ---------------------------------------------------------------------------
 SHEBANG_CLASS: tuple[tuple[str, str], ...] = (

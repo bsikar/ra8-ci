@@ -14,7 +14,7 @@
 #     bash scripts/builders/check_no_unsafe_python_install.sh --selftest
 #     bash scripts/builders/check_no_unsafe_python_install.sh
 #
-# Invoked by the checks gate in scripts/ci/gates/checks.sh.
+# Invoked by the checks gate in scripts/ci/gates/checks.sh.  # PATHREF-OK: historical/cross-repo reference
 
 set -euo pipefail
 

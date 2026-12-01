@@ -142,7 +142,7 @@ NONE_EXTS: frozenset[str] = frozenset({".json"})
 HASH_BASENAMES: frozenset[str] = frozenset({"justfile", "Justfile", "CMakeLists.txt", "Dockerfile"})
 
 # Extensionless basenames that are still shell/text worth scanning (the git
-# hooks: scripts/git/commit-msg, hook-launcher).
+# hooks: scripts/git/commit-msg, hook-launcher).  # PATHREF-OK: cross-repo
 HASH_STEM_HINTS: frozenset[str] = frozenset({"commit-msg", "hook-launcher"})
 
 # Extension -> comment/prose class, assembled once.

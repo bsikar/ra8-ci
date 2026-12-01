@@ -324,7 +324,7 @@ test "discovery ignores unscanned suffixes and absent roots" {
     defer tmp.cleanup();
     try write(tmp.dir, "libs/a.md", good_line);
     try write(tmp.dir, "libs/a.C", good_line);
-    try write(tmp.dir, "scripts/a.c", good_line);
+    try write(tmp.dir, "scripts/a.c", good_line); // PATHREF-OK: fixture
     var found = try cli.discover(testing.allocator, testing.io, tmp.dir, "/repo");
     defer {
         for (found.items) |item| testing.allocator.free(item);

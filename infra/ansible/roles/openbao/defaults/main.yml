@@ -21,7 +21,7 @@
 # truthfully; a sealed vault is a correct outcome here, not a failure, because
 # a Shamir-sealed OpenBao comes up sealed after every restart by design.
 #
-# See scripts/secrets/README.md for the init / unseal / configure steps a human
+# See docs/INFRASTRUCTURE.md for the init / unseal / configure steps a human
 # runs afterwards.
 
 k3s_kubeconfig: /etc/rancher/k3s/k3s.yaml

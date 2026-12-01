@@ -17,7 +17,7 @@
 #     bash scripts/builders/check_host_build_entrypoints.sh --selftest
 #     bash scripts/builders/check_host_build_entrypoints.sh
 #
-# Invoked by the host-build authority block in scripts/ci/gates/checks.sh.
+# Invoked by the host-build authority block in scripts/ci/gates/checks.sh.  # PATHREF-OK: historical/cross-repo reference
 
 set -euo pipefail
 

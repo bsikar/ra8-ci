@@ -112,9 +112,9 @@ test-zig:
 fuzz seconds="30" runs="10000" cc="" cxx="":
     #!/usr/bin/env bash
     set -euo pipefail
-    bash scripts/checks/run_fuzz.sh --selftest
+    bash scripts/checks/run_fuzz.sh --selftest  # PATHREF-OK: sibling repo
     CC="{{ cc }}" CXX="{{ cxx }}" FUZZ_RUNS="{{ runs }}" \
-        bash scripts/checks/run_fuzz.sh --all "{{ seconds }}"
+        bash scripts/checks/run_fuzz.sh --all "{{ seconds }}"  # PATHREF-OK: sibling repo
 
 # Build every firmware app before reading the emitted .su files. Keeping both
 
@@ -125,7 +125,7 @@ stack_usage:
 
 # Regenerate or verify the committed third-party CycloneDX inventory.
 sbom:
-    python3 scripts/gen/gen_sbom.py
+    python3 scripts/gen/gen_sbom.py  # PATHREF-OK: sibling repo
 
 sbom_check:
     /bin/bash -p scripts/ci.sh --gate sbom

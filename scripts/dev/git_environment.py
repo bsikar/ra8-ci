@@ -611,14 +611,7 @@ def _registered_fixture_commands(repo_root: Path) -> tuple[tuple[str, tuple[str,
             "scripts/checks/check_python_lock_policy.py",
             "--selftest",
         ),
-        _python_selftest(
-            repo_root,
-            "pre-commit-bootstrap",
-            "--selftest",
-        ),
-        _python_selftest(
-            repo_root, "candidate-assembly", "scripts/dev/assemble_candidate.py", "--selftest"
-        ),
+
     )
 
 

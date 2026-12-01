@@ -266,19 +266,19 @@ MUST_DISCOVER = (
     "scripts/hil/probe.sh",
     "scripts/hil/jlink_memprobe.sh",
     "scripts/hil/ppps.sh",
-    "scripts/dev/flash.sh",
-    "scripts/dev/debug.sh",
-    "scripts/dev/openocd_flash.sh",
+    "scripts/dev/flash.sh",  # PATHREF-OK: cross-repo
+    "scripts/dev/debug.sh",  # PATHREF-OK: cross-repo
+    "scripts/dev/openocd_flash.sh",  # PATHREF-OK: cross-repo
     "coprocessor/esp32c6/flash.sh",
 )
 
 PREFLASH_DISCOVERY_FLOOR = 10
 PREFLASH_MUST_DISCOVER = (
-    "scripts/dev/flash.sh",
-    "scripts/dev/debug.sh",
-    "scripts/dev/openocd_flash.sh",
-    "scripts/dev/openocd_debug.sh",
-    "scripts/dev/ozone.sh",
+    "scripts/dev/flash.sh",  # PATHREF-OK: cross-repo
+    "scripts/dev/debug.sh",  # PATHREF-OK: cross-repo
+    "scripts/dev/openocd_flash.sh",  # PATHREF-OK: cross-repo
+    "scripts/dev/openocd_debug.sh",  # PATHREF-OK: cross-repo
+    "scripts/dev/ozone.sh",  # PATHREF-OK: cross-repo
     "scripts/hil/run_direct.sh",
     "scripts/hil/eth_tcp.sh",
     "scripts/hil/rtt_scrape.sh",
@@ -448,8 +448,8 @@ bash scripts/hil/bench.sh run --intent "probe" -- JLinkExe -nogui 1
 """
 
 _QUIET_PROSE = """#!/usr/bin/env bash
-# JLinkExe is what scripts/dev/flash.sh runs; rfp-cli does the DLM reset.
-echo "  flash        runs JLinkExe via scripts/dev/flash.sh"
+# JLinkExe is what scripts/dev/flash.sh runs; rfp-cli does the DLM reset.  # PATHREF-OK: cross-repo
+echo "  flash        runs JLinkExe via scripts/dev/flash.sh"  # PATHREF-OK: cross-repo
 bash "$ROOT/scripts/dev/flash.sh" "$HEX"
 """
 

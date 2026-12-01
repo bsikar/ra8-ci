@@ -47,13 +47,13 @@ EXACT_REFERENCES = (
     ),
     ExactReference(
         "scripts/emu/smoke.sh",
-        "scripts/emu/smoke_run.sh",
+        "scripts/emu/smoke_run.sh",  # PATHREF-OK: cross-repo
         'if ! grep -q "^$fn() {" "$ROOT/scripts/emu/smoke_run.sh"; then',
         "The smoke selftest reads function declarations as data and never launches the helper.",
     ),
     ExactReference(
         "scripts/emu/smoke.sh",
-        "scripts/emu/smoke_apps.sh",
+        "scripts/emu/smoke_apps.sh",  # PATHREF-OK: cross-repo
         (
             "ov_apps=\"$(awk '/^uart_expect_override\\(\\)/{f=1} "
             'f&&/^}/{f=0} f\' "$ROOT/scripts/emu/smoke_apps.sh" | '
@@ -62,8 +62,8 @@ EXACT_REFERENCES = (
         "The smoke selftest parses a case table as data and never launches the helper.",
     ),
     ExactReference(
-        "scripts/git/hook-launcher",
-        "scripts/git/commit-msg",
+        "scripts/git/hook-launcher",  # PATHREF-OK: cross-repo
+        "scripts/git/commit-msg",  # PATHREF-OK: cross-repo
         (
             "exec env -u BASH_ENV -u ENV -u PYTHONHOME -u PYTHONPATH "
             '"$bash_bin" -p "$owner" ${hook_args[@]+"${hook_args[@]}"}'
