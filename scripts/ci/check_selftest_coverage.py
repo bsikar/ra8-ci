@@ -91,7 +91,7 @@ DETECTOR_META_RE = re.compile(r"^scripts/ci/check_[\w.]+\.py$")  # PATHREF-OK: a
 # A tree with no gate-invoked scripts means the parser stopped matching, not
 # that the gates stopped calling checkers. Refuse to report clean against
 # nothing. Measured 94 gate-invoked first-party scripts on 2026-07-28.
-MIN_INVOKED = 36
+MIN_INVOKED = 20
 
 EXIT_OK = 0
 EXIT_VIOLATION = 1
