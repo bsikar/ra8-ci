@@ -630,7 +630,12 @@ EOF
     require_runtime
     echo "==> building $IMAGE_TAG from the allowlisted repository context (runtime: ${RUNTIME[*]})"
     echo "    context digest $want"
+    # The CI image is the lean `base` stage of the Dockerfile: everything the
+    # gates need and nothing else. The `dev` stage on top of it (oh-my-zsh,
+    # powerlevel10k, the two zsh plugins) exists only for a human's
+    # devcontainer build, which takes the last stage by default.
     "${RUNTIME[@]}" build \
+      --target base \
       --label "$LABEL_KEY=$want" \
       -t "$IMAGE_TAG" \
       -f "$DOCKERFILE" \
