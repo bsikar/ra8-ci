@@ -125,6 +125,7 @@ if [ -z "${_RA8_HOST_ARCH_SH:-}" ]; then
     printf 'cannot be reached from here. Re-run from a native shell, e.g.\n'
     printf '    arch -arm64 /bin/zsh -lc "just quality::local::gate macos-host-build"\n'
     printf 'or open a terminal that is not itself an x86_64 binary (check with\n'
+    # shellcheck disable=SC2016  # literal Markdown backticks in user-facing diagnostic.
     printf '`arch` and `sysctl -n sysctl.proc_translated`).\n'
   }
 
@@ -170,7 +171,7 @@ if [ -z "${_RA8_HOST_ARCH_SH:-}" ]; then
     local fails=0 keys got scratch
     local _RA8_HOST_ARCH_KEYLOG
     scratch="$(mktemp -d "${TMPDIR:-/tmp}/ra8-host-arch.XXXXXXXX")"
-    # shellcheck disable=SC2064 -- expand the path now, while it is still set.
+    # shellcheck disable=SC2064  # expand the path now, while it is still set.
     trap "rm -rf '${scratch}'" RETURN
     _RA8_HOST_ARCH_KEYLOG="${scratch}/sysctl-keys"
 

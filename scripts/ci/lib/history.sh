@@ -59,7 +59,7 @@ if [ -z "${_RA8_HISTORY_SH:-}" ]; then
     local -a trust_env=()
     shift
     install_sanitized_git_environment
-    next="$GIT_CONFIG_COUNT"
+    next="${GIT_CONFIG_COUNT:-0}"
     git_bin="${RA8_TRUSTED_GIT-}"
     if [[ ! -x "$git_bin" ]]; then
       echo "ERROR: sanitized Git environment did not provide a trusted Git binary." >&2

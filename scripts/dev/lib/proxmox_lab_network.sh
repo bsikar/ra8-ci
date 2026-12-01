@@ -9,6 +9,7 @@
 # Sourced only, by proxmox_lab_ci.sh. It uses that script's globals
 # (SSH_ALIAS, LINUX_BRIDGE, LINUX_SUBNET, LINUX_GATEWAY, ...) and helpers
 # (die, remote_root, ...), so it must not be run or sourced on its own.
+# shellcheck disable=SC2154  # LINUX_*/LAB_*/run_id/network_ip_forward_before come from proxmox_lab_ci.sh.
 
 check_lab_bridge_absent() {
   local bridge="${1:-$LAB_BRIDGE}"

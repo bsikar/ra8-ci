@@ -94,7 +94,6 @@ LINUX_SUBNET="$RA8_LAB_CI_SUBNET"
 LINUX_GATEWAY="$RA8_LAB_CI_GATEWAY"
 LINUX_VM_ID="${RA8_LAB_LINUX_VM_ID:-$RA8_LAB_CI_DEFAULT_LINUX_VMID}"
 LINUX_TEMPLATE_ID=9001
-LINUX_HOST=""
 
 WINDOWS_BRIDGE="$RA8_LAB_CI_BRIDGE"
 WINDOWS_SUBNET="$RA8_LAB_CI_SUBNET"
@@ -912,13 +911,18 @@ run_ci() {
   export TF_VAR_lab_enabled=true
   export TF_VAR_allow_lxc=false
 
+  local linux_tfvar windows_tfvar
   if [[ "$profile" == "linux" ]]; then
-    export TF_VAR_lab_linux_vm="$(build_linux_tfvar)"
+    linux_tfvar="$(build_linux_tfvar)"
+    windows_tfvar="$(build_disabled_windows_tfvar)"
+    export TF_VAR_lab_linux_vm="$linux_tfvar"
     export TF_VAR_lab_vm="$TF_VAR_lab_linux_vm"
-    export TF_VAR_lab_windows_vm="$(build_disabled_windows_tfvar)"
+    export TF_VAR_lab_windows_vm="$windows_tfvar"
   elif [[ "$profile" == "windows" ]]; then
-    export TF_VAR_lab_windows_vm="$(build_windows_tfvar)"
-    export TF_VAR_lab_linux_vm="$(build_disabled_linux_tfvar)"
+    windows_tfvar="$(build_windows_tfvar)"
+    linux_tfvar="$(build_disabled_linux_tfvar)"
+    export TF_VAR_lab_windows_vm="$windows_tfvar"
+    export TF_VAR_lab_linux_vm="$linux_tfvar"
     export TF_VAR_lab_vm="$TF_VAR_lab_linux_vm"
   fi
 
@@ -973,7 +977,6 @@ main() {
     check)
       [[ "$#" -eq 1 ]] || die "check takes no additional arguments"
       check_only
-      return
       ;;
     ci)
       shift
@@ -1028,7 +1031,7 @@ run_ci_sequence() {
   local profile
   for profile in linux windows; do
     printf 'starting %s lab CI run\n' "$profile"
-    "$BASH_SOURCE" ci --profile "$profile" ${keep_args[@]+"${keep_args[@]}"} || exit $?
+    "${BASH_SOURCE[0]}" ci --profile "$profile" ${keep_args[@]+"${keep_args[@]}"} || exit $?
     printf '%s lab CI run complete\n' "$profile"
   done
 }

@@ -158,9 +158,10 @@ legacy_bridge_adoptable() {
     [[ "$network_option" == "bridge=$RA8_LAB_CI_BRIDGE" ]] || continue
     IFS=',' read -r -a ipconfig_array <<<"$ipconfig0"
     local expected_guest_ip="${RA8_LAB_CI_ADDRESS_PREFIX}$((vmid - 9000 + 10))" guest_address="" guest_gateway=""
-    for network_option in "${ipconfig_array[@]}"; do
-      [[ "$network_option" == ip=* ]] && guest_address="${network_option#ip=}"
-      [[ "$network_option" == gw=* ]] && guest_gateway="${network_option#gw=}"
+    local ip_option
+    for ip_option in "${ipconfig_array[@]}"; do
+      [[ "$ip_option" == ip=* ]] && guest_address="${ip_option#ip=}"
+      [[ "$ip_option" == gw=* ]] && guest_gateway="${ip_option#gw=}"
     done
     [[ "$guest_address" == "$expected_guest_ip/24" && "$guest_gateway" == "$RA8_LAB_CI_GATEWAY" ]]
     return $?
@@ -171,7 +172,7 @@ legacy_bridge_adoptable() {
 adopt_legacy_shared_linux_network() {
   local state_dir="$1" state="$2" bridge="$3" gateway="$4" subnet="$5"
   local current_forward bridge_address bridge_type bridge_ports nft_tables vmid run_id
-  local config status name description tags pool template net0 ipconfig0 config_value
+  local config status name description tags pool template net0 ipconfig0
   local -a bridge_addresses=()
   [[ ! -e "$state_dir" && ! -L "$state_dir" && ! -e "$state" && ! -L "$state" ]] || return 1
   # The legacy runner enabled forwarding without recording its prior value.
@@ -525,6 +526,7 @@ EOF
   flock -u 8
 }
 
+# shellcheck disable=SC2329  # invoked via cleanup() in EXIT trap.
 cleanup_shared_linux_network() {
   ((NETWORK_READY)) || return 0
   exec 8>"/run/lock/ra8-lab-ci-${BRIDGE}.lock"
@@ -578,6 +580,7 @@ exec >> "$LOG_FILE" 2>&1
 echo "$$" > "$PID_FILE"
 echo "RUNNING" > "$STATUS_FILE"
 
+# shellcheck disable=SC2329  # registered via `trap cleanup EXIT`.
 cleanup() {
   local exit_code=$?
   echo "$(ts) Cleaning up $PROFILE CI run $RUN_ID (exit code $exit_code)..."
@@ -858,12 +861,12 @@ echo $! > "$HOME/ci.pid"
 GUEST_LAUNCH
 
   echo "$(ts) Monitoring CI execution and system metrics..."
-  ci_finished=0
   ci_exit=0
   guest_log_lines=0
   stream_guest_log() {
     local output line_count marker
     marker="__RA8_LOG_END_${guest_log_lines}__"
+    # shellcheck disable=SC2029  # guest_log_lines and marker intentionally expand client-side.
     output=$(ssh "${SSH_OPTS[@]}" "$GUEST_USER@$GUEST_IP" \
       "tail -n +$((guest_log_lines + 1)) ~/ci.log 2>/dev/null; printf '%s' '$marker'" || true)
     output=${output%"$marker"}
@@ -884,7 +887,6 @@ GUEST_LAUNCH
     sleep 10
     # Check if process is still running
     if ! ssh "${SSH_OPTS[@]}" "$GUEST_USER@$GUEST_IP" "kill -0 \$(cat ~/ci.pid 2>/dev/null) 2>/dev/null"; then
-      ci_finished=1
       # Retrieve the exit status written by the guest-side wrapper.
       ci_exit=$(ssh "${SSH_OPTS[@]}" "$GUEST_USER@$GUEST_IP" "cat ~/ci.exit" 2>/dev/null || echo 1)
       break

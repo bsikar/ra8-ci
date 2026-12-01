@@ -190,6 +190,7 @@ ra8_native_host_gates_selftest() {
     "the registry lookup rejects a made-up gate"
 
   # The body guard, both directions, before it is used live.
+  # shellcheck disable=SC2016  # literal shell snippet passed to predicate under test.
   check "$(yn _ra8_native_host_body_guards 'host_os="$(uname -s)"')" \
     "a body that reads uname -s counts as guarded"
   check "$(nn _ra8_native_host_body_guards 'zig build test')" \
