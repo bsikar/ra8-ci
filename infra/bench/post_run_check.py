@@ -195,6 +195,30 @@ def _build_jlink_cmd_script() -> str:
     )
 
 
+def _resolve_trusted_executable(bin_path: str, *, expected_uid: int | None = 0) -> str:
+    """Resolve an executable path, validating root-owned symlink/target permissions."""
+    if not Path(bin_path).is_absolute():
+        msg = f"executable path must be absolute: {bin_path}"
+        raise RuntimeError(msg)
+    lst = os.lstat(bin_path)
+    if expected_uid is not None and lst.st_uid != expected_uid:
+        msg = f"executable entry must be owned by uid {expected_uid}: {bin_path}"
+        raise RuntimeError(msg)
+    resolved = str(Path(bin_path).resolve(strict=True))
+    st = os.lstat(resolved)
+    if not stat.S_ISREG(st.st_mode):
+        msg = f"executable target must be a regular file: {resolved}"
+        raise RuntimeError(msg)
+    if expected_uid is not None and st.st_uid != expected_uid:
+        msg = f"executable target must be owned by uid {expected_uid}: {resolved}"
+        raise RuntimeError(msg)
+    perm = stat.S_IMODE(st.st_mode)
+    if perm & 0o022 != 0 or perm & 0o111 == 0:
+        msg = f"executable target has unsafe or non-executable permissions: {resolved}"
+        raise RuntimeError(msg)
+    return resolved
+
+
 def run_swd_check(
     spec: TargetPostRunSpec,
     probe_serial: str,
@@ -202,15 +226,12 @@ def run_swd_check(
     timeout_s: int = DEFAULT_TIMEOUT_S,
 ) -> dict[str, object]:
     """Execute read-only J-Link SWD check against pinned target probe."""
-    st = os.lstat(jlink_bin)
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-        msg = f"jlink binary must be a regular non-symlink file: {jlink_bin}"
-        raise RuntimeError(msg)
+    resolved_bin = _resolve_trusted_executable(jlink_bin)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".jlink", delete=True) as cmdf:
         cmdf.write(_build_jlink_cmd_script())
         cmdf.flush()
         argv = [
-            jlink_bin,
+            resolved_bin,
             "-NoGui",
             "1",
             "-ExitOnError",
@@ -415,6 +436,26 @@ def _assert_selftest_uart_and_gate(tmp_path: Path) -> None:
         raise AssertionError(msg)
 
 
+def _assert_selftest_executable(tmp_path: Path) -> None:
+    """Assert symlink resolution checks ownership and non-writable permissions."""
+    exe = tmp_path / "tool.sh"
+    exe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    exe.chmod(0o755)
+    link = tmp_path / "tool-link"
+    link.symlink_to(exe)
+    if _resolve_trusted_executable(str(link), expected_uid=os.getuid()) != str(exe.resolve()):
+        msg = "failed to resolve trusted executable symlink"
+        raise AssertionError(msg)
+    exe.chmod(0o775)
+    try:
+        _resolve_trusted_executable(str(link), expected_uid=os.getuid())
+    except RuntimeError:
+        pass
+    else:
+        msg = "accepted group-writable executable target"
+        raise AssertionError(msg)
+
+
 def _run_selftest() -> None:
     """Run all offline self-tests for post_run_check.py."""
     if sorted(TARGET_CHECKS) != ["ek-ra8d2", "fpb-ra4t1", "fpb-ra8e1"]:
@@ -423,6 +464,7 @@ def _run_selftest() -> None:
     _assert_selftest_swd()
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
+        _assert_selftest_executable(tmp_path)
         _assert_selftest_bindings(tmp_path)
         _assert_selftest_uart_and_gate(tmp_path)
     print("post_run_check.py --selftest: PASS")
