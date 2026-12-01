@@ -178,13 +178,35 @@ def _benchci_checkout() -> Path | None:
 
 
 def _git_head_rev(checkout: Path) -> str | None:
-    """Return the checkout's full HEAD revision, or None when not a repo."""
-    proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
-        ["git", "-C", str(checkout), "rev-parse", "HEAD"],  # noqa: S607 -- trusted: fixed git argv
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    """Return the checkout's full HEAD revision, or None when not a repo.
+
+    The CI mounts the checkout read-only and owned by the provisioning
+    account, so the container's git refuses it as dubious-ownership before
+    reading a single object. Point git at a private global config that
+    trusts exactly this checkout; safe.directory is honored from global
+    config on every git this repo pins, unlike command-line -c.
+    """
+    config_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", prefix="ra8-check-git-", suffix=".conf", delete=False
+        ) as config:
+            config.write("[safe]\n\tdirectory = " + str(checkout) + "\n")
+            config_path = Path(config.name)
+        env = dict(os.environ)
+        env["GIT_CONFIG_GLOBAL"] = str(config_path)
+        env["GIT_CONFIG_SYSTEM"] = "/dev/null"
+        proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
+            ["git", "-C", str(checkout), "rev-parse", "HEAD"],  # noqa: S607 -- trusted: fixed git argv
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+    finally:
+        if config_path is not None:
+            with contextlib.suppress(OSError):
+                config_path.unlink()
     if proc.returncode != 0:
         return None
     return proc.stdout.strip()
