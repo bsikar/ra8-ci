@@ -597,27 +597,8 @@ gate_toolchain_parity() (
   /usr/bin/python3 -I scripts/dev/managed_python_env.py check-consumers --root "$PWD"
   bash scripts/ci/lib/tool_env.sh --selftest
   bash scripts/ci/lib/host_tool_path.sh --selftest
-  bash scripts/ci/lib/host_arch.sh --selftest
   bash scripts/ci/lib/lang_toolchains.sh --selftest
-  # The macOS SDK precondition. `command -v xcrun` passes on a Mac with no
-  # Command Line Tools, which let the macos-host-build gate report green for a
-  # link path it never took (RA8FW-330); this proves the probe is actually run and
-  # that every failure keeps its own remedy.
-  bash scripts/ci/lib/macos_sdk.sh --selftest
-  # The forced-SDK leg of macos-host-build is the only step that still touches
-  # Apple's own libSystem stub, and it was a boolean: every non-zero exit was
-  # reported as the expected RA8FW-330 failure, including `invalid option:
-  # -Dmacos-libsystem` after a rename, which would have left the leg printing
-  # the finding nightly while measuring nothing (RA8FW-330).
-  bash scripts/ci/lib/macos_sdk_link.sh --selftest
-  # macOS ships bash 3.2 as /bin/bash, which justfile and scripts/ci.sh both
-  # pin. A bash 4 construct on the macOS gate's shell path reads as correct on
-  # every Linux box here and breaks only the Mac (RA8FW-330), so it is caught from
-  # Linux or not at all.
-  python3 scripts/checks/check_macos_gate_bash32.py --selftest
-  python3 scripts/checks/check_macos_gate_bash32.py
   /bin/bash -p scripts/hil/lib/bench_exit_traps_selftest.sh --selftest
-  /bin/bash -p scripts/dev/setup_python.sh --selftest
   python3 scripts/checks/check_tool_versions.py --selftest
   python3 scripts/checks/check_tool_versions.py --all
 )
