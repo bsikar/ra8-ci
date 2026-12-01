@@ -232,9 +232,13 @@ def _run_tests(zig: str, roots: list[Path]) -> tuple[dict[str, str], int]:
             ]
             if missing_roots:
                 rendered = ", ".join(str(path.relative_to(root)) for path in missing_roots)
-                failures[rel_root] = f"zig build test did not compile declared test root(s): {rendered}"
+                failures[rel_root] = (
+                    f"zig build test did not compile declared test root(s): {rendered}"
+                )
                 continue
-            matches = re.findall(r"(\d+)/(\d+) tests passed", combined)
+            matches = re.findall(
+                r"(\d+)/(\d+) tests passed", combined,
+            )
             if not matches:
                 failures[rel_root] = "successful build omitted Zig's executed-test summary"
                 continue
