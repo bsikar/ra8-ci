@@ -4,6 +4,9 @@
 # Root justfile for ra8ci.
 
 mod infra 'just/infra.just'
+mod quality 'just/ci.just'
+mod hil 'just/hil.just'
+mod workspace 'just/ws.just'
 
 benchci_revision := "461b960e78d68a08309f66cbca3642aa987fc9d5"
 
@@ -12,17 +15,25 @@ default:
     @echo "ra8ci - Control plane for CI, the lab, and the board"
     @echo ""
     @echo "COMMANDS:"
-    @echo "  just infra::list    List declared fleet hosts in infra/fleet.yml"
-    @echo "  just check          Run every repository check (Go and Python)"
-    @echo "  just engine-build <checkout> <output>  Build the pinned hosted engine"
+    @echo "  just infra                              Fleet infrastructure and Ansible management (run for its menu)"
+    @echo "  just quality                            Quality & CI suite overview"
+    @echo "  just hil                                HIL bench operations"
+    @echo "  just workspace                          Agent workspaces & CI status"
+    @echo "  just infra::list                        List declared fleet hosts in infra/fleet.yml"
+    @echo "  just check                              Run every repository check (Go and Python)"
+    @echo "  just check-go                           Go: gofmt clean, vet for linux/windows/darwin, then tests"
+    @echo "  just check-adapter                      Test the Proxmox adapter against the pinned source"
+    @echo "  just check-scripts                      Run every Python check with its selftest, then scan the tree"
+    @echo "  just ci                                 Run the full CI gate suite (the pinned-container entry)"
+    @echo "  just engine-build <checkout> <output>   Build the pinned hosted engine"
     @echo "  just adapter-build <checkout> <output>  Build the pinned Proxmox controller"
-    @echo "  just check-integration  Run the store integration tests (needs podman)"
-    @echo "  just ci             Run the full CI gate suite (the pinned-container entry)"
-    @echo "  just setup-python   Create .venv from uv.lock"
-    @echo "  just setup-ansible  Install pinned Ansible Galaxy collections"
-    @echo "  just catalog-regen  Regenerate catalog/tasks.json + digest, validate, print review checklist"
+    @echo "  just check-integration                  Run the store integration tests (needs podman)"
+    @echo "  just setup-python                       Create .venv from uv.lock"
+    @echo "  just setup-ansible                      Install pinned Ansible Galaxy collections"
+    @echo "  just catalog-regen                      Regenerate catalog/tasks.json + digest, validate, print review checklist"
+    @echo "  just staleness                          Report pinned vs latest upstream tool versions"
     @echo ""
-    @echo "Run 'just --list' or 'just infra' for available commands."
+    @echo "Run 'just --list' for the machine-readable recipe list."
 
 # Run the full CI gate suite. The disposable lab guest and the devcontainer
 # image documentation both enter the suite through this recipe.
@@ -31,21 +42,21 @@ ci *args:
 
 # Run report-only staleness report of pinned vs latest upstream versions
 staleness *args:
-    just _engine-run staleness {{ args }}
+    "{{ just_executable() }}" _engine-run staleness {{ args }}
 
 # Build the reviewed hosted engine from a private local clone (Linux).
 engine-build checkout output:
-    just _with-engine {{ quote(checkout) }} env CGO_ENABLED=0 go build -trimpath -o "$(realpath -m -- {{ quote(output) }})" .
+    "{{ just_executable() }}" _with-engine {{ quote(checkout) }} env CGO_ENABLED=0 go build -trimpath -o "$(realpath -m -- {{ quote(output) }})" .
 
 # Build the RA8 controller with its Proxmox adapter and the pinned engine.
 adapter-build checkout output:
-    just _with-adapter {{ quote(checkout) }} build -trimpath -o "$(realpath -m -- {{ quote(output) }})" ./benchci
+    "{{ just_executable() }}" _with-adapter {{ quote(checkout) }} build -trimpath -o "$(realpath -m -- {{ quote(output) }})" ./benchci
 
 [positional-arguments]
 _with-adapter checkout action *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    just _with-engine "$1" bash -euc '
+    "{{ just_executable() }}" _with-engine "$1" bash -euc '
         adapter="$1"
         shift
         temp="$(mktemp -d)"
@@ -95,7 +106,7 @@ _engine-run +args:
     set -euo pipefail
     export BENCHCI_CATALOG_FILE="${BENCHCI_CATALOG_FILE:-$PWD/catalog/tasks.json}"
     export BENCHCI_CATALOG_SHA256="${BENCHCI_CATALOG_SHA256:-$(cat "$PWD/catalog/sha256.txt")}"
-    just _with-engine "${BENCHCI_SOURCE_DIR:-../benchci}" go run . "$@"
+    "{{ just_executable() }}" _with-engine "${BENCHCI_SOURCE_DIR:-../benchci}" go run . "$@"
 
 # Re-pin the external catalog after edits and validate it with the engine.
 catalog-regen:
@@ -128,7 +139,7 @@ check: setup-python check-go check-adapter check-scripts
 check-go:
     #!/usr/bin/env bash
     set -euo pipefail
-    just _with-engine "${BENCHCI_SOURCE_DIR:-../benchci}" bash -euc '
+    "{{ just_executable() }}" _with-engine "${BENCHCI_SOURCE_DIR:-../benchci}" bash -euc '
     unformatted="$(gofmt -l .)"
     if [ -n "$unformatted" ]; then
         printf "gofmt needed:\n%s\n" "$unformatted" >&2
@@ -143,7 +154,7 @@ check-go:
 
 # Test the adapter using the same pinned source used for its release.
 check-adapter:
-    just _with-adapter "${BENCHCI_SOURCE_DIR:-../benchci}" test -count=1 ./...
+    "{{ just_executable() }}" _with-adapter "${BENCHCI_SOURCE_DIR:-../benchci}" test -count=1 ./...
 
 # Python checks: each proves itself with --selftest, then scans the tree
 check-scripts:
@@ -198,4 +209,4 @@ check-integration:
     port="$(podman port "$name" 5432/tcp | head -n1)"
     port="${port##*:}"
     export RA8CI_TEST_PG_DSN="postgres://postgres:itest@127.0.0.1:${port}/ra8ci_test?sslmode=disable"
-    just _with-engine "${BENCHCI_SOURCE_DIR:-../benchci}" go test -count=1 -tags integration ./...
+    "{{ just_executable() }}" _with-engine "${BENCHCI_SOURCE_DIR:-../benchci}" go test -count=1 -tags integration ./...

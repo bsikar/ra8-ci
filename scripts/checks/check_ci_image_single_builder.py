@@ -391,7 +391,7 @@ OK_OTHER_TAG = (
     'docker build -t "$IMAGE_TAG" -f docs/container/Dockerfile docs/container\n'
 )
 
-BAD_LEGACY_RUN = "docker run --rm ra8-firmware-dev:latest just tests::build\n"
+BAD_LEGACY_RUN = "docker run --rm ra8-firmware-dev:latest just hil::status\n"
 BAD_OTHER_CONTEXT_TAG = (
     "docker build -t local-dev:latest -f .devcontainer/Dockerfile .devcontainer\n"
 )

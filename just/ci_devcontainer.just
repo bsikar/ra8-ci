@@ -13,8 +13,6 @@ default:
     @echo "  just quality::devcontainer::check                  Verify formatting without modifying files"
     @echo "  just quality::devcontainer::test                   Run host unit test suite"
     @echo "  just quality::devcontainer::fuzz [seconds] [runs]  Smoke-run every libFuzzer harness"
-    @echo "  just quality::devcontainer::bench                  Run host microbenchmarks"
-    @echo "  just quality::devcontainer::lint-c                 Lint C sources"
     @echo "  just quality::devcontainer::format-c               Format C sources"
     @echo "  just quality::devcontainer::test-c                 Test C sources"
     @echo "  just quality::devcontainer::lint-go                Lint Go sources"
@@ -44,9 +42,6 @@ check:
 fuzz seconds="30" runs="10000":
     bash scripts/ci/devcontainer_run.sh -- just quality::local::fuzz "{{ seconds }}" "{{ runs }}"
 
-bench:
-    bash scripts/ci/devcontainer_run.sh -- just quality::local::bench
-
 test ubsan="0":
     bash scripts/ci/devcontainer_run.sh -- just quality::local::test "{{ ubsan }}"
 
@@ -55,9 +50,6 @@ test ubsan="0":
 # differs from the full `just ci` suite, which snapshots committed HEAD.
 gate name:
     bash scripts/ci/devcontainer_run.sh -- just quality::local::gate "{{ name }}"
-
-lint-c:
-    bash scripts/ci/devcontainer_run.sh -- just quality::local::lint-c
 
 format-c:
     bash scripts/ci/devcontainer_run.sh -- just quality::local::format-c

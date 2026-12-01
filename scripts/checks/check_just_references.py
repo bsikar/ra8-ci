@@ -32,11 +32,21 @@ from typing import NoReturn
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SELF = Path(__file__).resolve()
 
-MIN_PUBLIC_RECIPES = 150
-MIN_MODULES = 20
+# ra8ci exposes 46 public recipes across the root Justfile, the infra module, and
+# the infra::lab submodule (counted live via `just --summary` on 2026-11-30). The
+# floor guards catastrophic collapse (a parse failure or a wrong-cwd just run),
+# not recipe count; recalibrate it when the surface legitimately changes.
+MIN_PUBLIC_RECIPES = 40
+# The root dump reaches two modules today: infra and infra::lab.
+MIN_MODULES = 2
 MIN_ALIASES = 0
-MIN_SCOPED_FILES = 500
-MIN_LITERAL_REFERENCES = 500
+# ra8ci's automation + authored-doc tree is 390 scoped files (counted live on
+# 2026-11-30); the floor guards against the scan silently matching nothing.
+MIN_SCOPED_FILES = 350
+# 373 literal just-command references are in scope today (counted live on
+# 2026-11-30); the floor guards against reference extraction silently matching
+# nothing.
+MIN_LITERAL_REFERENCES = 335
 
 AUTHORED_DOC_SUFFIXES = {".md", ".mdx", ".rst"}
 AUTOMATION_SUFFIXES = {".just", ".py", ".sh", ".yaml", ".yml"}
@@ -507,12 +517,12 @@ def _help_selftest_failures() -> tuple[list[str], int]:
     """Return failures for exact-duplicate help detection."""
     duplicate = duplicate_help_findings(
         REPO_ROOT / "fixture.just",
-        '@echo "  just apps::build <app>  Build one"\n@echo "  just apps::build <app>  Build it"\n',
+        '@echo "  just hil::flash <app>  Build one"\n@echo "  just hil::flash <app>  Build it"\n',
     )
     overload = duplicate_help_findings(
         REPO_ROOT / "fixture.just",
-        '@echo "  just apps::build <app>  Build one"\n'
-        '@echo "  just apps::build <app> clean=1  Rebuild one"\n',
+        '@echo "  just hil::flash <app>  Build one"\n'
+        '@echo "  just hil::flash <app> clean=1  Rebuild one"\n',
     )
     failures: list[str] = []
     if len(duplicate) != 1:

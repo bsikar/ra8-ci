@@ -20,14 +20,13 @@ default:
     @echo "  just quality::local::vela_regen                   Regenerate the fake Vela model header"
     @echo "  just quality::local::vela_compile <tflite> [out]  Compile a TFLite model with Vela"
     @echo "  just quality::local::ascii                        Check ASCII encoding across files"
+    @echo "  just quality::local::final_newline                Verify every first-party source file ends in a newline"
     @echo "  just quality::local::version                      Verify @since version annotations"
-    @echo "  just quality::local::test_go                      Run Go tests through the CI gate"
-    @echo "  just quality::local::lint-c                       Lint C sources"
+    @echo "  just quality::local::test-go                      Run Go tests through the CI gate"
     @echo "  just quality::local::format-c                     Format C sources"
     @echo "  just quality::local::test-c                       Test C sources"
     @echo "  just quality::local::lint-go                      Lint Go sources"
     @echo "  just quality::local::format-go                    Format Go sources"
-    @echo "  just quality::local::test-go                      Test Go sources"
     @echo "  just quality::local::lint-rust                    Lint Rust sources"
     @echo "  just quality::local::format-rust                  Format Rust sources"
     @echo "  just quality::local::test-rust                    Test Rust sources"
@@ -55,15 +54,15 @@ check:
 
 # Check file encodings for non-ASCII characters
 ascii:
-    just _engine-run ascii
+    "{{ just_executable() }}" _engine-run ascii
 
 # Verify @since version tags
 version:
-    just _engine-run since
+    "{{ just_executable() }}" _engine-run since
 
 # Verify every first-party source file ends in a newline
 final_newline:
-    just _engine-run final-newline
+    "{{ just_executable() }}" _engine-run final-newline
 
 # Run host unit tests
 test ubsan="0":
@@ -80,7 +79,6 @@ test ubsan="0":
 test-go:
     "{{ just_executable() }}" quality::local::gate test-go
 
-alias test_go := test-go
 
 lint-go:
     "{{ just_executable() }}" quality::local::gate lint-go

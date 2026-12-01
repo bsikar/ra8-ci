@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 # Non-routable sample used by repository checks. Keep live inventory outside Git.
+---
 hosts:
 
   # Example cluster

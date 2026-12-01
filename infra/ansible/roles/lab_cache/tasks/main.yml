@@ -9,7 +9,7 @@
       - curl
       - ca-certificates
     state: present
-    update_cache: yes
+    update_cache: true
     cache_valid_time: 3600
 
 - name: Deploy apt-cacher-ng configuration
@@ -49,7 +49,7 @@
   ansible.builtin.service:
     name: "{{ item }}"
     state: started
-    enabled: yes
+    enabled: true
   loop:
     - apt-cacher-ng
     - nginx
@@ -63,4 +63,4 @@
     owner: www-data
     group: www-data
   loop: "{{ lab_cache_artifacts }}"
-  ignore_errors: yes
+  ignore_errors: true

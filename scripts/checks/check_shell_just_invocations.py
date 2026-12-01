@@ -578,11 +578,11 @@ def _shell_selftest_failures() -> tuple[list[str], int]:
     """Exercise shell parsing in both directions."""
     cases = (
         ("just ci\n", [1], "direct command fires"),
-        ("if just apps::build blink; then :; fi\n", [1], "conditional command fires"),
-        ("CC=clang just tools::build\n", [1], "environment-prefixed command fires"),
+        ("if just hil::flash blink; then :; fi\n", [1], "conditional command fires"),
+        ("CC=clang just hil::status\n", [1], "environment-prefixed command fires"),
         ("false || just hil::probe\n", [1], "chained command fires"),
         ("cmd=(just quality::run)\n", [1], "deferred command array fires"),
-        ("bash -uc 'just tests::build'\n", [1], "nested shell command fires"),
+        ("bash -uc 'just hil::status'\n", [1], "nested shell command fires"),
         ('bash "$root/scripts/dev/run_just.sh" ci\n', [1], "unprivileged launcher fires"),
         (
             '/bin/bash -p "$root/scripts/dev/run_just.sh" ci\n',
