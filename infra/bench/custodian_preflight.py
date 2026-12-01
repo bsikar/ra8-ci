@@ -52,6 +52,8 @@ class CheckConfig:
     state_file: Path
     key_file: Path
     boot_pids: tuple[str, ...] = DEFAULT_BOOT_PIDS
+    deployment_file: Path | None = None
+    board_id: str | None = None
     sys_usb_root: Path = Path("/sys/bus/usb/devices")
     dev_root: Path = Path("/dev")
 
@@ -314,14 +316,112 @@ def _check_custodian_paths(cfg: CheckConfig, policy: AccountPolicy, hooks: SysHo
     return errors
 
 
+def _strip_yaml_comment(line: str) -> str:
+    """Strip an inline YAML comment outside single or double quotes."""
+    quote = ""
+    for idx, ch in enumerate(line):
+        if ch in ("'", '"') and not quote:
+            quote = ch
+        elif ch == quote:
+            quote = ""
+        elif ch == "#" and not quote and (idx == 0 or line[idx - 1].isspace()):
+            return line[:idx].rstrip()
+    return line.rstrip()
+
+
+def _unquote_yaml_scalar(value: str) -> str:
+    """Return an unquoted YAML scalar value."""
+    val = value.strip()
+    for quote in ("'", '"'):
+        if val.startswith(quote) and val.endswith(quote) and val != quote:
+            return val[1:-1]
+    return val
+
+
+def _extract_targets_lines(raw: str) -> list[tuple[int, str]] | None:
+    """Return (indent, trimmed_content) lines under top-level targets:, or None."""
+    in_targets = False
+    collected: list[tuple[int, str]] = []
+    for line in raw.splitlines():
+        stripped = _strip_yaml_comment(line)
+        content = stripped.strip()
+        if not content:
+            continue
+        indent = len(stripped) - len(stripped.lstrip(" "))
+        if not in_targets:
+            if indent == 0 and content == "targets:":
+                in_targets = True
+            continue
+        if indent == 0:
+            break
+        collected.append((indent, content))
+    return collected if in_targets else None
+
+
+def _parse_deployment_target_probes(path: Path) -> tuple[dict[str, str], list[str]]:
+    """Parse board-id -> probe_serial bindings from deployment.yml using stdlib."""
+    try:
+        target_lines = _extract_targets_lines(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        return {}, [f"cannot read deployment file {path}: {exc}"]
+    if target_lines is None:
+        return {}, [f"{path}: deployment file lacks a targets map"]
+
+    bindings: dict[str, str] = {}
+    seen_serials: dict[str, str] = {}
+    board_indent = -1
+    current_board = ""
+    for indent, content in target_lines:
+        if board_indent == -1 or indent <= board_indent:
+            board_indent = indent
+            current_board = content[:-1].strip() if content.endswith(":") else ""
+            if not current_board:
+                return {}, [f"{path}: malformed targets entry {content!r}"]
+            continue
+        key, sep, val = content.partition(":")
+        if not sep:
+            return {}, [f"{path}: malformed key under targets.{current_board}"]
+        if key.strip() != "probe_serial":
+            continue
+        serial = _unquote_yaml_scalar(val)
+        if not serial or seen_serials.get(serial.lower(), current_board) != current_board:
+            return {}, [f"{path}: invalid or duplicate probe_serial for {current_board}"]
+        seen_serials[serial.lower()] = current_board
+        bindings[current_board] = serial
+    return bindings, []
+
+
+def _check_deployment_probe_binding(cfg: CheckConfig) -> list[str]:
+    """Fail closed unless deployment.yml pins cfg.board_id to cfg.jlink_serial."""
+    if cfg.deployment_file is None and not cfg.board_id:
+        return []
+    if cfg.deployment_file is None or not cfg.board_id:
+        return ["custodian_preflight: --deployment-file and --board-id must be given together"]
+    bindings, errors = _parse_deployment_target_probes(cfg.deployment_file)
+    if errors:
+        return errors
+    expected_serial = bindings.get(cfg.board_id)
+    if not expected_serial:
+        return [
+            f"board {cfg.board_id!r} has no probe_serial binding in {cfg.deployment_file}"
+        ]
+    if expected_serial.lower() != cfg.jlink_serial.lower():
+        return [
+            f"probe serial mismatch for board {cfg.board_id!r}: "
+            f"deployment pins {expected_serial}, preflight checked {cfg.jlink_serial}"
+        ]
+    return []
+
+
 def check_custodian(cfg: CheckConfig, hooks: SysHooks | None = None) -> list[str]:
-    """Run all custodian membership, USB/tty node, and key/state checks."""
+    """Run all custodian membership, deployment-binding, USB/tty, and key checks."""
     active_hooks = hooks or SysHooks()
     policy, errors = resolve_accounts(cfg.custodian_user, cfg.probe_group, active_hooks)
     if policy is None:
         return errors
     return (
         errors
+        + _check_deployment_probe_binding(cfg)
         + _check_jlink(cfg, policy, active_hooks)
         + _check_boot_devices(cfg, policy, active_hooks)
         + _check_custodian_paths(cfg, policy, active_hooks)
@@ -463,11 +563,90 @@ def _selftest_path_cases(tmp: Path) -> list[str]:
     return failures
 
 
+def _selftest_deployment_cases(tmp: Path) -> list[str]:
+    """Verify positive and negative deployment.yml probe-to-board bindings."""
+    failures: list[str] = []
+    cfg, hooks, _, _ = _selftest_fixture(tmp)
+    dep = tmp / "deployment.yml"
+    dep.write_text(
+        "version: 1\n"
+        "board_repositories:\n"
+        "  ek-ra8d2: example/firmware\n"
+        "targets:\n"
+        "  ek-ra8d2:\n"
+        "    emulator_target: ek-ra8d2\n"
+        '    probe_serial: "123456789012"\n',
+        encoding="utf-8",
+    )
+    pinned = CheckConfig(
+        jlink_serial=cfg.jlink_serial,
+        probe_group=cfg.probe_group,
+        custodian_user=cfg.custodian_user,
+        state_file=cfg.state_file,
+        key_file=cfg.key_file,
+        deployment_file=dep,
+        board_id="ek-ra8d2",
+        sys_usb_root=cfg.sys_usb_root,
+        dev_root=cfg.dev_root,
+    )
+    if check_custodian(pinned, hooks):
+        failures.append("matching deployment probe binding was rejected")
+
+    wrong_board = CheckConfig(
+        jlink_serial=cfg.jlink_serial,
+        probe_group=cfg.probe_group,
+        custodian_user=cfg.custodian_user,
+        state_file=cfg.state_file,
+        key_file=cfg.key_file,
+        deployment_file=dep,
+        board_id="fpb-ra4t1",
+        sys_usb_root=cfg.sys_usb_root,
+        dev_root=cfg.dev_root,
+    )
+    if not check_custodian(wrong_board, hooks):
+        failures.append("missing board binding in deployment was accepted")
+
+    dep.write_text(
+        "version: 1\n"
+        "board_repositories:\n"
+        "  ek-ra8d2: example/firmware\n"
+        "targets:\n"
+        "  ek-ra8d2:\n"
+        "    emulator_target: ek-ra8d2\n"
+        '    probe_serial: "999999999999"\n',
+        encoding="utf-8",
+    )
+    if not check_custodian(pinned, hooks):
+        failures.append("mismatched probe serial in deployment was accepted")
+
+    dep.write_text(
+        "version: 1\n"
+        "board_repositories:\n"
+        "  ek-ra8d2: example/firmware\n"
+        "  fpb-ra4t1: example/firmware\n"
+        "targets:\n"
+        "  ek-ra8d2:\n"
+        "    emulator_target: ek-ra8d2\n"
+        '    probe_serial: "123456789012"\n'
+        "  fpb-ra4t1:\n"
+        "    emulator_target: fpb-ra4t1\n"
+        '    probe_serial: "123456789012"\n',
+        encoding="utf-8",
+    )
+    if not check_custodian(pinned, hooks):
+        failures.append("duplicate probe serial across boards was accepted")
+    return failures
+
+
 def run_selftest() -> int:
     """Run all positive and negative custodian preflight selftests."""
     with tempfile.TemporaryDirectory() as raw:
         tmp = Path(raw)
-        failures = _selftest_device_cases(tmp / "dev") + _selftest_path_cases(tmp / "path")
+        failures = (
+            _selftest_device_cases(tmp / "dev")
+            + _selftest_path_cases(tmp / "path")
+            + _selftest_deployment_cases(tmp / "dep")
+        )
     if failures:
         for item in failures:
             print(f"custodian_preflight.py --selftest FAIL: {item}", file=sys.stderr)
@@ -488,6 +667,8 @@ def _build_parser() -> argparse.ArgumentParser:
     check.add_argument("--state-file", required=True, type=Path)
     check.add_argument("--key-file", required=True, type=Path)
     check.add_argument("--boot-pid", action="append", default=[])
+    check.add_argument("--deployment-file", type=Path)
+    check.add_argument("--board-id")
     return parser
 
 
@@ -507,6 +688,8 @@ def main(argv: list[str] | None = None) -> int:
         state_file=args.state_file,
         key_file=args.key_file,
         boot_pids=boot_pids,
+        deployment_file=args.deployment_file,
+        board_id=args.board_id,
     )
     errors = check_custodian(cfg)
     if errors:
