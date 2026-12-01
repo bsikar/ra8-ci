@@ -206,7 +206,7 @@ EOF
 trap - ERR
 REMOTE
     network_ready=1
-    return
+    return 0
   fi
 network_ip_forward_before="$(remote_root "$NFT_TABLE" "$LAB_GATEWAY" "$LAB_SUBNET" "$LAB_BRIDGE" "$LAB_VM_ID" <<'REMOTE'
 set -euo pipefail
@@ -354,7 +354,7 @@ REMOTE
   }
   [[ -n "$teardown_log" ]] && printf '%s\n' "$teardown_log" >&2
     network_ready=0
-    return
+    return 0
   fi
   teardown_log="$(remote_root "$NFT_TABLE" "$network_ip_forward_before" "$LAB_BRIDGE" 2>&1 <<'REMOTE'
 set -euo pipefail
@@ -388,4 +388,5 @@ REMOTE
 }
 [[ -n "$teardown_log" ]] && printf '%s\n' "$teardown_log" >&2
   network_ready=0
+  return 0
 }

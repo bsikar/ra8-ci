@@ -699,7 +699,7 @@ cleanup_run() {
   stop_api_proxy
   if ((keep_guest)); then
     printf 'keeping disposable lab guest for review (run %s)\n' "$run_id" >&2
-    return
+    return 0
   fi
   if [[ "${ci_profile:-}" == "linux" || "${ci_profile:-}" == "both" || -z "${ci_profile:-}" ]]; then
     cleanup_vm "$LINUX_VM_ID" "ra8-lab-linux-$run_id" || { printf 'cleanup: the linux guest teardown failed\n' >&2; return 1; }
@@ -712,7 +712,7 @@ cleanup_run() {
   cleanup_lab_network || { printf 'cleanup: the lab network teardown failed\n' >&2; return 1; }
   if ((cleanup_failed)); then
     printf 'cleanup did not complete; refusing to remove the run directory\n' >&2
-    return
+    return 0
   fi
   rm -rf -- "$run_dir"
 }
@@ -806,6 +806,23 @@ selftest() {
   if derive_uplink_from_route '1.1.1.1 dev eth0 dev eth1' >/dev/null 2>&1; then
     die "selftest accepted an ambiguous route"
   fi
+  # Regression test: a bare `return` inside a function called from an EXIT trap
+  # returns the trap's saved exit status rather than 0, turning a clean
+  # teardown after a failed run into a false cleanup failure.
+  local trap_cleanup_rc=0
+  (
+    set -euo pipefail
+    LAB_BRIDGE="$LINUX_BRIDGE"
+    NFT_TABLE="ra8_lab_ci_0123456789abcdef"
+    network_ready=1
+    cleanup_failed=0
+    # shellcheck disable=SC2329  # shadows remote_root for cleanup_lab_network in this subshell
+    remote_root() { cat >/dev/null; }
+    trap 'cleanup_lab_network || cleanup_failed=1; exit "$cleanup_failed"' EXIT
+    (exit 2)
+  ) || trap_cleanup_rc=$?
+  ((trap_cleanup_rc == 0)) ||
+    die "selftest failed: cleanup_lab_network leaked non-zero EXIT trap status ($trap_cleanup_rc)"
   printf '%s\n' 'proxmox_lab_ci.sh --selftest: PASS'
 }
 
