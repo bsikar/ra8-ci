@@ -79,6 +79,7 @@ type GatherInput struct {
 // derived from a driver's validated provider_config block.
 type ResolvedTopology struct {
 	Provider       string
+	GuestOS        string
 	Location       string
 	Scope          string
 	Storage        string
@@ -95,6 +96,7 @@ type ResolvedTopology struct {
 // naming, and login settings supplied by the driver.
 type RunnerProfile struct {
 	InstanceID  string
+	GuestOS     string
 	Name        string
 	RunnerName  string
 	IPv4Address string

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"benchci/internal/github"
 	"benchci/internal/provision"
@@ -38,6 +40,24 @@ type sshGuestBootstrapper struct {
 
 var _ scaler.Bootstrapper = (*sshGuestBootstrapper)(nil)
 
+func (b *sshGuestBootstrapper) verifyPackages() (string, string, error) {
+	archiveSHA, err := sha256FileHex(b.cfg.RunnerPackage.ArchivePath, maxRunnerBinaryFileBytes)
+	if err != nil {
+		return "", "", err
+	}
+	if archiveSHA != b.cfg.RunnerPackage.ArchiveSHA256 {
+		return "", "", errors.New("actions-runner archive SHA-256 differs from controller configuration")
+	}
+	agentSHA, err := sha256FileHex(b.cfg.RunnerPackage.AgentBinaryPath, maxRunnerBinaryFileBytes)
+	if err != nil {
+		return "", "", err
+	}
+	if agentSHA != b.cfg.RunnerPackage.AgentBinarySHA {
+		return "", "", errors.New("local benchci binary SHA-256 differs from controller configuration")
+	}
+	return archiveSHA, agentSHA, nil
+}
+
 func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (scaler.BootstrapReceipt, error) {
 	if b == nil || b.keys == nil || b.store == nil || b.session == nil || b.prepareGuestSSH == nil || ctx == nil {
 		return scaler.BootstrapReceipt{}, errors.New("guest bootstrapper requires SSH keys, reservation store, GitHub session, and driver SSH setup")
@@ -50,22 +70,10 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 	if !scaleset.ValidVMName(runnerName) {
 		return scaler.BootstrapReceipt{}, fmt.Errorf("instance %q lacks a valid runner name", vm.InstanceID)
 	}
-	archiveSHA, err := sha256FileHex(b.cfg.RunnerPackage.ArchivePath, maxRunnerBinaryFileBytes)
+	_, agentSHA, err := b.verifyPackages()
 	if err != nil {
 		return scaler.BootstrapReceipt{}, err
 	}
-	if archiveSHA != b.cfg.RunnerPackage.ArchiveSHA256 {
-		return scaler.BootstrapReceipt{}, errors.New("actions-runner archive SHA-256 differs from controller configuration")
-	}
-	agentSHA, err := sha256FileHex(b.cfg.RunnerPackage.AgentBinaryPath, maxRunnerBinaryFileBytes)
-	if err != nil {
-		return scaler.BootstrapReceipt{}, err
-	}
-	if agentSHA != b.cfg.RunnerPackage.AgentBinarySHA {
-		return scaler.BootstrapReceipt{}, errors.New("local ra8ci binary SHA-256 differs from controller configuration")
-	}
-	manifest, catalogDigest := b.catalogManifest, b.catalogDigest
-
 	target, err := b.prepareGuestSSH(ctx, vm.InstanceID, profile)
 	if err != nil {
 		return scaler.BootstrapReceipt{}, fmt.Errorf("prepare guest SSH endpoint for %s: %w", vm.InstanceID, err)
@@ -76,111 +84,57 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 	if strings.TrimSpace(target.Host) == "" || target.Port <= 0 || !scaleset.ValidUserName(target.User) {
 		return scaler.BootstrapReceipt{}, errors.New("driver returned an invalid guest SSH target")
 	}
-	userHost := target.User + "@" + target.Host
-	port := target.Port
+	khDir, knownHosts, identityFile, err := b.prepareSSHKeyFiles(vm.ID)
+	if err != nil {
+		return scaler.BootstrapReceipt{}, err
+	}
+	defer func() { _ = os.RemoveAll(khDir) }()
 
+	userHost := target.User + "@" + target.Host
+	if profile.GuestOS == "windows" {
+		return b.prepareWindowsGuest(ctx, vm, target.User, userHost, target.Port, identityFile, knownHosts, runnerName, agentSHA)
+	}
+	return b.prepareLinuxGuest(ctx, vm, target.User, userHost, target.Port, identityFile, knownHosts, runnerName, agentSHA)
+}
+
+func (b *sshGuestBootstrapper) prepareSSHKeyFiles(reservationID string) (string, string, string, error) {
 	khDir, err := os.MkdirTemp("", "ra8ci-kh-*")
 	if err != nil {
-		return scaler.BootstrapReceipt{}, err
+		return "", "", "", err
 	}
 	_ = os.Chmod(khDir, 0o700)
-	defer func() { _ = os.RemoveAll(khDir) }()
 	knownHosts := filepath.Join(khDir, "known_hosts")
 	identityFile := filepath.Join(khDir, "guest-identity")
-	if err := b.keys.WriteOpenSSHIdentity(vm.ID, identityFile); err != nil {
-		return scaler.BootstrapReceipt{}, fmt.Errorf("prepare reservation SSH identity: %w", err)
+	if err := b.keys.WriteOpenSSHIdentity(reservationID, identityFile); err != nil {
+		_ = os.RemoveAll(khDir)
+		return "", "", "", fmt.Errorf("prepare reservation SSH identity: %w", err)
 	}
+	return khDir, knownHosts, identityFile, nil
+}
 
-	if err := waitGuestSSHReady(ctx, userHost, port, identityFile, knownHosts); err != nil {
-		return scaler.BootstrapReceipt{}, err
+func (b *sshGuestBootstrapper) mintAndRecordJIT(ctx context.Context, vm store.RunnerVM, runnerName string) (github.RunnerIdentity, []byte, string, error) {
+	if err := b.store.RecordRunnerVMRegistrationIntent(ctx, b.cfg.Actor, vm.ID, vm.Generation, runnerName); err != nil {
+		return github.RunnerIdentity{}, nil, "", fmt.Errorf("record runner registration intent: %w", err)
 	}
-
-	activeOut, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, nil,
-		"sudo -n systemctl is-active ra8ci-jit-runner.service 2>/dev/null || true")
+	mintCtx, cancelMint := context.WithDeadline(ctx, vm.UnclaimedDeadline)
+	jit, err := b.session.GenerateJIT(mintCtx, runnerName)
+	cancelMint()
 	if err != nil {
-		return scaler.BootstrapReceipt{}, fmt.Errorf("check runner service state on instance %s: %w", vm.InstanceID, err)
+		return github.RunnerIdentity{}, nil, "", fmt.Errorf("mint JIT runner config for %s: %w", runnerName, err)
 	}
-	jitSHA := ""
-	var runner github.RunnerIdentity
-	if strings.TrimSpace(activeOut) == "active" {
-		shaOut, shaErr := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, nil,
-			"sudo -n cat /run/ra8ci-jit/jit.sha256 2>/dev/null || true")
-		candidate := strings.TrimSpace(shaOut)
-		if shaErr == nil && sha256HexPattern.MatchString(candidate) {
-			jitSHA = candidate
-		}
-	}
+	jitSum := sha256.Sum256(jit.EncodedConfig)
+	jitSHA := hex.EncodeToString(jitSum[:])
+	payload := append([]byte(nil), jit.EncodedConfig...)
+	runner := jit.Runner
+	jit.Clear()
+	return runner, payload, jitSHA, nil
+}
 
-	if jitSHA == "" {
-		if err := guestUploadFile(ctx, userHost, port, identityFile, knownHosts,
-			b.cfg.RunnerPackage.AgentBinaryPath, "/var/tmp/ra8ci.bin"); err != nil {
-			return scaler.BootstrapReceipt{}, fmt.Errorf("upload ra8ci binary to instance %s: %w", vm.InstanceID, err)
-		}
-		if err := guestUploadFile(ctx, userHost, port, identityFile, knownHosts,
-			b.cfg.RunnerPackage.ArchivePath, "/var/tmp/actions-runner.tar.gz"); err != nil {
-			return scaler.BootstrapReceipt{}, fmt.Errorf("upload actions-runner archive to instance %s: %w", vm.InstanceID, err)
-		}
-		if manifest != nil {
-			if _, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, bytes.NewReader(manifest),
-				"sudo -n /bin/sh -c 'install -d -m 0755 /etc/ra8ci && install -m 0644 /dev/stdin /etc/ra8ci/tasks.json'"); err != nil {
-				return scaler.BootstrapReceipt{}, fmt.Errorf("install guest task catalog: %w", err)
-			}
-		}
-		setupScript := guestSetupScript(b.cfg.RunnerPackage.ListenerVersion, target.User, catalogDigest)
-		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, strings.NewReader(setupScript),
-			"sudo -n /bin/bash -s"); err != nil {
-			return scaler.BootstrapReceipt{}, fmt.Errorf("provision instance %s guest runner: %w: %s", vm.InstanceID, err, out)
-		}
-	}
-
-	if err := verifyGuestCatalog(ctx, userHost, port, identityFile, knownHosts, catalogDigest, manifest, jitSHA != ""); err != nil {
-		return scaler.BootstrapReceipt{}, err
-	}
-	if jitSHA == "" {
-		if err := b.store.RecordRunnerVMRegistrationIntent(ctx, b.cfg.Actor, vm.ID, vm.Generation, runnerName); err != nil {
-			return scaler.BootstrapReceipt{}, fmt.Errorf("record runner registration intent: %w", err)
-		}
-		mintCtx, cancelMint := context.WithDeadline(ctx, vm.UnclaimedDeadline)
-		jit, err := b.session.GenerateJIT(mintCtx, runnerName)
-		cancelMint()
-		if err != nil {
-			return scaler.BootstrapReceipt{}, fmt.Errorf("mint JIT runner config for %s: %w", runnerName, err)
-		}
-		defer jit.Clear()
-		runner = jit.Runner
-
-		jitSum := sha256.Sum256(jit.EncodedConfig)
-		jitSHA = hex.EncodeToString(jitSum[:])
-
-		envPayload := make([]byte, 0, len("ACTIONS_RUNNER_INPUT_JITCONFIG=")+len(jit.EncodedConfig)+1)
-		envPayload = append(envPayload, "ACTIONS_RUNNER_INPUT_JITCONFIG="...)
-		envPayload = append(envPayload, jit.EncodedConfig...)
-		envPayload = append(envPayload, '\n')
-		defer clear(envPayload)
-
-		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, bytes.NewReader(envPayload),
-			"sudo -n /bin/bash -c 'umask 077 && mkdir -p /run/ra8ci-jit && chmod 0700 /run/ra8ci-jit && cat > /run/ra8ci-jit/jit.env && chmod 0600 /run/ra8ci-jit/jit.env'"); err != nil {
-			return scaler.BootstrapReceipt{}, fmt.Errorf("deliver JIT config to instance %s: %w: %s", vm.InstanceID, err, out)
-		}
-		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, strings.NewReader(jitSHA+"\n"),
-			"sudo -n /bin/bash -c 'umask 077 && cat > /run/ra8ci-jit/jit.sha256 && chmod 0600 /run/ra8ci-jit/jit.sha256'"); err != nil {
-			return scaler.BootstrapReceipt{}, fmt.Errorf("record JIT config digest on instance %s: %w: %s", vm.InstanceID, err, out)
-		}
-		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, nil,
-			"sudo -n systemctl start ra8ci-jit-runner.service && sudo -n systemctl is-active ra8ci-jit-runner.service"); err != nil {
-			return scaler.BootstrapReceipt{}, fmt.Errorf("start runner service on instance %s: %w: %s", vm.InstanceID, err, out)
-		}
-	}
-
-	runnerDigest, guestAgentDigest, readinessDigest, err := readGuestBootstrapDigests(ctx, userHost, port, identityFile, knownHosts)
-	if err != nil {
-		return scaler.BootstrapReceipt{}, err
-	}
-	if guestAgentDigest != agentSHA {
-		return scaler.BootstrapReceipt{}, errors.New("on-guest ra8ci binary digest does not match controller binary")
-	}
+func (b *sshGuestBootstrapper) buildBootstrapReceipt(ctx context.Context, vm store.RunnerVM, runner github.RunnerIdentity,
+	guestOS, arch, serviceUser, runnerName, runnerDigest, agentDigest, readinessDigest, jitSHA string) (scaler.BootstrapReceipt, error) {
 	if runner.ID == 0 {
 		var exists bool
+		var err error
 		runner, exists, err = b.session.RunnerByName(ctx, runnerName)
 		if err != nil || !exists {
 			return scaler.BootstrapReceipt{}, errors.New("active guest runner registration could not be verified")
@@ -198,17 +152,340 @@ func (b *sshGuestBootstrapper) Prepare(ctx context.Context, vm store.RunnerVM) (
 		ReservationID:      vm.ID,
 		InstanceID:         vm.InstanceID,
 		CommitSHA:          vm.CommitSHA,
-		GuestOS:            "linux",
-		GuestArchitecture:  "amd64",
-		ServiceAccount:     target.User,
+		GuestOS:            guestOS,
+		GuestArchitecture:  arch,
+		ServiceAccount:     serviceUser,
 		RunnerBinarySHA256: runnerDigest,
-		AgentBinarySHA256:  guestAgentDigest,
+		AgentBinarySHA256:  agentDigest,
 		ReadinessSHA256:    readinessDigest,
 		JITConfigSHA256:    jitSHA,
 		JITConfigExpiresAt: now.Add(55 * time.Minute),
 		EvidenceID:         evidenceID,
 		PreparedAt:         now,
 	}, nil
+}
+
+func (b *sshGuestBootstrapper) prepareLinuxGuest(ctx context.Context, vm store.RunnerVM,
+	serviceUser, userHost string, port int, identityFile, knownHosts, runnerName, agentSHA string) (scaler.BootstrapReceipt, error) {
+	if err := waitGuestSSHReady(ctx, userHost, port, identityFile, knownHosts); err != nil {
+		return scaler.BootstrapReceipt{}, err
+	}
+	activeOut, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, nil,
+		"sudo -n systemctl is-active ra8ci-jit-runner.service 2>/dev/null || true")
+	if err != nil {
+		return scaler.BootstrapReceipt{}, fmt.Errorf("check runner service state on instance %s: %w", vm.InstanceID, err)
+	}
+	jitSHA := readLinuxJITSHA(ctx, userHost, port, identityFile, knownHosts, activeOut)
+	if jitSHA == "" {
+		if err := b.provisionLinuxGuest(ctx, vm.InstanceID, serviceUser, userHost, port, identityFile, knownHosts); err != nil {
+			return scaler.BootstrapReceipt{}, err
+		}
+	}
+	if err := verifyGuestCatalog(ctx, userHost, port, identityFile, knownHosts, b.catalogDigest, b.catalogManifest, jitSHA != ""); err != nil {
+		return scaler.BootstrapReceipt{}, err
+	}
+	var runner github.RunnerIdentity
+	if jitSHA == "" {
+		var err error
+		runner, jitSHA, err = b.startLinuxJITRunner(ctx, vm, userHost, port, identityFile, knownHosts, runnerName)
+		if err != nil {
+			return scaler.BootstrapReceipt{}, err
+		}
+	}
+	runnerDigest, guestAgentDigest, readinessDigest, err := readGuestBootstrapDigests(ctx, userHost, port, identityFile, knownHosts)
+	if err != nil {
+		return scaler.BootstrapReceipt{}, err
+	}
+	if guestAgentDigest != agentSHA {
+		return scaler.BootstrapReceipt{}, errors.New("on-guest benchci binary digest does not match controller binary")
+	}
+	return b.buildBootstrapReceipt(ctx, vm, runner, "linux", "amd64", serviceUser, runnerName,
+		runnerDigest, guestAgentDigest, readinessDigest, jitSHA)
+}
+
+func readLinuxJITSHA(ctx context.Context, userHost string, port int, identityFile, knownHosts, activeOut string) string {
+	if strings.TrimSpace(activeOut) != "active" {
+		return ""
+	}
+	shaOut, shaErr := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, nil,
+		"sudo -n cat /run/ra8ci-jit/jit.sha256 2>/dev/null || true")
+	candidate := strings.TrimSpace(shaOut)
+	if shaErr == nil && sha256HexPattern.MatchString(candidate) {
+		return candidate
+	}
+	return ""
+}
+
+func (b *sshGuestBootstrapper) provisionLinuxGuest(ctx context.Context, instanceID, serviceUser, userHost string,
+	port int, identityFile, knownHosts string) error {
+	if err := guestUploadFile(ctx, userHost, port, identityFile, knownHosts,
+		b.cfg.RunnerPackage.AgentBinaryPath, "/var/tmp/ra8ci.bin"); err != nil {
+		return fmt.Errorf("upload benchci binary to instance %s: %w", instanceID, err)
+	}
+	if err := guestUploadFile(ctx, userHost, port, identityFile, knownHosts,
+		b.cfg.RunnerPackage.ArchivePath, "/var/tmp/actions-runner.tar.gz"); err != nil {
+		return fmt.Errorf("upload actions-runner archive to instance %s: %w", instanceID, err)
+	}
+	if b.catalogManifest != nil {
+		if _, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, bytes.NewReader(b.catalogManifest),
+			"sudo -n /bin/sh -c 'install -d -m 0755 /etc/ra8ci && install -m 0644 /dev/stdin /etc/ra8ci/tasks.json'"); err != nil {
+			return fmt.Errorf("install guest task catalog: %w", err)
+		}
+	}
+	setupScript := guestSetupScript(b.cfg.RunnerPackage.ListenerVersion, serviceUser, b.catalogDigest)
+	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, strings.NewReader(setupScript),
+		"sudo -n /bin/bash -s"); err != nil {
+		return fmt.Errorf("provision instance %s guest runner: %w: %s", instanceID, err, out)
+	}
+	return nil
+}
+
+func (b *sshGuestBootstrapper) startLinuxJITRunner(ctx context.Context, vm store.RunnerVM,
+	userHost string, port int, identityFile, knownHosts, runnerName string) (github.RunnerIdentity, string, error) {
+	runner, jitCfg, jitSHA, err := b.mintAndRecordJIT(ctx, vm, runnerName)
+	if err != nil {
+		return github.RunnerIdentity{}, "", err
+	}
+	defer clear(jitCfg)
+	envPayload := make([]byte, 0, len("ACTIONS_RUNNER_INPUT_JITCONFIG=")+len(jitCfg)+1)
+	envPayload = append(envPayload, "ACTIONS_RUNNER_INPUT_JITCONFIG="...)
+	envPayload = append(envPayload, jitCfg...)
+	envPayload = append(envPayload, '\n')
+	defer clear(envPayload)
+
+	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, bytes.NewReader(envPayload),
+		"sudo -n /bin/bash -c 'umask 077 && mkdir -p /run/ra8ci-jit && chmod 0700 /run/ra8ci-jit && cat > /run/ra8ci-jit/jit.env && chmod 0600 /run/ra8ci-jit/jit.env'"); err != nil {
+		return github.RunnerIdentity{}, "", fmt.Errorf("deliver JIT config to instance %s: %w: %s", vm.InstanceID, err, out)
+	}
+	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, strings.NewReader(jitSHA+"\n"),
+		"sudo -n /bin/bash -c 'umask 077 && cat > /run/ra8ci-jit/jit.sha256 && chmod 0600 /run/ra8ci-jit/jit.sha256'"); err != nil {
+		return github.RunnerIdentity{}, "", fmt.Errorf("record JIT config digest on instance %s: %w: %s", vm.InstanceID, err, out)
+	}
+	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, nil,
+		"sudo -n systemctl start ra8ci-jit-runner.service && sudo -n systemctl is-active ra8ci-jit-runner.service"); err != nil {
+		return github.RunnerIdentity{}, "", fmt.Errorf("start runner service on instance %s: %w: %s", vm.InstanceID, err, out)
+	}
+	return runner, jitSHA, nil
+}
+
+func (b *sshGuestBootstrapper) prepareWindowsGuest(ctx context.Context, vm store.RunnerVM,
+	serviceUser, userHost string, port int, identityFile, knownHosts, runnerName, agentSHA string) (scaler.BootstrapReceipt, error) {
+	if err := waitWindowsSSHReady(ctx, userHost, port, identityFile, knownHosts); err != nil {
+		return scaler.BootstrapReceipt{}, err
+	}
+	jitSHA, err := readWindowsJITSHA(ctx, userHost, port, identityFile, knownHosts)
+	if err != nil {
+		return scaler.BootstrapReceipt{}, fmt.Errorf("check Windows runner state on instance %s: %w", vm.InstanceID, err)
+	}
+	if jitSHA == "" {
+		if err := b.provisionWindowsGuest(ctx, vm.InstanceID, serviceUser, userHost, port, identityFile, knownHosts); err != nil {
+			return scaler.BootstrapReceipt{}, err
+		}
+	}
+	if err := verifyWindowsCatalog(ctx, userHost, port, identityFile, knownHosts, b.catalogDigest, b.catalogManifest); err != nil {
+		return scaler.BootstrapReceipt{}, err
+	}
+	var runner github.RunnerIdentity
+	if jitSHA == "" {
+		runner, jitSHA, err = b.startWindowsJITRunner(ctx, vm, serviceUser, userHost, port, identityFile, knownHosts, runnerName)
+		if err != nil {
+			return scaler.BootstrapReceipt{}, err
+		}
+	}
+	runnerDigest, guestAgentDigest, readinessDigest, err := readWindowsBootstrapDigests(ctx, userHost, port, identityFile, knownHosts)
+	if err != nil {
+		return scaler.BootstrapReceipt{}, err
+	}
+	if guestAgentDigest != agentSHA {
+		return scaler.BootstrapReceipt{}, errors.New("on-guest Windows benchci.exe digest does not match controller binary")
+	}
+	return b.buildBootstrapReceipt(ctx, vm, runner, "windows", "amd64", serviceUser, runnerName,
+		runnerDigest, guestAgentDigest, readinessDigest, jitSHA)
+}
+
+func readWindowsJITSHA(ctx context.Context, userHost string, port int, identityFile, knownHosts string) (string, error) {
+	out, err := guestPowerShellRun(ctx, userHost, port, identityFile, knownHosts, nil,
+		`$t = Get-ScheduledTask -TaskName 'BenchCIJITRunner' -ErrorAction SilentlyContinue
+if ($null -ne $t -and $t.State -eq 'Running' -and (Test-Path 'C:\ProgramData\benchci-jit\jit.sha256')) {
+  (Get-Content -Raw 'C:\ProgramData\benchci-jit\jit.sha256').Trim()
+}`)
+	if err != nil {
+		return "", err
+	}
+	candidate := strings.TrimSpace(out)
+	if sha256HexPattern.MatchString(candidate) {
+		return candidate, nil
+	}
+	return "", nil
+}
+
+func (b *sshGuestBootstrapper) provisionWindowsGuest(ctx context.Context, instanceID, serviceUser, userHost string,
+	port int, identityFile, knownHosts string) error {
+	if _, err := guestPowerShellRun(ctx, userHost, port, identityFile, knownHosts, nil,
+		`New-Item -ItemType Directory -Force -Path 'C:\Windows\Temp', 'C:\ProgramData\benchci' | Out-Null`); err != nil {
+		return fmt.Errorf("prepare Windows staging directories on %s: %w", instanceID, err)
+	}
+	if err := guestSCPFile(ctx, userHost, port, identityFile, knownHosts,
+		b.cfg.RunnerPackage.AgentBinaryPath, "C:/Windows/Temp/benchci.exe"); err != nil {
+		return fmt.Errorf("upload benchci.exe to instance %s: %w", instanceID, err)
+	}
+	if err := guestSCPFile(ctx, userHost, port, identityFile, knownHosts,
+		b.cfg.RunnerPackage.ArchivePath, "C:/Windows/Temp/actions-runner.zip"); err != nil {
+		return fmt.Errorf("upload actions-runner archive to instance %s: %w", instanceID, err)
+	}
+	if b.catalogManifest != nil {
+		b64Manifest := base64.StdEncoding.EncodeToString(b.catalogManifest)
+		ps := fmt.Sprintf(`[IO.File]::WriteAllBytes('C:\ProgramData\benchci\tasks.json', [Convert]::FromBase64String('%s'))`, b64Manifest)
+		if out, err := guestPowerShellRun(ctx, userHost, port, identityFile, knownHosts, nil, ps); err != nil {
+			return fmt.Errorf("install Windows guest task catalog: %w: %s", err, out)
+		}
+	}
+	setupPS := windowsSetupScript(b.cfg.RunnerPackage.ListenerVersion, serviceUser, b.catalogDigest)
+	if out, err := guestPowerShellRun(ctx, userHost, port, identityFile, knownHosts, nil, setupPS); err != nil {
+		return fmt.Errorf("provision Windows instance %s guest runner: %w: %s", instanceID, err, out)
+	}
+	return nil
+}
+
+func (b *sshGuestBootstrapper) startWindowsJITRunner(ctx context.Context, vm store.RunnerVM,
+	serviceUser, userHost string, port int, identityFile, knownHosts, runnerName string) (github.RunnerIdentity, string, error) {
+	runner, jitCfg, jitSHA, err := b.mintAndRecordJIT(ctx, vm, runnerName)
+	if err != nil {
+		return github.RunnerIdentity{}, "", err
+	}
+	defer clear(jitCfg)
+	b64JIT := base64.StdEncoding.EncodeToString(jitCfg)
+	ps := fmt.Sprintf(`$ErrorActionPreference = 'Stop'
+$jitDir = 'C:\ProgramData\benchci-jit'
+New-Item -ItemType Directory -Force -Path $jitDir | Out-Null
+icacls $jitDir /inheritance:r /grant:r '%s:(OI)(CI)(F)' 'SYSTEM:(OI)(CI)(F)' | Out-Null
+$jit = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s'))
+[IO.File]::WriteAllText((Join-Path $jitDir 'jit.config'), $jit, [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path $jitDir 'jit.sha256'), "%s`+"`n"+`", [Text.UTF8Encoding]::new($false))
+icacls (Join-Path $jitDir 'jit.config') /inheritance:r /grant:r '%s:(R)' 'SYSTEM:(F)' | Out-Null
+Start-ScheduledTask -TaskName 'BenchCIJITRunner'
+`, serviceUser, b64JIT, jitSHA, serviceUser)
+	if out, err := guestPowerShellRun(ctx, userHost, port, identityFile, knownHosts, nil, ps); err != nil {
+		return github.RunnerIdentity{}, "", fmt.Errorf("start Windows JIT runner on instance %s: %w: %s", vm.InstanceID, err, out)
+	}
+	return runner, jitSHA, nil
+}
+
+func waitWindowsSSHReady(ctx context.Context, userHost string, port int, keyFile, knownHosts string) error {
+	readyCtx, cancelReady := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancelReady()
+	for readyCtx.Err() == nil {
+		probeCtx, cancelProbe := context.WithTimeout(readyCtx, 10*time.Second)
+		_, err := guestPowerShellRun(probeCtx, userHost, port, keyFile, knownHosts, nil, "Write-Output 'ok'")
+		cancelProbe()
+		if err == nil {
+			return nil
+		}
+		timer := time.NewTimer(2 * time.Second)
+		select {
+		case <-readyCtx.Done():
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return errors.New("timed out waiting for Windows disposable guest SSH readiness")
+}
+
+func encodePowerShellCommand(script string) string {
+	runes := []rune(script)
+	units := utf16.Encode(runes)
+	buf := make([]byte, len(units)*2)
+	for i, u := range units {
+		buf[2*i] = byte(u)
+		buf[2*i+1] = byte(u >> 8)
+	}
+	return base64.StdEncoding.EncodeToString(buf)
+}
+
+func guestPowerShellRun(ctx context.Context, userHost string, port int, keyFile, knownHosts string, stdin io.Reader, script string) (string, error) {
+	remoteCmd := "powershell -NoProfile -NonInteractive -EncodedCommand " + encodePowerShellCommand(script)
+	return guestSSHRun(ctx, userHost, port, keyFile, knownHosts, stdin, remoteCmd)
+}
+
+func guestSCPFile(ctx context.Context, userHost string, port int, keyFile, knownHosts, localPath, remotePath string) error {
+	args := []string{
+		"-i", keyFile,
+		"-P", strconv.Itoa(port),
+		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=15",
+		"-o", "UserKnownHostsFile=" + knownHosts,
+		"-o", "StrictHostKeyChecking=accept-new",
+		localPath,
+		userHost + ":" + remotePath,
+	}
+	out, err := exec.CommandContext(ctx, "scp", args...).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func readWindowsBootstrapDigests(ctx context.Context, userHost string, port int, keyFile, knownHosts string) (string, string, string, error) {
+	out, err := guestPowerShellRun(ctx, userHost, port, keyFile, knownHosts, nil,
+		`$ErrorActionPreference = 'Stop'
+foreach ($p in @('C:\benchci-runner\bin\Runner.Listener.exe', 'C:\Program Files\benchci\benchci.exe', 'C:\ProgramData\benchci-jit\run-jit.ps1')) {
+  (Get-FileHash -Path $p -Algorithm SHA256).Hash.ToLowerInvariant()
+}`)
+	if err != nil {
+		return "", "", "", fmt.Errorf("read on-guest Windows readiness digests: %w: %s", err, strings.TrimSpace(out))
+	}
+	return parseSHA256Lines(out)
+}
+
+func parseSHA256Lines(out string) (string, string, string, error) {
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(out, "\r\n", "\n")), "\n")
+	if len(lines) != 3 {
+		return "", "", "", errors.New("unexpected sha256 line count from guest")
+	}
+	digests := make([]string, 3)
+	for i, line := range lines {
+		val := strings.TrimSpace(line)
+		if !sha256HexPattern.MatchString(val) {
+			return "", "", "", errors.New("malformed sha256 output from guest")
+		}
+		digests[i] = val
+	}
+	return digests[0], digests[1], digests[2], nil
+}
+
+func verifyWindowsCatalog(ctx context.Context, userHost string, port int, identityFile, knownHosts, digest string, manifest []byte) error {
+	out, err := guestPowerShellRun(ctx, userHost, port, identityFile, knownHosts, nil,
+		`$ErrorActionPreference = 'Stop'
+$launcher = Get-Content -Raw 'C:\ProgramData\benchci-jit\run-jit.ps1'
+$hasPath = $launcher.Contains('C:\ProgramData\benchci\tasks.json')
+$sha = ''
+if (Test-Path 'C:\ProgramData\benchci\tasks.json') {
+  $sha = (Get-FileHash -Path 'C:\ProgramData\benchci\tasks.json' -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+Write-Output ("has_path=" + $hasPath + ";sha=" + $sha + ";has_digest=" + $launcher.Contains('`+digest+`'))`)
+	if err != nil {
+		return fmt.Errorf("verify persisted Windows guest task catalog: %w", err)
+	}
+	return checkWindowsCatalog(out, digest, manifest)
+}
+
+func checkWindowsCatalog(out, digest string, manifest []byte) error {
+	trimmed := strings.TrimSpace(strings.ReplaceAll(out, "\r\n", "\n"))
+	if manifest == nil {
+		if trimmed != "has_path=False;sha=;has_digest=True" && trimmed != "has_path=False;sha=;has_digest=False" {
+			return errors.New("unexpected Windows guest task catalog when none was configured")
+		}
+		return nil
+	}
+	wantSum := fmt.Sprintf("%x", sha256.Sum256(manifest))
+	want := fmt.Sprintf("has_path=True;sha=%s;has_digest=True", wantSum)
+	if digest == "" || trimmed != want {
+		return errors.New("on-guest Windows task catalog does not match controller configuration")
+	}
+	return nil
 }
 
 func waitGuestSSHReady(ctx context.Context, userHost string, port int, keyFile, knownHosts string) error {
@@ -334,6 +611,42 @@ func checkGuestCatalog(out, digest string, manifest []byte) error {
 		return errors.New("on-guest task catalog does not match controller configuration")
 	}
 	return nil
+}
+
+func windowsSetupScript(expectedVersion, serviceUser, catalogDigest string) string {
+	catalogEnv := ""
+	if catalogDigest != "" {
+		catalogEnv = "$env:RA8CI_CATALOG_FILE = 'C:\\ProgramData\\benchci\\tasks.json'\n" +
+			"$env:RA8CI_CATALOG_SHA256 = '" + catalogDigest + "'\n" +
+			"$env:BENCHCI_CATALOG_FILE = 'C:\\ProgramData\\benchci\\tasks.json'\n" +
+			"$env:BENCHCI_CATALOG_SHA256 = '" + catalogDigest + "'\n"
+	}
+	return `$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force -Path 'C:\Program Files\benchci', 'C:\ProgramData\benchci-jit', 'C:\benchci-runner' | Out-Null
+Move-Item -Force 'C:\Windows\Temp\benchci.exe' 'C:\Program Files\benchci\benchci.exe'
+Remove-Item -Recurse -Force 'C:\benchci-runner\*' -ErrorAction SilentlyContinue
+Expand-Archive -Path 'C:\Windows\Temp\actions-runner.zip' -DestinationPath 'C:\benchci-runner' -Force
+Remove-Item -Force 'C:\Windows\Temp\actions-runner.zip'
+$ver = (& 'C:\benchci-runner\bin\Runner.Listener.exe' --version | Select-Object -First 1).Trim()
+if ($ver -ne '` + expectedVersion + `') {
+  throw "Unexpected Windows Runner.Listener version: $ver"
+}
+$launcher = @'
+$ErrorActionPreference = 'Stop'
+$env:RUNNER_MANUALLY_TRAP_SIG = '1'
+` + catalogEnv + `$jit = (Get-Content -Raw 'C:\ProgramData\benchci-jit\jit.config').Trim()
+$env:ACTIONS_RUNNER_INPUT_JITCONFIG = $jit
+try {
+  & 'C:\benchci-runner\run.cmd'
+} finally {
+  Remove-Item -Force 'C:\ProgramData\benchci-jit\jit.config' -ErrorAction SilentlyContinue
+}
+'@
+[IO.File]::WriteAllText('C:\ProgramData\benchci-jit\run-jit.ps1', $launcher, [Text.UTF8Encoding]::new($false))
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\ProgramData\benchci-jit\run-jit.ps1'
+$principal = New-ScheduledTaskPrincipal -UserId '` + serviceUser + `' -RunLevel Highest -LogonType S4U
+Register-ScheduledTask -TaskName 'BenchCIJITRunner' -Action $action -Principal $principal -Force | Out-Null
+`
 }
 
 func guestSetupScript(expectedVersion, serviceUser, catalogDigest string) string {

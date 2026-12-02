@@ -129,7 +129,7 @@ func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
 			"repository":"ra8-emulator",
 			"labels":["ra8ci-linux","ra8ci-windows"],
 			"workflow_rules":[
-				{"workflow_ref":"bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/main","events":["push","workflow_dispatch"],"job_names":["suites","windows-sr2","lint","public-clients","provisioning"]}
+				{"workflow_ref":"bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/main","events":["pull_request","push","workflow_dispatch"],"job_names":["suites","windows-sr2","lint","public-clients","provisioning"]}
 			]
 		}`), &cfg)
 		if err != nil {
@@ -144,11 +144,12 @@ func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
 			allowed                         bool
 		}{
 			{"main push suites linux", "main", "push", "suites", "ra8ci-linux", true},
+			{"main PR suites linux", "main", "pull_request", "suites", "ra8ci-linux", true},
 			{"main push windows-sr2 win", "main", "push", "windows-sr2", "ra8ci-windows", true},
+			{"main PR windows-sr2 win", "main", "pull_request", "windows-sr2", "ra8ci-windows", true},
 			{"main push lint linux", "main", "push", "lint", "ra8ci-linux", true},
 			{"main push public-clients win", "main", "push", "public-clients", "ra8ci-windows", true},
 			{"main dispatch provisioning linux", "main", "workflow_dispatch", "provisioning", "ra8ci-linux", true},
-			{"main refuses pull_request", "main", "pull_request", "suites", "ra8ci-linux", false},
 			{"dev ref rejected", "dev", "push", "suites", "ra8ci-linux", false},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
