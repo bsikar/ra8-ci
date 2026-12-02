@@ -149,7 +149,7 @@ func TestWorkerSourcePolicyAtClaim(t *testing.T) {
 			Repository: emulator, WorkflowRef: "refs/heads/main", CommitSHA: commit, VMID: vmid,
 			Node: "test", Pool: "test", Storage: "test", Name: "ra8-lab-test",
 			TemplateVMID: 9001, TemplateName: "ra8-lab-template", TemplateDigest: strings.Repeat("c", 40),
-		}, time.Now().Add(time.Hour))
+		}, time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,17 +158,17 @@ func TestWorkerSourcePolicyAtClaim(t *testing.T) {
 	mismatch := reserve("mismatch", firmwareCommit, 9020)
 	cert := enroll("mismatch", mismatch.ID)
 	submit(emulator, firmwareCommit, mismatch.ID)
-	if _, err := st.ClaimAgentReservationTask(ctx, cert, mismatch.ID, facts, cat, policy); !errors.Is(err, ErrConflict) {
+	if _, err := st.ClaimAgentReservationTask(ctx, cert, mismatch.ID, facts, cat, policy, false); !errors.Is(err, ErrConflict) {
 		t.Fatalf("reservation claim with another repository's commit: want ErrConflict, got %v", err)
 	}
 	approved := reserve("approved", emulatorCommit, 9022)
 	cert = enroll("approved", approved.ID)
 	submit(emulator, emulatorCommit, approved.ID)
-	assignment, err = st.ClaimAgentReservationTask(ctx, cert, approved.ID, facts, cat, policy)
+	assignment, err = st.ClaimAgentReservationTask(ctx, cert, approved.ID, facts, cat, policy, false)
 	if err != nil || assignment == nil || assignment.Source.Commit != emulatorCommit || assignment.ReservationID != approved.ID {
 		t.Fatalf("approved reservation claim: assignment=%v err=%v", assignment, err)
 	}
-	replay, err := st.ClaimAgentReservationTask(ctx, cert, approved.ID, facts, cat, policy)
+	replay, err := st.ClaimAgentReservationTask(ctx, cert, approved.ID, facts, cat, policy, false)
 	if err != nil || replay == nil || replay.AssignmentID != assignment.AssignmentID {
 		t.Fatalf("approved reservation replay: assignment=%v err=%v", replay, err)
 	}
