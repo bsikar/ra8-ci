@@ -1,0 +1,13 @@
+{
+  "regen-drift": "regen-drift",
+  "host-builds": "host-builds",
+  "build-examples-pr": "build-examples-pr",
+  "build-cross": "build-cross",
+  "test-suites": "test-suites",
+  "eil-ek-ra8d2": "eil-ek-ra8d2",
+  "eil-fpb-ra8e1": "eil-fpb-ra8e1",
+  "eil-fpb-ra4t1": "eil-fpb-ra4t1",
+  "hil-ek-ra8d2": "hil-ek-ra8d2",
+  "hil-fpb-ra8e1": "hil-fpb-ra8e1",
+  "hil-fpb-ra4t1": "hil-fpb-ra4t1"
+}
