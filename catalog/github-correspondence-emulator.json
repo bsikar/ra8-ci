@@ -1,0 +1,7 @@
+{
+  "emulator-suites": "suites",
+  "emulator-windows": "windows-sr2",
+  "emulator-lint": "lint",
+  "emulator-debug-conformance": "public-clients",
+  "emulator-provisioning": "provisioning"
+}
