@@ -78,7 +78,7 @@ STORAGE_ID="ra8-tf-lab"
 POOL_ID="ra8-tf-lab"
 BRIDGE="$RA8_LAB_CI_BRIDGE"
 GATEWAY="$RA8_LAB_CI_GATEWAY"
-GUEST_IP="${RA8_LAB_CI_ADDRESS_PREFIX}10"
+GUEST_IP="${RA8_LAB_CI_ADDRESS_PREFIX}15"
 GUEST_USER="terraform-lab"
 
 info() { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
@@ -93,6 +93,7 @@ remote_root() {
 network_up=0
 bake_run_id=""
 KEY_FILE=""
+proxy_pid=""
 
 cleanup() {
   local rc=$?
@@ -103,6 +104,10 @@ qm stop "$1" --timeout 10 >/dev/null 2>&1 || true
 qm set "$1" --protection 0 >/dev/null 2>&1 || true
 qm destroy "$1" --purge 1 >/dev/null 2>&1 || true
 REMOTE
+  fi
+  if [[ -n "$proxy_pid" ]] && kill -0 "$proxy_pid" 2>/dev/null; then
+    kill "$proxy_pid" 2>/dev/null || true
+    wait "$proxy_pid" 2>/dev/null || true
   fi
   if ((network_up)) && [[ -n "$bake_run_id" ]]; then
     RA8_LAB_NODE=pve1 RA8_LAB_NETWORK_APPROVED=1 RA8_LAB_EGRESS_APPROVED=1 \
@@ -162,12 +167,16 @@ rm -f /tmp/ra8_bake.pub
 qm start "$baker"
 REMOTE
 
-SSH_OPTS=(-i "$KEY_FILE" -o ProxyJump="$SSH_ALIAS" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=3)
+proxy_port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+python3 "$REPO_ROOT/scripts/dev/ssh_loopback_proxy.py" --port "$proxy_port" --target guest --vmid "$BAKER_VM_ID" >/dev/null 2>&1 &
+proxy_pid=$!
+
+SSH_OPTS=(-i "$KEY_FILE" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=3)
 
 info "Waiting for baker VM SSH to come online..."
 ready=0
 for _ in {1..60}; do
-  if ssh "${SSH_OPTS[@]}" "$GUEST_USER@$GUEST_IP" true >/dev/null 2>&1; then
+  if ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" true >/dev/null 2>&1; then
     ready=1
     break
   fi
@@ -187,11 +196,11 @@ tar_out = sys.argv[2]
 subprocess.run(["git", "-C", repo_root, "archive", "--format=tar", "-o", tar_out, "HEAD"], check=True)
 ' "$REPO_ROOT" "$temp_tar"
 
-scp "${SSH_OPTS[@]}" "$temp_tar" "$GUEST_USER@$GUEST_IP:/tmp/source.tar"
+scp "${SSH_OPTS[@]}" -P "$proxy_port" "$temp_tar" "$GUEST_USER@127.0.0.1:/tmp/source.tar"
 rm -f "$temp_tar"
 
 info "Building ra8-ci:latest inside baker VM (using local apt and artifact caches)..."
-ssh "${SSH_OPTS[@]}" "$GUEST_USER@$GUEST_IP" bash -s -- "$GATEWAY" <<'GUEST_BAKE'
+ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" bash -s -- "$GATEWAY" <<'GUEST_BAKE'
 set -euo pipefail
 gateway="${1:-10.250.19.1}"
 
@@ -293,6 +302,11 @@ qm set "$orig" --protection 1
 qm destroy "$baker" --purge 1 >/dev/null 2>&1 || true
 REMOTE
 
+if [[ -n "$proxy_pid" ]] && kill -0 "$proxy_pid" 2>/dev/null; then
+  kill "$proxy_pid" 2>/dev/null || true
+  wait "$proxy_pid" 2>/dev/null || true
+  proxy_pid=""
+fi
 if ((network_up)) && [[ -n "$bake_run_id" ]]; then
   RA8_LAB_NODE=pve1 RA8_LAB_NETWORK_APPROVED=1 RA8_LAB_EGRESS_APPROVED=1 \
     RA8_TOFU_GUEST_PROFILE=linux RA8_TOFU_GUEST_VM_ID=9020 \
