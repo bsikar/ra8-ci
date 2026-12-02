@@ -321,7 +321,7 @@ RA8_CONTAINER_RUNTIME="sudo podman" scripts/ci/devcontainer_image.sh ensure
 df -h /
 
 # Cleanup
-rm -rf ~/ra8-bake /tmp/*
+rm -rf ~/ra8-bake /tmp/source.tar
 sudo apt-get clean
 sudo cloud-init clean --logs 2>/dev/null || true
 sudo truncate -s 0 /etc/machine-id
