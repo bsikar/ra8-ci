@@ -26,10 +26,12 @@ const (
 	testStorage       = "ra8-tf-lab"
 	testBridge        = "vmbr19"
 	testTemplateVMID  = 9001
+	testTemplateID    = "9001"
 	testTemplateName  = "ra8-lab-debian-template"
 	testDigest        = "0123456789abcdef0123456789abcdef01234567"
 	testDigestOther   = "fedcba9876543210fedcba9876543210fedcba98"
 	testVMID          = 9020
+	testInstanceID    = "9020"
 	testVMName        = "ra8-lab-ci-9020"
 	testResID         = "11111111-1111-1111-1111-111111111111"
 	testCreateOpID    = "22222222-2222-2222-2222-222222222222"
@@ -42,9 +44,9 @@ const (
 
 func testIdentity() Identity {
 	return Identity{
-		VMID:                testVMID,
-		Node:                testNode,
-		Pool:                testPool,
+		InstanceID:          testInstanceID,
+		Location:            testNode,
+		Scope:               testPool,
 		Storage:             testStorage,
 		Name:                testVMName,
 		ReservationID:       testResID,
@@ -222,7 +224,7 @@ func TestRequestErrorsAndClusterQueries(t *testing.T) {
 		}
 	})
 
-	t.Run("List GetTemplate BridgePresent OccupiedVMIDs", func(t *testing.T) {
+	t.Run("List GetTemplate NetworkPresent OccupiedInstances", func(t *testing.T) {
 		mux := http.NewServeMux()
 		resources := []map[string]any{
 			{"vmid": 100, "type": "qemu", "node": testNode, "pool": "other", "name": "infra", "status": "running", "template": 0},
@@ -246,37 +248,37 @@ func TestRequestErrorsAndClusterQueries(t *testing.T) {
 
 		c, _, _ := newTestClientWithHandler(t, mux)
 		vms, err := c.List(ctx)
-		if err != nil || len(vms) != 2 || vms[0].Identity.VMID != 9020 || vms[1].Identity.VMID != 9022 {
+		if err != nil || len(vms) != 2 || vms[0].Identity.InstanceID != "9020" || vms[1].Identity.InstanceID != "9022" {
 			t.Fatalf("List = %+v, err=%v", vms, err)
 		}
-		tmpl, err := c.GetTemplate(ctx, testTemplateVMID)
+		tmpl, err := c.GetTemplate(ctx, testTemplateID)
 		if err != nil || tmpl.ConfigDigest != testDigest || !tmpl.Template {
 			t.Fatalf("GetTemplate = %+v, err=%v", tmpl, err)
 		}
-		present, err := c.BridgePresent(ctx, testBridge)
+		present, err := c.NetworkPresent(ctx, testBridge)
 		if err != nil || !present {
-			t.Fatalf("BridgePresent = %v, err=%v", present, err)
+			t.Fatalf("NetworkPresent = %v, err=%v", present, err)
 		}
-		occupied, err := c.OccupiedVMIDs(ctx)
-		if err != nil || !slices.Equal(occupied, []int{100, 9001, 9020, 9022}) {
-			t.Fatalf("OccupiedVMIDs = %v, err=%v", occupied, err)
+		occupied, err := c.OccupiedInstances(ctx)
+		if err != nil || !slices.Equal(occupied, []string{"100", "9001", "9020", "9022"}) {
+			t.Fatalf("OccupiedInstances = %v, err=%v", occupied, err)
 		}
 
 		var nilClient *Client
-		if _, err := nilClient.GetTemplate(ctx, testTemplateVMID); !errors.Is(err, ErrInvalid) {
+		if _, err := nilClient.GetTemplate(ctx, testTemplateID); !errors.Is(err, ErrInvalid) {
 			t.Fatal("nil client GetTemplate accepted")
 		}
-		if _, err := c.GetTemplate(ctx, 9099); !errors.Is(err, ErrInvalid) {
+		if _, err := c.GetTemplate(ctx, "9099"); !errors.Is(err, ErrInvalid) {
 			t.Fatal("unallowed template accepted")
 		}
-		if _, err := nilClient.BridgePresent(ctx, testBridge); !errors.Is(err, ErrInvalid) {
-			t.Fatal("nil client BridgePresent accepted")
+		if _, err := nilClient.NetworkPresent(ctx, testBridge); !errors.Is(err, ErrInvalid) {
+			t.Fatal("nil client NetworkPresent accepted")
 		}
-		if _, err := c.BridgePresent(ctx, "vmbr0"); !errors.Is(err, ErrInvalid) {
+		if _, err := c.NetworkPresent(ctx, "vmbr0"); !errors.Is(err, ErrInvalid) {
 			t.Fatal("unallowed bridge accepted")
 		}
-		if _, err := nilClient.OccupiedVMIDs(ctx); !errors.Is(err, ErrInvalid) {
-			t.Fatal("nil client OccupiedVMIDs accepted")
+		if _, err := nilClient.OccupiedInstances(ctx); !errors.Is(err, ErrInvalid) {
+			t.Fatal("nil client OccupiedInstances accepted")
 		}
 
 		// Conflict cases in List
@@ -370,12 +372,12 @@ func TestGetInspectAndClearProtection(t *testing.T) {
 
 	// Guardrails in ClearInheritedProtection
 	badVMID := id
-	badVMID.VMID = 9005
+	badVMID.InstanceID = "9005"
 	if err := c.ClearInheritedProtection(ctx, badVMID); err == nil {
 		t.Fatal("accepted VMID outside 9020-9039")
 	}
 	badPool := id
-	badPool.Pool = "other"
+	badPool.Scope = "other"
 	if err := c.ClearInheritedProtection(ctx, badPool); err == nil {
 		t.Fatal("accepted non-lab pool")
 	}
@@ -431,10 +433,10 @@ type fakeCluster struct {
 
 func (f *fakeCluster) handler(t *testing.T, id Identity) http.Handler {
 	t.Helper()
-	cloneUPID := fmt.Sprintf("UPID:%s:0001:0002:0003:qmclone:%d:root@pam:", testNode, id.VMID)
-	startUPID := fmt.Sprintf("UPID:%s:0001:0002:0004:qmstart:%d:root@pam:", testNode, id.VMID)
-	stopUPID := fmt.Sprintf("UPID:%s:0001:0002:0005:qmstop:%d:root@pam:", testNode, id.VMID)
-	destroyUPID := fmt.Sprintf("UPID:%s:0001:0002:0006:qmdestroy:%d:root@pam:", testNode, id.VMID)
+	cloneUPID := fmt.Sprintf("UPID:%s:0001:0002:0003:qmclone:%s:root@pam:", testNode, id.InstanceID)
+	startUPID := fmt.Sprintf("UPID:%s:0001:0002:0004:qmstart:%s:root@pam:", testNode, id.InstanceID)
+	stopUPID := fmt.Sprintf("UPID:%s:0001:0002:0005:qmstop:%s:root@pam:", testNode, id.InstanceID)
+	destroyUPID := fmt.Sprintf("UPID:%s:0001:0002:0006:qmdestroy:%s:root@pam:", testNode, id.InstanceID)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api2/json/cluster/resources", func(w http.ResponseWriter, _ *http.Request) {
@@ -446,7 +448,7 @@ func (f *fakeCluster) handler(t *testing.T, id Identity) http.Handler {
 		}}
 		if f.exists {
 			entries = append(entries, map[string]any{
-				"vmid": id.VMID, "type": "qemu", "node": testNode, "pool": testPool,
+				"vmid": testVMID, "type": "qemu", "node": testNode, "pool": testPool,
 				"name": id.Name, "status": f.status, "template": 0,
 			})
 		}
@@ -487,7 +489,7 @@ func (f *fakeCluster) handler(t *testing.T, id Identity) http.Handler {
 	mux.HandleFunc("/api2/json/nodes/pve1/qemu/9020/status/current", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		writeJSONEnvelope(w, http.StatusOK, map[string]any{"vmid": id.VMID, "status": f.status})
+		writeJSONEnvelope(w, http.StatusOK, map[string]any{"vmid": testVMID, "status": f.status})
 	})
 	mux.HandleFunc("/api2/json/nodes/pve1/qemu/9020/status/start", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
@@ -548,7 +550,7 @@ func TestFullVMLifecycleAndReconcile(t *testing.T) {
 	c, _, _ := newTestClientWithHandler(t, cluster.handler(t, id))
 
 	spec := CloneSpec{
-		Target: id, TemplateVMID: testTemplateVMID,
+		Target: id, TemplateID: testTemplateID,
 		TemplateName: testTemplateName, TemplateDigest: testDigest,
 	}
 
@@ -592,7 +594,7 @@ func TestFullVMLifecycleAndReconcile(t *testing.T) {
 
 	// Stale idle proof refused on Stop/Destroy
 	staleProof := IdleProof{
-		VMID: testVMID, ReservationID: testResID, EvidenceID: testEvidenceID,
+		InstanceID: testInstanceID, ReservationID: testResID, EvidenceID: testEvidenceID,
 		ObservedAt: time.Now().Add(-time.Minute), Drained: true, NoActiveJob: true,
 	}
 	if _, err := c.Stop(ctx, Action{ID: testActionOpID}, id, staleProof); !errors.Is(err, ErrInvalid) {
@@ -649,7 +651,7 @@ func TestFullVMLifecycleAndReconcile(t *testing.T) {
 	cluster.mu.Lock()
 	cluster.taskPolls = 0
 	cluster.mu.Unlock()
-	destroyUPID := fmt.Sprintf("UPID:%s:0001:0002:0006:qmdestroy:%d:root@pam:", testNode, id.VMID)
+	destroyUPID := fmt.Sprintf("UPID:%s:0001:0002:0006:qmdestroy:%s:root@pam:", testNode, id.InstanceID)
 	if res, err := c.Reconcile(ctx, testActionOpID, id, "destroy", destroyUPID); err != nil || res.ProviderTaskID != destroyUPID {
 		t.Fatalf("Reconcile(destroy) = %+v, err=%v", res, err)
 	}
@@ -722,7 +724,7 @@ func TestLifecycleProtocolAndConflictEdges(t *testing.T) {
 		c, _, _ := newTestClientWithHandler(t, mux)
 
 		badID := id
-		badID.VMID = 9099
+		badID.InstanceID = "9099"
 		if _, err := c.Get(ctx, badID); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("invalid identity Get = %v", err)
 		}
@@ -783,7 +785,7 @@ func TestLifecycleProtocolAndConflictEdges(t *testing.T) {
 		var (
 			mu         sync.Mutex
 			postStatus = http.StatusOK
-			postUPID   = fmt.Sprintf("UPID:%s:0001:0002:0004:qmstart:%d:root@pam:", testNode, id.VMID)
+			postUPID   = fmt.Sprintf("UPID:%s:0001:0002:0004:qmstart:%s:root@pam:", testNode, id.InstanceID)
 			taskStatus = "stopped"
 			taskUPID   = postUPID
 			curStatus  = "running"
@@ -794,7 +796,7 @@ func TestLifecycleProtocolAndConflictEdges(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			writeJSONEnvelope(w, http.StatusOK, []map[string]any{{
-				"vmid": id.VMID, "type": "qemu", "node": testNode, "pool": testPool,
+				"vmid": testVMID, "type": "qemu", "node": testNode, "pool": testPool,
 				"name": id.Name, "status": "running", "template": 0,
 			}})
 		})
@@ -807,7 +809,7 @@ func TestLifecycleProtocolAndConflictEdges(t *testing.T) {
 		mux.HandleFunc("/api2/json/nodes/pve1/qemu/9020/status/current", func(w http.ResponseWriter, _ *http.Request) {
 			mu.Lock()
 			defer mu.Unlock()
-			writeJSONEnvelope(w, http.StatusOK, map[string]any{"vmid": id.VMID, "status": curStatus})
+			writeJSONEnvelope(w, http.StatusOK, map[string]any{"vmid": testVMID, "status": curStatus})
 		})
 		mux.HandleFunc("/api2/json/nodes/pve1/qemu/9020/status/start", func(w http.ResponseWriter, _ *http.Request) {
 			mu.Lock()
@@ -832,7 +834,7 @@ func TestLifecycleProtocolAndConflictEdges(t *testing.T) {
 		mu.Lock()
 		postStatus = http.StatusBadRequest
 		mu.Unlock()
-		if _, err := c.mutateAndVerify(ctx, Action{ID: testActionOpID}, http.MethodPost, vmPath(testNode, id.VMID)+"/status/start", nil, id, "start"); !errors.Is(err, ErrUnavailable) {
+		if _, err := c.mutateAndVerify(ctx, Action{ID: testActionOpID}, http.MethodPost, vmPath(testNode, testVMID)+"/status/start", nil, id, testVMID, "start"); !errors.Is(err, ErrUnavailable) {
 			t.Fatalf("HTTP 400 mutate = %v", err)
 		}
 
@@ -840,7 +842,7 @@ func TestLifecycleProtocolAndConflictEdges(t *testing.T) {
 		mu.Lock()
 		postStatus = http.StatusInternalServerError
 		mu.Unlock()
-		if _, err := c.mutateAndVerify(ctx, Action{ID: testActionOpID}, http.MethodPost, vmPath(testNode, id.VMID)+"/status/start", nil, id, "start"); !errors.As(err, &unknown) {
+		if _, err := c.mutateAndVerify(ctx, Action{ID: testActionOpID}, http.MethodPost, vmPath(testNode, testVMID)+"/status/start", nil, id, testVMID, "start"); !errors.As(err, &unknown) {
 			t.Fatalf("HTTP 500 mutate = %v, want UnknownOutcomeError", err)
 		}
 
@@ -848,11 +850,11 @@ func TestLifecycleProtocolAndConflictEdges(t *testing.T) {
 		postStatus = http.StatusOK
 		postUPID = "bad-upid"
 		mu.Unlock()
-		if _, err := c.mutateAndVerify(ctx, Action{ID: testActionOpID}, http.MethodPost, vmPath(testNode, id.VMID)+"/status/start", nil, id, "start"); !errors.As(err, &unknown) {
+		if _, err := c.mutateAndVerify(ctx, Action{ID: testActionOpID}, http.MethodPost, vmPath(testNode, testVMID)+"/status/start", nil, id, testVMID, "start"); !errors.As(err, &unknown) {
 			t.Fatalf("bad UPID mutate = %v, want UnknownOutcomeError", err)
 		}
 
-		goodUPID := fmt.Sprintf("UPID:%s:0001:0002:0004:qmstart:%d:root@pam:", testNode, id.VMID)
+		goodUPID := fmt.Sprintf("UPID:%s:0001:0002:0004:qmstart:%s:root@pam:", testNode, id.InstanceID)
 		mu.Lock()
 		postUPID = goodUPID
 		taskUPID = "other"
@@ -870,14 +872,14 @@ func TestLifecycleProtocolAndConflictEdges(t *testing.T) {
 		}
 
 		// verifyAfterTask: destroy when VM still exists returns UnknownOutcomeError
-		if _, err := c.verifyAfterTask(ctx, testActionOpID, goodUPID, id, "destroy"); !errors.As(err, &unknown) {
+		if _, err := c.verifyAfterTask(ctx, testActionOpID, goodUPID, id, testVMID, "destroy"); !errors.As(err, &unknown) {
 			t.Fatalf("destroy still present = %v", err)
 		}
 		// verifyAfterTask: clone when VM is running instead of stopped returns UnknownOutcomeError
 		mu.Lock()
 		curStatus = "running"
 		mu.Unlock()
-		if _, err := c.verifyAfterTask(ctx, testActionOpID, goodUPID, id, "clone"); !errors.As(err, &unknown) {
+		if _, err := c.verifyAfterTask(ctx, testActionOpID, goodUPID, id, testVMID, "clone"); !errors.As(err, &unknown) {
 			t.Fatalf("clone status mismatch = %v", err)
 		}
 	})

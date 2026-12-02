@@ -23,41 +23,44 @@ import (
 	"benchci/privatefile"
 )
 
-func init() {
-	labsupply.Gather = gatherSpec
-}
-
-// gatherSpec builds the Spec construction inputs the controller runtime needs
-// from the environment it runs in: it reads the cluster certificates over the
-// operator's ssh access, starts the loopback API proxy, writes the CA bundle,
-// and writes the ephemeral token through the OpenBao wrapper. The returned
-// cleanup stops the proxy and removes the token directory.
-func gatherSpec(ctx context.Context, in labsupply.GatherInput) (labsupply.Spec, func(), error) {
+func gatherProxmoxRuntime(ctx context.Context, in labsupply.GatherInput, topology labsupply.ResolvedTopology) (labsupply.Runtime, func(), error) {
+	pcfg, ok := topology.ProviderParsed.(*ProviderConfig)
+	if !ok || pcfg == nil {
+		return labsupply.Runtime{}, nil, errors.New("proxmox driver received unparsed topology")
+	}
 	wrapperPath := filepath.Join(in.RepositoryRoot, "infra", "terraform", "run-with-openbao.sh")
-	endpoint, caFile, closeProxy, err := startProxmoxAPIProxy(ctx, in.RepositoryRoot, in.RuntimeDirectory)
+	endpoint, caFile, closeProxy, err := startProxmoxAPIProxy(ctx, pcfg.SSHHost, in.RepositoryRoot, in.RuntimeDirectory)
 	if err != nil {
-		return labsupply.Spec{}, nil, err
+		return labsupply.Runtime{}, nil, err
 	}
 	tokenDir, tokenFile, err := writeProxmoxTokenFile(ctx, wrapperPath, in.WrapperHome, in.RuntimeDirectory)
 	if err != nil {
 		closeProxy()
-		return labsupply.Spec{}, nil, err
+		return labsupply.Runtime{}, nil, err
 	}
 	cleanup := func() {
 		closeProxy()
 		_ = os.RemoveAll(tokenDir)
 	}
-	return labsupply.Spec{
+	node, bridge := pcfg.Node, pcfg.Bridge
+	return labsupply.Runtime{
 		Endpoint: endpoint, CAFile: caFile, TokenFile: tokenFile,
+		InstanceAllowed: func(id string) bool {
+			_, ok := topology.Profiles[id]
+			return ok
+		},
+		PrepareGuestSSH:              prepareProxmoxGuestSSH(in.RepositoryRoot),
+		BuildTerraformVariables:      buildProxmoxTerraformVariables,
+		VerifyTerraformStateResource: verifyProxmoxTerraformStateResource,
 		Network: labsupply.NetworkLifecycle{
-			Present: func(ctx context.Context, runID string, vmid int) (bool, error) {
-				return checkLabRecipeBridge(ctx, in.RepositoryRoot, runID, vmid)
+			Present: func(ctx context.Context, runID, instanceID string) (bool, error) {
+				return checkLabRecipeBridge(ctx, in.RepositoryRoot, bridge, runID, instanceID)
 			},
-			Up: func(ctx context.Context, runID string, vmid int) error {
-				return ensureLabNetworkUp(ctx, in.RepositoryRoot, runID, vmid)
+			Up: func(ctx context.Context, runID, instanceID string) error {
+				return ensureLabNetworkUp(ctx, in.RepositoryRoot, node, bridge, runID, instanceID)
 			},
-			Down: func(ctx context.Context, runID string, vmid int) error {
-				return ensureLabNetworkDown(ctx, in.RepositoryRoot, runID, vmid)
+			Down: func(ctx context.Context, runID, instanceID string) error {
+				return ensureLabNetworkDown(ctx, in.RepositoryRoot, node, bridge, runID, instanceID)
 			},
 		},
 		Terraform: labsupply.TerraformLayout{
@@ -89,8 +92,11 @@ func writePrivateBytes(path string, data []byte) error {
 	return privatefile.Check(path)
 }
 
-func readProxmoxCertificate(ctx context.Context, path string) (*x509.Certificate, error) {
-	encoded, err := exec.CommandContext(ctx, "ssh", "-T", "-o", "BatchMode=yes", "pve",
+func readProxmoxCertificate(ctx context.Context, sshHost, path string) (*x509.Certificate, error) {
+	if !partPattern.MatchString(sshHost) || isPersonalNetworkHost(sshHost) {
+		return nil, fmt.Errorf("%w: invalid Proxmox ssh_host", ErrInvalid)
+	}
+	encoded, err := exec.CommandContext(ctx, "ssh", "-T", "-o", "BatchMode=yes", sshHost,
 		"sudo", "-n", "cat", path).Output()
 	defer clear(encoded)
 	if err != nil {
@@ -107,17 +113,17 @@ func readProxmoxCertificate(ctx context.Context, path string) (*x509.Certificate
 	return parsed, nil
 }
 
-func startProxmoxAPIProxy(ctx context.Context, repositoryRoot, runtimeDir string) (string, string, func(), error) {
+func startProxmoxAPIProxy(ctx context.Context, sshHost, repositoryRoot, runtimeDir string) (string, string, func(), error) {
 	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	rootCA, err := readProxmoxCertificate(readCtx, "/etc/pve/pve-root-ca.pem")
+	rootCA, err := readProxmoxCertificate(readCtx, sshHost, "/etc/pve/pve-root-ca.pem")
 	if err != nil {
 		return "", "", nil, err
 	}
 	if !rootCA.IsCA || !rootCA.BasicConstraintsValid {
 		return "", "", nil, errors.New("Proxmox root certificate is not a CA")
 	}
-	nodeCert, err := readProxmoxCertificate(readCtx, "/etc/pve/local/pve-ssl.pem")
+	nodeCert, err := readProxmoxCertificate(readCtx, sshHost, "/etc/pve/local/pve-ssl.pem")
 	if err != nil {
 		return "", "", nil, err
 	}
