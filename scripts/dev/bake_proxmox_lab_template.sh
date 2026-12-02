@@ -90,6 +90,10 @@ remote_root() {
   ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n /bin/bash -s -- "$@"
 }
 
+network_up=0
+bake_run_id=""
+KEY_FILE=""
+
 cleanup() {
   local rc=$?
   if ((rc != 0)); then
@@ -100,6 +104,13 @@ qm set "$1" --protection 0 >/dev/null 2>&1 || true
 qm destroy "$1" --purge 1 >/dev/null 2>&1 || true
 REMOTE
   fi
+  if ((network_up)) && [[ -n "$bake_run_id" ]]; then
+    RA8_LAB_NODE=pve1 RA8_LAB_NETWORK_APPROVED=1 RA8_LAB_EGRESS_APPROVED=1 \
+      RA8_TOFU_GUEST_PROFILE=linux RA8_TOFU_GUEST_VM_ID=9020 \
+      /bin/bash -p "$REPO_ROOT/infra/terraform/lab-guest.sh" network down "$bake_run_id" >/dev/null 2>&1 || true
+    network_up=0
+  fi
+  [[ -z "$KEY_FILE" ]] || rm -f "$KEY_FILE" "$KEY_FILE.pub"
   exit "$rc"
 }
 trap cleanup EXIT INT TERM
@@ -111,6 +122,13 @@ fi
 
 # Ensure cache server is up
 "$SCRIPT_DIR/setup_lab_cache.sh"
+
+info "Bringing up temporary lab bridge $BRIDGE for baking..."
+bake_run_id="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+RA8_LAB_NODE=pve1 RA8_LAB_NETWORK_APPROVED=1 RA8_LAB_EGRESS_APPROVED=1 \
+  RA8_TOFU_GUEST_PROFILE=linux RA8_TOFU_GUEST_VM_ID=9020 \
+  /bin/bash -p "$REPO_ROOT/infra/terraform/lab-guest.sh" network up "$bake_run_id"
+network_up=1
 
 info "Preparing temporary baker VM $BAKER_VM_ID from template $ORIGINAL_TEMPLATE_ID..."
 run_id="$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
@@ -144,7 +162,7 @@ rm -f /tmp/ra8_bake.pub
 qm start "$baker"
 REMOTE
 
-SSH_OPTS=(-i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=3)
+SSH_OPTS=(-i "$KEY_FILE" -o ProxyJump="$SSH_ALIAS" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=3)
 
 info "Waiting for baker VM SSH to come online..."
 ready=0
@@ -267,7 +285,7 @@ qm destroy "$orig" --purge 1 >/dev/null 2>&1 || true
 
 # Clone baker cleanly to golden template ID
 qm clone "$baker" "$orig" --name "ra8-lab-debian-template" --pool "$pool" --storage "$storage" --full 1
-qm set "$orig" --description "Pre-baked Debian 12 amd64 template with ra8-ci:latest; RA8_LAB_TEMPLATE=linux-ci-v2"
+qm set "$orig" --description "Pre-baked Debian 12 amd64 template with ra8-ci:latest; RA8_LAB_TEMPLATE=linux-ci-v1"
 qm template "$orig"
 qm set "$orig" --protection 1
 
@@ -275,6 +293,12 @@ qm set "$orig" --protection 1
 qm destroy "$baker" --purge 1 >/dev/null 2>&1 || true
 REMOTE
 
+if ((network_up)) && [[ -n "$bake_run_id" ]]; then
+  RA8_LAB_NODE=pve1 RA8_LAB_NETWORK_APPROVED=1 RA8_LAB_EGRESS_APPROVED=1 \
+    RA8_TOFU_GUEST_PROFILE=linux RA8_TOFU_GUEST_VM_ID=9020 \
+    /bin/bash -p "$REPO_ROOT/infra/terraform/lab-guest.sh" network down "$bake_run_id"
+  network_up=0
+fi
 rm -f "$KEY_FILE" "$KEY_FILE.pub"
 trap - EXIT
 success "Template $ORIGINAL_TEMPLATE_ID pre-baked and sealed successfully!"
