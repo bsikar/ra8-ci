@@ -241,9 +241,23 @@ if ! grep -q "^$USER:" /etc/subuid 2>/dev/null; then
   sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$USER"
 fi
 
+# Stop first-boot apt automation so apt/dpkg locks are free
+sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service >/dev/null 2>&1 || true
+sudo systemctl stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >/dev/null 2>&1 || true
+attempts=0
+while sudo fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock >/dev/null 2>&1; do
+  attempts=$((attempts + 1))
+  if ((attempts >= 60)); then
+    echo "Timed out waiting for apt/dpkg lock" >&2
+    exit 1
+  fi
+  sleep 2
+done
+sudo dpkg --configure -a
+
 # Install substrate
-sudo apt-get update -qq
-sudo apt-get install -y -qq podman git git-lfs python3 curl ca-certificates fuse-overlayfs gdb-multiarch
+sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
+sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq podman git git-lfs python3 curl ca-certificates fuse-overlayfs gdb-multiarch
 sudo git lfs install --system >/dev/null 2>&1 || true
 
 # Configure container runtime
