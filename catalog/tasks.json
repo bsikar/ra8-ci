@@ -1193,6 +1193,48 @@
    "resource_hints": {}
   },
   {
+   "name": "emulator-lint",
+   "version": 1,
+   "tier": "required",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux",
+    "windows"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 1800,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "lint-test",
+     "program": "zig",
+     "args": [
+      "build",
+      "lint-test",
+      "-j1"
+     ]
+    },
+    {
+     "name": "lint",
+     "program": "zig",
+     "args": [
+      "build",
+      "lint",
+      "-j1"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
    "name": "emulator-suites",
    "version": 1,
    "tier": "required",
