@@ -52,6 +52,7 @@ var dispatchableScripts = []string{
 	"scripts/builders/all_examples.sh",
 	"scripts/checks/check_regen_drift.sh",
 	"scripts/emu/smoke.sh",
+	"scripts/hil/jlink_memprobe.sh",
 	"tests/build_tests.sh",
 	"tests/run_tests.sh",
 	"tools/validation/suites.sh",
