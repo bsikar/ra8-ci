@@ -241,6 +241,30 @@ if ! grep -q "^$USER:" /etc/subuid 2>/dev/null; then
   sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$USER"
 fi
 
+# Stop and kill first-boot apt automation BEFORE enabling DNS so locks are free
+sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service >/dev/null 2>&1 || true
+sudo systemctl stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >/dev/null 2>&1 || true
+attempts=0
+while sudo fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock >/dev/null 2>&1; do
+  attempts=$((attempts + 1))
+  if ((attempts == 1)); then
+    sudo pkill -TERM -x apt-get >/dev/null 2>&1 || true
+    sudo pkill -TERM -x apt.systemd.dai >/dev/null 2>&1 || true
+    sudo pkill -TERM -x unattended-upgr >/dev/null 2>&1 || true
+    sleep 5
+    continue
+  fi
+  if ((attempts >= 12)); then
+    sudo pkill -KILL -x apt-get >/dev/null 2>&1 || true
+    sudo pkill -KILL -x apt.systemd.dai >/dev/null 2>&1 || true
+    sudo pkill -KILL -x unattended-upgr >/dev/null 2>&1 || true
+    sleep 2
+    break
+  fi
+  sleep 5
+done
+sudo dpkg --configure -a
+
 # Ensure DNS resolves 1.1.1.1 (allowed by host firewall)
 sudo mkdir -p /etc/systemd/resolved.conf.d
 printf '[Resolve]\nDNS=1.1.1.1\n' | sudo tee /etc/systemd/resolved.conf.d/lab-dns.conf >/dev/null
@@ -249,20 +273,6 @@ if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
 else
   printf 'nameserver 1.1.1.1\n' | sudo tee /etc/resolv.conf >/dev/null
 fi
-
-# Stop first-boot apt automation so apt/dpkg locks are free
-sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service >/dev/null 2>&1 || true
-sudo systemctl stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >/dev/null 2>&1 || true
-attempts=0
-while sudo fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock >/dev/null 2>&1; do
-  attempts=$((attempts + 1))
-  if ((attempts >= 60)); then
-    echo "Timed out waiting for apt/dpkg lock" >&2
-    exit 1
-  fi
-  sleep 2
-done
-sudo dpkg --configure -a
 
 # Install substrate
 sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
@@ -306,7 +316,9 @@ rm -f /tmp/source.tar
 # exist in a fresh baker VM, so discovery takes the documented private
 # fallback and makes its own caller-owned 0700 lock.
 cd ~/ra8-bake
+df -h /
 RA8_CONTAINER_RUNTIME="sudo podman" scripts/ci/devcontainer_image.sh ensure
+df -h /
 
 # Cleanup
 rm -rf ~/ra8-bake /tmp/*
