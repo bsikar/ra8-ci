@@ -1,35 +1,111 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brighton Sikarskie
 
-// Package labsupply is the seam the controller integration fills: it registers
-// the scale-set adapter the controller runtime consumes, so the engine holds
-// no adapter code of its own.
+// Package labsupply is the seam controller integrations fill: each provider
+// driver registers itself by name so the engine selects and configures a driver
+// from the controller config file without importing any provider code.
 package labsupply
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"sync"
 	"time"
 
 	"benchci/scaleset"
 )
 
-// Spec carries the adapter construction inputs the controller runtime gathers.
-type Spec struct {
-	Endpoint         string
-	CAFile           string
-	TokenFile        string
-	Node             string
-	Pool             string
-	Storage          string
-	AllowedVMIDs     []int
-	TemplateVMIDs    []int
-	Bridges          []string
-	OperationTimeout time.Duration
-	Terraform        TerraformLayout
-	Network          NetworkLifecycle
+// Driver implements one scale-set infrastructure provider behind the
+// provider-agnostic supply seam.
+type Driver interface {
+	ResolveConfig(raw json.RawMessage) (ResolvedTopology, error)
+	Gather(ctx context.Context, in GatherInput, topology ResolvedTopology) (Runtime, func(), error)
+	NewController(ctx context.Context, rt Runtime, topology ResolvedTopology) (scaleset.Controller, error)
 }
 
-// TerraformLayout identifies the adapter-owned command and module contract.
+var (
+	registryMu sync.RWMutex
+	drivers    = make(map[string]Driver)
+)
+
+// Register registers a named scale-set driver. It panics if name is invalid,
+// driver is nil, or name is already registered.
+func Register(name string, driver Driver) {
+	if !scaleset.ValidProviderName(name) {
+		panic(fmt.Sprintf("labsupply: invalid provider name %q", name))
+	}
+	if driver == nil {
+		panic(fmt.Sprintf("labsupply: nil driver for provider %q", name))
+	}
+	registryMu.Lock()
+	defer registryMu.Unlock()
+	if _, exists := drivers[name]; exists {
+		panic(fmt.Sprintf("labsupply: duplicate provider registration %q", name))
+	}
+	drivers[name] = driver
+}
+
+// Lookup returns the registered driver for name, if present.
+func Lookup(name string) (Driver, bool) {
+	registryMu.RLock()
+	defer registryMu.RUnlock()
+	d, ok := drivers[name]
+	return d, ok
+}
+
+// Providers returns the sorted names of all registered drivers.
+func Providers() []string {
+	registryMu.RLock()
+	defer registryMu.RUnlock()
+	names := make([]string, 0, len(drivers))
+	for name := range drivers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// GatherInput names the engine-provided locations the driver's Gather step
+// reads and writes.
+type GatherInput struct {
+	RepositoryRoot   string
+	WrapperHome      string
+	RuntimeDirectory string
+}
+
+// ResolvedTopology carries the provider-agnostic pool and template identity
+// derived from a driver's validated provider_config block.
+type ResolvedTopology struct {
+	Provider       string
+	Location       string
+	Scope          string
+	Storage        string
+	Network        string
+	TemplateID     string
+	TemplateName   string
+	InstanceIDs    []string
+	Profiles       map[string]RunnerProfile
+	Labels         map[string]string
+	ProviderParsed any
+}
+
+// RunnerProfile carries the reviewed per-instance guest sizing, network,
+// naming, and login settings supplied by the driver.
+type RunnerProfile struct {
+	InstanceID  string
+	Name        string
+	RunnerName  string
+	IPv4Address string
+	IPv4Gateway string
+	UserName    string
+	Cores       int
+	MemoryMB    int
+	Labels      map[string]string
+}
+
+// TerraformLayout identifies the driver-owned OpenTofu command and module contract.
 type TerraformLayout struct {
 	CommandWrapper       string
 	EnvironmentDirectory string
@@ -41,52 +117,64 @@ type TerraformLayout struct {
 
 // NetworkLifecycle manages the provider-owned network for a runner reservation.
 type NetworkLifecycle struct {
-	Present func(ctx context.Context, runID string, vmid int) (bool, error)
-	Up      func(ctx context.Context, runID string, vmid int) error
-	Down    func(ctx context.Context, runID string, vmid int) error
+	Present func(ctx context.Context, runID string, instanceID string) (bool, error)
+	Up      func(ctx context.Context, runID string, instanceID string) error
+	Down    func(ctx context.Context, runID string, instanceID string) error
 }
 
-// New builds the controller's scale-set adapter. The integration sets it
-// before the engine's CLI runs; the engine never imports an adapter.
-var New func(ctx context.Context, spec Spec) (scaleset.Controller, error)
-
-// VMIDAllowed reports whether a VMID sits inside the adapter's approved
-// lifecycle range. The integration sets it alongside the adapter.
-var VMIDAllowed func(vmid int) bool
-
-// GatherInput names the engine-provided locations the adapter's spec gathering
-// reads and writes.
-type GatherInput struct {
-	RepositoryRoot   string
-	WrapperHome      string
-	RuntimeDirectory string
+// GuestSSHTarget describes a ready SSH endpoint for bootstrapping a guest.
+type GuestSSHTarget struct {
+	Host  string
+	Port  int
+	User  string
+	Close func()
 }
 
-// Gather builds the adapter construction inputs from the environment the
-// controller runs in and returns a cleanup that releases whatever the gather
-// step started, a loopback proxy or a token directory. The integration sets it
-// alongside the adapter; the engine never gathers adapter inputs itself.
-var Gather func(ctx context.Context, in GatherInput) (Spec, func(), error)
-
-// Topology names the configured isolated runner pool and template.
-type Topology struct {
-	Node           string
-	Pool           string
-	Storage        string
-	Bridge         string
-	TemplateVMID   int
-	TemplateName   string
-	RequestedVMIDs []int
+// TerraformVariablesInput carries the engine reservation fields handed to a
+// driver to construct provider-specific tfvars JSON for OpenTofu.
+type TerraformVariablesInput struct {
+	EndpointVariableName string
+	ProviderEndpoint     string
+	OpenBaoAddress       string
+	OpenBaoKVMount       string
+	OpenBaoSecretPath    string
+	ReservationID        string
+	CreationOperationID  string
+	RunID                string
+	InstanceID           string
+	TemplateID           string
+	TemplateName         string
+	Location             string
+	Scope                string
+	Storage              string
+	Network              string
+	Profile              RunnerProfile
+	SSHPublicKey         string
+	Started              bool
+	NetworkEnabled       bool
 }
 
-// RunnerNetwork carries the provider's approved guest name, network and login.
-type RunnerNetwork struct {
-	VMName      string
-	IPv4Address string
-	IPv4Gateway string
-	UserName    string
+// TerraformStateVerifyInput carries the expected reservation identity checked
+// against a provider resource's attributes inside decrypted OpenTofu state.
+type TerraformStateVerifyInput struct {
+	ReservationID       string
+	CreationOperationID string
+	RunID               string
+	InstanceID          string
+	Name                string
 }
 
-// ResolveTopology validates startup configuration and returns network
-// profiles, including profiles needed to recover previously reserved IDs.
-var ResolveTopology func(Topology) (map[int]RunnerNetwork, error)
+// Runtime carries the gathered endpoints, credentials, and driver callbacks for
+// one active controller stack.
+type Runtime struct {
+	Endpoint                     string
+	CAFile                       string
+	TokenFile                    string
+	OperationTimeout             time.Duration
+	Terraform                    TerraformLayout
+	Network                      NetworkLifecycle
+	InstanceAllowed              func(instanceID string) bool
+	PrepareGuestSSH              func(ctx context.Context, instanceID string, profile RunnerProfile) (GuestSSHTarget, error)
+	BuildTerraformVariables      func(in TerraformVariablesInput) (map[string]any, error)
+	VerifyTerraformStateResource func(attributes map[string]json.RawMessage, in TerraformStateVerifyInput) error
+}

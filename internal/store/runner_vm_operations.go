@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"time"
 
+	"benchci/scaleset"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -650,7 +652,7 @@ func (s *Store) RecordRunnerVMMintedRegistration(ctx context.Context, actor, res
 func (s *Store) recordRunnerVMRegistration(ctx context.Context, actor, reservationID string,
 	expectedGeneration int64, runnerName string, runnerID int64) error {
 	if s == nil || s.pool == nil || ctx == nil || actor == "" || len(actor) > 256 ||
-		!ValidID(reservationID) || expectedGeneration < 1 || runnerName == "" || len(runnerName) > 256 {
+		!ValidID(reservationID) || expectedGeneration < 1 || !scaleset.ValidVMName(runnerName) {
 		return ErrInvalid
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -663,8 +665,8 @@ func (s *Store) recordRunnerVMRegistration(ctx context.Context, actor, reservati
 	err = tx.QueryRow(ctx, `SELECT COALESCE(external_runner_name,''),COALESCE(external_runner_id,0) FROM runner_vms
 		WHERE id=$1 AND generation=$2 AND state='running'
 		AND NOT unknown_outcome AND NOT cleanup_requested AND claimed_at IS NULL
-		AND ($4::bigint > 0 OR unclaimed_deadline > clock_timestamp()) AND $3='runner-' || vmid::text
-		FOR UPDATE`, reservationID, expectedGeneration, runnerName, runnerID).Scan(&existing, &existingID)
+		AND ($3::bigint > 0 OR unclaimed_deadline > clock_timestamp())
+		FOR UPDATE`, reservationID, expectedGeneration, runnerID).Scan(&existing, &existingID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrConflict
 	}

@@ -19,14 +19,14 @@ import (
 )
 
 const (
-	envAllowMultiRunner = "RA8CI_ALLOW_MULTI_RUNNER"
-	pveSingleRunnerCap  = 1
+	envAllowMultiRunner    = "RA8CI_ALLOW_MULTI_RUNNER"
+	defaultSingleRunnerCap = 1
 )
 
 type failClosedUnclaimedGuestDestroyer struct{}
 
 func (failClosedUnclaimedGuestDestroyer) DestroyUnclaimedGuest(_ context.Context, vm store.RunnerVM) error {
-	return fmt.Errorf("cannot destroy unclaimed guest VM %d (%s) without an active provisioner controller session", vm.VMID, vm.ID)
+	return fmt.Errorf("cannot destroy unclaimed guest instance %s (%s) without an active provisioner controller session", vm.InstanceID, vm.ID)
 }
 
 type refusingUnclaimedBootstrapper struct{}
@@ -36,7 +36,7 @@ func (refusingUnclaimedBootstrapper) Prepare(context.Context, store.RunnerVM) (s
 }
 
 func validateReapSessionConfig(config github.SessionConfig, lookup func(string) string) error {
-	if config.MaxRunners > pveSingleRunnerCap && environmentValue(lookup, envAllowMultiRunner) != "1" {
+	if config.MaxRunners > defaultSingleRunnerCap && environmentValue(lookup, envAllowMultiRunner) != "1" {
 		return fmt.Errorf("refusing %s=%d on single-host provider node; set %s=1 or set %s=1 to override",
 			github.EnvMaxRunners, config.MaxRunners, github.EnvMaxRunners, envAllowMultiRunner)
 	}
@@ -82,7 +82,7 @@ func buildReapGuestDestroyer(ctx context.Context, config github.SessionConfig, s
 	if err != nil {
 		return nil, nil, err
 	}
-	runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(config.ScaleSetID), ctrlCfg.runnerVMNames, session)
+	runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(config.ScaleSetID), ctrlCfg.instanceNames, ctrlCfg.runnerNames, session)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -93,13 +93,15 @@ func buildReapGuestDestroyer(ctx context.Context, config github.SessionConfig, s
 	handler, err := scaler.NewHandler(scaler.Options{
 		Actor:             ctrlCfg.Actor,
 		ScaleSetID:        int64(config.ScaleSetID),
-		VMIDs:             ctrlCfg.VMIDs,
-		VMNames:           ctrlCfg.runnerVMNames,
-		Node:              ctrlCfg.Node,
-		Pool:              ctrlCfg.Pool,
-		Storage:           ctrlCfg.Storage,
-		TemplateVMID:      ctrlCfg.TemplateVMID,
-		TemplateName:      ctrlCfg.TemplateName,
+		Provider:          ctrlCfg.Provider,
+		InstanceIDs:       ctrlCfg.topology.InstanceIDs,
+		InstanceNames:     ctrlCfg.instanceNames,
+		RunnerNames:       ctrlCfg.runnerNames,
+		Location:          ctrlCfg.topology.Location,
+		Scope:             ctrlCfg.topology.Scope,
+		Storage:           ctrlCfg.topology.Storage,
+		TemplateID:        ctrlCfg.topology.TemplateID,
+		TemplateName:      ctrlCfg.topology.TemplateName,
 		TemplateDigest:    stack.templateDigest,
 		CleanupApprovalID: ctrlCfg.CleanupApprovalID,
 		UnclaimedLease:    time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,

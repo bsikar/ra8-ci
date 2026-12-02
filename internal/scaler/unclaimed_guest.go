@@ -129,7 +129,7 @@ func (d *UnclaimedDestroyer) DestroyUnclaimedGuest(ctx context.Context, vm store
 			return err
 		}
 		if fresh, err = h.execute(ctx, fresh, "stop", proof); err != nil {
-			return fmt.Errorf("stop unclaimed guest %d: %w", vm.VMID, err)
+			return fmt.Errorf("stop unclaimed guest %s: %w", vm.InstanceID, err)
 		}
 	}
 	if fresh.State != "stopped" || !fresh.CleanupRequested {
@@ -141,7 +141,7 @@ func (d *UnclaimedDestroyer) DestroyUnclaimedGuest(ctx context.Context, vm store
 		return err
 	}
 	if _, err := h.execute(ctx, fresh, "destroy", proof); err != nil {
-		return fmt.Errorf("destroy unclaimed guest %d: %w", vm.VMID, err)
+		return fmt.Errorf("destroy unclaimed guest %s: %w", vm.InstanceID, err)
 	}
 	return nil
 }
@@ -212,10 +212,10 @@ func (d *UnclaimedDestroyer) destroyProof(ctx context.Context, vm store.RunnerVM
 	}
 	observed, err := h.vms.Get(ctx, identity)
 	if err != nil {
-		return store.RunnerVMSafetyEvidence{}, fmt.Errorf("observe unclaimed guest %d: %w", vm.VMID, err)
+		return store.RunnerVMSafetyEvidence{}, fmt.Errorf("observe unclaimed guest %s: %w", vm.InstanceID, err)
 	}
 	if observed.Status != "stopped" || observed.Protected || observed.Locked || !digestPattern.MatchString(observed.ConfigDigest) {
-		return store.RunnerVMSafetyEvidence{}, fmt.Errorf("unclaimed guest %d is not safe for cleanup", vm.VMID)
+		return store.RunnerVMSafetyEvidence{}, fmt.Errorf("unclaimed guest %s is not safe for cleanup", vm.InstanceID)
 	}
 	proof, err := unclaimedSafety(vm, time.Now().UTC())
 	if err != nil {

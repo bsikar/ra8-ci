@@ -47,12 +47,12 @@ import (
 func checkCloneTargetIsFree(ctx context.Context,
 	observe func(context.Context, scaleset.Identity) (scaleset.VM, error), target scaleset.Identity) error {
 	if observe == nil {
-		return errors.New("clone requires an independent observation of its target VMID")
+		return errors.New("clone requires an independent observation of its target instance ID")
 	}
 	_, err := observe(ctx, target)
 	if err == nil || errors.Is(err, scaleset.ErrNotFound) {
 		return nil
 	}
-	return fmt.Errorf("clone target VMID %d is not free for reservation %s: %w",
-		target.VMID, target.ReservationID, err)
+	return fmt.Errorf("clone target instance %q is not free for reservation %s: %w",
+		target.InstanceID, target.ReservationID, err)
 }

@@ -28,12 +28,13 @@ type RunnerVMInput struct {
 	Repository      string
 	WorkflowRef     string
 	CommitSHA       string
-	VMID            int
-	Node            string
-	Pool            string
+	Provider        string
+	InstanceID      string
+	Location        string
+	Scope           string
 	Storage         string
 	Name            string
-	TemplateVMID    int
+	TemplateID      string
 	TemplateName    string
 	TemplateDigest  string
 }
@@ -105,7 +106,7 @@ type RunnerVMTerraformPlanEvidence struct {
 // and JIT identity metadata. The encoded JIT configuration is never accepted.
 type RunnerVMBootstrapEvidence struct {
 	ReservationID      string
-	VMID               int
+	InstanceID         string
 	CommitSHA          string
 	GuestOS            string
 	GuestArchitecture  string
@@ -127,11 +128,11 @@ type RunnerVMBootstrapEvidence struct {
 func (s *Store) RecordRunnerVMBootstrapEvidence(ctx context.Context, actor string, evidence RunnerVMBootstrapEvidence) error {
 	now := time.Now()
 	if s == nil || s.pool == nil || ctx == nil || actor == "" || len(actor) > 256 ||
-		!ValidID(evidence.ReservationID) || evidence.VMID < 100 ||
+		!ValidID(evidence.ReservationID) || !scaleset.ValidInstanceID(evidence.InstanceID) ||
 		!commitSHA.MatchString(evidence.CommitSHA) ||
 		(evidence.GuestOS != "linux" && evidence.GuestOS != "windows") ||
 		(evidence.GuestArchitecture != "amd64" && evidence.GuestArchitecture != "arm64") ||
-		evidence.ServiceAccount != "ra8ci" ||
+		!scaleset.ValidUserName(evidence.ServiceAccount) ||
 		!runnerVMHexSHA256.MatchString(evidence.RunnerBinarySHA256) ||
 		!runnerVMHexSHA256.MatchString(evidence.AgentBinarySHA256) ||
 		!runnerVMHexSHA256.MatchString(evidence.ReadinessSHA256) ||
@@ -149,24 +150,23 @@ func (s *Store) RecordRunnerVMBootstrapEvidence(ctx context.Context, actor strin
 		return fmt.Errorf("%w: begin runner bootstrap audit: %v", ErrUnavailable, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var vmID int
-	var commitSHAValue, state string
+	var instanceID, commitSHAValue, state string
 	var cleanupRequested, unknownOutcome bool
-	err = tx.QueryRow(ctx, `SELECT vmid,commit_sha,state,cleanup_requested,unknown_outcome
+	err = tx.QueryRow(ctx, `SELECT instance_id,commit_sha,state,cleanup_requested,unknown_outcome
 		FROM runner_vms WHERE id=$1 FOR UPDATE`, evidence.ReservationID).Scan(
-		&vmID, &commitSHAValue, &state, &cleanupRequested, &unknownOutcome)
+		&instanceID, &commitSHAValue, &state, &cleanupRequested, &unknownOutcome)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("%w: read runner bootstrap reservation: %v", ErrUnavailable, err)
 	}
-	if vmID != evidence.VMID || commitSHAValue != evidence.CommitSHA || state != "running" || cleanupRequested || unknownOutcome {
+	if instanceID != evidence.InstanceID || commitSHAValue != evidence.CommitSHA || state != "running" || cleanupRequested || unknownOutcome {
 		return fmt.Errorf("%w: bootstrap evidence does not match a running reservation", ErrConflict)
 	}
 	if err := appendAudit(ctx, tx, actor, "runner_vm.bootstrap.ready", "runner_vm", evidence.ReservationID,
 		"ok", "running", "ready", "", map[string]any{
-			"evidence_id": evidence.EvidenceID, "vmid": evidence.VMID,
+			"evidence_id": evidence.EvidenceID, "instance_id": evidence.InstanceID,
 			"commit_sha": evidence.CommitSHA, "guest_os": evidence.GuestOS,
 			"guest_architecture": evidence.GuestArchitecture, "service_account": evidence.ServiceAccount,
 			"runner_binary_sha256":   evidence.RunnerBinarySHA256,
@@ -213,8 +213,8 @@ func nullablePositive(value int64) any {
 }
 
 const runnerVMColumns = `id::text,scale_set_id,job_id,runner_request_id,workflow_run_id,
-	workflow_attempt,repository,workflow_ref,commit_sha,vmid,node,pool,storage,vm_name,
-	template_vmid,template_name,template_digest,creation_operation_id::text,state,generation,
+	workflow_attempt,repository,workflow_ref,commit_sha,provider,instance_id,location,scope,storage,vm_name,
+	template_id,template_name,template_digest,creation_operation_id::text,state,generation,
 	unknown_outcome,cleanup_requested,current_operation_id::text,external_runner_id,external_runner_name,
 	unclaimed_deadline,claimed_at,created_at,updated_at,ended_at`
 
@@ -225,8 +225,8 @@ func scanRunnerVM(row pgx.Row) (RunnerVM, error) {
 	var ended, claimed sql.NullTime
 	err := row.Scan(&vm.ID, &vm.ScaleSetID, &vm.JobID, &vm.RunnerRequestID,
 		&vm.WorkflowRunID, &vm.WorkflowAttempt, &vm.Repository, &vm.WorkflowRef,
-		&vm.CommitSHA, &vm.VMID, &vm.Node, &vm.Pool, &vm.Storage, &vm.Name,
-		&vm.TemplateVMID, &vm.TemplateName, &templateDigest, &vm.CreationOperationID, &vm.State,
+		&vm.CommitSHA, &vm.Provider, &vm.InstanceID, &vm.Location, &vm.Scope, &vm.Storage, &vm.Name,
+		&vm.TemplateID, &vm.TemplateName, &templateDigest, &vm.CreationOperationID, &vm.State,
 		&vm.Generation, &vm.UnknownOutcome, &vm.CleanupRequested, &operation, &runnerID, &runnerName,
 		&vm.UnclaimedDeadline, &claimed, &vm.CreatedAt, &vm.UpdatedAt, &ended)
 	vm.TemplateDigest = templateDigest.String
@@ -245,9 +245,10 @@ func validRunnerVMInput(in RunnerVMInput) bool {
 		in.RunnerRequestID >= 0 && in.WorkflowRunID > 0 && in.WorkflowAttempt > 0 &&
 		len(in.Repository) > 0 && len(in.Repository) <= 512 &&
 		len(in.WorkflowRef) > 0 && len(in.WorkflowRef) <= 1024 &&
-		commitSHA.MatchString(in.CommitSHA) && in.VMID >= 100 &&
-		in.TemplateVMID >= 100 && in.TemplateVMID != in.VMID &&
-		len(in.Node) > 0 && len(in.Node) <= 128 && len(in.Pool) > 0 && len(in.Pool) <= 128 &&
+		commitSHA.MatchString(in.CommitSHA) && scaleset.ValidProviderName(in.Provider) &&
+		scaleset.ValidInstanceID(in.InstanceID) &&
+		scaleset.ValidInstanceID(in.TemplateID) && in.TemplateID != in.InstanceID &&
+		len(in.Location) > 0 && len(in.Location) <= 128 && len(in.Scope) > 0 && len(in.Scope) <= 128 &&
 		len(in.Storage) > 0 && len(in.Storage) <= 128 && scaleset.ValidVMName(in.Name) &&
 		scaleset.ValidVMName(in.TemplateName) && commitSHA.MatchString(in.TemplateDigest)
 }
@@ -300,14 +301,14 @@ func (s *Store) ReserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 	var unclaimedDeadline time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO runner_vms
 		(id,scale_set_id,job_id,runner_request_id,workflow_run_id,workflow_attempt,
-		repository,workflow_ref,commit_sha,vmid,node,pool,storage,vm_name,
-		template_vmid,template_name,template_digest,creation_operation_id,state,created_at,unclaimed_deadline)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'reserved',
-			statement_timestamp(), statement_timestamp() + $19::bigint * interval '1 microsecond')
+		repository,workflow_ref,commit_sha,provider,instance_id,location,scope,storage,vm_name,
+		template_id,template_name,template_digest,creation_operation_id,state,created_at,unclaimed_deadline)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'reserved',
+			statement_timestamp(), statement_timestamp() + $20::bigint * interval '1 microsecond')
 		RETURNING unclaimed_deadline`,
 		id, in.ScaleSetID, in.JobID, in.RunnerRequestID, in.WorkflowRunID,
-		in.WorkflowAttempt, in.Repository, in.WorkflowRef, in.CommitSHA, in.VMID,
-		in.Node, in.Pool, in.Storage, in.Name, in.TemplateVMID, in.TemplateName, in.TemplateDigest,
+		in.WorkflowAttempt, in.Repository, in.WorkflowRef, in.CommitSHA, in.Provider, in.InstanceID,
+		in.Location, in.Scope, in.Storage, in.Name, in.TemplateID, in.TemplateName, in.TemplateDigest,
 		creationID, unclaimedLease.Microseconds()).Scan(&unclaimedDeadline)
 	if err != nil {
 		return RunnerVM{}, false, fmt.Errorf("%w: reserve exact VM: %v", ErrConflict, err)
@@ -315,8 +316,9 @@ func (s *Store) ReserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 	if err := appendAudit(ctx, tx, actor, "runner_vm.reserved", "runner_vm", id,
 		"ok", "", "reserved", "", map[string]any{"scale_set_id": in.ScaleSetID,
 			"job_id": in.JobID, "workflow_attempt": in.WorkflowAttempt,
-			"node": in.Node, "vmid": in.VMID, "creation_operation_id": creationID,
-			"unclaimed_deadline": unclaimedDeadline.UTC().Format(time.RFC3339Nano)}); err != nil {
+			"provider": in.Provider, "location": in.Location, "instance_id": in.InstanceID,
+			"creation_operation_id": creationID,
+			"unclaimed_deadline":    unclaimedDeadline.UTC().Format(time.RFC3339Nano)}); err != nil {
 		return RunnerVM{}, false, fmt.Errorf("%w: audit VM reservation: %v", ErrUnavailable, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -340,28 +342,28 @@ func (s *Store) GetRunnerVM(ctx context.Context, reservationID string) (RunnerVM
 	return vm, nil
 }
 
-// ListActiveRunnerVMIDs returns the durable reservations that still hold a
-// VMID on one node. Released rows do not hold the slot; every other state,
-// including an unresolved operation, does.
-func (s *Store) ListActiveRunnerVMIDs(ctx context.Context, node string) ([]int, error) {
-	if s == nil || s.pool == nil || ctx == nil || !runnerVMNode.MatchString(node) {
+// ListActiveRunnerInstances returns the durable reservations that still hold
+// an instance ID on one provider location. Released rows do not hold the slot;
+// every other state, including an unresolved operation, does.
+func (s *Store) ListActiveRunnerInstances(ctx context.Context, provider, location string) ([]string, error) {
+	if s == nil || s.pool == nil || ctx == nil || !scaleset.ValidProviderName(provider) || !runnerVMNode.MatchString(location) {
 		return nil, ErrInvalid
 	}
-	rows, err := s.pool.Query(ctx, `SELECT vmid FROM runner_vms WHERE node=$1 AND state <> 'released' ORDER BY vmid`, node)
+	rows, err := s.pool.Query(ctx, `SELECT instance_id FROM runner_vms WHERE provider=$1 AND location=$2 AND state <> 'released' ORDER BY instance_id`, provider, location)
 	if err != nil {
-		return nil, fmt.Errorf("%w: list active runner VMIDs: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: list active runner instances: %v", ErrUnavailable, err)
 	}
 	defer rows.Close()
-	var ids []int
+	var ids []string
 	for rows.Next() {
-		var vmid int
-		if err := rows.Scan(&vmid); err != nil {
-			return nil, fmt.Errorf("%w: read active runner VMID: %v", ErrUnavailable, err)
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("%w: read active runner instance: %v", ErrUnavailable, err)
 		}
-		ids = append(ids, vmid)
+		ids = append(ids, id)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: finish active runner VMID listing: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: finish active runner instance listing: %v", ErrUnavailable, err)
 	}
 	return ids, nil
 }

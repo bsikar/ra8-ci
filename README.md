@@ -57,11 +57,12 @@ side. A downstream integration (for RA8, the `ra8-ci` checkout) supplies:
 - its lab scripts and OpenTofu environment, located by the controller
   configuration's `repository_root`.
 
-The GitHub ephemeral-runner listener and reaper require a provider registered
-by the deployment's controller binary. The RA8 integration builds that
-binary with its Proxmox provider using the pinned BenchCI source and its
-`just adapter-build` recipe. The standalone BenchCI binary serves the API
-and runs workers without the Proxmox provider.
+The GitHub ephemeral-runner listener and reaper select a named infrastructure
+driver from `"provider"` and `"provider_config"` in the controller
+configuration file via the `labsupply.Register` registry. The RA8 integration
+registers its `"proxmox"` driver in a downstream controller binary built with
+`just adapter-build` against the pinned BenchCI source. The standalone BenchCI
+binary serves the API and runs workers without bundled provider drivers.
 
 In the scale-set controller JSON, give each `policy.workflow_rules` entry a
 full `workflow_ref`, its allowed `events`, and its exact `job_names`. For

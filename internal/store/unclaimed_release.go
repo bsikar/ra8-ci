@@ -96,7 +96,8 @@ func (s *Store) ReleaseUnclaimedRunnerVM(ctx context.Context, actor, reservation
 			"generation":         vm.Generation + 1,
 			"unclaimed_deadline": vm.UnclaimedDeadline.UTC().Format(time.RFC3339Nano),
 			"external_runner_id": vm.ExternalRunnerID,
-			"vmid":               vm.VMID,
+			"provider":           vm.Provider,
+			"instance_id":        vm.InstanceID,
 		}); err != nil {
 		return RunnerVM{}, fmt.Errorf("%w: audit unclaimed release: %v", ErrUnavailable, err)
 	}

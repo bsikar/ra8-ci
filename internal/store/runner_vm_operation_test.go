@@ -68,8 +68,8 @@ func TestGetRunnerVMOperationReadsStatus(t *testing.T) {
 	in := RunnerVMInput{
 		ScaleSetID: 1, JobID: "vm-op-status", RunnerRequestID: 1, WorkflowRunID: 1, WorkflowAttempt: 1,
 		Repository: "example/ci", WorkflowRef: "refs/heads/main", CommitSHA: strings.Repeat("a", 40),
-		VMID: 9020, Node: "test-node", Pool: "test-pool", Storage: "test-storage",
-		Name: "ra8-lab-test", TemplateVMID: 9001, TemplateName: "ra8-lab-template",
+		Provider: "proxmox", InstanceID: "9020", Location: "test-node", Scope: "test-pool", Storage: "test-storage",
+		Name: "ra8-lab-test", TemplateID: "9001", TemplateName: "ra8-lab-template",
 		TemplateDigest: strings.Repeat("b", 40),
 	}
 	vm, created, err := st.ReserveRunnerVM(ctx, "test", in, MinUnclaimedLease)
