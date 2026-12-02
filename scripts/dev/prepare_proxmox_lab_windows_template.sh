@@ -513,8 +513,8 @@ qm create "$template_id" \
   --name "$template_name" \
   --memory 8192 \
   --cores 4 \
-  --cpu host \
-  --ostype win10 \
+  --cpu 'Skylake-Client-v4,flags=+nested-virt' \
+  --ostype win11 \
   --scsihw virtio-scsi-single \
   --pool "$pool_id" \
   --description "Disposable Windows Server 2025 template; RA8_LAB_TEMPLATE=windows-ci-v1" \

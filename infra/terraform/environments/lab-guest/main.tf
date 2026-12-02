@@ -20,9 +20,14 @@ resource "proxmox_virtual_environment_vm" "guest" {
     full         = true
   }
 
+  operating_system {
+    type = var.guest_profile == "windows" ? "win11" : "l26"
+  }
+
   cpu {
     cores = 4
-    type  = "host"
+    type  = var.guest_profile == "windows" ? "Skylake-Client-v4" : "host"
+    flags = var.guest_profile == "windows" ? ["+nested-virt"] : []
   }
 
   memory {
