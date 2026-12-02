@@ -102,6 +102,8 @@ func Open(directory string) (*Spool, error) {
 	if !filepath.IsAbs(directory) {
 		return nil, errors.New("spool directory must be absolute")
 	}
+	_, preErr := os.Lstat(directory)
+	created := errors.Is(preErr, os.ErrNotExist)
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, err
 	}
@@ -111,6 +113,11 @@ func Open(directory string) (*Spool, error) {
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return nil, errors.New("spool path is not a real directory")
+	}
+	if created {
+		if err := privatefile.RestrictDirectory(directory); err != nil {
+			return nil, errors.New("spool directory is accessible to other users")
+		}
 	}
 	if err := privatefile.CheckDirectory(directory); err != nil {
 		return nil, errors.New("spool directory is accessible to other users")

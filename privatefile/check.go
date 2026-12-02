@@ -18,6 +18,10 @@ func CheckFile(file *os.File) error { return checkFile(file) }
 // owner and the platform's trusted system administrators.
 func RestrictFile(file *os.File) error { return restrictFile(file) }
 
+// RestrictDirectory restricts an existing directory to its owner and the
+// platform's trusted system administrators.
+func RestrictDirectory(path string) error { return restrictDirectory(path) }
+
 // CheckDirectory reports whether path names a directory with owner-only access.
 func CheckDirectory(path string) error { return checkDirectory(path) }
 
