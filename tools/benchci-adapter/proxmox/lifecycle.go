@@ -19,7 +19,7 @@ import (
 	"benchci/scaleset"
 )
 
-// The scale-set seam types moved to internal/scaleset (RA8CI-143); these
+// The scale-set seam types moved to benchci/scaleset (RA8CI-143); these
 // aliases keep the adapter and its callers on the same identities.
 type (
 	Action                     = scaleset.Action
@@ -50,11 +50,26 @@ var (
 	runMarkerPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
-func (c *Client) validateIdentity(i Identity) error {
-	if _, ok := c.allowedVMIDs[i.VMID]; !ok || i.VMID < 9000 || i.Node != c.node || i.Pool != c.pool || i.Storage != c.storage || !namePattern.MatchString(i.Name) || !idPattern.MatchString(i.ReservationID) || !idPattern.MatchString(i.CreationOperationID) || (i.RunID != "" && !runMarkerPattern.MatchString(i.RunID)) {
-		return fmt.Errorf("%w: VM reservation outside approved identity", ErrInvalid)
+func parseVMID(raw string) (int, error) {
+	vmid, err := strconv.Atoi(raw)
+	if err != nil || vmid < 9000 || vmid > 999999999 || strconv.Itoa(vmid) != raw {
+		return 0, fmt.Errorf("%w: invalid numeric Proxmox VMID %q", ErrInvalid, raw)
 	}
-	return nil
+	return vmid, nil
+}
+
+func (c *Client) validateIdentity(i Identity) (int, error) {
+	vmid, err := parseVMID(i.InstanceID)
+	if err != nil {
+		return 0, err
+	}
+	if _, ok := c.allowedVMIDs[vmid]; !ok || i.Location != c.node || i.Scope != c.pool ||
+		i.Storage != c.storage || !c.validInstanceName(i.Name) ||
+		!idPattern.MatchString(i.ReservationID) || !idPattern.MatchString(i.CreationOperationID) ||
+		(i.RunID != "" && !runMarkerPattern.MatchString(i.RunID)) {
+		return 0, fmt.Errorf("%w: VM reservation outside approved identity", ErrInvalid)
+	}
+	return vmid, nil
 }
 
 type resource struct {
@@ -77,13 +92,7 @@ func validateAction(a Action) error {
 	return nil
 }
 
-// List reports only explicitly allowlisted IDs in the configured pool, and it
-// reports them as disposable guests: a listed VM is something a later pass may
-// observe, stop or destroy. So the identity facts inspect() refuses are
-// refused here too, on the cluster record, before anything is reported. A
-// reservation that moved to another node cannot be addressed at all, since
-// every path this client builds names the configured node, and an allowed ID
-// that has become a template is not a guest a sweep may act on.
+// List reports only explicitly allowlisted IDs in the configured pool.
 func (c *Client) List(ctx context.Context) ([]VM, error) {
 	resources, err := c.resources(ctx)
 	if err != nil {
@@ -110,24 +119,31 @@ func (c *Client) List(ctx context.Context) ([]VM, error) {
 		if template {
 			return nil, fmt.Errorf("%w: allowed VM ID %d is a template", ErrConflict, r.VMID)
 		}
-		// Last, so an identity conflict is reported before a status: a
-		// guest on the wrong node is a different guest, and what state it
-		// happens to be in says nothing about that.
 		if err := checkListedStatus(r); err != nil {
 			return nil, err
 		}
-		result = append(result, VM{Identity: Identity{VMID: r.VMID, Node: r.Node, Pool: r.Pool, Name: r.Name}, Status: r.Status})
+		result = append(result, VM{
+			Identity: Identity{
+				InstanceID: strconv.Itoa(r.VMID),
+				Location:   r.Node,
+				Scope:      r.Pool,
+				Name:       r.Name,
+			},
+			Status: r.Status,
+		})
 	}
-	sort.Slice(result, func(a, b int) bool { return result[a].Identity.VMID < result[b].Identity.VMID })
+	sort.Slice(result, func(a, b int) bool { return result[a].Identity.InstanceID < result[b].Identity.InstanceID })
 	return result, nil
 }
 
-// GetTemplate reads the reviewed source ID without admitting it as a guest
-// identity. It checks both the cluster listing and the VM config because the
-// template flag and stopped state are safety preconditions to a full clone.
-func (c *Client) GetTemplate(ctx context.Context, vmid int) (Template, error) {
+// GetTemplate reads the reviewed source template without admitting it as a guest.
+func (c *Client) GetTemplate(ctx context.Context, templateID string) (Template, error) {
 	if c == nil {
 		return Template{}, ErrInvalid
+	}
+	vmid, err := parseVMID(templateID)
+	if err != nil {
+		return Template{}, err
 	}
 	if _, allowed := c.templateVMIDs[vmid]; !allowed {
 		return Template{}, ErrInvalid
@@ -153,14 +169,15 @@ func (c *Client) GetTemplate(ctx context.Context, vmid int) (Template, error) {
 		!digestPattern.MatchString(digest) {
 		return Template{}, fmt.Errorf("%w: source template config identity is invalid", ErrConflict)
 	}
-	return Template{VMID: vmid, Node: entry.Node, Pool: entry.Pool, Name: name,
-		Status: entry.Status, Template: isTemplate, ConfigDigest: digest}, nil
+	return Template{
+		ID: strconv.Itoa(vmid), Location: entry.Node, Scope: entry.Pool,
+		Name: name, Status: entry.Status, Template: isTemplate, ConfigDigest: digest,
+	}, nil
 }
 
-// BridgePresent reports whether Proxmox currently sees the named configured
-// bridge as active on the client's pinned node. An inactive interface entry
-// is not sufficient for a guest clone: QEMU must be able to attach its tap.
-func (c *Client) BridgePresent(ctx context.Context, name string) (bool, error) {
+// NetworkPresent reports whether Proxmox currently sees the named configured
+// bridge active on the client's pinned node.
+func (c *Client) NetworkPresent(ctx context.Context, name string) (bool, error) {
 	if c == nil {
 		return false, ErrInvalid
 	}
@@ -184,10 +201,9 @@ func (c *Client) BridgePresent(ctx context.Context, name string) (bool, error) {
 	return false, nil
 }
 
-// OccupiedVMIDs returns cluster-wide IDs so allocation refuses a slot before
-// Terraform discovers a collision. Proxmox VMIDs are cluster-unique, even
-// though the reviewed lifecycle itself is pinned to one node.
-func (c *Client) OccupiedVMIDs(ctx context.Context) ([]int, error) {
+// OccupiedInstances returns sorted cluster-wide VMID strings so allocation
+// refuses an occupied slot before OpenTofu discovers a collision.
+func (c *Client) OccupiedInstances(ctx context.Context) ([]string, error) {
 	if c == nil {
 		return nil, ErrInvalid
 	}
@@ -195,11 +211,11 @@ func (c *Client) OccupiedVMIDs(ctx context.Context) ([]int, error) {
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]int, 0, len(resources))
+	ids := make([]string, 0, len(resources))
 	for vmid := range resources {
-		ids = append(ids, vmid)
+		ids = append(ids, strconv.Itoa(vmid))
 	}
-	sort.Ints(ids)
+	sort.Strings(ids)
 	return ids, nil
 }
 
@@ -223,30 +239,27 @@ func (c *Client) resources(ctx context.Context) (map[int]resource, error) {
 
 // Get rechecks node, pool, name, creation marker, disk storage, and VM state.
 func (c *Client) Get(ctx context.Context, identity Identity) (VM, error) {
-	if err := c.validateIdentity(identity); err != nil {
+	vmid, err := c.validateIdentity(identity)
+	if err != nil {
 		return VM{}, err
 	}
 	resources, err := c.resources(ctx)
 	if err != nil {
 		return VM{}, err
 	}
-	r, exists := resources[identity.VMID]
+	r, exists := resources[vmid]
 	if !exists {
 		return VM{}, ErrNotFound
 	}
-	return c.inspect(ctx, identity, r)
+	return c.inspect(ctx, vmid, identity, r)
 }
 
 // ClearInheritedProtection removes only the protection flag from a verified
-// disposable clone. The independent read before and after the update bounds
-// this mutation to the reserved, stopped guest and proves the flag is absent.
+// disposable clone in the configured node, pool, and allowed VMID set.
 func (c *Client) ClearInheritedProtection(ctx context.Context, identity Identity) error {
-	if identity.VMID < 9020 || identity.VMID > 9039 {
-		return fmt.Errorf("protection clear refused: VMID check failed (%d outside 9020-9039)",
-			identity.VMID)
-	}
-	if identity.Pool != "ra8-tf-lab" {
-		return errors.New("protection clear refused: pool check failed (outside ra8-tf-lab)")
+	vmid, err := c.validateIdentity(identity)
+	if err != nil {
+		return fmt.Errorf("protection clear refused: %w", err)
 	}
 	if !runMarkerPattern.MatchString(identity.RunID) {
 		return errors.New("protection clear refused: run marker check failed")
@@ -265,8 +278,7 @@ func (c *Client) ClearInheritedProtection(ctx context.Context, identity Identity
 		return nil
 	}
 	form := url.Values{"delete": {"protection"}}
-	if _, err := c.request(ctx, http.MethodPut,
-		vmPath(identity.Node, identity.VMID)+"/config", form, nil); err != nil {
+	if _, err := c.request(ctx, http.MethodPut, vmPath(identity.Location, vmid)+"/config", form, nil); err != nil {
 		return fmt.Errorf("clear inherited guest protection: %w", err)
 	}
 	verified, err := c.Get(ctx, identity)
@@ -279,16 +291,13 @@ func (c *Client) ClearInheritedProtection(ctx context.Context, identity Identity
 	return nil
 }
 
-func (c *Client) inspect(ctx context.Context, identity Identity, r resource) (VM, error) {
+func (c *Client) inspect(ctx context.Context, vmid int, identity Identity, r resource) (VM, error) {
 	resourceTemplate, flagErr := flagRaw(r.Template)
 	if flagErr != nil || r.Type != "qemu" {
 		return VM{}, fmt.Errorf("%w: cluster identity differs from reservation", ErrConflict)
 	}
-	if r.Node != identity.Node {
-		return VM{}, fmt.Errorf("%w: guest node differs from reservation", ErrConflict)
-	}
-	if r.Pool != identity.Pool {
-		return VM{}, fmt.Errorf("%w: guest pool differs from reservation", ErrConflict)
+	if r.Node != identity.Location || r.Pool != identity.Scope {
+		return VM{}, fmt.Errorf("%w: guest location or pool differs from reservation", ErrConflict)
 	}
 	if r.Name != identity.Name {
 		return VM{}, fmt.Errorf("%w: guest name differs from reservation: %w", ErrSettling, ErrConflict)
@@ -297,15 +306,13 @@ func (c *Client) inspect(ctx context.Context, identity Identity, r resource) (VM
 		return VM{}, fmt.Errorf("%w: target is a template", ErrConflict)
 	}
 	var config map[string]json.RawMessage
-	if _, err := c.request(ctx, http.MethodGet, vmPath(identity.Node, identity.VMID)+"/config", nil, &config); err != nil {
+	if _, err := c.request(ctx, http.MethodGet, vmPath(identity.Location, vmid)+"/config", nil, &config); err != nil {
 		return VM{}, err
 	}
-	description, err := stringField(config, "description")
-	if err != nil || description != identityMarker(identity) {
+	if desc, err := stringField(config, "description"); err != nil || desc != identityMarker(identity) {
 		return VM{}, fmt.Errorf("%w: reservation marker mismatch", ErrConflict)
 	}
-	name, err := stringField(config, "name")
-	if err != nil || name != identity.Name {
+	if name, err := stringField(config, "name"); err != nil || name != identity.Name {
 		return VM{}, fmt.Errorf("%w: configuration name mismatch", ErrConflict)
 	}
 	digest, err := stringField(config, "digest")
@@ -316,34 +323,41 @@ func (c *Client) inspect(ctx context.Context, identity Identity, r resource) (VM
 	if err != nil {
 		return VM{}, ErrProtocol
 	}
-	template, err := boolField(config, "template")
-	if err != nil || template {
+	if template, err := boolField(config, "template"); err != nil || template {
 		return VM{}, fmt.Errorf("%w: target became a template", ErrConflict)
 	}
 	lock, err := optionalStringField(config, "lock")
 	if err != nil {
 		return VM{}, ErrProtocol
 	}
-	if err := checkDisks(config, identity.Storage, "reservation"); err != nil {
+	if err := c.checkInspectDevices(config, identity.Storage); err != nil {
 		return VM{}, err
 	}
-	if err := checkAttachedVolumes(config, identity.Storage, "reservation"); err != nil {
-		return VM{}, err
+	return c.readCurrentVMStatus(ctx, vmid, identity, r.Status, digest, protected, lock)
+}
+
+func (c *Client) checkInspectDevices(config map[string]json.RawMessage, storage string) error {
+	if err := checkDisks(config, storage, "reservation"); err != nil {
+		return err
+	}
+	if err := checkAttachedVolumes(config, storage, "reservation"); err != nil {
+		return err
 	}
 	if err := c.checkNetworks(config, "reservation"); err != nil {
-		return VM{}, err
+		return err
 	}
-	if err := checkNoHostDevices(config, "reservation"); err != nil {
-		return VM{}, err
-	}
+	return checkNoHostDevices(config, "reservation")
+}
+
+func (c *Client) readCurrentVMStatus(ctx context.Context, vmid int, identity Identity, listedStatus, digest string, protected bool, lock string) (VM, error) {
 	var state struct {
 		VMID   int    `json:"vmid"`
 		Status string `json:"status"`
 	}
-	if _, err := c.request(ctx, http.MethodGet, vmPath(identity.Node, identity.VMID)+"/status/current", nil, &state); err != nil {
+	if _, err := c.request(ctx, http.MethodGet, vmPath(identity.Location, vmid)+"/status/current", nil, &state); err != nil {
 		return VM{}, err
 	}
-	if state.VMID != identity.VMID || (state.Status != "running" && state.Status != "stopped") || (r.Status != "" && r.Status != state.Status) {
+	if state.VMID != vmid || (state.Status != "running" && state.Status != "stopped") || (listedStatus != "" && listedStatus != state.Status) {
 		return VM{}, fmt.Errorf("%w: inconsistent VM status: %w", ErrSettling, ErrProtocol)
 	}
 	return VM{
@@ -352,11 +366,6 @@ func (c *Client) inspect(ctx context.Context, identity Identity, r resource) (VM
 	}, nil
 }
 
-// checkNetworks requires every interface a guest carries to sit on a reviewed
-// bridge, not merely one of them: a second interface on the management bridge
-// is exactly the escape the pool, storage, and marker checks cannot see. An
-// interface with no bridge= setting is refused rather than read as harmless,
-// because a passed-through device is not a bridge this client can approve.
 func (c *Client) checkNetworks(config map[string]json.RawMessage, subject string) error {
 	found := false
 	for key, raw := range config {
@@ -382,8 +391,6 @@ func (c *Client) checkNetworks(config map[string]json.RawMessage, subject string
 	return nil
 }
 
-// bridgeOf reads the bridge out of a Proxmox net line such as
-// "virtio=AA:BB:CC:DD:EE:FF,bridge=vmbr8,firewall=1".
 func bridgeOf(value string) (string, bool) {
 	for _, field := range strings.Split(value, ",") {
 		name, setting, ok := strings.Cut(field, "=")
@@ -436,9 +443,9 @@ func flagRaw(raw json.RawMessage) (bool, error) {
 }
 
 // Clone sends at most one full-clone request for a durable operation intent.
-// An existing exact marker is an idempotent observation, not a second clone.
 func (c *Client) Clone(ctx context.Context, action Action, spec CloneSpec) (Result, error) {
-	if err := c.validateIdentity(spec.Target); err != nil {
+	targetVMID, err := c.validateIdentity(spec.Target)
+	if err != nil {
 		return Result{}, err
 	}
 	if err := validateAction(action); err != nil {
@@ -447,7 +454,12 @@ func (c *Client) Clone(ctx context.Context, action Action, spec CloneSpec) (Resu
 	if action.ID != spec.Target.CreationOperationID {
 		return Result{}, fmt.Errorf("%w: clone operation does not match the reservation creation marker", ErrInvalid)
 	}
-	if _, ok := c.templateVMIDs[spec.TemplateVMID]; !ok || spec.TemplateVMID == spec.Target.VMID || !namePattern.MatchString(spec.TemplateName) || !digestPattern.MatchString(spec.TemplateDigest) {
+	tplVMID, err := parseVMID(spec.TemplateID)
+	if err != nil {
+		return Result{}, err
+	}
+	if _, ok := c.templateVMIDs[tplVMID]; !ok || tplVMID == targetVMID ||
+		!scaleset.ValidVMName(spec.TemplateName) || !digestPattern.MatchString(spec.TemplateDigest) {
 		return Result{}, fmt.Errorf("%w: source template not approved", ErrInvalid)
 	}
 	opCtx, cancel := context.WithTimeout(ctx, c.operationTimeout)
@@ -456,8 +468,8 @@ func (c *Client) Clone(ctx context.Context, action Action, spec CloneSpec) (Resu
 	if err != nil {
 		return Result{}, err
 	}
-	if existing, ok := resources[spec.Target.VMID]; ok {
-		vm, err := c.inspect(opCtx, spec.Target, existing)
+	if existing, ok := resources[targetVMID]; ok {
+		vm, err := c.inspect(opCtx, targetVMID, spec.Target, existing)
 		if err != nil {
 			return Result{}, err
 		}
@@ -466,46 +478,51 @@ func (c *Client) Clone(ctx context.Context, action Action, spec CloneSpec) (Resu
 		}
 		return Result{VM: &vm, AlreadySatisfied: true}, nil
 	}
-	template, ok := resources[spec.TemplateVMID]
+	if err := c.verifyCloneTemplate(opCtx, resources, tplVMID, spec); err != nil {
+		return Result{}, err
+	}
+	form := url.Values{
+		"newid": {strconv.Itoa(targetVMID)}, "name": {spec.Target.Name},
+		"description": {identityMarker(spec.Target)}, "full": {"1"},
+		"pool": {c.pool}, "storage": {c.storage},
+	}
+	return c.mutateAndVerify(opCtx, action, http.MethodPost, vmPath(c.node, tplVMID)+"/clone", form, spec.Target, targetVMID, "clone")
+}
+
+func (c *Client) verifyCloneTemplate(ctx context.Context, resources map[int]resource, tplVMID int, spec CloneSpec) error {
+	template, ok := resources[tplVMID]
 	templateFlag, flagErr := flagRaw(template.Template)
-	if !ok || flagErr != nil || template.Type != "qemu" || template.Node != c.node || template.Name != spec.TemplateName || !templateFlag || template.Status != "stopped" {
-		return Result{}, fmt.Errorf("%w: source template identity mismatch", ErrConflict)
+	if !ok || flagErr != nil || template.Type != "qemu" || template.Node != c.node ||
+		template.Name != spec.TemplateName || !templateFlag || template.Status != "stopped" {
+		return fmt.Errorf("%w: source template identity mismatch", ErrConflict)
 	}
 	var sourceConfig map[string]json.RawMessage
-	if _, err := c.request(opCtx, http.MethodGet, vmPath(c.node, spec.TemplateVMID)+"/config", nil, &sourceConfig); err != nil {
-		return Result{}, err
+	if _, err := c.request(ctx, http.MethodGet, vmPath(c.node, tplVMID)+"/config", nil, &sourceConfig); err != nil {
+		return err
 	}
 	sourceDigest, digestErr := stringField(sourceConfig, "digest")
 	sourceName, nameErr := stringField(sourceConfig, "name")
 	sourceTemplate, templateErr := boolField(sourceConfig, "template")
-	if digestErr != nil || nameErr != nil || templateErr != nil || sourceDigest != spec.TemplateDigest || sourceName != spec.TemplateName || !sourceTemplate {
-		return Result{}, fmt.Errorf("%w: reviewed source template digest or identity changed", ErrConflict)
+	if digestErr != nil || nameErr != nil || templateErr != nil ||
+		sourceDigest != spec.TemplateDigest || sourceName != spec.TemplateName || !sourceTemplate {
+		return fmt.Errorf("%w: reviewed source template digest or identity changed", ErrConflict)
 	}
 	if err := c.checkNetworks(sourceConfig, "source template"); err != nil {
-		return Result{}, err
+		return err
 	}
 	if err := checkNoHostDevices(sourceConfig, "source template"); err != nil {
-		return Result{}, err
+		return err
 	}
-	// storage= relocates the volumes the template owns; a cdrom reference is
-	// copied through as written, so the source is held to the same rule.
-	if err := checkAttachedVolumes(sourceConfig, c.storage, "source template"); err != nil {
-		return Result{}, err
-	}
-	form := url.Values{
-		"newid":       {strconv.Itoa(spec.Target.VMID)},
-		"name":        {spec.Target.Name},
-		"description": {identityMarker(spec.Target)},
-		"full":        {"1"},
-		"pool":        {c.pool},
-		"storage":     {c.storage},
-	}
-	return c.mutateAndVerify(opCtx, action, http.MethodPost, vmPath(c.node, spec.TemplateVMID)+"/clone", form, spec.Target, "clone")
+	return checkAttachedVolumes(sourceConfig, c.storage, "source template")
 }
 
 // Start requires an exact existing reservation and sends no force/skiplock flag.
 func (c *Client) Start(ctx context.Context, action Action, identity Identity) (Result, error) {
 	if err := validateAction(action); err != nil {
+		return Result{}, err
+	}
+	vmid, err := c.validateIdentity(identity)
+	if err != nil {
 		return Result{}, err
 	}
 	opCtx, cancel := context.WithTimeout(ctx, c.operationTimeout)
@@ -520,23 +537,27 @@ func (c *Client) Start(ctx context.Context, action Action, identity Identity) (R
 	if vm.Status == "running" {
 		return Result{VM: &vm, AlreadySatisfied: true}, nil
 	}
-	return c.mutateAndVerify(opCtx, action, http.MethodPost, vmPath(c.node, identity.VMID)+"/status/start", url.Values{}, identity, "start")
+	return c.mutateAndVerify(opCtx, action, http.MethodPost, vmPath(c.node, vmid)+"/status/start", url.Values{}, identity, vmid, "start")
 }
 
 func validateIdleProof(identity Identity, proof IdleProof, now time.Time) error {
-	if proof.VMID != identity.VMID || proof.ReservationID != identity.ReservationID || !idPattern.MatchString(proof.EvidenceID) || !proof.Drained || !proof.NoActiveJob || !idleProofIsFresh(proof, now) {
+	if proof.InstanceID != identity.InstanceID || proof.ReservationID != identity.ReservationID ||
+		!idPattern.MatchString(proof.EvidenceID) || !proof.Drained || !proof.NoActiveJob || !idleProofIsFresh(proof, now) {
 		return fmt.Errorf("%w: fresh durable drain and idle evidence required", ErrInvalid)
 	}
 	return nil
 }
 
-// Stop is a hard VM stop. The caller must first drain GitHub capacity and
-// verify no Runner.Worker/job is active; this method never assumes idle.
+// Stop is a hard VM stop after durable drain evidence.
 func (c *Client) Stop(ctx context.Context, action Action, identity Identity, proof IdleProof) (Result, error) {
 	if err := validateAction(action); err != nil {
 		return Result{}, err
 	}
 	if err := validateIdleProof(identity, proof, time.Now()); err != nil {
+		return Result{}, err
+	}
+	vmid, err := c.validateIdentity(identity)
+	if err != nil {
 		return Result{}, err
 	}
 	opCtx, cancel := context.WithTimeout(ctx, c.operationTimeout)
@@ -551,24 +572,25 @@ func (c *Client) Stop(ctx context.Context, action Action, identity Identity, pro
 	if vm.Status == "stopped" {
 		return Result{VM: &vm, AlreadySatisfied: true}, nil
 	}
-	// The reads above are unbounded by the freshness window, and an
-	// already-stopped guest is not reached here, so nothing is refused that
-	// would not have issued a stop.
 	if err := checkIdleProofStillFresh(proof, time.Now()); err != nil {
 		return Result{}, err
 	}
-	return c.mutateAndVerify(opCtx, action, http.MethodPost, vmPath(c.node, identity.VMID)+"/status/stop", url.Values{}, identity, "stop")
+	return c.mutateAndVerify(opCtx, action, http.MethodPost, vmPath(c.node, vmid)+"/status/stop", url.Values{}, identity, vmid, "stop")
 }
 
-// Destroy refuses templates, running/protected/locked guests, stale evidence,
-// config changes, and mismatched marker/pool/storage. It never purges unrelated
-// disks or bypasses a Proxmox lock.
+// Destroy refuses templates, running/protected/locked guests, stale evidence, and drift.
 func (c *Client) Destroy(ctx context.Context, action Action, identity Identity, proof DestroyProof) (Result, error) {
 	if err := validateAction(action); err != nil {
 		return Result{}, err
 	}
-	if err := validateIdleProof(identity, proof.IdleProof, time.Now()); err != nil || !idPattern.MatchString(proof.ApprovalID) || !digestPattern.MatchString(proof.ExpectedConfigDigest) || !proof.RunnerDeregistered || !proof.StateReconciled {
+	if err := validateIdleProof(identity, proof.IdleProof, time.Now()); err != nil ||
+		!idPattern.MatchString(proof.ApprovalID) || !digestPattern.MatchString(proof.ExpectedConfigDigest) ||
+		!proof.RunnerDeregistered || !proof.StateReconciled {
 		return Result{}, fmt.Errorf("%w: reviewed cleanup proof required", ErrInvalid)
+	}
+	vmid, err := c.validateIdentity(identity)
+	if err != nil {
+		return Result{}, err
 	}
 	opCtx, cancel := context.WithTimeout(ctx, c.operationTimeout)
 	defer cancel()
@@ -576,29 +598,19 @@ func (c *Client) Destroy(ctx context.Context, action Action, identity Identity, 
 	if err != nil {
 		return Result{}, err
 	}
-	if vm.Protected {
-		return Result{}, fmt.Errorf("%w: VM protection flag is enabled", ErrConflict)
-	}
-	if vm.Locked {
-		return Result{}, fmt.Errorf("%w: VM lock is %q", ErrConflict, vm.Lock)
-	}
-	if vm.Status != "stopped" {
-		return Result{}, fmt.Errorf("%w: VM is %s, not stopped", ErrConflict, vm.Status)
-	}
-	if vm.ConfigDigest != proof.ExpectedConfigDigest {
-		return Result{}, fmt.Errorf("%w: VM configuration digest changed", ErrConflict)
+	if vm.Protected || vm.Locked || vm.Status != "stopped" || vm.ConfigDigest != proof.ExpectedConfigDigest {
+		return Result{}, fmt.Errorf("%w: VM is protected, locked, running, or drifted before destroy", ErrConflict)
 	}
 	if err := checkIdleProofStillFresh(proof.IdleProof, time.Now()); err != nil {
 		return Result{}, err
 	}
-	return c.mutateAndVerify(opCtx, action, http.MethodDelete, vmPath(c.node, identity.VMID)+"?purge=0&destroy-unreferenced-disks=0", nil, identity, "destroy")
+	return c.mutateAndVerify(opCtx, action, http.MethodDelete, vmPath(c.node, vmid)+"?purge=0&destroy-unreferenced-disks=0", nil, identity, vmid, "destroy")
 }
 
 // Reconcile observes a previously issued operation without issuing it again.
-// A lost UPID leaves start/stop/destroy unknown; only a clone can be tied to
-// its persisted creation marker without a task ID.
 func (c *Client) Reconcile(ctx context.Context, operationID string, identity Identity, kind, upid string) (Result, error) {
-	if err := c.validateIdentity(identity); err != nil {
+	vmid, err := c.validateIdentity(identity)
+	if err != nil {
 		return Result{}, err
 	}
 	if !idPattern.MatchString(operationID) || (kind != "clone" && kind != "start" && kind != "stop" && kind != "destroy") {
@@ -621,13 +633,13 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity Ide
 	if _, err := parseTaskID(upid, c.node, kind); err != nil {
 		return Result{}, err
 	}
-	if err := c.waitTask(opCtx, upid, identity.VMID, kind); err != nil {
+	if err := c.waitTask(opCtx, upid, vmid, kind); err != nil {
 		return Result{}, &UnknownOutcomeError{OperationID: operationID, ProviderTaskID: upid, Cause: err}
 	}
-	return c.verifyAfterTask(opCtx, operationID, upid, identity, kind)
+	return c.verifyAfterTask(opCtx, operationID, upid, identity, vmid, kind)
 }
 
-func (c *Client) mutateAndVerify(ctx context.Context, action Action, method, path string, form url.Values, identity Identity, kind string) (Result, error) {
+func (c *Client) mutateAndVerify(ctx context.Context, action Action, method, path string, form url.Values, identity Identity, vmid int, kind string) (Result, error) {
 	var upid string
 	status, err := c.request(ctx, method, path, form, &upid)
 	if err != nil {
@@ -639,19 +651,19 @@ func (c *Client) mutateAndVerify(ctx context.Context, action Action, method, pat
 	if _, taskErr := parseTaskID(upid, c.node, kind); taskErr != nil {
 		return Result{}, &UnknownOutcomeError{OperationID: action.ID, Cause: fmt.Errorf("%w: %v", ErrProtocol, taskErr)}
 	}
-	if err := c.waitTask(ctx, upid, identity.VMID, kind); err != nil {
+	if err := c.waitTask(ctx, upid, vmid, kind); err != nil {
 		return Result{}, &UnknownOutcomeError{OperationID: action.ID, ProviderTaskID: upid, Cause: err}
 	}
-	return c.verifyAfterTask(ctx, action.ID, upid, identity, kind)
+	return c.verifyAfterTask(ctx, action.ID, upid, identity, vmid, kind)
 }
 
-func (c *Client) verifyAfterTask(ctx context.Context, operationID, upid string, identity Identity, kind string) (Result, error) {
+func (c *Client) verifyAfterTask(ctx context.Context, operationID, upid string, identity Identity, vmid int, kind string) (Result, error) {
 	if kind == "destroy" {
 		resources, err := c.resources(ctx)
 		if err != nil {
 			return Result{}, &UnknownOutcomeError{OperationID: operationID, ProviderTaskID: upid, Cause: err}
 		}
-		if _, exists := resources[identity.VMID]; exists {
+		if _, exists := resources[vmid]; exists {
 			return Result{}, &UnknownOutcomeError{OperationID: operationID, ProviderTaskID: upid, Cause: ErrConflict}
 		}
 		return Result{ProviderTaskID: upid}, nil

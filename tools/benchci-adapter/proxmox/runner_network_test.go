@@ -26,9 +26,9 @@ func TestRunnerNetworkLifecycle(t *testing.T) {
 		fails                      bool
 	}{
 		{"owned bridge reused", "", "up", "", false},
-		{"absent bridge brought up", "print('vmbr19 is not the active bridge owned by this recipe run'); raise SystemExit(1)", "up", "up\n", false},
+		{"absent bridge brought up", "print('vmbr25 is not the active bridge owned by this recipe run'); raise SystemExit(1)", "up", "up\n", false},
 		{"owned bridge torn down", "", "down", "down\n", false},
-		{"absent bridge left down", "print('vmbr19 is not the active bridge owned by this recipe run'); raise SystemExit(1)", "down", "", false},
+		{"absent bridge left down", "print('vmbr25 is not the active bridge owned by this recipe run'); raise SystemExit(1)", "down", "", false},
 		{"unknown ownership blocks setup", "raise SystemExit(2)", "up", "", true},
 		{"unknown ownership blocks teardown", "raise SystemExit(2)", "down", "", true},
 	} {
@@ -49,7 +49,7 @@ set -eu
 [ "$3" = 0000000000000001 ]
 [ "$RA8_TOFU_GUEST_PROFILE" = linux ]
 [ "$RA8_TOFU_GUEST_VM_ID" = 9020 ]
-[ "$RA8_LAB_NODE" = pve1 ]
+[ "$RA8_LAB_NODE" = pve2 ]
 [ "$RA8_LAB_NETWORK_APPROVED" = 1 ]
 [ "$RA8_LAB_EGRESS_APPROVED" = 1 ]
 printf '%s\n' "$2" >> "$(dirname "$0")/actions"
@@ -57,11 +57,12 @@ printf '%s\n' "$2" >> "$(dirname "$0")/actions"
 			if err := os.WriteFile(filepath.Join(recipes, "lab-guest.sh"), []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			act := ensureLabNetworkUp
+			var err error
 			if tc.action == "down" {
-				act = ensureLabNetworkDown
+				err = ensureLabNetworkDown(context.Background(), root, "pve2", "vmbr25", runID, "9020")
+			} else {
+				err = ensureLabNetworkUp(context.Background(), root, "pve2", "vmbr25", runID, "9020")
 			}
-			err := act(context.Background(), root, runID, 9020)
 			if (err != nil) != tc.fails {
 				t.Fatalf("network %s error = %v, want failure %v", tc.action, err, tc.fails)
 			}

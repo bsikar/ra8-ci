@@ -120,7 +120,7 @@ func TestConfigIDsTimeoutsAndEvidenceFreshness(t *testing.T) {
 		{"expired", now.Add(-10*time.Second - time.Millisecond), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			proof := IdleProof{VMID: 9020, ObservedAt: tc.at}
+			proof := IdleProof{InstanceID: "9020", ObservedAt: tc.at}
 			if got := idleProofIsFresh(proof, now); got != tc.ok {
 				t.Fatalf("idleProofIsFresh = %v, want %v", got, tc.ok)
 			}
@@ -463,24 +463,31 @@ with ctx.wrap_socket(srv, server_side=True) as tls_srv:
 		t.Fatal(err)
 	}
 
-	spec, cleanup, err := gatherSpec(context.Background(), labsupply.GatherInput{
+	drv := Driver{}
+	topology, err := drv.ResolveConfig([]byte(`{
+		"node": "pve1", "pool": "ra8-tf-lab", "storage": "ra8-tf-lab", "bridge": "vmbr19",
+		"template_vmid": 9001, "template_name": "ra8-lab-debian-template",
+		"allowed_vmids": [9020], "vm_name_prefix": "ra8-lab-ci-",
+		"ipv4_subnet": "10.250.19.0/24", "ipv4_gateway": "10.250.19.1", "ipv4_host_offset": -8990,
+		"user_name": "ra8ci", "ssh_host": "pve"
+	}`))
+	if err != nil {
+		t.Fatalf("ResolveConfig failed: %v", err)
+	}
+	rt, cleanup, err := drv.Gather(context.Background(), labsupply.GatherInput{
 		RepositoryRoot:   repo,
 		WrapperHome:      tmp,
 		RuntimeDirectory: runtimeDir,
-	})
+	}, topology)
 	if err != nil {
-		t.Fatalf("gatherSpec failed: %v", err)
+		t.Fatalf("Gather failed: %v", err)
 	}
 	defer cleanup()
-	if !strings.HasPrefix(spec.Endpoint, "https://127.0.0.1:") || spec.CAFile == "" || spec.TokenFile == "" {
-		t.Fatalf("unexpected gathered spec: %+v", spec)
+	if !strings.HasPrefix(rt.Endpoint, "https://127.0.0.1:") || rt.CAFile == "" || rt.TokenFile == "" {
+		t.Fatalf("unexpected gathered runtime: %+v", rt)
 	}
-	if _, err := Supplier(context.Background(), labsupply.Spec{
-		Endpoint: spec.Endpoint, CAFile: spec.CAFile, TokenFile: spec.TokenFile,
-		Node: "pve1", Pool: "ra8-tf-lab", Storage: "ra8-tf-lab",
-		AllowedVMIDs: []int{9020}, TemplateVMIDs: []int{9001}, Bridges: []string{"vmbr19"},
-	}); err != nil {
-		t.Fatalf("Supplier with gathered spec failed: %v", err)
+	if _, err := drv.NewController(context.Background(), rt, topology); err != nil {
+		t.Fatalf("NewController with gathered runtime failed: %v", err)
 	}
 
 	if err := writePrivateBytes(caFile, []byte("not pem")); err != nil {
@@ -490,7 +497,7 @@ with ctx.wrap_socket(srv, server_side=True) as tls_srv:
 	if err := os.WriteFile(filepath.Join(fakeBin, "ssh"), []byte(badSSH), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readProxmoxCertificate(context.Background(), "/etc/pve/pve-root-ca.pem"); err == nil {
+	if _, err := readProxmoxCertificate(context.Background(), "pve", "/etc/pve/pve-root-ca.pem"); err == nil {
 		t.Fatal("non-PEM certificate accepted")
 	}
 

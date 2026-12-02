@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Brighton Sikarskie
 
 // Command benchci runs the engine's command surface with the integration's
-// Proxmox adapter registered on the supply seam. Importing the adapter package
-// sets labsupply.New and labsupply.VMIDAllowed before any command runs.
+// Proxmox driver registered on the supply seam. Importing the proxmox package
+// registers the "proxmox" driver via labsupply.Register before main runs.
 package main
 
 import (

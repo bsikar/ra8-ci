@@ -77,7 +77,7 @@ func checkIdleProofStillFresh(proof IdleProof, now time.Time) error {
 	if idleProofIsFresh(proof, now) {
 		return nil
 	}
-	return fmt.Errorf("%w: %w: drain and idle evidence for VM %d was observed %s ago, past the %s this client acts on",
-		ErrInvalid, ErrEvidenceStale, proof.VMID,
+	return fmt.Errorf("%w: %w: drain and idle evidence for instance %s was observed %s ago, past the %s this client acts on",
+		ErrInvalid, ErrEvidenceStale, proof.InstanceID,
 		now.Sub(proof.ObservedAt).Truncate(time.Millisecond), idleProofFreshness)
 }

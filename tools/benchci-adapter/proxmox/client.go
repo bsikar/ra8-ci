@@ -42,12 +42,12 @@ var (
 )
 
 var (
-	idPattern     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	namePattern   = regexp.MustCompile(`^ra8-lab-[a-z0-9][a-z0-9-]{0,54}$`)
-	partPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
-	tokenPattern  = regexp.MustCompile(`^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+![A-Za-z0-9_.-]+=[A-Za-z0-9_-]+$`)
-	bridgePattern = regexp.MustCompile(`^vmbr[0-9]{1,4}$`)
-	upidPattern   = regexp.MustCompile(`^UPID:[A-Za-z0-9_.-]+:[A-Za-z0-9:@!_.-]+$`)
+	idPattern           = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	defaultVMNamePrefix = "ra8-lab-"
+	partPattern         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	tokenPattern        = regexp.MustCompile(`^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+![A-Za-z0-9_.-]+=[A-Za-z0-9_-]+$`)
+	bridgePattern       = regexp.MustCompile(`^vmbr[0-9]{1,4}$`)
+	upidPattern         = regexp.MustCompile(`^UPID:[A-Za-z0-9_.-]+:[A-Za-z0-9:@!_.-]+$`)
 )
 
 // Config is operator-controlled, never derived from a job payload or checkout.
@@ -60,6 +60,7 @@ type Config struct {
 	Node             string
 	Pool             string
 	Storage          string
+	VMNamePrefix     string
 	AllowedVMIDs     []int
 	TemplateVMIDs    []int
 	Bridges          []string
@@ -76,6 +77,7 @@ type Client struct {
 	node             string
 	pool             string
 	storage          string
+	vmNamePrefix     string
 	allowedVMIDs     map[int]struct{}
 	templateVMIDs    map[int]struct{}
 	bridges          map[string]struct{}
@@ -152,12 +154,23 @@ func New(cfg Config) (*Client, error) {
 		ResponseHeaderTimeout: requestTimeout,
 		MaxIdleConnsPerHost:   2,
 	}
+	prefix := cfg.VMNamePrefix
+	if prefix == "" {
+		prefix = defaultVMNamePrefix
+	}
+	if !scaleset.ValidVMName(prefix + "0") {
+		return nil, fmt.Errorf("%w: invalid VM name prefix", ErrInvalid)
+	}
 	return &Client{
 		endpoint: *u, httpClient: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		token: token, node: cfg.Node, pool: cfg.Pool, storage: cfg.Storage,
+		token: token, node: cfg.Node, pool: cfg.Pool, storage: cfg.Storage, vmNamePrefix: prefix,
 		allowedVMIDs: allowed, templateVMIDs: templates, bridges: bridges,
 		requestTimeout: requestTimeout, operationTimeout: operationTimeout, pollInterval: pollInterval,
 	}, nil
+}
+
+func (c *Client) validInstanceName(name string) bool {
+	return scaleset.ValidVMName(name) && strings.HasPrefix(name, c.vmNamePrefix)
 }
 
 func checkedIDs(ids []int) (map[int]struct{}, error) {
