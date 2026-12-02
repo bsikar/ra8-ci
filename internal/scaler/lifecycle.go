@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"benchci/internal/github"
@@ -93,19 +92,19 @@ func (h *Handler) bootstrapRunning(ctx context.Context, vm store.RunnerVM) error
 	if err := checkPreparationHappenedInThisCall(vm.ID, bootstrapStartedAt, bootstrapCompletedAt, receipt.PreparedAt); err != nil {
 		return err
 	}
-	if receipt.ReservationID != vm.ID || receipt.VMID != vm.VMID || receipt.CommitSHA != vm.CommitSHA ||
+	if receipt.ReservationID != vm.ID || receipt.InstanceID != vm.InstanceID || receipt.CommitSHA != vm.CommitSHA ||
 		!store.ValidID(receipt.EvidenceID) || !sha256Pattern.MatchString(receipt.ReadinessSHA256) ||
 		!sha256Pattern.MatchString(receipt.RunnerBinarySHA256) || !sha256Pattern.MatchString(receipt.AgentBinarySHA256) ||
 		!sha256Pattern.MatchString(receipt.JITConfigSHA256) ||
 		(receipt.GuestOS != "linux" && receipt.GuestOS != "windows") ||
 		(receipt.GuestArchitecture != "amd64" && receipt.GuestArchitecture != "arm64") ||
-		receipt.ServiceAccount != "ra8ci" || receipt.PreparedAt.IsZero() ||
+		!scaleset.ValidUserName(receipt.ServiceAccount) || receipt.PreparedAt.IsZero() ||
 		receipt.PreparedAt.After(now.Add(time.Second)) || now.Sub(receipt.PreparedAt) > 5*time.Minute ||
 		!receipt.JITConfigExpiresAt.After(now) {
 		return errors.New("JIT bootstrap receipt lacks fresh identity-bound readiness evidence")
 	}
 	return h.ledger.RecordRunnerVMBootstrapEvidence(ctx, h.config.Actor, store.RunnerVMBootstrapEvidence{
-		ReservationID: receipt.ReservationID, VMID: receipt.VMID, CommitSHA: receipt.CommitSHA,
+		ReservationID: receipt.ReservationID, InstanceID: receipt.InstanceID, CommitSHA: receipt.CommitSHA,
 		GuestOS: receipt.GuestOS, GuestArchitecture: receipt.GuestArchitecture, ServiceAccount: receipt.ServiceAccount,
 		RunnerBinarySHA256: receipt.RunnerBinarySHA256, AgentBinarySHA256: receipt.AgentBinarySHA256,
 		ReadinessSHA256: receipt.ReadinessSHA256, JITConfigSHA256: receipt.JITConfigSHA256,
@@ -246,7 +245,7 @@ func (h *Handler) drainEvidence(ctx context.Context, vm store.RunnerVM, job gith
 		return store.RunnerVMSafetyEvidence{}, err
 	}
 	if !store.ValidID(evidence.EvidenceID) || !fresh(evidence.ObservedAt, 10*time.Second) || !evidence.Drained || !evidence.NoActiveJob ||
-		vm.ExternalRunnerID <= 0 || vm.ExternalRunnerName != "runner-"+strconv.Itoa(vm.VMID) ||
+		vm.ExternalRunnerID <= 0 || vm.ExternalRunnerName != h.expectedRunnerName(vm.InstanceID) ||
 		evidence.RunnerID != vm.ExternalRunnerID || evidence.RunnerName != vm.ExternalRunnerName {
 		return store.RunnerVMSafetyEvidence{}, errors.New("runner drain lacks fresh exact ownership and idle evidence")
 	}
@@ -289,14 +288,14 @@ func (h *Handler) execute(ctx context.Context, vm store.RunnerVM, kind string, p
 	var result scaleset.Result
 	switch kind {
 	case "clone":
-		result, err = h.vms.Clone(ctx, action, scaleset.CloneSpec{Target: identity, TemplateVMID: vm.TemplateVMID, TemplateName: vm.TemplateName, TemplateDigest: vm.TemplateDigest})
+		result, err = h.vms.Clone(ctx, action, scaleset.CloneSpec{Target: identity, TemplateID: vm.TemplateID, TemplateName: vm.TemplateName, TemplateDigest: vm.TemplateDigest})
 	case "start":
 		result, err = h.vms.Start(ctx, action, identity)
 	case "stop":
-		result, err = h.vms.Stop(ctx, action, identity, scaleset.IdleProof{VMID: vm.VMID, ReservationID: vm.ID,
+		result, err = h.vms.Stop(ctx, action, identity, scaleset.IdleProof{InstanceID: vm.InstanceID, ReservationID: vm.ID,
 			EvidenceID: proof.EvidenceID, ObservedAt: proof.ObservedAt, Drained: proof.Drained, NoActiveJob: proof.NoActiveJob})
 	case "destroy":
-		result, err = h.vms.Destroy(ctx, action, identity, scaleset.DestroyProof{IdleProof: scaleset.IdleProof{VMID: vm.VMID, ReservationID: vm.ID,
+		result, err = h.vms.Destroy(ctx, action, identity, scaleset.DestroyProof{IdleProof: scaleset.IdleProof{InstanceID: vm.InstanceID, ReservationID: vm.ID,
 			EvidenceID: proof.EvidenceID, ObservedAt: proof.ObservedAt, Drained: proof.Drained, NoActiveJob: proof.NoActiveJob},
 			ApprovalID: proof.ApprovalID, ExpectedConfigDigest: proof.ExpectedConfigDigest,
 			RunnerDeregistered: proof.RunnerDeregistered, StateReconciled: true})

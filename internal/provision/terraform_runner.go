@@ -31,17 +31,12 @@ var terraformRunnerVersionPattern = regexp.MustCompile("^[0-9]+[.][0-9]+[.][0-9]
 // shape and lowercase hex are checked.
 var terraformRunnerLineagePattern = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 var terraformRunnerConfigDigestPattern = regexp.MustCompile("^[0-9a-f]{40}$")
-var terraformRunnerNamePattern = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
 // The Terraform module's resource identity and endpoint variable name are the
 // integration's own Terraform contract; the runner takes both from config.
 var terraformRunnerResourceTypePattern = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_.-]{0,127}$")
 var terraformRunnerVariableNamePattern = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 var terraformRunnerRunIDPattern = regexp.MustCompile("^[0-9a-f]{16}$")
-
-func validLifecycleVMID(vmid int) bool {
-	return labsupply.VMIDAllowed != nil && labsupply.VMIDAllowed(vmid)
-}
 
 // TerraformRunnerLedger is the durable boundary shared by the runner
 // provisioner and the PostgreSQL control store.
@@ -58,22 +53,25 @@ type TerraformRunnerLedger interface {
 // TerraformRunnerProfile contains only reviewed, fixed guest-network settings.
 // The registered provider supplies the reviewed topology before any job is admitted.
 type TerraformRunnerProfile struct {
-	VMName       string
-	TemplateVMID int
+	InstanceID   string
+	Name         string
+	RunnerName   string
+	TemplateID   string
 	TemplateName string
-	Node         string
-	Pool         string
-	DatastoreID  string
-	Bridge       string
+	Location     string
+	Scope        string
+	Storage      string
+	Network      string
 	Cores        int
 	MemoryMB     int
 	IPv4Address  string
 	IPv4Gateway  string
 	UserName     string
+	Labels       map[string]string
 }
 
 // TerraformRunnerConfig contains operator-controlled infrastructure identity
-// and one profile for each explicitly allowed disposable VMID.
+// and one profile for each explicitly allowed disposable instance ID.
 type TerraformRunnerConfig struct {
 	Actor            string
 	ProviderEndpoint string
@@ -85,8 +83,11 @@ type TerraformRunnerConfig struct {
 	OpenBaoAddress       string
 	OpenBaoKVMount       string
 	OpenBaoSecretPath    string
-	Profiles             map[int]TerraformRunnerProfile
+	Profiles             map[string]TerraformRunnerProfile
 	ModuleDirectory      string
+	InstanceAllowed      func(string) bool
+	BuildVariables       func(labsupply.TerraformVariablesInput) (map[string]any, error)
+	VerifyStateResource  func(map[string]json.RawMessage, labsupply.TerraformStateVerifyInput) error
 }
 
 // TerraformRunnerProvisioner runs the fixed Terraform module and reconciles
@@ -99,8 +100,8 @@ type TerraformRunnerProvisioner struct {
 	ledger   TerraformRunnerLedger
 	observer interface {
 		Get(context.Context, scaleset.Identity) (scaleset.VM, error)
-		GetTemplate(context.Context, int) (scaleset.Template, error)
-		BridgePresent(context.Context, string) (bool, error)
+		GetTemplate(context.Context, string) (scaleset.Template, error)
+		NetworkPresent(context.Context, string) (bool, error)
 	}
 	keys                   *SSHAccessStore
 	config                 TerraformRunnerConfig
@@ -126,8 +127,8 @@ func NewTerraformRunnerProvisioner(runtime interface {
 }, ledger TerraformRunnerLedger,
 	observer interface {
 		Get(context.Context, scaleset.Identity) (scaleset.VM, error)
-		GetTemplate(context.Context, int) (scaleset.Template, error)
-		BridgePresent(context.Context, string) (bool, error)
+		GetTemplate(context.Context, string) (scaleset.Template, error)
+		NetworkPresent(context.Context, string) (bool, error)
 	}, keys *SSHAccessStore, config TerraformRunnerConfig) (*TerraformRunnerProvisioner, error) {
 	endpoint, err := validateTerraformOrigin(config.ProviderEndpoint)
 	if runtime == nil || ledger == nil || observer == nil || keys == nil || err != nil ||
@@ -137,7 +138,8 @@ func NewTerraformRunnerProvisioner(runtime interface {
 		!terraformRunnerResourceTypePattern.MatchString(config.VMResourceType) ||
 		!terraformRunnerResourceTypePattern.MatchString(config.VMResourceName) ||
 		!terraformRunnerVariableNamePattern.MatchString(config.EndpointVariableName) ||
-		!filepath.IsAbs(config.ModuleDirectory) || len(config.Profiles) == 0 {
+		!filepath.IsAbs(config.ModuleDirectory) || len(config.Profiles) == 0 ||
+		config.InstanceAllowed == nil || config.BuildVariables == nil || config.VerifyStateResource == nil {
 		return nil, errors.New("invalid Terraform runner provisioner configuration")
 	}
 	moduleInfo, err := os.Lstat(config.ModuleDirectory)
@@ -146,28 +148,33 @@ func NewTerraformRunnerProvisioner(runtime interface {
 	}
 	config.Profiles = maps.Clone(config.Profiles)
 	config.ProviderEndpoint = endpoint
-	for vmid, profile := range config.Profiles {
-		if !validLifecycleVMID(vmid) || !scaleset.ValidVMName(profile.VMName) || profile.TemplateVMID < 100 || vmid == profile.TemplateVMID ||
-			!terraformRunnerNamePattern.MatchString(profile.TemplateName) ||
-			!terraformRunnerNamePattern.MatchString(profile.Node) ||
-			!terraformRunnerNamePattern.MatchString(profile.Pool) ||
-			!terraformRunnerNamePattern.MatchString(profile.DatastoreID) ||
-			!terraformRunnerNamePattern.MatchString(profile.Bridge) ||
+	for instanceID, profile := range config.Profiles {
+		if !scaleset.ValidInstanceID(instanceID) || !config.InstanceAllowed(instanceID) ||
+			!scaleset.ValidVMName(profile.Name) ||
+			!scaleset.ValidInstanceID(profile.TemplateID) || instanceID == profile.TemplateID ||
+			!scaleset.ValidVMName(profile.TemplateName) ||
+			!scaleset.ValidResourcePart(profile.Location) ||
+			!scaleset.ValidResourcePart(profile.Scope) ||
+			!scaleset.ValidResourcePart(profile.Storage) ||
+			!scaleset.ValidResourcePart(profile.Network) ||
 			profile.Cores <= 0 || profile.MemoryMB <= 0 ||
-			!terraformRunnerNamePattern.MatchString(profile.UserName) ||
-			!validRunnerIPv4(profile.IPv4Address, profile.IPv4Gateway) {
+			!scaleset.ValidUserName(profile.UserName) ||
+			((profile.IPv4Address != "" || profile.IPv4Gateway != "") &&
+				!validRunnerIPv4(profile.IPv4Address, profile.IPv4Gateway)) {
 			return nil, errors.New("Terraform runner profile is outside the reviewed disposable policy")
 		}
 	}
-	addresses := make(map[string]int, len(config.Profiles))
-	for vmid, profile := range config.Profiles {
-		if _, reservedAsTemplate := config.Profiles[profile.TemplateVMID]; reservedAsTemplate {
-			return nil, errors.New("a runner VMID cannot also be configured as a clone template")
+	addresses := make(map[string]string, len(config.Profiles))
+	for instanceID, profile := range config.Profiles {
+		if _, reservedAsTemplate := config.Profiles[profile.TemplateID]; reservedAsTemplate {
+			return nil, errors.New("a runner instance ID cannot also be configured as a clone template")
 		}
-		if previous, duplicate := addresses[profile.IPv4Address]; duplicate {
-			return nil, fmt.Errorf("runner VMIDs %d and %d share a static address", previous, vmid)
+		if profile.IPv4Address != "" {
+			if previous, duplicate := addresses[profile.IPv4Address]; duplicate {
+				return nil, fmt.Errorf("runner instances %s and %s share a static address", previous, instanceID)
+			}
+			addresses[profile.IPv4Address] = instanceID
 		}
-		addresses[profile.IPv4Address] = vmid
 	}
 	return &TerraformRunnerProvisioner{runtime: runtime, ledger: ledger,
 		observer: observer, keys: keys, config: config}, nil
@@ -212,32 +219,32 @@ func (p *TerraformRunnerProvisioner) Get(ctx context.Context, identity scaleset.
 
 // Clone creates one immutable Terraform plan and consumes its one-way apply intent.
 func (p *TerraformRunnerProvisioner) Clone(ctx context.Context, action scaleset.Action, spec scaleset.CloneSpec) (scaleset.Result, error) {
-	profile, ok := p.config.Profiles[spec.Target.VMID]
+	profile, ok := p.config.Profiles[spec.Target.InstanceID]
 	if !ok {
 		return scaleset.Result{}, scaleset.ErrInvalid
 	}
-	present, err := p.observer.BridgePresent(ctx, profile.Bridge)
+	present, err := p.observer.NetworkPresent(ctx, profile.Network)
 	if err != nil {
-		return scaleset.Result{}, fmt.Errorf("check runner bridge %s on %s before clone: %w", profile.Bridge, profile.Node, err)
+		return scaleset.Result{}, fmt.Errorf("check runner network %s at %s before clone: %w", profile.Network, profile.Location, err)
 	}
 	if !present {
-		return scaleset.Result{}, fmt.Errorf("bridge %s is absent on %s; nothing was cloned", profile.Bridge, profile.Node)
+		return scaleset.Result{}, fmt.Errorf("network %s is absent at %s; nothing was cloned", profile.Network, profile.Location)
 	}
 	if spec.Target.CreationOperationID != action.ID {
 		return scaleset.Result{}, fmt.Errorf("%w: clone action is not the reservation's creation operation", scaleset.ErrInvalid)
 	}
-	if spec.Target.VMID == spec.TemplateVMID {
-		return scaleset.Result{}, fmt.Errorf("%w: clone target VMID equals the template VMID", scaleset.ErrInvalid)
+	if spec.Target.InstanceID == spec.TemplateID {
+		return scaleset.Result{}, fmt.Errorf("%w: clone target instance equals the template ID", scaleset.ErrInvalid)
 	}
 	vm, err := p.reservation(ctx, spec.Target)
-	if err != nil || vm.TemplateVMID != spec.TemplateVMID ||
+	if err != nil || vm.TemplateID != spec.TemplateID ||
 		vm.TemplateName != spec.TemplateName || vm.TemplateDigest != spec.TemplateDigest {
 		return scaleset.Result{}, scaleset.ErrConflict
 	}
-	template, err := p.observer.GetTemplate(ctx, spec.TemplateVMID)
-	if err != nil || template.VMID != profile.TemplateVMID || template.Name != profile.TemplateName ||
-		!template.Template || template.Status != "stopped" || template.Node != profile.Node ||
-		template.Pool != profile.Pool || template.ConfigDigest != spec.TemplateDigest ||
+	template, err := p.observer.GetTemplate(ctx, spec.TemplateID)
+	if err != nil || template.ID != profile.TemplateID || template.Name != profile.TemplateName ||
+		!template.Template || template.Status != "stopped" || template.Location != profile.Location ||
+		template.Scope != profile.Scope || template.ConfigDigest != spec.TemplateDigest ||
 		spec.TemplateName != template.Name {
 		return scaleset.Result{}, errors.New("runner clone requires the provider's reviewed stopped template")
 	}
@@ -316,7 +323,7 @@ func (p *TerraformRunnerProvisioner) Destroy(ctx context.Context, action scalese
 
 func validTerraformIdleProof(identity scaleset.Identity, proof scaleset.IdleProof) bool {
 	now := time.Now()
-	return proof.VMID == identity.VMID && proof.ReservationID == identity.ReservationID &&
+	return proof.InstanceID == identity.InstanceID && proof.ReservationID == identity.ReservationID &&
 		store.ValidID(proof.EvidenceID) && proof.Drained && proof.NoActiveJob &&
 		!proof.ObservedAt.IsZero() && !proof.ObservedAt.After(now.Add(time.Second)) &&
 		now.Sub(proof.ObservedAt) <= 10*time.Second
@@ -330,25 +337,25 @@ func (p *TerraformRunnerProvisioner) reservation(ctx context.Context, identity s
 	if err != nil {
 		return store.RunnerVM{}, err
 	}
-	if vm.ID != identity.ReservationID || vm.VMID != identity.VMID || vm.Node != identity.Node ||
-		vm.Pool != identity.Pool || vm.Storage != identity.Storage || vm.Name != identity.Name ||
+	if vm.ID != identity.ReservationID || vm.InstanceID != identity.InstanceID || vm.Location != identity.Location ||
+		vm.Scope != identity.Scope || vm.Storage != identity.Storage || vm.Name != identity.Name ||
 		vm.CreationOperationID != identity.CreationOperationID ||
 		identity.RunID != fmt.Sprintf("%016x", uint64(vm.WorkflowRunID)) {
 		return store.RunnerVM{}, scaleset.ErrConflict
 	}
-	profile, ok := p.config.Profiles[vm.VMID]
-	if !ok || profile.Node != vm.Node || profile.Pool != vm.Pool || profile.DatastoreID != vm.Storage ||
-		profile.TemplateVMID != vm.TemplateVMID || profile.VMName != vm.Name || profile.TemplateName != vm.TemplateName {
+	profile, ok := p.config.Profiles[vm.InstanceID]
+	if !ok || profile.Location != vm.Location || profile.Scope != vm.Scope || profile.Storage != vm.Storage ||
+		profile.TemplateID != vm.TemplateID || profile.Name != vm.Name || profile.TemplateName != vm.TemplateName {
 		return store.RunnerVM{}, errors.New("durable runner reservation differs from its fixed Terraform profile")
 	}
 	return vm, nil
 }
 
 func (p *TerraformRunnerProvisioner) validIdentity(identity scaleset.Identity) bool {
-	profile, ok := p.config.Profiles[identity.VMID]
-	return ok && validLifecycleVMID(identity.VMID) &&
-		identity.Name == profile.VMName && identity.Node == profile.Node &&
-		identity.Pool == profile.Pool && identity.Storage == profile.DatastoreID &&
+	profile, ok := p.config.Profiles[identity.InstanceID]
+	return ok && p.config.InstanceAllowed != nil && p.config.InstanceAllowed(identity.InstanceID) &&
+		identity.Name == profile.Name && identity.Location == profile.Location &&
+		identity.Scope == profile.Scope && identity.Storage == profile.Storage &&
 		store.ValidID(identity.ReservationID) && store.ValidID(identity.CreationOperationID) &&
 		terraformRunnerRunIDPattern.MatchString(identity.RunID) &&
 		len(identity.Name) > 0 && len(identity.Name) <= 64
@@ -369,8 +376,8 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action scaleset.
 		return scaleset.Result{}, store.ErrConflict
 	}
 	runtimeConfig := p.runtime.runnerConfig()
-	if filepath.Base(runtimeConfig.EnvironmentDirectory) != "ra8ci-runner" {
-		return scaleset.Result{}, errors.New("Terraform runner lifecycle must use the ra8ci-runner environment")
+	if !filepath.IsAbs(runtimeConfig.EnvironmentDirectory) {
+		return scaleset.Result{}, errors.New("Terraform runner lifecycle requires an absolute environment directory")
 	}
 	var key SSHAccessKey
 	if kind == "clone" {
@@ -381,33 +388,41 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action scaleset.
 	if err != nil {
 		return scaleset.Result{}, err
 	}
-	profile := p.config.Profiles[vm.VMID]
-	variables := map[string]any{
-		"runner_enabled":              true,
-		p.config.EndpointVariableName: p.config.ProviderEndpoint,
-		"openbao_address":             p.config.OpenBaoAddress,
-		"openbao_kv_mount":            p.config.OpenBaoKVMount,
-		"openbao_secret_path":         p.config.OpenBaoSecretPath,
-		"runner": map[string]any{
-			"reservation_id":        vm.ID,
-			"creation_operation_id": vm.CreationOperationID,
-			"run_id":                fmt.Sprintf("%016x", uint64(vm.WorkflowRunID)),
-			"vm_id":                 vm.VMID,
-			"template_vm_id":        profile.TemplateVMID,
-			"template_name":         profile.TemplateName,
-			"node_name":             profile.Node,
-			"pool_id":               profile.Pool,
-			"datastore_id":          profile.DatastoreID,
-			"bridge":                profile.Bridge,
-			"cores":                 profile.Cores,
-			"memory_mb":             profile.MemoryMB,
-			"ipv4_address":          profile.IPv4Address,
-			"ipv4_gateway":          profile.IPv4Gateway,
-			"ssh_public_keys":       []string{key.PublicKey},
-			"user_name":             profile.UserName,
-			"started":               started,
-			"network_enabled":       networkEnabled,
+	profile := p.config.Profiles[vm.InstanceID]
+	runID := fmt.Sprintf("%016x", uint64(vm.WorkflowRunID))
+	variables, err := p.config.BuildVariables(labsupply.TerraformVariablesInput{
+		EndpointVariableName: p.config.EndpointVariableName,
+		ProviderEndpoint:     p.config.ProviderEndpoint,
+		OpenBaoAddress:       p.config.OpenBaoAddress,
+		OpenBaoKVMount:       p.config.OpenBaoKVMount,
+		OpenBaoSecretPath:    p.config.OpenBaoSecretPath,
+		ReservationID:        vm.ID,
+		CreationOperationID:  vm.CreationOperationID,
+		RunID:                runID,
+		InstanceID:           vm.InstanceID,
+		TemplateID:           profile.TemplateID,
+		TemplateName:         profile.TemplateName,
+		Location:             profile.Location,
+		Scope:                profile.Scope,
+		Storage:              profile.Storage,
+		Network:              profile.Network,
+		Profile: labsupply.RunnerProfile{
+			InstanceID:  profile.InstanceID,
+			Name:        profile.Name,
+			RunnerName:  profile.RunnerName,
+			IPv4Address: profile.IPv4Address,
+			IPv4Gateway: profile.IPv4Gateway,
+			UserName:    profile.UserName,
+			Cores:       profile.Cores,
+			MemoryMB:    profile.MemoryMB,
+			Labels:      maps.Clone(profile.Labels),
 		},
+		SSHPublicKey:   key.PublicKey,
+		Started:        started,
+		NetworkEnabled: networkEnabled,
+	})
+	if err != nil {
+		return scaleset.Result{}, fmt.Errorf("build Terraform variables: %w", err)
 	}
 	input, err := json.Marshal(variables)
 	if err != nil {
@@ -463,9 +478,9 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action scaleset.
 		return scaleset.Result{}, &scaleset.UnknownOutcomeError{OperationID: action.ID, Cause: err}
 	}
 	return p.reconcileAfterApply(ctx, action.ID, scaleset.Identity{
-		VMID: vm.VMID, Node: vm.Node, Pool: vm.Pool, Storage: vm.Storage,
+		InstanceID: vm.InstanceID, Location: vm.Location, Scope: vm.Scope, Storage: vm.Storage,
 		Name: vm.Name, ReservationID: vm.ID, CreationOperationID: vm.CreationOperationID,
-		RunID: fmt.Sprintf("%016x", uint64(vm.WorkflowRunID)),
+		RunID: runID,
 	}, kind)
 }
 
@@ -565,7 +580,7 @@ func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID 
 				return scaleset.Result{}, err
 			}
 		}
-		hasRunner, err = terraformStateHasRunner(inspectState, vm, p.config.VMResourceType, p.config.VMResourceName)
+		hasRunner, err = terraformStateHasRunner(inspectState, vm, p.config.VMResourceType, p.config.VMResourceName, p.config.VerifyStateResource)
 		clear(inspectState)
 		if err != nil {
 			return scaleset.Result{}, err

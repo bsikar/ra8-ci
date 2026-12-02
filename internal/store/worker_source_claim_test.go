@@ -142,26 +142,27 @@ func TestWorkerSourcePolicyAtClaim(t *testing.T) {
 		t.Fatalf("ordinary replay accepted a removed approval: assignment=%v err=%v", assignment, err)
 	}
 
-	reserve := func(job, commit string, vmid int) RunnerVM {
+	reserve := func(job, commit, instanceID string) RunnerVM {
 		t.Helper()
 		vm, _, err := st.ReserveRunnerVM(ctx, "test", RunnerVMInput{
 			ScaleSetID: 1, JobID: job, RunnerRequestID: 1, WorkflowRunID: 1, WorkflowAttempt: 1,
-			Repository: emulator, WorkflowRef: "refs/heads/main", CommitSHA: commit, VMID: vmid,
-			Node: "test", Pool: "test", Storage: "test", Name: "ra8-lab-test",
-			TemplateVMID: 9001, TemplateName: "ra8-lab-template", TemplateDigest: strings.Repeat("c", 40),
+			Repository: emulator, WorkflowRef: "refs/heads/main", CommitSHA: commit,
+			Provider: "proxmox", InstanceID: instanceID,
+			Location: "test", Scope: "test", Storage: "test", Name: "ra8-lab-test",
+			TemplateID: "9001", TemplateName: "ra8-lab-template", TemplateDigest: strings.Repeat("c", 40),
 		}, time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return vm
 	}
-	mismatch := reserve("mismatch", firmwareCommit, 9020)
+	mismatch := reserve("mismatch", firmwareCommit, "9020")
 	cert := enroll("mismatch", mismatch.ID)
 	submit(emulator, firmwareCommit, mismatch.ID)
 	if _, err := st.ClaimAgentReservationTask(ctx, cert, mismatch.ID, facts, cat, policy, false); !errors.Is(err, ErrConflict) {
 		t.Fatalf("reservation claim with another repository's commit: want ErrConflict, got %v", err)
 	}
-	approved := reserve("approved", emulatorCommit, 9022)
+	approved := reserve("approved", emulatorCommit, "9022")
 	cert = enroll("approved", approved.ID)
 	submit(emulator, emulatorCommit, approved.ID)
 	assignment, err = st.ClaimAgentReservationTask(ctx, cert, approved.ID, facts, cat, policy, false)

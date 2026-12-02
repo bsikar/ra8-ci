@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -75,13 +76,8 @@ type controllerConfig struct {
 	Actor                 string                     `json:"actor"`
 	RepositoryRoot        string                     `json:"repository_root"`
 	RuntimeDirectory      string                     `json:"runtime_directory"`
-	Node                  string                     `json:"node"`
-	Pool                  string                     `json:"pool"`
-	Storage               string                     `json:"storage"`
-	Bridge                string                     `json:"bridge"`
-	TemplateVMID          int                        `json:"template_vmid"`
-	TemplateName          string                     `json:"template_name"`
-	VMIDs                 []int                      `json:"vm_ids"`
+	Provider              string                     `json:"provider"`
+	ProviderConfig        json.RawMessage            `json:"provider_config"`
 	CleanupApprovalID     string                     `json:"cleanup_approval_id"`
 	OpenBaoAddress        string                     `json:"openbao_address"`
 	OpenBaoKVMount        string                     `json:"openbao_kv_mount"`
@@ -93,8 +89,10 @@ type controllerConfig struct {
 	StateBackend          controllerStateBackendCfg  `json:"state_backend"`
 	Policy                controllerPolicyCfg        `json:"policy"`
 	RunnerPackage         controllerRunnerPackageCfg `json:"runner_package"`
-	runnerNetworks        map[int]labsupply.RunnerNetwork
-	runnerVMNames         map[int]string
+	driver                labsupply.Driver
+	topology              labsupply.ResolvedTopology
+	instanceNames         map[string]string
+	runnerNames           map[string]string
 }
 
 func loadControllerConfig(path string) (controllerConfig, error) {
@@ -173,38 +171,71 @@ func validateControllerConfig(cfg *controllerConfig) error {
 }
 
 func resolveControllerTopology(cfg *controllerConfig) error {
-	if labsupply.ResolveTopology == nil {
-		return errors.New("no runner topology policy registered")
+	if !scaleset.ValidProviderName(cfg.Provider) {
+		return errors.New("controller configuration requires a valid provider name")
 	}
-	if len(cfg.VMIDs) == 0 {
-		return errors.New("controller configuration requires at least one disposable VMID")
+	driver, ok := labsupply.Lookup(cfg.Provider)
+	if !ok {
+		return fmt.Errorf("unknown scale-set provider %q (registered: %s)",
+			cfg.Provider, strings.Join(labsupply.Providers(), ", "))
 	}
-	profiles, err := labsupply.ResolveTopology(labsupply.Topology{
-		Node: cfg.Node, Pool: cfg.Pool, Storage: cfg.Storage, Bridge: cfg.Bridge,
-		TemplateVMID: cfg.TemplateVMID, TemplateName: cfg.TemplateName, RequestedVMIDs: cfg.VMIDs,
-	})
+	trimmed := bytes.TrimSpace(cfg.ProviderConfig)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return errors.New("controller configuration requires provider_config")
+	}
+	topology, err := driver.ResolveConfig(cfg.ProviderConfig)
 	if err != nil {
-		return fmt.Errorf("validate controller topology: %w", err)
+		return fmt.Errorf("validate controller provider %q topology: %w", cfg.Provider, err)
 	}
-	names := make(map[int]string, len(cfg.VMIDs))
-	usedNames := make(map[string]bool, len(cfg.VMIDs))
-	for _, vmid := range cfg.VMIDs {
-		profile, ok := profiles[vmid]
-		if !ok || !scaleset.ValidVMName(profile.VMName) || profile.IPv4Address == "" || profile.IPv4Gateway == "" || profile.UserName == "" ||
-			labsupply.VMIDAllowed == nil || !labsupply.VMIDAllowed(vmid) {
-			return fmt.Errorf("controller VMID %d does not have an approved runner profile", vmid)
-		}
-		if _, dup := names[vmid]; dup {
-			return fmt.Errorf("controller VMID %d is listed twice", vmid)
-		}
-		if usedNames[profile.VMName] {
-			return fmt.Errorf("controller VMID %d shares its runner name", vmid)
-		}
-		usedNames[profile.VMName] = true
-		names[vmid] = profile.VMName
+	if topology.Provider != "" && topology.Provider != cfg.Provider {
+		return fmt.Errorf("provider %q returned mismatched provider name %q", cfg.Provider, topology.Provider)
 	}
-	cfg.runnerNetworks = profiles
-	cfg.runnerVMNames = names
+	topology.Provider = cfg.Provider
+	if !scaleset.ValidResourcePart(topology.Location) || !scaleset.ValidResourcePart(topology.Scope) ||
+		!scaleset.ValidResourcePart(topology.Storage) || !scaleset.ValidResourcePart(topology.Network) ||
+		!scaleset.ValidInstanceID(topology.TemplateID) || !scaleset.ValidVMName(topology.TemplateName) ||
+		len(topology.InstanceIDs) == 0 {
+		return errors.New("resolved provider topology is incomplete")
+	}
+	instanceNames := make(map[string]string, len(topology.InstanceIDs))
+	runnerNames := make(map[string]string, len(topology.InstanceIDs))
+	usedInstanceNames := make(map[string]bool, len(topology.InstanceIDs))
+	usedRunnerNames := make(map[string]bool, len(topology.InstanceIDs))
+	for _, id := range topology.InstanceIDs {
+		if !scaleset.ValidInstanceID(id) || id == topology.TemplateID {
+			return fmt.Errorf("resolved controller instance ID %q is invalid or conflicts with template", id)
+		}
+		if _, dup := instanceNames[id]; dup {
+			return fmt.Errorf("controller instance ID %q is listed twice", id)
+		}
+		profile, ok := topology.Profiles[id]
+		if !ok || !scaleset.ValidVMName(profile.Name) ||
+			!scaleset.ValidUserName(profile.UserName) ||
+			profile.Cores <= 0 || profile.MemoryMB <= 0 {
+			return fmt.Errorf("controller instance %q does not have an approved runner profile", id)
+		}
+		runnerName := profile.RunnerName
+		if runnerName == "" {
+			runnerName = "runner-" + id
+		}
+		if !scaleset.ValidVMName(runnerName) {
+			return fmt.Errorf("controller instance %q has invalid runner name %q", id, runnerName)
+		}
+		if usedInstanceNames[profile.Name] {
+			return fmt.Errorf("controller instance %q shares its instance name %q", id, profile.Name)
+		}
+		if usedRunnerNames[runnerName] {
+			return fmt.Errorf("controller instance %q shares its runner name %q", id, runnerName)
+		}
+		usedInstanceNames[profile.Name] = true
+		usedRunnerNames[runnerName] = true
+		instanceNames[id] = profile.Name
+		runnerNames[id] = runnerName
+	}
+	cfg.driver = driver
+	cfg.topology = topology
+	cfg.instanceNames = instanceNames
+	cfg.runnerNames = runnerNames
 	return nil
 }
 

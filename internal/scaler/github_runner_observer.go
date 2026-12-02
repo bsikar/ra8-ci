@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"strconv"
 	"time"
 
 	"benchci/internal/github"
@@ -24,23 +23,36 @@ type runnerAdmin interface {
 // runner has no active job, then independently deregisters and verifies its
 // absence through GitHub's scale-set-scoped runner administration API.
 type GitHubRunnerObserver struct {
-	scaleSetID int64
-	vmNames    map[int]string
-	admin      runnerAdmin
+	scaleSetID    int64
+	instanceNames map[string]string
+	runnerNames   map[string]string
+	admin         runnerAdmin
 }
 
-func NewGitHubRunnerObserver(scaleSetID int64, vmNames map[int]string, admin runnerAdmin) (*GitHubRunnerObserver, error) {
-	if scaleSetID <= 0 || len(vmNames) == 0 || admin == nil {
-		return nil, errors.New("GitHub runner observer requires a positive scale-set ID, approved VM names and admin client")
+func NewGitHubRunnerObserver(scaleSetID int64, instanceNames, runnerNames map[string]string, admin runnerAdmin) (*GitHubRunnerObserver, error) {
+	if scaleSetID <= 0 || len(instanceNames) == 0 || admin == nil {
+		return nil, errors.New("GitHub runner observer requires a positive scale-set ID, approved instance names and admin client")
 	}
-	return &GitHubRunnerObserver{scaleSetID: scaleSetID, vmNames: maps.Clone(vmNames), admin: admin}, nil
+	return &GitHubRunnerObserver{
+		scaleSetID:    scaleSetID,
+		instanceNames: maps.Clone(instanceNames),
+		runnerNames:   maps.Clone(runnerNames),
+		admin:         admin,
+	}, nil
+}
+
+func (o *GitHubRunnerObserver) expectedRunnerName(instanceID string) string {
+	if name := o.runnerNames[instanceID]; name != "" {
+		return name
+	}
+	return "runner-" + instanceID
 }
 
 func (o *GitHubRunnerObserver) Registered(ctx context.Context, vm store.RunnerVM, job github.Job) (RunnerObservation, error) {
 	if o == nil || o.admin == nil || ctx == nil || ctx.Err() != nil ||
 		vm.ScaleSetID != o.scaleSetID || vm.Name == "" ||
 		vm.State != "running" || vm.Generation <= 0 || vm.UnknownOutcome || vm.CleanupRequested ||
-		!store.ValidID(vm.ID) || vm.Name != o.vmNames[vm.VMID] {
+		!store.ValidID(vm.ID) || vm.Name != o.instanceNames[vm.InstanceID] {
 		return RunnerObservation{}, errors.New("invalid or mismatched runner registration observation")
 	}
 	if !provesRunnerStarted(job) {
@@ -52,7 +64,7 @@ func (o *GitHubRunnerObserver) Registered(ctx context.Context, vm store.RunnerVM
 		fullRepo != vm.Repository || job.WorkflowRef == "" || job.WorkflowRef != vm.WorkflowRef {
 		return RunnerObservation{}, errors.New("GitHub job does not match the durable VM reservation")
 	}
-	expectedName := "runner-" + strconv.Itoa(vm.VMID)
+	expectedName := o.expectedRunnerName(vm.InstanceID)
 	if job.RunnerID <= 0 || job.RunnerName != expectedName {
 		return RunnerObservation{}, errors.New("GitHub job runner does not match the reserved VM identity")
 	}
@@ -78,8 +90,8 @@ func (o *GitHubRunnerObserver) DrainAndDeregister(ctx context.Context, vm store.
 	if o == nil || o.admin == nil || ctx == nil || ctx.Err() != nil ||
 		vm.ScaleSetID != o.scaleSetID || vm.Name == "" ||
 		(vm.State != "draining" && vm.State != "stopped") || !vm.CleanupRequested || vm.UnknownOutcome ||
-		!store.ValidID(vm.ID) || vm.Name != o.vmNames[vm.VMID] ||
-		vm.ExternalRunnerID <= 0 || vm.ExternalRunnerName != "runner-"+strconv.Itoa(vm.VMID) {
+		!store.ValidID(vm.ID) || vm.Name != o.instanceNames[vm.InstanceID] ||
+		vm.ExternalRunnerID <= 0 || vm.ExternalRunnerName != o.expectedRunnerName(vm.InstanceID) {
 		return RunnerObservation{}, errors.New("invalid durable runner identity for drain")
 	}
 	if !provesJobCompleted(job) || job.JobID != vm.JobID || !compatibleRunnerRequestID(vm.RunnerRequestID, job.RunnerRequestID) ||

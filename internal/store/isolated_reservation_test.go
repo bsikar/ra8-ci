@@ -87,9 +87,10 @@ func TestIsolatedReservationClaimsAndCompletesWritableTask(t *testing.T) {
 		LoadKind: "linux_load1", CapturedAt: time.Now()}
 	vm, _, err := st.ReserveRunnerVM(ctx, "test", RunnerVMInput{
 		ScaleSetID: 1, JobID: "isolated-build", RunnerRequestID: 1, WorkflowRunID: 1, WorkflowAttempt: 1,
-		Repository: repository, WorkflowRef: "refs/heads/main", CommitSHA: revision, VMID: 9020,
-		Node: "test", Pool: "test", Storage: "test", Name: "ra8-lab-test",
-		TemplateVMID: 9001, TemplateName: "ra8-lab-template", TemplateDigest: revision,
+		Repository: repository, WorkflowRef: "refs/heads/main", CommitSHA: revision,
+		Provider: "proxmox", InstanceID: "9020",
+		Location: "test", Scope: "test", Storage: "test", Name: "ra8-lab-test",
+		TemplateID: "9001", TemplateName: "ra8-lab-template", TemplateDigest: revision,
 	}, time.Hour)
 	if err != nil {
 		t.Fatal(err)

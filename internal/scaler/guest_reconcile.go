@@ -38,7 +38,7 @@ type UnaccountedGuest struct {
 // GuestIdentityDrift is a guest whose observed identity disagrees with the
 // reservation that claims its VMID.
 type GuestIdentityDrift struct {
-	VMID          int
+	InstanceID    string
 	ReservationID string
 	Observed      scaleset.Identity
 	Recorded      scaleset.Identity
@@ -94,65 +94,65 @@ var ErrGuestSetUnusable = errors.New("observed guest names no usable VMID")
 // reservation that could own a guest right now" reports live guests as
 // unaccounted.
 func ReconcileObservedGuests(observed []scaleset.VM, reservations []store.RunnerVM) (GuestReconciliation, error) {
-	claims := make(map[int]store.RunnerVM, len(reservations))
+	claims := make(map[string]store.RunnerVM, len(reservations))
 	report := GuestReconciliation{}
 	for _, vm := range reservations {
-		if vm.VMID <= 0 {
+		if !scaleset.ValidInstanceID(vm.InstanceID) {
 			report.Unassigned++
 			continue
 		}
-		if previous, duplicate := claims[vm.VMID]; duplicate {
-			return GuestReconciliation{}, fmt.Errorf("%w: reservations %s and %s both claim VMID %d",
-				ErrGuestSetAmbiguous, previous.ID, vm.ID, vm.VMID)
+		if previous, duplicate := claims[vm.InstanceID]; duplicate {
+			return GuestReconciliation{}, fmt.Errorf("%w: reservations %s and %s both claim instance %q",
+				ErrGuestSetAmbiguous, previous.ID, vm.ID, vm.InstanceID)
 		}
-		claims[vm.VMID] = vm
+		claims[vm.InstanceID] = vm
 	}
-	seen := make(map[int]struct{}, len(observed))
+	seen := make(map[string]struct{}, len(observed))
 	for _, guest := range observed {
-		if guest.Identity.VMID <= 0 {
-			return GuestReconciliation{}, fmt.Errorf("%w: observed guest %q on node %q reported VMID %d",
-				ErrGuestSetUnusable, guest.Identity.Name, guest.Identity.Node, guest.Identity.VMID)
+		if !scaleset.ValidInstanceID(guest.Identity.InstanceID) {
+			return GuestReconciliation{}, fmt.Errorf("%w: observed guest %q at %q reported instance ID %q",
+				ErrGuestSetUnusable, guest.Identity.Name, guest.Identity.Location, guest.Identity.InstanceID)
 		}
-		if _, duplicate := seen[guest.Identity.VMID]; duplicate {
-			return GuestReconciliation{}, fmt.Errorf("%w: VMID %d observed twice",
-				ErrGuestSetAmbiguous, guest.Identity.VMID)
+		if _, duplicate := seen[guest.Identity.InstanceID]; duplicate {
+			return GuestReconciliation{}, fmt.Errorf("%w: instance %q observed twice",
+				ErrGuestSetAmbiguous, guest.Identity.InstanceID)
 		}
-		seen[guest.Identity.VMID] = struct{}{}
-		claim, claimed := claims[guest.Identity.VMID]
+		seen[guest.Identity.InstanceID] = struct{}{}
+		claim, claimed := claims[guest.Identity.InstanceID]
 		if !claimed {
 			report.Unaccounted = append(report.Unaccounted,
 				UnaccountedGuest{Identity: guest.Identity, Status: guest.Status})
 			continue
 		}
-		recorded := scaleset.Identity{VMID: claim.VMID, Node: claim.Node, Pool: claim.Pool, Name: claim.Name}
+		recorded := scaleset.Identity{InstanceID: claim.InstanceID, Location: claim.Location, Scope: claim.Scope, Name: claim.Name}
 		if !listedIdentityMatches(guest.Identity, recorded) {
 			report.Drifted = append(report.Drifted, GuestIdentityDrift{
-				VMID: guest.Identity.VMID, ReservationID: claim.ID,
+				InstanceID: guest.Identity.InstanceID, ReservationID: claim.ID,
 				Observed: guest.Identity, Recorded: recorded,
 			})
 			continue
 		}
 		report.Accounted++
 	}
-	for vmid := range claims {
-		if _, present := seen[vmid]; !present {
+	for id := range claims {
+		if _, present := seen[id]; !present {
 			report.Absent++
 		}
 	}
 	sort.Slice(report.Unaccounted, func(a, b int) bool {
-		return report.Unaccounted[a].Identity.VMID < report.Unaccounted[b].Identity.VMID
+		return report.Unaccounted[a].Identity.InstanceID < report.Unaccounted[b].Identity.InstanceID
 	})
-	sort.Slice(report.Drifted, func(a, b int) bool { return report.Drifted[a].VMID < report.Drifted[b].VMID })
+	sort.Slice(report.Drifted, func(a, b int) bool { return report.Drifted[a].InstanceID < report.Drifted[b].InstanceID })
 	return report, nil
 }
 
-// listedIdentityMatches compares only the fields a cluster listing carries.
+// listedIdentityMatches compares only the fields a provider listing carries.
 // Storage, ReservationID and CreationOperationID are deliberately not compared:
 // Client.List leaves them empty, so comparing them would report every guest as
 // drifted and say nothing true.
 func listedIdentityMatches(observed, recorded scaleset.Identity) bool {
-	return observed.VMID == recorded.VMID && observed.Node == recorded.Node &&
-		observed.Pool == recorded.Pool && observed.Name == recorded.Name
+	return observed.InstanceID == recorded.InstanceID && observed.Location == recorded.Location &&
+		observed.Scope == recorded.Scope && observed.Name == recorded.Name
 }
 
 // Clean reports whether the comparison found nothing needing a human.

@@ -128,7 +128,7 @@ func (r *UnclaimedRevocation) DestroyGuest(ctx context.Context, vm store.RunnerV
 		return nil
 	}
 	if err := r.guests.DestroyUnclaimedGuest(ctx, vm); err != nil {
-		return fmt.Errorf("destroy guest %d for reservation %s: %w", vm.VMID, vm.ID, err)
+		return fmt.Errorf("destroy guest %s for reservation %s: %w", vm.InstanceID, vm.ID, err)
 	}
 	return nil
 }

@@ -27,11 +27,37 @@ var (
 	ErrProtocol       = errors.New("invalid provider API response")
 )
 
-var vmNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+var (
+	vmNamePattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	providerNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+	instanceIDPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$`)
+	resourcePartPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$`)
+	userNamePattern     = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+)
 
-// ValidVMName checks the storage format for a provider-approved VM name.
+// ValidVMName checks the storage format for a provider-approved instance or runner name.
 func ValidVMName(name string) bool {
 	return vmNamePattern.MatchString(name)
+}
+
+// ValidProviderName checks the lowercase registry key for a registered driver.
+func ValidProviderName(name string) bool {
+	return providerNamePattern.MatchString(name)
+}
+
+// ValidInstanceID checks the opaque provider identifier for a runner instance or template.
+func ValidInstanceID(id string) bool {
+	return instanceIDPattern.MatchString(id)
+}
+
+// ValidResourcePart checks a provider location, scope, storage, or network identifier.
+func ValidResourcePart(part string) bool {
+	return resourcePartPattern.MatchString(part)
+}
+
+// ValidUserName checks a UNIX-style guest login user name.
+func ValidUserName(name string) bool {
+	return userNamePattern.MatchString(name)
 }
 
 // Provider is the scale-set seam: the guest lifecycle the scaler and reaper
@@ -45,14 +71,15 @@ type Provider interface {
 	Reconcile(context.Context, string, Identity, string, string) (Result, error)
 }
 
-// Identity is the exact VM reservation. The creation operation marker is
-// written through the clone API and must match on every later observation.
+// Identity is the exact instance reservation. The creation operation marker is
+// written through the provider API and must match on every later observation.
 type Identity struct {
-	VMID                int
-	Node                string
-	Pool                string
+	InstanceID          string
+	Location            string
+	Scope               string
 	Storage             string
 	Name                string
+	Labels              map[string]string
 	ReservationID       string
 	CreationOperationID string
 	RunID               string
@@ -83,13 +110,13 @@ type VM struct {
 	Lock         string
 }
 
-// Template is an independently read cluster/config observation used before a
-// Terraform clone. A ledger's recorded template identity is not proof that the
-// configured source remains a protected, stopped template.
+// Template is an independently read provider observation used before a
+// Terraform clone/create. A ledger's recorded template identity is not proof that
+// the configured source remains a protected, stopped template.
 type Template struct {
-	VMID         int
-	Node         string
-	Pool         string
+	ID           string
+	Location     string
+	Scope        string
 	Name         string
 	Status       string
 	Template     bool
@@ -127,7 +154,7 @@ type Result struct {
 // CloneSpec selects an exact pre-reviewed source template, never an image URL.
 type CloneSpec struct {
 	Target         Identity
-	TemplateVMID   int
+	TemplateID     string
 	TemplateName   string
 	TemplateDigest string
 }
@@ -135,7 +162,7 @@ type CloneSpec struct {
 // IdleProof must come from a durable drain/capacity decision, not a guest.
 // The client checks freshness but cannot prove GitHub will not assign a job.
 type IdleProof struct {
-	VMID          int
+	InstanceID    string
 	ReservationID string
 	EvidenceID    string
 	ObservedAt    time.Time

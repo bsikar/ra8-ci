@@ -10,7 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
+	"maps"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -30,12 +30,13 @@ import (
 )
 
 type controllerStack struct {
-	pveClient      scaleset.Controller
-	sshKeys        *provision.SSHAccessStore
-	observer       *labRunnerObserver
-	provisioner    *labNetworkProvisioner
-	templateDigest string
-	closeGather    func()
+	client          scaleset.Controller
+	sshKeys         *provision.SSHAccessStore
+	observer        *labRunnerObserver
+	provisioner     *labNetworkProvisioner
+	templateDigest  string
+	prepareGuestSSH func(context.Context, string, labsupply.RunnerProfile) (labsupply.GuestSSHTarget, error)
+	closeGather     func()
 }
 
 func (s *controllerStack) Close() {
@@ -45,19 +46,19 @@ func (s *controllerStack) Close() {
 }
 
 type labRunnerObserver struct {
-	inner   scaleset.Controller
-	bridge  string
-	network labsupply.NetworkLifecycle
-	mu      sync.Mutex
-	active  map[int]string
+	inner       scaleset.Controller
+	networkName string
+	network     labsupply.NetworkLifecycle
+	mu          sync.Mutex
+	active      map[string]string
 }
 
-func (o *labRunnerObserver) setActive(vmid int, runID string) {
-	if o == nil || vmid == 0 || runID == "" {
+func (o *labRunnerObserver) setActive(instanceID, runID string) {
+	if o == nil || instanceID == "" || runID == "" {
 		return
 	}
 	o.mu.Lock()
-	o.active[vmid] = runID
+	o.active[instanceID] = runID
 	o.mu.Unlock()
 }
 
@@ -69,27 +70,27 @@ func (o *labRunnerObserver) ClearInheritedProtection(ctx context.Context, identi
 	return o.inner.ClearInheritedProtection(ctx, identity)
 }
 
-func (o *labRunnerObserver) GetTemplate(ctx context.Context, vmid int) (scaleset.Template, error) {
-	return o.inner.GetTemplate(ctx, vmid)
+func (o *labRunnerObserver) GetTemplate(ctx context.Context, templateID string) (scaleset.Template, error) {
+	return o.inner.GetTemplate(ctx, templateID)
 }
 
-func (o *labRunnerObserver) BridgePresent(ctx context.Context, name string) (bool, error) {
-	present, err := o.inner.BridgePresent(ctx, name)
-	if err != nil || present || name != o.bridge {
+func (o *labRunnerObserver) NetworkPresent(ctx context.Context, name string) (bool, error) {
+	present, err := o.inner.NetworkPresent(ctx, name)
+	if err != nil || present || name != o.networkName || o.network.Present == nil {
 		return present, err
 	}
 	type pair struct {
-		vmid  int
-		runID string
+		instanceID string
+		runID      string
 	}
 	o.mu.Lock()
 	pairs := make([]pair, 0, len(o.active))
-	for vmid, runID := range o.active {
-		pairs = append(pairs, pair{vmid: vmid, runID: runID})
+	for instanceID, runID := range o.active {
+		pairs = append(pairs, pair{instanceID: instanceID, runID: runID})
 	}
 	o.mu.Unlock()
 	for _, entry := range pairs {
-		active, checkErr := o.network.Present(ctx, entry.runID, entry.vmid)
+		active, checkErr := o.network.Present(ctx, entry.runID, entry.instanceID)
 		if checkErr != nil {
 			return false, checkErr
 		}
@@ -109,37 +110,41 @@ type labNetworkProvisioner struct {
 var _ scaler.Provisioner = (*labNetworkProvisioner)(nil)
 
 func (p *labNetworkProvisioner) Get(ctx context.Context, identity scaleset.Identity) (scaleset.VM, error) {
-	p.observer.setActive(identity.VMID, identity.RunID)
+	p.observer.setActive(identity.InstanceID, identity.RunID)
 	return p.base.Get(ctx, identity)
 }
 
 func (p *labNetworkProvisioner) Clone(ctx context.Context, action scaleset.Action, spec scaleset.CloneSpec) (scaleset.Result, error) {
-	p.observer.setActive(spec.Target.VMID, spec.Target.RunID)
-	if err := p.observer.network.Up(ctx, spec.Target.RunID, spec.Target.VMID); err != nil {
-		return scaleset.Result{}, err
+	p.observer.setActive(spec.Target.InstanceID, spec.Target.RunID)
+	if p.observer.network.Up != nil {
+		if err := p.observer.network.Up(ctx, spec.Target.RunID, spec.Target.InstanceID); err != nil {
+			return scaleset.Result{}, err
+		}
 	}
 	return p.base.Clone(ctx, action, spec)
 }
 
 func (p *labNetworkProvisioner) Start(ctx context.Context, action scaleset.Action, identity scaleset.Identity) (scaleset.Result, error) {
-	p.observer.setActive(identity.VMID, identity.RunID)
+	p.observer.setActive(identity.InstanceID, identity.RunID)
 	return p.base.Start(ctx, action, identity)
 }
 
 func (p *labNetworkProvisioner) Stop(ctx context.Context, action scaleset.Action, identity scaleset.Identity, proof scaleset.IdleProof) (scaleset.Result, error) {
-	p.observer.setActive(identity.VMID, identity.RunID)
+	p.observer.setActive(identity.InstanceID, identity.RunID)
 	return p.base.Stop(ctx, action, identity, proof)
 }
 
 func (p *labNetworkProvisioner) Destroy(ctx context.Context, action scaleset.Action, identity scaleset.Identity, proof scaleset.DestroyProof) (scaleset.Result, error) {
-	p.observer.setActive(identity.VMID, identity.RunID)
+	p.observer.setActive(identity.InstanceID, identity.RunID)
 	result, err := p.base.Destroy(ctx, action, identity, proof)
 	if err != nil {
 		return result, err
 	}
 	if result.TerraformEvidence != nil && result.TerraformEvidence.Outcome == "succeeded" {
-		if downErr := p.observer.network.Down(context.WithoutCancel(ctx), identity.RunID, identity.VMID); downErr != nil {
-			return result, downErr
+		if p.observer.network.Down != nil {
+			if downErr := p.observer.network.Down(context.WithoutCancel(ctx), identity.RunID, identity.InstanceID); downErr != nil {
+				return result, downErr
+			}
 		}
 		if keyErr := p.keys.Remove(identity.ReservationID); keyErr != nil {
 			return result, keyErr
@@ -149,14 +154,16 @@ func (p *labNetworkProvisioner) Destroy(ctx context.Context, action scaleset.Act
 }
 
 func (p *labNetworkProvisioner) Reconcile(ctx context.Context, operationID string, identity scaleset.Identity, kind, providerTaskID string) (scaleset.Result, error) {
-	p.observer.setActive(identity.VMID, identity.RunID)
+	p.observer.setActive(identity.InstanceID, identity.RunID)
 	result, err := p.base.Reconcile(ctx, operationID, identity, kind, providerTaskID)
 	if err != nil {
 		return result, err
 	}
 	if kind == "destroy" && result.TerraformEvidence != nil && result.TerraformEvidence.Outcome == "succeeded" {
-		if downErr := p.observer.network.Down(context.WithoutCancel(ctx), identity.RunID, identity.VMID); downErr != nil {
-			return result, downErr
+		if p.observer.network.Down != nil {
+			if downErr := p.observer.network.Down(context.WithoutCancel(ctx), identity.RunID, identity.InstanceID); downErr != nil {
+				return result, downErr
+			}
 		}
 		if keyErr := p.keys.Remove(identity.ReservationID); keyErr != nil {
 			return result, keyErr
@@ -177,14 +184,14 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 			return nil, fmt.Errorf("prepare controller directory %s: %w", dir, err)
 		}
 	}
-	if labsupply.Gather == nil {
-		return nil, errors.New("no lab spec gatherer registered; the integration supplies it")
+	if cfg.driver == nil {
+		return nil, errors.New("controller driver was not resolved from configuration")
 	}
-	gathered, closeGather, err := labsupply.Gather(ctx, labsupply.GatherInput{
+	rt, closeGather, err := cfg.driver.Gather(ctx, labsupply.GatherInput{
 		RepositoryRoot:   cfg.RepositoryRoot,
 		WrapperHome:      cfg.WrapperHome,
 		RuntimeDirectory: cfg.RuntimeDirectory,
-	})
+	}, cfg.topology)
 	if err != nil {
 		return nil, err
 	}
@@ -194,35 +201,23 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 			closeGather()
 		}
 	}()
-	apiEndpoint, apiCAFile, tokenFile := gathered.Endpoint, gathered.CAFile, gathered.TokenFile
-
-	layout := gathered.Terraform
-	network := gathered.Network
-	if network.Present == nil || network.Up == nil || network.Down == nil {
+	if rt.Network.Present == nil || rt.Network.Up == nil || rt.Network.Down == nil {
 		return nil, errors.New("provider did not supply a complete runner network lifecycle")
 	}
-
-	if labsupply.New == nil {
-		return nil, errors.New("no lab controller supplier registered; the integration supplies it")
+	if rt.InstanceAllowed == nil || rt.PrepareGuestSSH == nil ||
+		rt.BuildTerraformVariables == nil || rt.VerifyTerraformStateResource == nil {
+		return nil, errors.New("provider did not supply required lifecycle hooks")
 	}
-	pveClient, err := labsupply.New(ctx, labsupply.Spec{
-		Endpoint:         apiEndpoint,
-		CAFile:           apiCAFile,
-		TokenFile:        tokenFile,
-		Node:             cfg.Node,
-		Pool:             cfg.Pool,
-		Storage:          cfg.Storage,
-		AllowedVMIDs:     cfg.VMIDs,
-		TemplateVMIDs:    []int{cfg.TemplateVMID},
-		Bridges:          []string{cfg.Bridge},
-		OperationTimeout: 10 * time.Minute,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("open lab scale-set controller: %w", err)
+	if rt.OperationTimeout == 0 {
+		rt.OperationTimeout = 10 * time.Minute
 	}
-	tpl, err := pveClient.GetTemplate(ctx, cfg.TemplateVMID)
+	client, err := cfg.driver.NewController(ctx, rt, cfg.topology)
 	if err != nil {
-		return nil, fmt.Errorf("read reviewed template %d: %w", cfg.TemplateVMID, err)
+		return nil, fmt.Errorf("open scale-set controller for %s: %w", cfg.Provider, err)
+	}
+	tpl, err := client.GetTemplate(ctx, cfg.topology.TemplateID)
+	if err != nil {
+		return nil, fmt.Errorf("read reviewed template %s: %w", cfg.topology.TemplateID, err)
 	}
 	if !digestHexPattern.MatchString(tpl.ConfigDigest) {
 		return nil, errors.New("reviewed template returned an invalid config digest")
@@ -235,6 +230,7 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 	if !ok {
 		return nil, fmt.Errorf("unsupported controller platform %s/%s for pinned OpenTofu", goruntime.GOOS, goruntime.GOARCH)
 	}
+	layout := rt.Terraform
 	tfRuntime, err := provision.OpenPinnedTerraformRuntime(ctx, provision.TerraformConfig{
 		BinaryPath:           cfg.TerraformBinaryPath,
 		BinarySHA256:         tfSHA,
@@ -244,7 +240,7 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 		EnvironmentDirectory: layout.EnvironmentDirectory,
 		StateDirectory:       stateDir,
 		PluginCacheDirectory: pluginDir,
-		ProviderCAFile:       apiCAFile,
+		ProviderCAFile:       rt.CAFile,
 		OperationTimeout:     20 * time.Minute,
 		Backend: provision.HTTPBackendConfig{
 			ServerURL:             cfg.StateBackend.ServerURL,
@@ -260,16 +256,16 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 	if err != nil {
 		return nil, fmt.Errorf("open reservation SSH key store: %w", err)
 	}
-	profiles := buildLinuxRunnerProfiles(cfg)
+	profiles := buildRunnerProfiles(cfg)
 	observer := &labRunnerObserver{
-		inner:   pveClient,
-		bridge:  cfg.Bridge,
-		network: network,
-		active:  make(map[int]string),
+		inner:       client,
+		networkName: cfg.topology.Network,
+		network:     rt.Network,
+		active:      make(map[string]string),
 	}
 	tfProv, err := provision.NewTerraformRunnerProvisioner(tfRuntime, st, observer, sshKeys, provision.TerraformRunnerConfig{
 		Actor:                cfg.Actor,
-		ProviderEndpoint:     apiEndpoint,
+		ProviderEndpoint:     rt.Endpoint,
 		OpenBaoAddress:       baoAddr,
 		OpenBaoKVMount:       cfg.OpenBaoKVMount,
 		OpenBaoSecretPath:    cfg.OpenBaoSecretPath,
@@ -278,50 +274,52 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 		VMResourceType:       layout.VMResourceType,
 		VMResourceName:       layout.VMResourceName,
 		EndpointVariableName: layout.EndpointVariableName,
+		InstanceAllowed:      rt.InstanceAllowed,
+		BuildVariables:       rt.BuildTerraformVariables,
+		VerifyStateResource:  rt.VerifyTerraformStateResource,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("construct Terraform runner provisioner: %w", err)
 	}
 	keepGather = true
 	return &controllerStack{
-		pveClient:      pveClient,
-		sshKeys:        sshKeys,
-		observer:       observer,
-		provisioner:    &labNetworkProvisioner{base: tfProv, observer: observer, keys: sshKeys},
-		templateDigest: tpl.ConfigDigest,
-		closeGather:    closeGather,
+		client:          client,
+		sshKeys:         sshKeys,
+		observer:        observer,
+		provisioner:     &labNetworkProvisioner{base: tfProv, observer: observer, keys: sshKeys},
+		templateDigest:  tpl.ConfigDigest,
+		prepareGuestSSH: rt.PrepareGuestSSH,
+		closeGather:     closeGather,
 	}, nil
 }
 
-func buildLinuxRunnerProfiles(cfg controllerConfig) map[int]provision.TerraformRunnerProfile {
-	profiles := make(map[int]provision.TerraformRunnerProfile, len(cfg.runnerNetworks))
-	for vmid, network := range cfg.runnerNetworks {
-		profiles[vmid] = provision.TerraformRunnerProfile{
-			VMName:       network.VMName,
-			TemplateVMID: cfg.TemplateVMID,
-			TemplateName: cfg.TemplateName,
-			Node:         cfg.Node,
-			Pool:         cfg.Pool,
-			DatastoreID:  cfg.Storage,
-			Bridge:       cfg.Bridge,
-			Cores:        4,
-			MemoryMB:     8192,
-			IPv4Address:  network.IPv4Address,
-			IPv4Gateway:  network.IPv4Gateway,
-			UserName:     network.UserName,
+func buildRunnerProfiles(cfg controllerConfig) map[string]provision.TerraformRunnerProfile {
+	profiles := make(map[string]provision.TerraformRunnerProfile, len(cfg.topology.InstanceIDs))
+	for _, id := range cfg.topology.InstanceIDs {
+		profile := cfg.topology.Profiles[id]
+		runnerName := cfg.runnerNames[id]
+		if profile.RunnerName == "" {
+			profile.RunnerName = runnerName
+		}
+		profiles[id] = provision.TerraformRunnerProfile{
+			InstanceID:   id,
+			Name:         profile.Name,
+			RunnerName:   runnerName,
+			TemplateID:   cfg.topology.TemplateID,
+			TemplateName: cfg.topology.TemplateName,
+			Location:     cfg.topology.Location,
+			Scope:        cfg.topology.Scope,
+			Storage:      cfg.topology.Storage,
+			Network:      cfg.topology.Network,
+			Cores:        profile.Cores,
+			MemoryMB:     profile.MemoryMB,
+			IPv4Address:  profile.IPv4Address,
+			IPv4Gateway:  profile.IPv4Gateway,
+			UserName:     profile.UserName,
+			Labels:       maps.Clone(profile.Labels),
 		}
 	}
 	return profiles
-}
-
-func reserveLoopbackPort() (int, error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, fmt.Errorf("reserve loopback port: %w", err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	_ = listener.Close()
-	return port, nil
 }
 
 func ensurePrivateDirectory(path string) error {
@@ -437,7 +435,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 
 	controllerSession, err := github.OpenControllerWithHandlerFactory(ctx, sessionCfg, inbox, policy,
 		20*time.Minute, func(session *github.Session) (github.Handler, error) {
-			runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(sessionCfg.ScaleSetID), ctrlCfg.runnerVMNames, session)
+			runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(sessionCfg.ScaleSetID), ctrlCfg.instanceNames, ctrlCfg.runnerNames, session)
 			if err != nil {
 				return nil, err
 			}
@@ -446,19 +444,22 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 				keys:            stack.sshKeys,
 				store:           st,
 				session:         session,
+				prepareGuestSSH: stack.prepareGuestSSH,
 				catalogManifest: manifest,
 				catalogDigest:   taskCatalog.Digest(),
 			}
 			return scaler.NewHandler(scaler.Options{
 				Actor:             ctrlCfg.Actor,
 				ScaleSetID:        int64(sessionCfg.ScaleSetID),
-				VMIDs:             ctrlCfg.VMIDs,
-				VMNames:           ctrlCfg.runnerVMNames,
-				Node:              ctrlCfg.Node,
-				Pool:              ctrlCfg.Pool,
-				Storage:           ctrlCfg.Storage,
-				TemplateVMID:      ctrlCfg.TemplateVMID,
-				TemplateName:      ctrlCfg.TemplateName,
+				Provider:          ctrlCfg.Provider,
+				InstanceIDs:       ctrlCfg.topology.InstanceIDs,
+				InstanceNames:     ctrlCfg.instanceNames,
+				RunnerNames:       ctrlCfg.runnerNames,
+				Location:          ctrlCfg.topology.Location,
+				Scope:             ctrlCfg.topology.Scope,
+				Storage:           ctrlCfg.topology.Storage,
+				TemplateID:        ctrlCfg.topology.TemplateID,
+				TemplateName:      ctrlCfg.topology.TemplateName,
 				TemplateDigest:    stack.templateDigest,
 				CleanupApprovalID: ctrlCfg.CleanupApprovalID,
 				UnclaimedLease:    time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,

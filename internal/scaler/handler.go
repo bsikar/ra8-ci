@@ -21,19 +21,20 @@ import (
 
 var digestPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
-var infrastructurePart = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 
 // Options are operator-approved infrastructure facts, never job fields.
 // The provider must approve each VM ID and name for disposable use.
 type Options struct {
 	Actor             string
 	ScaleSetID        int64
-	VMIDs             []int
-	VMNames           map[int]string
-	Node              string
-	Pool              string
+	Provider          string
+	InstanceIDs       []string
+	InstanceNames     map[string]string
+	RunnerNames       map[string]string
+	Location          string
+	Scope             string
 	Storage           string
-	TemplateVMID      int
+	TemplateID        string
 	TemplateName      string
 	TemplateDigest    string
 	CleanupApprovalID string
@@ -70,7 +71,7 @@ type Bootstrapper interface {
 
 type BootstrapReceipt struct {
 	ReservationID      string
-	VMID               int
+	InstanceID         string
 	CommitSHA          string
 	GuestOS            string
 	GuestArchitecture  string
@@ -145,19 +146,31 @@ var _ Ledger = (*store.Store)(nil)
 // implementation and the disposable VM/template approvals are exact.
 func NewHandler(cfg Options, ledger Ledger, vms Provisioner, metadata MetadataResolver, bootstrap Bootstrapper, runners RunnerObserver, admission github.Admission) (*Handler, error) {
 	if ledger == nil || vms == nil || metadata == nil || bootstrap == nil || runners == nil || admission == nil ||
-		cfg.Actor == "" || len(cfg.Actor) > 256 || cfg.ScaleSetID <= 0 || !infrastructurePart.MatchString(cfg.Node) || !infrastructurePart.MatchString(cfg.Pool) || !infrastructurePart.MatchString(cfg.Storage) ||
-		cfg.TemplateVMID < 100 || !scaleset.ValidVMName(cfg.TemplateName) || !digestPattern.MatchString(cfg.TemplateDigest) || !store.ValidID(cfg.CleanupApprovalID) || len(cfg.VMIDs) == 0 {
+		cfg.Actor == "" || len(cfg.Actor) > 256 || cfg.ScaleSetID <= 0 ||
+		!scaleset.ValidProviderName(cfg.Provider) ||
+		!scaleset.ValidResourcePart(cfg.Location) || !scaleset.ValidResourcePart(cfg.Scope) || !scaleset.ValidResourcePart(cfg.Storage) ||
+		!scaleset.ValidInstanceID(cfg.TemplateID) || !scaleset.ValidVMName(cfg.TemplateName) || !digestPattern.MatchString(cfg.TemplateDigest) ||
+		!store.ValidID(cfg.CleanupApprovalID) || len(cfg.InstanceIDs) == 0 {
 		return nil, errors.New("scaler requires approved infrastructure and trusted service interfaces")
 	}
-	seen := make(map[int]struct{}, len(cfg.VMIDs))
-	for _, vmid := range cfg.VMIDs {
-		if vmid < 100 || vmid == cfg.TemplateVMID || !scaleset.ValidVMName(cfg.VMNames[vmid]) {
-			return nil, errors.New("scaler VMID is outside disposable reservation pool")
+	seen := make(map[string]struct{}, len(cfg.InstanceIDs))
+	runnerNames := make(map[string]string, len(cfg.InstanceIDs))
+	for _, instanceID := range cfg.InstanceIDs {
+		if !scaleset.ValidInstanceID(instanceID) || instanceID == cfg.TemplateID || !scaleset.ValidVMName(cfg.InstanceNames[instanceID]) {
+			return nil, errors.New("scaler instance ID is outside disposable reservation pool")
 		}
-		if _, duplicate := seen[vmid]; duplicate {
-			return nil, errors.New("scaler VMID allowlist has duplicate")
+		if _, duplicate := seen[instanceID]; duplicate {
+			return nil, errors.New("scaler instance ID allowlist has duplicate")
 		}
-		seen[vmid] = struct{}{}
+		seen[instanceID] = struct{}{}
+		runnerName := cfg.RunnerNames[instanceID]
+		if runnerName == "" {
+			runnerName = "runner-" + instanceID
+		}
+		if !scaleset.ValidVMName(runnerName) {
+			return nil, errors.New("scaler runner name is invalid")
+		}
+		runnerNames[instanceID] = runnerName
 	}
 	if cfg.MaxReconcileBatch == 0 {
 		cfg.MaxReconcileBatch = 64
@@ -165,8 +178,9 @@ func NewHandler(cfg Options, ledger Ledger, vms Provisioner, metadata MetadataRe
 	if cfg.MaxReconcileBatch < 1 || cfg.MaxReconcileBatch > 1000 {
 		return nil, errors.New("scaler reconciliation batch out of range")
 	}
-	cfg.VMIDs = append([]int(nil), cfg.VMIDs...)
-	cfg.VMNames = maps.Clone(cfg.VMNames)
+	cfg.InstanceIDs = append([]string(nil), cfg.InstanceIDs...)
+	cfg.InstanceNames = maps.Clone(cfg.InstanceNames)
+	cfg.RunnerNames = runnerNames
 	return &Handler{config: cfg, ledger: ledger, vms: vms, metadata: metadata, bootstrap: bootstrap, runners: runners, admission: admission}, nil
 }
 
@@ -258,18 +272,28 @@ func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
 }
 
 func (h *Handler) identity(vm store.RunnerVM) (scaleset.Identity, error) {
-	if vm.ScaleSetID != h.config.ScaleSetID || vm.Node != h.config.Node || vm.Pool != h.config.Pool || vm.Storage != h.config.Storage ||
-		vm.TemplateVMID != h.config.TemplateVMID || vm.TemplateName != h.config.TemplateName || vm.TemplateDigest != h.config.TemplateDigest || !containsID(h.config.VMIDs, vm.VMID) || vm.Name != h.config.VMNames[vm.VMID] {
+	if vm.ScaleSetID != h.config.ScaleSetID || vm.Provider != h.config.Provider ||
+		vm.Location != h.config.Location || vm.Scope != h.config.Scope || vm.Storage != h.config.Storage ||
+		vm.TemplateID != h.config.TemplateID || vm.TemplateName != h.config.TemplateName ||
+		vm.TemplateDigest != h.config.TemplateDigest || !containsID(h.config.InstanceIDs, vm.InstanceID) ||
+		vm.Name != h.config.InstanceNames[vm.InstanceID] {
 		return scaleset.Identity{}, errors.New("durable VM identity differs from current approvals")
 	}
 	return scaleset.Identity{
-		VMID: vm.VMID, Node: vm.Node, Pool: vm.Pool, Storage: vm.Storage,
+		InstanceID: vm.InstanceID, Location: vm.Location, Scope: vm.Scope, Storage: vm.Storage,
 		Name: vm.Name, ReservationID: vm.ID, CreationOperationID: vm.CreationOperationID,
 		RunID: fmt.Sprintf("%016x", uint64(vm.WorkflowRunID)),
 	}, nil
 }
 
-func containsID(ids []int, id int) bool {
+func (h *Handler) expectedRunnerName(instanceID string) string {
+	if name := h.config.RunnerNames[instanceID]; name != "" {
+		return name
+	}
+	return "runner-" + instanceID
+}
+
+func containsID(ids []string, id string) bool {
 	for _, allowed := range ids {
 		if allowed == id {
 			return true
@@ -306,7 +330,7 @@ func (h *Handler) matchesMessage(vm store.RunnerVM, job github.Job) bool {
 		vm.Repository == jobFullRepository(job) && vm.WorkflowRef == job.WorkflowRef
 }
 
-func (h *Handler) jobInput(ctx context.Context, job github.Job, vmid int) (store.RunnerVMInput, error) {
+func (h *Handler) jobInput(ctx context.Context, job github.Job, instanceID string) (store.RunnerVMInput, error) {
 	metadata, err := h.metadata.Resolve(ctx, job)
 	if err != nil {
 		return store.RunnerVMInput{}, err
@@ -318,15 +342,15 @@ func (h *Handler) jobInput(ctx context.Context, job github.Job, vmid int) (store
 	return store.RunnerVMInput{ScaleSetID: h.config.ScaleSetID, JobID: job.JobID, RunnerRequestID: job.RunnerRequestID,
 		WorkflowRunID: job.WorkflowRunID, WorkflowAttempt: metadata.WorkflowAttempt,
 		Repository: metadata.Repository, WorkflowRef: job.WorkflowRef, CommitSHA: metadata.CommitSHA,
-		VMID: vmid, Node: h.config.Node, Pool: h.config.Pool, Storage: h.config.Storage,
-		Name: h.config.VMNames[vmid], TemplateVMID: h.config.TemplateVMID,
+		Provider: h.config.Provider, InstanceID: instanceID, Location: h.config.Location, Scope: h.config.Scope, Storage: h.config.Storage,
+		Name: h.config.InstanceNames[instanceID], TemplateID: h.config.TemplateID,
 		TemplateName: h.config.TemplateName, TemplateDigest: h.config.TemplateDigest}, nil
 }
 
 func (h *Handler) reservation(ctx context.Context, job github.Job) (store.RunnerVM, error) {
 	existing, err := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID)
 	if err == nil {
-		input, err := h.jobInput(ctx, job, existing.VMID)
+		input, err := h.jobInput(ctx, job, existing.InstanceID)
 		if err != nil || input != existing.RunnerVMInput {
 			return store.RunnerVM{}, errors.New("replayed GitHub job changed immutable VM reservation")
 		}
@@ -336,8 +360,8 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 	if !errors.Is(err, store.ErrNotFound) {
 		return store.RunnerVM{}, err
 	}
-	for _, vmid := range h.config.VMIDs {
-		input, err := h.jobInput(ctx, job, vmid)
+	for _, instanceID := range h.config.InstanceIDs {
+		input, err := h.jobInput(ctx, job, instanceID)
 		if err != nil {
 			return store.RunnerVM{}, err
 		}
@@ -359,5 +383,5 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 			return store.RunnerVM{}, lookupErr
 		}
 	}
-	return store.RunnerVM{}, errors.New("no approved disposable VMID is free")
+	return store.RunnerVM{}, errors.New("no approved disposable instance is free")
 }

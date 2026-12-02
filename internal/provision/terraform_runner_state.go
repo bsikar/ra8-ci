@@ -15,6 +15,7 @@ import (
 	"sort"
 
 	"benchci/internal/store"
+	"benchci/labsupply"
 	"benchci/privatefile"
 )
 
@@ -183,7 +184,8 @@ func validateTerraformStateHeader(state map[string]json.RawMessage) error {
 	return nil
 }
 
-func verifyTerraformRunnerResource(resource map[string]json.RawMessage, vm store.RunnerVM, resourceType, resourceName string) (bool, error) {
+func verifyTerraformRunnerResource(resource map[string]json.RawMessage, vm store.RunnerVM, resourceType, resourceName string,
+	verifyFn func(map[string]json.RawMessage, labsupply.TerraformStateVerifyInput) error) (bool, error) {
 	var actualType, actualName string
 	_ = json.Unmarshal(resource["type"], &actualType)
 	_ = json.Unmarshal(resource["name"], &actualName)
@@ -202,24 +204,24 @@ func verifyTerraformRunnerResource(resource map[string]json.RawMessage, vm store
 	if json.Unmarshal(instance["attributes"], &attributes) != nil {
 		return false, errors.New("Terraform runner resource attributes are malformed")
 	}
-	var vmid int
-	var name, description string
-	vmRaw := attributes["vm_id"]
-	if len(vmRaw) == 0 {
-		vmRaw = attributes["vmid"]
+	if verifyFn == nil {
+		return false, errors.New("Terraform state resource verifier is required")
 	}
-	if json.Unmarshal(vmRaw, &vmid) != nil ||
-		json.Unmarshal(attributes["name"], &name) != nil ||
-		json.Unmarshal(attributes["description"], &description) != nil ||
-		vmid != vm.VMID || name != vm.Name ||
-		description != fmt.Sprintf("RA8CI_RESERVATION=%s;RA8CI_OPERATION=%s;RA8_LAB_RUN=%016x",
-			vm.ID, vm.CreationOperationID, uint64(vm.WorkflowRunID)) {
-		return false, errors.New("Terraform state runner identity differs from reservation")
+	err := verifyFn(attributes, labsupply.TerraformStateVerifyInput{
+		ReservationID:       vm.ID,
+		CreationOperationID: vm.CreationOperationID,
+		RunID:               fmt.Sprintf("%016x", uint64(vm.WorkflowRunID)),
+		InstanceID:          vm.InstanceID,
+		Name:                vm.Name,
+	})
+	if err != nil {
+		return false, err
 	}
 	return true, nil
 }
 
-func visitTerraformRunnerModule(module map[string]json.RawMessage, vm store.RunnerVM, count *int, resourceType, resourceName string) error {
+func visitTerraformRunnerModule(module map[string]json.RawMessage, vm store.RunnerVM, count *int, resourceType, resourceName string,
+	verifyFn func(map[string]json.RawMessage, labsupply.TerraformStateVerifyInput) error) error {
 	var resources []json.RawMessage
 	if raw := module["resources"]; len(raw) > 0 {
 		if err := json.Unmarshal(raw, &resources); err != nil {
@@ -231,7 +233,7 @@ func visitTerraformRunnerModule(module map[string]json.RawMessage, vm store.Runn
 		if json.Unmarshal(raw, &resource) != nil {
 			return errors.New("Terraform resource state is malformed")
 		}
-		matched, err := verifyTerraformRunnerResource(resource, vm, resourceType, resourceName)
+		matched, err := verifyTerraformRunnerResource(resource, vm, resourceType, resourceName, verifyFn)
 		if err != nil {
 			return err
 		}
@@ -250,14 +252,15 @@ func visitTerraformRunnerModule(module map[string]json.RawMessage, vm store.Runn
 		if json.Unmarshal(raw, &child) != nil {
 			return errors.New("Terraform child module state is malformed")
 		}
-		if err := visitTerraformRunnerModule(child, vm, count, resourceType, resourceName); err != nil {
+		if err := visitTerraformRunnerModule(child, vm, count, resourceType, resourceName, verifyFn); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func terraformStateHasRunner(body []byte, vm store.RunnerVM, expectedType, expectedName string) (bool, error) {
+func terraformStateHasRunner(body []byte, vm store.RunnerVM, expectedType, expectedName string,
+	verifyFn func(map[string]json.RawMessage, labsupply.TerraformStateVerifyInput) error) (bool, error) {
 	if len(body) == 0 || len(body) > maxTerraformStateBytes {
 		return false, errors.New("Terraform state is empty or exceeds its bound")
 	}
@@ -269,7 +272,7 @@ func terraformStateHasRunner(body []byte, vm store.RunnerVM, expectedType, expec
 		return false, err
 	}
 	count := 0
-	if err := visitTerraformRunnerModule(state, vm, &count, expectedType, expectedName); err != nil {
+	if err := visitTerraformRunnerModule(state, vm, &count, expectedType, expectedName, verifyFn); err != nil {
 		return false, err
 	}
 	if count > 1 {
