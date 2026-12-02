@@ -55,10 +55,53 @@ func TestResolveConfigRA8AndAlternativeProxmoxTopologies(t *testing.T) {
 		t.Fatalf("unexpected resolved topology: %+v", top)
 	}
 	p9020 := top.Profiles["9020"]
-	if p9020.Name != "ra8-lab-ci-9020" || p9020.RunnerName != "runner-9020" ||
+	if top.GuestOS != "linux" || p9020.GuestOS != "linux" ||
+		p9020.Name != "ra8-lab-ci-9020" || p9020.RunnerName != "runner-9020" ||
 		p9020.IPv4Address != "10.250.19.30/24" || p9020.IPv4Gateway != "10.250.19.1" ||
 		p9020.UserName != "ra8ci" || p9020.Cores != 4 || p9020.MemoryMB != 8192 {
 		t.Fatalf("unexpected 9020 profile: %+v", p9020)
+	}
+
+	winJSON := []byte(`{
+		"node": "pve1",
+		"pool": "ra8-tf-lab",
+		"storage": "ra8-tf-lab",
+		"bridge": "vmbr19",
+		"guest_os": "windows",
+		"template_vmid": 9012,
+		"template_name": "ra8-lab-windows-template",
+		"allowed_vmids": [9021],
+		"vm_name_prefix": "ra8-lab-ci-",
+		"ipv4_subnet": "10.250.19.0/24",
+		"ipv4_gateway": "10.250.19.1",
+		"ipv4_host_offset": -8990,
+		"user_name": "Administrator",
+		"cores": 4,
+		"memory_mb": 8192,
+		"ssh_host": "pve"
+	}`)
+	winTop, err := drv.ResolveConfig(winJSON)
+	if err != nil {
+		t.Fatalf("Windows config rejected: %v", err)
+	}
+	p9021 := winTop.Profiles["9021"]
+	if winTop.GuestOS != "windows" || p9021.GuestOS != "windows" || p9021.UserName != "Administrator" ||
+		p9021.IPv4Address != "10.250.19.31/24" {
+		t.Fatalf("unexpected 9021 windows profile: %+v", p9021)
+	}
+	tfVars, err := buildProxmoxTerraformVariables(labsupply.TerraformVariablesInput{
+		InstanceID: "9021", TemplateID: "9012", TemplateName: winTop.TemplateName,
+		Location: winTop.Location, Scope: winTop.Scope, Storage: winTop.Storage, Network: winTop.Network,
+		Profile: p9021, ReservationID: "00000000-0000-0000-0000-000000000001",
+		CreationOperationID: "00000000-0000-0000-0000-000000000002", RunID: "0000000000000001",
+		EndpointVariableName: "proxmox_endpoint",
+	})
+	if err != nil {
+		t.Fatalf("buildProxmoxTerraformVariables failed: %v", err)
+	}
+	runnerMap := tfVars["runner"].(map[string]any)
+	if runnerMap["guest_os"] != "windows" {
+		t.Fatalf("runner guest_os = %v, want windows", runnerMap["guest_os"])
 	}
 
 	// 2. Completely different Proxmox topology (node/pool/bridge/subnet/prefix/override) works without Go edits.
@@ -130,6 +173,7 @@ func TestResolveConfigRejectsUnsafeConfigs(t *testing.T) {
 		"duplicate override IP": withOverride("instances", map[string]any{"9020": map[string]any{"ipv4_address": "10.250.19.32/24"}}),
 		"unknown override VMID": withOverride("instances", map[string]any{"9099": map[string]any{"name": "ra8-lab-ci-9099"}}),
 		"tailscale ssh_host":    withOverride("ssh_host", "pve.tailnet.ts.net"),
+		"unsupported guest_os":  withOverride("guest_os", "solaris"),
 	} {
 		if _, err := drv.ResolveConfig(payload); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("%s: got %v, want ErrInvalid", name, err)

@@ -50,8 +50,9 @@ variable "openbao_secret_path" {
 }
 
 variable "runner" {
-  description = "One exact server-reserved ephemeral Linux runner identity."
+  description = "One exact server-reserved ephemeral Linux or Windows runner identity."
   type = object({
+    guest_os              = optional(string, "linux")
     reservation_id        = string
     creation_operation_id = string
     run_id                = string

@@ -49,6 +49,7 @@ type ProviderConfig struct {
 	IPv4Subnet     string                      `json:"ipv4_subnet"`
 	IPv4Gateway    string                      `json:"ipv4_gateway"`
 	IPv4HostOffset int                         `json:"ipv4_host_offset"`
+	GuestOS        string                      `json:"guest_os,omitempty"`
 	UserName       string                      `json:"user_name"`
 	Cores          int                         `json:"cores,omitempty"`
 	MemoryMB       int                         `json:"memory_mb,omitempty"`
@@ -84,6 +85,12 @@ func validateBaseProviderConfig(cfg *ProviderConfig) error {
 	}
 	if cfg.TemplateVMID < 9000 || cfg.TemplateVMID > 999999999 || !scaleset.ValidVMName(cfg.TemplateName) {
 		return fmt.Errorf("%w: proxmox template_vmid and template_name are invalid", ErrInvalid)
+	}
+	if cfg.GuestOS == "" {
+		cfg.GuestOS = "linux"
+	}
+	if !scaleset.ValidGuestOS(cfg.GuestOS) {
+		return fmt.Errorf("%w: proxmox guest_os %q is invalid", ErrInvalid, cfg.GuestOS)
 	}
 	if cfg.VMNamePrefix == "" || !scaleset.ValidVMName(cfg.VMNamePrefix+"0") {
 		return fmt.Errorf("%w: proxmox vm_name_prefix %q is invalid", ErrInvalid, cfg.VMNamePrefix)
@@ -214,6 +221,7 @@ func resolveSlotProfile(cfg ProviderConfig, subnet netip.Prefix, gateway netip.A
 		return labsupply.RunnerProfile{}, err
 	}
 	return labsupply.RunnerProfile{
+		GuestOS:     cfg.GuestOS,
 		InstanceID:  idStr,
 		Name:        name,
 		RunnerName:  runnerName,
@@ -258,6 +266,7 @@ func resolveProviderTopology(raw json.RawMessage) (labsupply.ResolvedTopology, e
 	}
 	return labsupply.ResolvedTopology{
 		Provider:       "proxmox",
+		GuestOS:        cfg.GuestOS,
 		Location:       cfg.Node,
 		Scope:          cfg.Pool,
 		Storage:        cfg.Storage,

@@ -71,7 +71,13 @@ func prepareProxmoxGuestSSH(repositoryRoot string) func(context.Context, string,
 		if err != nil {
 			return labsupply.GuestSSHTarget{}, err
 		}
-		cmd := exec.Command("python3", proxyPath, "--port", strconv.Itoa(port), "--target", "guest", "--vmid", strconv.Itoa(vmid))
+		args := []string{proxyPath, "--port", strconv.Itoa(port)}
+		if normalizeGuestOS(profile.GuestOS) == "windows" {
+			args = append(args, "--target", "guest_windows")
+		} else {
+			args = append(args, "--target", "guest", "--vmid", strconv.Itoa(vmid))
+		}
+		cmd := exec.Command("python3", args...)
 		cmd.Stdout = io.Discard
 		cmd.Stderr = io.Discard
 		if err := cmd.Start(); err != nil {
@@ -108,6 +114,7 @@ func buildProxmoxTerraformVariables(in labsupply.TerraformVariablesInput) (map[s
 		"openbao_kv_mount":      in.OpenBaoKVMount,
 		"openbao_secret_path":   in.OpenBaoSecretPath,
 		"runner": map[string]any{
+			"guest_os":              normalizeGuestOS(in.Profile.GuestOS),
 			"reservation_id":        in.ReservationID,
 			"creation_operation_id": in.CreationOperationID,
 			"run_id":                in.RunID,
