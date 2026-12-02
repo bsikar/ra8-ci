@@ -156,6 +156,7 @@ fi
 
 # Clone template to temporary baker VM
 qm clone "$orig" "$baker" --name "ra8-lab-baker" --pool "$pool" --storage "$storage" --full 1
+qm set "$baker" --protection 0
 qm set "$baker" --cpu host
 qm set "$baker" --description "Temporary builder VM for baking ra8-ci devcontainer"
 qm set "$baker" --net0 "virtio,bridge=$bridge,firewall=1,rate=10"
@@ -340,9 +341,12 @@ for _ in {1..30}; do
   sleep 1
 done
 
-# Clean cloudinit and temporary disk state from baker VM
-qm set "$baker" --delete ide2 >/dev/null 2>&1 || true
-qm set "$baker" --delete ipconfig0,ciuser,sshkeys,nameserver >/dev/null 2>&1 || true
+# Clean cloudinit, NIC, CPU, and temporary disk state from baker VM
+qm set "$baker" --protection 0
+qm set "$baker" --delete ide2,net0,ipconfig0,ciuser,sshkeys,nameserver,cpu
+while IFS= read -r unused; do
+  [[ -n "$unused" ]] && qm set "$baker" --delete "$unused"
+done < <(qm config "$baker" | awk -F: '/^unused[0-9]+:/ {print $1}')
 
 # Destroy old template
 qm set "$orig" --protection 0 >/dev/null 2>&1 || true
@@ -355,7 +359,7 @@ qm template "$orig"
 qm set "$orig" --protection 1
 
 # Destroy temporary baker VM
-qm destroy "$baker" --purge 1 >/dev/null 2>&1 || true
+qm destroy "$baker" --purge 1
 REMOTE
 
 if [[ -n "$proxy_pid" ]] && kill -0 "$proxy_pid" 2>/dev/null; then
