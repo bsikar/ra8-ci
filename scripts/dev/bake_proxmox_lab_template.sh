@@ -241,6 +241,15 @@ if ! grep -q "^$USER:" /etc/subuid 2>/dev/null; then
   sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$USER"
 fi
 
+# Ensure DNS resolves 1.1.1.1 (allowed by host firewall)
+sudo mkdir -p /etc/systemd/resolved.conf.d
+printf '[Resolve]\nDNS=1.1.1.1\n' | sudo tee /etc/systemd/resolved.conf.d/lab-dns.conf >/dev/null
+if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+  sudo systemctl restart systemd-resolved
+else
+  printf 'nameserver 1.1.1.1\n' | sudo tee /etc/resolv.conf >/dev/null
+fi
+
 # Stop first-boot apt automation so apt/dpkg locks are free
 sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service >/dev/null 2>&1 || true
 sudo systemctl stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >/dev/null 2>&1 || true
