@@ -1193,6 +1193,262 @@
    "resource_hints": {}
   },
   {
+   "name": "eil-fpb-ra8e1",
+   "version": 1,
+   "tier": "optional",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 1800,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "emu-smoke",
+     "program": "bash",
+     "args": [
+      "scripts/emu/smoke.sh",
+      "--target",
+      "fpb-ra8e1"
+     ]
+    },
+    {
+     "name": "eil-digest",
+     "program": "ra8ci:eil-digest",
+     "args": [
+      "examples/fpb_ra8e1/*/build/*.elf"
+     ]
+    }
+   ],
+   "outputs": [
+    "examples/fpb_ra8e1/*/build/*.elf"
+   ],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
+   "name": "eil-fpb-ra4t1",
+   "version": 1,
+   "tier": "optional",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 1800,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "emu-smoke",
+     "program": "bash",
+     "args": [
+      "scripts/emu/smoke.sh",
+      "--target",
+      "fpb-ra4t1"
+     ]
+    },
+    {
+     "name": "eil-digest",
+     "program": "ra8ci:eil-digest",
+     "args": [
+      "examples/fpb_ra4t1/*/build/*.elf"
+     ]
+    }
+   ],
+   "outputs": [
+    "examples/fpb_ra4t1/*/build/*.elf"
+   ],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
+   "name": "hil-ek-ra8d2",
+   "version": 1,
+   "tier": "optional",
+   "scope": "hil",
+   "os": [
+    "linux"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 300,
+   "board_policy": "exclusive",
+   "hil": {
+    "board_id": "ek-ra8d2",
+    "board_model": "EK-RA8D2",
+    "manifest_path": "examples/ek_ra8d2/hw_validated/hil/blink/hil.conf",
+    "program_family": "blink",
+    "mode": "jlink_memprobe",
+    "observation_step": "observe",
+    "flash_restore_seconds": 30,
+    "timeout_declared": true,
+    "timeout_seconds": 30,
+    "safety_maximum_seconds": 120,
+    "handoff_safe_step_seconds": 45,
+    "handoff_restore_probe_seconds": 30,
+    "artifact": {
+     "from_task": "eil-ek-ra8d2",
+     "path": "examples/ek_ra8d2/hw_validated/hil/blink/build/blink.elf"
+    }
+   },
+   "steps": [
+    {
+     "name": "observe",
+     "program": "bash",
+     "args": [
+      "scripts/hil/jlink_memprobe.sh",
+      "--hex",
+      "examples/ek_ra8d2/hw_validated/hil/blink/build/blink.elf",
+      "--symbol",
+      "g_blink_tick",
+      "--min-advance",
+      "5",
+      "--seconds",
+      "3",
+      "--app-name",
+      "blink"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
+   "name": "hil-fpb-ra8e1",
+   "version": 1,
+   "tier": "optional",
+   "scope": "hil",
+   "os": [
+    "linux"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 300,
+   "board_policy": "exclusive",
+   "hil": {
+    "board_id": "fpb-ra8e1",
+    "board_model": "FPB-RA8E1",
+    "manifest_path": "examples/fpb_ra8e1/blink_fpb_ra8e1/hil.conf",
+    "program_family": "blink",
+    "mode": "jlink_memprobe",
+    "observation_step": "observe",
+    "flash_restore_seconds": 30,
+    "timeout_declared": true,
+    "timeout_seconds": 30,
+    "safety_maximum_seconds": 120,
+    "handoff_safe_step_seconds": 45,
+    "handoff_restore_probe_seconds": 30,
+    "artifact": {
+     "from_task": "eil-fpb-ra8e1",
+     "path": "examples/fpb_ra8e1/blink_fpb_ra8e1/build/blink_fpb_ra8e1.elf"
+    }
+   },
+   "steps": [
+    {
+     "name": "observe",
+     "program": "bash",
+     "args": [
+      "scripts/hil/jlink_memprobe.sh",
+      "--hex",
+      "examples/fpb_ra8e1/blink_fpb_ra8e1/build/blink_fpb_ra8e1.elf",
+      "--symbol",
+      "g_blink_fpb_ra8e1_tick",
+      "--min-advance",
+      "5",
+      "--seconds",
+      "3",
+      "--app-name",
+      "blink_fpb_ra8e1"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
+   "name": "hil-fpb-ra4t1",
+   "version": 1,
+   "tier": "optional",
+   "scope": "hil",
+   "os": [
+    "linux"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 300,
+   "board_policy": "exclusive",
+   "hil": {
+    "board_id": "fpb-ra4t1",
+    "board_model": "FPB-RA4T1",
+    "manifest_path": "examples/fpb_ra4t1/blink_fpb_ra4t1/hil.conf",
+    "program_family": "blink",
+    "mode": "jlink_memprobe",
+    "observation_step": "observe",
+    "flash_restore_seconds": 30,
+    "timeout_declared": true,
+    "timeout_seconds": 30,
+    "safety_maximum_seconds": 120,
+    "handoff_safe_step_seconds": 45,
+    "handoff_restore_probe_seconds": 30,
+    "artifact": {
+     "from_task": "eil-fpb-ra4t1",
+     "path": "examples/fpb_ra4t1/blink_fpb_ra4t1/build/blink_fpb_ra4t1.elf"
+    }
+   },
+   "steps": [
+    {
+     "name": "observe",
+     "program": "bash",
+     "args": [
+      "scripts/hil/jlink_memprobe.sh",
+      "--hex",
+      "examples/fpb_ra4t1/blink_fpb_ra4t1/build/blink_fpb_ra4t1.elf",
+      "--symbol",
+      "g_blink_fpb_ra4t1_tick",
+      "--min-advance",
+      "5",
+      "--seconds",
+      "3",
+      "--app-name",
+      "blink_fpb_ra4t1"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
    "name": "emulator-lint",
    "version": 1,
    "tier": "required",
