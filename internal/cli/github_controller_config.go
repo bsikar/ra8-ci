@@ -191,7 +191,11 @@ func resolveControllerTopology(cfg *controllerConfig) error {
 		return fmt.Errorf("provider %q returned mismatched provider name %q", cfg.Provider, topology.Provider)
 	}
 	topology.Provider = cfg.Provider
-	if !scaleset.ValidResourcePart(topology.Location) || !scaleset.ValidResourcePart(topology.Scope) ||
+	if topology.GuestOS == "" {
+		topology.GuestOS = "linux"
+	}
+	if !scaleset.ValidGuestOS(topology.GuestOS) ||
+		!scaleset.ValidResourcePart(topology.Location) || !scaleset.ValidResourcePart(topology.Scope) ||
 		!scaleset.ValidResourcePart(topology.Storage) || !scaleset.ValidResourcePart(topology.Network) ||
 		!scaleset.ValidInstanceID(topology.TemplateID) || !scaleset.ValidVMName(topology.TemplateName) ||
 		len(topology.InstanceIDs) == 0 {
@@ -209,7 +213,11 @@ func resolveControllerTopology(cfg *controllerConfig) error {
 			return fmt.Errorf("controller instance ID %q is listed twice", id)
 		}
 		profile, ok := topology.Profiles[id]
-		if !ok || !scaleset.ValidVMName(profile.Name) ||
+		if ok && profile.GuestOS == "" {
+			profile.GuestOS = topology.GuestOS
+			topology.Profiles[id] = profile
+		}
+		if !ok || !scaleset.ValidGuestOS(profile.GuestOS) || !scaleset.ValidVMName(profile.Name) ||
 			!scaleset.ValidUserName(profile.UserName) ||
 			profile.Cores <= 0 || profile.MemoryMB <= 0 {
 			return fmt.Errorf("controller instance %q does not have an approved runner profile", id)

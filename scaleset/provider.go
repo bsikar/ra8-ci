@@ -32,7 +32,7 @@ var (
 	providerNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 	instanceIDPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$`)
 	resourcePartPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$`)
-	userNamePattern     = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	userNamePattern     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
 )
 
 // ValidVMName checks the storage format for a provider-approved instance or runner name.
@@ -55,9 +55,14 @@ func ValidResourcePart(part string) bool {
 	return resourcePartPattern.MatchString(part)
 }
 
-// ValidUserName checks a UNIX-style guest login user name.
+// ValidUserName checks a guest login user name (Linux or Windows).
 func ValidUserName(name string) bool {
 	return userNamePattern.MatchString(name)
+}
+
+// ValidGuestOS reports whether a scale-set guest operating system is supported.
+func ValidGuestOS(os string) bool {
+	return os == "linux" || os == "windows"
 }
 
 // Provider is the scale-set seam: the guest lifecycle the scaler and reaper
