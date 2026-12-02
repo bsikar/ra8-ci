@@ -178,14 +178,22 @@ proxy_pid=$!
 
 proxy_ready=0
 for _ in {1..30}; do
-  kill -0 "$proxy_pid" 2>/dev/null || die "Guest SSH loopback proxy exited early: $(cat "$proxy_log" 2>/dev/null || true)"
+  if ! kill -0 "$proxy_pid" 2>/dev/null; then
+    proxy_err=""
+    if [[ -s "$proxy_log" ]]; then
+      proxy_err="$(cat "$proxy_log")"
+    fi
+    die "Guest SSH loopback proxy exited early: $proxy_err"
+  fi
   if (echo >/dev/tcp/127.0.0.1/"$proxy_port") >/dev/null 2>&1; then
     proxy_ready=1
     break
   fi
   sleep 1
 done
-((proxy_ready)) || die "Localhost guest SSH proxy did not accept connections on port $proxy_port"
+if ((!proxy_ready)); then
+  die "Localhost guest SSH proxy did not accept connections on port $proxy_port"
+fi
 
 SSH_OPTS=(-i "$KEY_FILE" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=3)
 
@@ -201,10 +209,15 @@ for _ in {1..120}; do
   sleep 2
 done
 if ((!ready)); then
-  warn "qm status: $(ssh -n -o BatchMode=yes "$SSH_ALIAS" sudo -n qm status "$BAKER_VM_ID" 2>&1 || true)"
-  warn "pve nc check: $(ssh -n -o BatchMode=yes "$SSH_ALIAS" /usr/bin/nc -vz -w 2 "$GUEST_IP" 22 2>&1 || true)"
+  set +e
+  qm_status_out="$(ssh -n -o BatchMode=yes "$SSH_ALIAS" sudo -n qm status "$BAKER_VM_ID" 2>&1)"
+  nc_out="$(ssh -n -o BatchMode=yes "$SSH_ALIAS" /usr/bin/nc -vz -w 2 "$GUEST_IP" 22 2>&1)"
+  proxy_out="$(cat "$proxy_log" 2>/dev/null)"
+  set -e
+  warn "qm status: $qm_status_out"
+  warn "pve nc check: $nc_out"
   warn "last ssh stderr: $last_ssh_err"
-  warn "proxy log: $(cat "$proxy_log" 2>/dev/null || true)"
+  warn "proxy log: $proxy_out"
   die "Timed out waiting for baker VM SSH."
 fi
 success "Baker VM is online."
