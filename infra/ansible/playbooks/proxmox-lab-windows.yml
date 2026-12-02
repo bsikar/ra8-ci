@@ -23,6 +23,7 @@
     lab_ci_wsl_repo_dir: "/home/ra8-lab-ci"
     lab_ci_wsl_history_dir: "/home/ra8-lab-history"
     lab_ci_wsl_tmp_dir: "/home/ra8-lab-tmp"
+    lab_ci_wsl_benchci_dir: "/home/ra8-lab-benchci"
     lab_ci_log_dir: "C:\\ProgramData\\ra8\\ci"
     lab_ci_log_path: "C:\\ProgramData\\ra8\\ci\\ci.log"
     lab_ci_error_log_path: "C:\\ProgramData\\ra8\\ci\\ci.err"
@@ -296,6 +297,12 @@
         src: "{{ lab_ci_history_archive }}"
         dest: "C:\\history_archive.tmp"
 
+    - name: Stage pinned benchci archive to Windows guest
+      ansible.windows.win_copy:
+        src: "{{ lab_ci_benchci_archive }}"
+        dest: "C:\\benchci_archive.tmp"
+      when: (lab_ci_benchci_archive | default('')) | length > 0
+
     - name: Extract source tarball
       ansible.windows.win_command:
         cmd: "tar.exe -xf C:\\source_archive.tmp -C {{ lab_ci_repo_dir }}"
@@ -358,7 +365,7 @@
           | base64 --decode > /etc/containers/containers.conf
         printf '%s' 'W3N0b3JhZ2VdCmRyaXZlciA9ICJvdmVybGF5IgpydW5yb290ID0gIi9ydW4vY29udGFpbmVycy9zdG9yYWdlIgpncmFwaHJvb3QgPSAiL3Zhci9saWIvY29udGFpbmVycy9zdG9yYWdlIgpbc3RvcmFnZS5vcHRpb25zLm92ZXJsYXldCm1vdW50X3Byb2dyYW0gPSAiL3Vzci9iaW4vZnVzZS1vdmVybGF5ZnMiCg==' \
           | base64 --decode > /etc/containers/storage.conf
-        apt-get install -y --no-install-recommends ca-certificates curl fuse-overlayfs git git-lfs podman
+        apt-get install -y --no-install-recommends ca-certificates catatonit curl fuse-overlayfs git git-lfs podman slirp4netns uidmap
         date -u -s "@$expected_epoch"
         date -u
         repo='{{ lab_ci_wsl_repo_dir }}'
@@ -380,6 +387,12 @@
         tar --no-same-owner -xf /mnt/c/history_archive.tmp -C "$history"
         history_depth=$(git -C "$history" rev-list --count HEAD)
         test "$history_depth" -ge 2
+        if [[ -f /mnt/c/benchci_archive.tmp ]]; then
+          benchci='{{ lab_ci_wsl_benchci_dir }}'
+          mkdir -p "$benchci"
+          tar --no-same-owner -xf /mnt/c/benchci_archive.tmp -C "$benchci"
+          git -C "$benchci" rev-parse HEAD >/dev/null
+        fi
         tmp='{{ lab_ci_wsl_tmp_dir }}'
         install -d -m 1777 "$tmp"
         cat > /usr/local/bin/ra8-lab-ci <<'EOF'
@@ -387,7 +400,7 @@
         set -euo pipefail
         export RA8_CI_HISTORY_REPO='{{ lab_ci_wsl_history_dir }}'
         export RA8_CI_COMMIT_RANGE='HEAD~1..HEAD'
-        export RA8_CI_CONTAINER_ARGS='-v {{ lab_ci_wsl_history_dir }}:/ra8-ci-history:ro -v {{ lab_ci_wsl_tmp_dir }}:/ra8-ci-tmp:rw -e TMPDIR=/ra8-ci-tmp -e RA8_CI_HISTORY_REPO=/ra8-ci-history'
+        export RA8_CI_CONTAINER_ARGS='-v {{ lab_ci_wsl_history_dir }}:/ra8-ci-history:ro -v {{ lab_ci_wsl_tmp_dir }}:/ra8-ci-tmp:rw -e TMPDIR=/ra8-ci-tmp -e RA8_CI_HISTORY_REPO=/ra8-ci-history {{ "-v " ~ lab_ci_wsl_benchci_dir ~ ":/opt/benchci:ro" if (lab_ci_benchci_archive | default("")) | length > 0 else "" }}'
         cd '{{ lab_ci_wsl_repo_dir }}'
         exec /bin/bash -p scripts/ci.sh
         EOF
@@ -402,6 +415,7 @@
           -c filter.lfs.clean= -c filter.lfs.smudge= add -A -f
         git -C "$repo" commit --quiet --allow-empty --no-verify -m 'Disposable CI snapshot'
         podman info >/dev/null
+        command -v catatonit >/dev/null
         '@
         $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($script))
         $command = ('printf ''%s'' ''{0}'' | base64 --decode | /bin/bash -p' -f $encoded)
@@ -424,6 +438,12 @@
       ansible.windows.win_file:
         path: "C:\\history_archive.tmp"
         state: absent
+
+    - name: Remove staged Windows copy of the benchci archive
+      ansible.windows.win_file:
+        path: "C:\\benchci_archive.tmp"
+        state: absent
+      when: (lab_ci_benchci_archive | default('')) | length > 0
 
     - name: Query Windows system info
       ansible.windows.win_command:
@@ -659,12 +679,12 @@
       delay: 30
 
     - name: Read the canonical Windows CI exit code
-      ansible.windows.win_shell:
-        cmd: "Get-Content '{{ lab_ci_exit_path }}'"
+      ansible.windows.win_shell: |
+        Get-Content '{{ lab_ci_exit_path }}'
+      args:
         executable: powershell.exe
       register: win_ci_exit
       changed_when: false
-      failed_when: false
 
     - name: Normalize Windows CI result
       ansible.builtin.set_fact:

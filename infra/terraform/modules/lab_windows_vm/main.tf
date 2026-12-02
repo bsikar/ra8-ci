@@ -20,9 +20,9 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   operating_system {
-    # Proxmox's closest generic Windows type for current Server templates;
-    # this does not install or select the Windows Server release.
-    type = "win10"
+    # Windows Server 2025 requires Proxmox's win11 profile so QEMU applies the
+    # Windows 11+ CET mitigations (-cet-ibt, -cet-ss) needed by nested Hyper-V.
+    type = "win11"
   }
 
   agent {
@@ -30,8 +30,14 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   cpu {
+    # Hybrid Intel hosts (e.g. 12th Gen Alder Lake) reset/crash Windows Server 2025
+    # into WinRE under raw cpu = "host" when VirtualMachinePlatform launches nested
+    # Hyper-V, whereas x86-64-v3 reports an AuthenticAMD CPUID that makes WSL2 HCS
+    # fail with HCS_E_HYPERV_NOT_INSTALLED. Skylake-Client-v4 gives a homogeneous
+    # GenuineIntel CPUID without Alder Lake waitpkg/hybrid quirks.
     cores = var.cores
-    type  = "host"
+    type  = "Skylake-Client-v4"
+    flags = ["+nested-virt"]
   }
 
   memory {

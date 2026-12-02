@@ -295,9 +295,12 @@ ci_host_mode_exec() {
   # image's developer-user Git config does not apply.  Bind the one read-only
   # mount as safe through Git's fixed process environment; otherwise Git
   # rejects the host checkout before the snapshot can be materialised.
+  # Drop CAP_DAC_OVERRIDE so rootful Podman/Docker still enforces chmod 000
+  # permission-denial checks in Zig and Python test suites.
   exec "${runtime[@]}" run --rm \
     --init \
     -u 0:0 \
+    --cap-drop=DAC_OVERRIDE \
     --tmpfs /home/ra8-ci:rw,mode=0700 \
     -e RA8_CI_INNER=1 \
     -e RA8_CI_FAST="$fast" \
