@@ -102,7 +102,6 @@ A Linux single-board computer controls the attached bench hardware:
 - the **EK-RA8D2** board over J-Link, plus `rfp-cli` for DLM recovery
 - the **ESP32-C6** co-processor on PMOD1, with its own ESP-IDF toolchain
 - the **Analog Discovery 2** logic analyser that probes the RA8 <-> C6 SPI lines
-- the FortiGate console cable
 - Tapo smart plugs for power-cycling the board and the Pi
 
 `just infra::apply star` provisions all of it. One package cannot be
@@ -137,9 +136,11 @@ The bench network is configured through an operator-managed declaration kept
 outside the repository. The tracked example fixture contains documentation-only
 addresses and placeholder hardware identifiers.
 
-Not Ansible -- it is driven over the console cable from the bench Pi by
-`infra/network/fg_bringup.py`, which reads every credential from OpenBao. See
-`infra/network/README.md`.
+Not Ansible -- the FortiGate serial console cable is connected to the operator's
+Windows workstation (not permanently wired to `star`), and
+`infra/network/fg_bringup.py` is run manually during planned maintenance
+windows when a serial console is attached, reading credentials from OpenBao.
+See `infra/network/README.md`.
 
 ---
 
