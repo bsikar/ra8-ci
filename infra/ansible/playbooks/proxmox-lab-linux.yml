@@ -19,6 +19,7 @@
       - dbus-user-session
       - cloud-guest-utils
       - fuse-overlayfs
+      - gdb-multiarch
     lab_ci_repo_dir: "/home/{{ lab_ci_user }}/ra8-lab-ci"
     lab_ci_history_dir: "/home/{{ lab_ci_user }}/ra8-lab-history"
     lab_ci_tmp_dir: "/home/{{ lab_ci_user }}/ra8-lab-tmp"
