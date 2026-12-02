@@ -2,6 +2,7 @@ module "runner" {
   count  = var.runner_enabled ? 1 : 0
   source = "../../modules/ra8ci_ephemeral_runner"
 
+  guest_os              = var.runner.guest_os
   reservation_id        = var.runner.reservation_id
   creation_operation_id = var.runner.creation_operation_id
   run_id                = var.runner.run_id

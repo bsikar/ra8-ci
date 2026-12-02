@@ -43,9 +43,14 @@ resource "proxmox_virtual_environment_vm" "runner" {
     enabled = false
   }
 
+  operating_system {
+    type = var.guest_os == "windows" ? "win11" : "l26"
+  }
+
   cpu {
     cores = var.cores
-    type  = "host"
+    type  = var.guest_os == "windows" ? "Skylake-Client-v4" : "host"
+    flags = var.guest_os == "windows" ? ["+nested-virt"] : []
   }
 
   memory {
@@ -54,10 +59,10 @@ resource "proxmox_virtual_environment_vm" "runner" {
 
   disk {
     datastore_id = var.datastore_id
-    interface    = "scsi0"
-    size         = 32
+    interface    = var.guest_os == "windows" ? "sata0" : "scsi0"
+    size         = var.guest_os == "windows" ? 64 : 32
     discard      = "on"
-    iothread     = true
+    iothread     = var.guest_os != "windows"
   }
 
   network_device {
@@ -94,14 +99,18 @@ resource "proxmox_virtual_environment_vm" "runner" {
         data.proxmox_virtual_environment_vm.template.name == var.template_name &&
         data.proxmox_virtual_environment_vm.template.template &&
         data.proxmox_virtual_environment_vm.template.status == "stopped" &&
-        var.template_vm_id == 9001
+        (var.guest_os == "windows" ? var.template_vm_id == 9012 : var.template_vm_id == 9001)
       )
-      error_message = "Runner clone requires the stopped, named Debian template 9001."
+      error_message = "Runner clone requires the stopped, named template matching guest_os (9001 Linux or 9012 Windows)."
     }
 
     precondition {
-      condition     = var.vm_id >= 9020 && var.vm_id <= 9039 && var.vm_id != var.template_vm_id
-      error_message = "A runner reservation must use an assigned lifecycle VMID from 9020 through 9039."
+      condition = (
+        var.guest_os == "windows"
+        ? var.vm_id == 9021
+        : (var.vm_id >= 9020 && var.vm_id <= 9039 && var.vm_id != 9021)
+      )
+      error_message = "A runner reservation must use VMID 9021 for windows or 9020..9039 (excluding 9021) for linux."
     }
 
     precondition {

@@ -889,6 +889,9 @@
     - name: Converge the BenchCI service unit and compatibility alias
       ansible.builtin.import_tasks: server-unit.yml
 
+    - name: Converge the BenchCI GitHub controller template unit (disabled by default)
+      ansible.builtin.import_tasks: controller-units.yml
+
     - name: Apply server unit changes before enabling the API
       ansible.builtin.meta: flush_handlers
 

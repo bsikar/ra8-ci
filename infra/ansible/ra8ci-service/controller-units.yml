@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+---
+- name: Install the templated BenchCI GitHub controller unit (disabled by default)
+  ansible.builtin.template:
+    src: benchci-controller@.service.j2
+    dest: /etc/systemd/system/benchci-controller@.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload systemd
+
+- name: Configure declared BenchCI controller instances without enabling them by default
+  when:
+    - benchci_controllers_install | default(false) | bool
+    - (benchci_controller_instances | default([])) | length > 0
+  block:
+    - name: Create private runtime directories for declared controllers
+      ansible.builtin.file:
+        path: "{{ item.runtime_directory | default('/srv/ra8ci-data/controller-' ~ item.name) }}"
+        state: directory
+        owner: ra8ci_service
+        group: ra8ci_service
+        mode: '0700'
+      loop: "{{ benchci_controller_instances }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Install per-controller configuration JSON files
+      ansible.builtin.template:
+        src: "{{ item.template | default('controller-' ~ item.name ~ '.json.j2') }}"
+        dest: "/etc/ra8ci/controller-{{ item.name }}.json"
+        owner: root
+        group: ra8ci_service
+        mode: '0640'
+      loop: "{{ benchci_controller_instances }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Install per-controller environment files
+      ansible.builtin.copy:
+        dest: "/etc/ra8ci/controller-{{ item.name }}.env"
+        owner: root
+        group: ra8ci_service
+        mode: '0640'
+        content: |
+          RA8CI_CONTROLLER_CONFIG_FILE=/etc/ra8ci/controller-{{ item.name }}.json
+          RA8CI_TERRAFORM_STATE_KEY_FILE=/etc/ra8ci/terraform-state.key
+          RA8CI_CATALOG_FILE={{ item.catalog_file | default('/etc/ra8ci/tasks.json') }}
+          RA8CI_CATALOG_SHA256={{ item.catalog_sha256 | default(ra8ci_catalog_sha256 | default('')) }}
+      loop: "{{ benchci_controller_instances }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Keep BenchCI controller instances disabled until explicit cutover
+      ansible.builtin.systemd:
+        name: "benchci-controller@{{ item.name }}.service"
+        enabled: "{{ item.enabled | default(benchci_controllers_enable | default(false)) | bool }}"
+        state: "{{ 'started' if (item.enabled | default(benchci_controllers_enable | default(false)) | bool) else 'stopped' }}"
+      when: not ansible_check_mode
+      loop: "{{ benchci_controller_instances }}"
+      loop_control:
+        label: "{{ item.name }}"

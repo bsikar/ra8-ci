@@ -1,3 +1,14 @@
+variable "guest_os" {
+  description = "Runner guest operating system profile (linux or windows)."
+  type        = string
+  default     = "linux"
+
+  validation {
+    condition     = contains(["linux", "windows"], var.guest_os)
+    error_message = "guest_os must be linux or windows."
+  }
+}
+
 variable "creation_operation_id" {
   description = "Exact durable ra8ci operation UUID embedded in the guest marker."
   type        = string
@@ -39,22 +50,26 @@ variable "vm_id" {
 }
 
 variable "template_vm_id" {
-  description = "Exact pre-created Linux runner template VMID."
+  description = "Exact pre-created Linux (9001) or Windows (9012) runner template VMID."
   type        = number
 
   validation {
-    condition     = var.template_vm_id == 9001
-    error_message = "template_vm_id must be the protected Debian template 9001."
+    condition     = var.guest_os == "windows" ? var.template_vm_id == 9012 : var.template_vm_id == 9001
+    error_message = "template_vm_id must be 9001 for linux or 9012 for windows."
   }
 }
 
 variable "template_name" {
-  description = "Exact protected Debian template name."
+  description = "Exact protected template name matching the selected guest OS."
   type        = string
 
   validation {
-    condition     = var.template_vm_id == 9001 && var.template_name == "ra8-lab-debian-template"
-    error_message = "Runner guests may clone only template 9001 named ra8-lab-debian-template."
+    condition = (
+      var.guest_os == "windows"
+      ? (var.template_vm_id == 9012 && var.template_name == "ra8-lab-windows-template")
+      : (var.template_vm_id == 9001 && var.template_name == "ra8-lab-debian-template")
+    )
+    error_message = "Runner guests may clone only the protected template matching guest_os."
   }
 }
 
@@ -153,13 +168,17 @@ variable "ssh_public_keys" {
 }
 
 variable "user_name" {
-  description = "Non-root cloud-init bootstrap identity."
+  description = "Cloud-init bootstrap identity."
   type        = string
   default     = "ra8ci"
 
   validation {
-    condition     = can(regex("^[a-z_][a-z0-9_-]{0,31}$", var.user_name))
-    error_message = "user_name must be a non-root Unix account name."
+    condition = (
+      var.guest_os == "windows"
+      ? var.user_name == "Administrator"
+      : can(regex("^[a-z_][a-z0-9_-]{0,31}$", var.user_name))
+    )
+    error_message = "user_name must be Administrator for windows or a non-root Unix account name for linux."
   }
 }
 

@@ -42,7 +42,7 @@ func gatherProxmoxRuntime(ctx context.Context, in labsupply.GatherInput, topolog
 		closeProxy()
 		_ = os.RemoveAll(tokenDir)
 	}
-	node, bridge := pcfg.Node, pcfg.Bridge
+	guestOS, node, bridge := normalizeGuestOS(pcfg.GuestOS), pcfg.Node, pcfg.Bridge
 	return labsupply.Runtime{
 		Endpoint: endpoint, CAFile: caFile, TokenFile: tokenFile,
 		InstanceAllowed: func(id string) bool {
@@ -54,13 +54,13 @@ func gatherProxmoxRuntime(ctx context.Context, in labsupply.GatherInput, topolog
 		VerifyTerraformStateResource: verifyProxmoxTerraformStateResource,
 		Network: labsupply.NetworkLifecycle{
 			Present: func(ctx context.Context, runID, instanceID string) (bool, error) {
-				return checkLabRecipeBridge(ctx, in.RepositoryRoot, bridge, runID, instanceID)
+				return checkLabRecipeBridge(ctx, in.RepositoryRoot, guestOS, bridge, runID, instanceID)
 			},
 			Up: func(ctx context.Context, runID, instanceID string) error {
-				return ensureLabNetworkUp(ctx, in.RepositoryRoot, node, bridge, runID, instanceID)
+				return ensureLabNetworkUp(ctx, in.RepositoryRoot, guestOS, node, bridge, runID, instanceID)
 			},
 			Down: func(ctx context.Context, runID, instanceID string) error {
-				return ensureLabNetworkDown(ctx, in.RepositoryRoot, node, bridge, runID, instanceID)
+				return ensureLabNetworkDown(ctx, in.RepositoryRoot, guestOS, node, bridge, runID, instanceID)
 			},
 		},
 		Terraform: labsupply.TerraformLayout{

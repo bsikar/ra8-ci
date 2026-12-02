@@ -59,9 +59,9 @@ printf '%s\n' "$2" >> "$(dirname "$0")/actions"
 			}
 			var err error
 			if tc.action == "down" {
-				err = ensureLabNetworkDown(context.Background(), root, "pve2", "vmbr25", runID, "9020")
+				err = ensureLabNetworkDown(context.Background(), root, "linux", "pve2", "vmbr25", runID, "9020")
 			} else {
-				err = ensureLabNetworkUp(context.Background(), root, "pve2", "vmbr25", runID, "9020")
+				err = ensureLabNetworkUp(context.Background(), root, "linux", "pve2", "vmbr25", runID, "9020")
 			}
 			if (err != nil) != tc.fails {
 				t.Fatalf("network %s error = %v, want failure %v", tc.action, err, tc.fails)
@@ -74,5 +74,29 @@ printf '%s\n' "$2" >> "$(dirname "$0")/actions"
 				t.Fatalf("actions = %q, want %q", actions, tc.want)
 			}
 		})
+	}
+}
+
+func TestRunnerNetworkWindowsProfile(t *testing.T) {
+	const runID = "0000000000000001"
+	root := t.TempDir()
+	recipes := filepath.Join(root, "infra", "terraform")
+	if err := os.MkdirAll(recipes, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	policy := "import sys\nassert sys.argv[1:] == ['--profile', 'windows', '--vm-id', '9021', 'check-network', '0000000000000001']\nprint('vmbr19 is not the active bridge owned by this recipe run'); raise SystemExit(1)\n"
+	if err := os.WriteFile(filepath.Join(recipes, "lab-guest-policy.py"), []byte(policy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+set -eu
+[ "$RA8_TOFU_GUEST_PROFILE" = windows ]
+[ "$RA8_TOFU_GUEST_VM_ID" = 9021 ]
+`
+	if err := os.WriteFile(filepath.Join(recipes, "lab-guest.sh"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureLabNetworkUp(context.Background(), root, "windows", "pve1", "vmbr19", runID, "9021"); err != nil {
+		t.Fatalf("windows ensureLabNetworkUp failed: %v", err)
 	}
 }
