@@ -1470,8 +1470,7 @@
      "program": "zig",
      "args": [
       "build",
-      "lint-test",
-      "-j1"
+      "lint-test"
      ]
     },
     {
@@ -1479,8 +1478,7 @@
      "program": "zig",
      "args": [
       "build",
-      "lint",
-      "-j1"
+      "lint"
      ]
     }
    ],
@@ -1541,6 +1539,68 @@
      "program": "bash",
      "args": [
       "tools/validation/windows_suites.sh"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
+   "name": "emulator-debug-conformance",
+   "version": 1,
+   "tier": "required",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux",
+    "windows"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 3600,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "emulator-debug-conformance-run",
+     "program": "bash",
+     "args": [
+      "tools/validation/debug_conformance.sh"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
+   "name": "emulator-provisioning",
+   "version": 1,
+   "tier": "required",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux",
+    "windows"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 3600,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "emulator-provisioning-run",
+     "program": "bash",
+     "args": [
+      "tools/validation/provisioning.sh"
      ]
     }
    ],
