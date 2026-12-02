@@ -73,12 +73,12 @@ source "$REPO_ROOT/scripts/dev/lib/lab_ci_network.sh"
 
 SSH_ALIAS="${SSH_ALIAS:-pve}"
 ORIGINAL_TEMPLATE_ID=9001
-BAKER_VM_ID=9005
+BAKER_VM_ID=9020
 STORAGE_ID="ra8-tf-lab"
 POOL_ID="ra8-tf-lab"
 BRIDGE="$RA8_LAB_CI_BRIDGE"
 GATEWAY="$RA8_LAB_CI_GATEWAY"
-GUEST_IP="${RA8_LAB_CI_ADDRESS_PREFIX}15"
+GUEST_IP="${RA8_LAB_CI_ADDRESS_PREFIX}30"
 GUEST_USER="terraform-lab"
 
 info() { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
@@ -94,6 +94,7 @@ network_up=0
 bake_run_id=""
 KEY_FILE=""
 proxy_pid=""
+proxy_log=""
 
 cleanup() {
   local rc=$?
@@ -116,6 +117,7 @@ REMOTE
     network_up=0
   fi
   [[ -z "$KEY_FILE" ]] || rm -f "$KEY_FILE" "$KEY_FILE.pub"
+  [[ -z "$proxy_log" ]] || rm -f "$proxy_log"
   exit "$rc"
 }
 trap cleanup EXIT INT TERM
@@ -154,6 +156,7 @@ fi
 
 # Clone template to temporary baker VM
 qm clone "$orig" "$baker" --name "ra8-lab-baker" --pool "$pool" --storage "$storage" --full 1
+qm set "$baker" --cpu host
 qm set "$baker" --description "Temporary builder VM for baking ra8-ci devcontainer"
 qm set "$baker" --net0 "virtio,bridge=$bridge,firewall=1,rate=10"
 qm set "$baker" --ide2 "$storage:cloudinit"
@@ -167,22 +170,40 @@ rm -f /tmp/ra8_bake.pub
 qm start "$baker"
 REMOTE
 
+proxy_log="/tmp/ra8_bake_proxy_${run_id}.log"
 proxy_port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
-python3 "$REPO_ROOT/scripts/dev/ssh_loopback_proxy.py" --port "$proxy_port" --target guest --vmid "$BAKER_VM_ID" >/dev/null 2>&1 &
+python3 "$REPO_ROOT/scripts/dev/ssh_loopback_proxy.py" --port "$proxy_port" --target guest --vmid "$BAKER_VM_ID" >"$proxy_log" 2>&1 &
 proxy_pid=$!
+
+proxy_ready=0
+for _ in {1..30}; do
+  kill -0 "$proxy_pid" 2>/dev/null || die "Guest SSH loopback proxy exited early: $(cat "$proxy_log" 2>/dev/null || true)"
+  if (echo >/dev/tcp/127.0.0.1/"$proxy_port") >/dev/null 2>&1; then
+    proxy_ready=1
+    break
+  fi
+  sleep 1
+done
+((proxy_ready)) || die "Localhost guest SSH proxy did not accept connections on port $proxy_port"
 
 SSH_OPTS=(-i "$KEY_FILE" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=3)
 
 info "Waiting for baker VM SSH to come online..."
 ready=0
-for _ in {1..60}; do
-  if ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" true >/dev/null 2>&1; then
+last_ssh_err=""
+for _ in {1..120}; do
+  if ssh_err="$(ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" true 2>&1)"; then
     ready=1
     break
   fi
+  last_ssh_err="$ssh_err"
   sleep 2
 done
 if ((!ready)); then
+  warn "qm status: $(ssh -n -o BatchMode=yes "$SSH_ALIAS" sudo -n qm status "$BAKER_VM_ID" 2>&1 || true)"
+  warn "pve nc check: $(ssh -n -o BatchMode=yes "$SSH_ALIAS" /usr/bin/nc -vz -w 2 "$GUEST_IP" 22 2>&1 || true)"
+  warn "last ssh stderr: $last_ssh_err"
+  warn "proxy log: $(cat "$proxy_log" 2>/dev/null || true)"
   die "Timed out waiting for baker VM SSH."
 fi
 success "Baker VM is online."
@@ -314,6 +335,7 @@ if ((network_up)) && [[ -n "$bake_run_id" ]]; then
   network_up=0
 fi
 rm -f "$KEY_FILE" "$KEY_FILE.pub"
+rm -f "$proxy_log"
 trap - EXIT
 success "Template $ORIGINAL_TEMPLATE_ID pre-baked and sealed successfully!"
 else
