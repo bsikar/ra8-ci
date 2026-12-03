@@ -417,6 +417,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 		clear(stateKey)
 		return err
 	}
+	policy.SetPullRequestBaseResolver(metadata.ResolvePullRequestBaseBranch)
 	st, err := store.OpenWithTerraformStateKey(ctx, dsn, stateKey)
 	clear(stateKey)
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -33,6 +34,7 @@ type JobMetadata struct {
 	ActionsJobID    int64
 	WorkflowRunID   int64
 	Repository      string
+	BaseBranch      string
 }
 
 // MetadataConfig grants read-only Actions access to one repository. APIBaseURL
@@ -84,8 +86,11 @@ type workflowRunResponse struct {
 type workflowRunPullRequest struct {
 	Number int64 `json:"number"`
 	Head   struct {
-		Ref string `json:"ref"`
-		SHA string `json:"sha"`
+		Ref  string `json:"ref"`
+		SHA  string `json:"sha"`
+		Repo struct {
+			ID int64 `json:"id"`
+		} `json:"repo"`
 	} `json:"head"`
 	Base struct {
 		Ref  string `json:"ref"`
@@ -93,6 +98,21 @@ type workflowRunPullRequest struct {
 			ID int64 `json:"id"`
 		} `json:"repo"`
 	} `json:"base"`
+}
+
+// matchesPullRequestWorkflow binds a PR's @refs/pull/<N>/merge workflow
+// execution to a single same-repository pull request and returns its base branch.
+func (r workflowRunResponse) matchesPullRequestWorkflow(prNumber int64) (string, bool) {
+	if r.Event != "pull_request" || prNumber <= 0 || len(r.PullRequests) != 1 || r.Repository.ID <= 0 {
+		return "", false
+	}
+	pr := r.PullRequests[0]
+	if pr.Number != prNumber || pr.Base.Repo.ID != r.Repository.ID || pr.Head.Repo.ID != r.Repository.ID ||
+		pr.Base.Ref == "" || pr.Head.Ref == "" || pr.Head.Ref != r.HeadBranch ||
+		!strings.EqualFold(pr.Head.SHA, r.HeadSHA) {
+		return "", false
+	}
+	return pr.Base.Ref, true
 }
 
 // matchesWorkflowBranch binds a PR's base to the trusted workflow branch
@@ -154,8 +174,12 @@ func (r *MetadataResolver) Resolve(ctx context.Context, job Job) (JobMetadata, e
 		return JobMetadata{}, errors.New("invalid or foreign scale-set job metadata request")
 	}
 	workflowPath, branch, ok := parseWorkflowRef(job.WorkflowRef, job.Owner, job.Repository)
+	var prNumber int64
+	if !ok && job.EventName == "pull_request" {
+		workflowPath, prNumber, ok = parsePullRequestWorkflowRef(job.WorkflowRef, job.Owner, job.Repository)
+	}
 	if !ok {
-		return JobMetadata{}, errors.New("scale-set workflow reference is not an exact branch ref")
+		return JobMetadata{}, errors.New("scale-set workflow reference is not an exact branch or PR merge ref")
 	}
 	token, err := r.installationToken(ctx)
 	if err != nil {
@@ -186,8 +210,15 @@ func (r *MetadataResolver) Resolve(ctx context.Context, job Job) (JobMetadata, e
 	if err := json.Unmarshal(body, &run); err != nil {
 		return JobMetadata{}, errors.New("GitHub workflow metadata response is invalid")
 	}
+	baseBranch := branch
+	matchedBranch := false
+	if prNumber > 0 {
+		baseBranch, matchedBranch = run.matchesPullRequestWorkflow(prNumber)
+	} else {
+		matchedBranch = run.matchesWorkflowBranch(branch)
+	}
 	if run.ID != job.WorkflowRunID || run.RunAttempt < 1 || run.Repository.FullName != job.Owner+"/"+job.Repository ||
-		run.Event != job.EventName || !run.matchesWorkflowBranch(branch) || path.Clean(strings.SplitN(run.Path, "@", 2)[0]) != workflowPath ||
+		run.Event != job.EventName || !matchedBranch || path.Clean(strings.SplitN(run.Path, "@", 2)[0]) != workflowPath ||
 		!validCommitSHA(run.HeadSHA) {
 		return JobMetadata{}, errors.New("GitHub workflow metadata does not match the scale-set job")
 	}
@@ -199,7 +230,7 @@ func (r *MetadataResolver) Resolve(ctx context.Context, job Job) (JobMetadata, e
 		return JobMetadata{}, errors.New("GitHub workflow attempt does not contain the scale-set job")
 	}
 	return JobMetadata{WorkflowAttempt: run.RunAttempt, CommitSHA: strings.ToLower(run.HeadSHA),
-		JobID: job.JobID, ActionsJobID: actionsJobID, WorkflowRunID: run.ID, Repository: run.Repository.FullName}, nil
+		JobID: job.JobID, ActionsJobID: actionsJobID, WorkflowRunID: run.ID, Repository: run.Repository.FullName, BaseBranch: baseBranch}, nil
 }
 
 func (r *MetadataResolver) findWorkflowJob(ctx context.Context, token string, job Job, run workflowRunResponse) (int64, error) {
@@ -266,6 +297,43 @@ func parseWorkflowRef(ref, owner, repository string) (string, string, bool) {
 		return "", "", false
 	}
 	return parts[0], branch, true
+}
+
+// ResolvePullRequestBaseBranch returns the verified base branch for a same-repo
+// pull_request scale-set job from the authoritative GitHub Actions API.
+func (r *MetadataResolver) ResolvePullRequestBaseBranch(ctx context.Context, job Job) (string, error) {
+	meta, err := r.Resolve(ctx, job)
+	if err != nil {
+		return "", err
+	}
+	if meta.BaseBranch == "" {
+		return "", errors.New("pull_request metadata did not resolve a base branch")
+	}
+	return meta.BaseBranch, nil
+}
+
+func parsePullRequestWorkflowRef(ref, owner, repository string) (string, int64, bool) {
+	prefix := owner + "/" + repository + "/"
+	if !strings.HasPrefix(ref, prefix) {
+		return "", 0, false
+	}
+	parts := strings.SplitN(strings.TrimPrefix(ref, prefix), "@", 2)
+	if len(parts) != 2 || !strings.HasPrefix(parts[0], ".github/workflows/") ||
+		strings.Contains(parts[0], "..") || strings.ContainsAny(parts[0], " \t\r\n") || path.Clean(parts[0]) != parts[0] {
+		return "", 0, false
+	}
+	if !strings.HasPrefix(parts[1], "refs/pull/") || !strings.HasSuffix(parts[1], "/merge") {
+		return "", 0, false
+	}
+	rawNum := strings.TrimSuffix(strings.TrimPrefix(parts[1], "refs/pull/"), "/merge")
+	if rawNum == "" || rawNum[0] == '0' {
+		return "", 0, false
+	}
+	prNumber, err := strconv.ParseInt(rawNum, 10, 64)
+	if err != nil || prNumber <= 0 {
+		return "", 0, false
+	}
+	return parts[0], prNumber, true
 }
 
 func validCommitSHA(value string) bool {

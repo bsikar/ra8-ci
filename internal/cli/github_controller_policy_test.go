@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -164,4 +165,58 @@ func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestControllerPolicyPullRequestMergeRefs(t *testing.T) {
+	var cfg controllerPolicyCfg
+	err := json.Unmarshal([]byte(`{
+		"repository":"example-firmware",
+		"labels":["ra8ci-linux"],
+		"workflow_rules":[
+			{"workflow_ref":"example-org/example-firmware/.github/workflows/ci.yml@refs/heads/dev","events":["pull_request"],"job_names":["regen-drift"]},
+			{"workflow_ref":"example-org/example-firmware/.github/workflows/ci.yml@refs/heads/main","events":["push"],"job_names":["build-cross"]}
+		]
+	}`), &cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prJob := github.Job{
+		Owner: "example-org", Repository: "example-firmware", WorkflowRunID: 10, JobID: "1",
+		WorkflowRef: "example-org/example-firmware/.github/workflows/ci.yml@refs/pull/4321/merge",
+		EventName:   "pull_request", DisplayName: "regen-drift", Labels: []string{"ra8ci-linux"},
+	}
+
+	nilPolicy, err := cfg.newPolicy("example-org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := nilPolicy.Allow(t.Context(), prJob); err == nil {
+		t.Fatal("expected nil PR base resolver to fail closed")
+	}
+
+	for _, tt := range []struct {
+		name    string
+		base    string
+		jobName string
+		allowed bool
+	}{
+		{"allowed base dev", "dev", "regen-drift", true},
+		{"disallowed base main", "main", "regen-drift", false},
+		{"wrong job for PR", "dev", "build-cross", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := cfg.newPolicy("example-org")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.SetPullRequestBaseResolver(func(_ context.Context, _ github.Job) (string, error) {
+				return tt.base, nil
+			})
+			job := prJob
+			job.DisplayName = tt.jobName
+			if err := p.Allow(t.Context(), job); (err == nil) != tt.allowed {
+				t.Fatalf("Allow() error=%v allowed=%t want=%t", err, err == nil, tt.allowed)
+			}
+		})
+	}
 }
