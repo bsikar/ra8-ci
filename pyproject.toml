@@ -21,8 +21,8 @@ dev = [
   { include-group = "runtime" },
   "cmakelang==0.6.13",
   "libclang==18.1.1",
-  "ruff==0.15.19",
-  "yamllint==1.37.1",
+  "ruff==0.16.10",
+  "yamllint==1.38.0",
 ]
 ci = [
   { include-group = "dev" },
@@ -47,7 +47,7 @@ vela = [
 
 [tool.uv]
 package = false
-default-groups = ["dev", "infra"]
+default-groups = ["dev", "infra", "k3s", "vela"]
 
 # Ruff configuration for first-party Python (every tracked *.py in the tree).
 #
@@ -201,8 +201,7 @@ select = [
 ]
 ignore = [
   "ISC001",    # single-line implicit string concat -- conflicts with the formatter
-  "ISC004",    # multi-line implicit concat is the house idiom for wrapped prose;
-  #              preview-gated in the 0.15.19 pin, so inert until the next upgrade
+  "ISC004",    # multi-line implicit concat is the house idiom for wrapped prose
   "COM812",    # trailing comma -- owned by the formatter
 ]
 
@@ -220,19 +219,15 @@ ignore = [
 # than as 15 inline noqa lines so the coupling reads as one documented fact
 # about the driver, and so the rule keeps firing everywhere else in the tree.
 # If python-kasa ever grows a public seam for this, delete the line.
-"scripts/hil/tapo_control.py" = ["SLF001"]
-# Ansible's plugin API exposes a task result, its host and the connection's
-# shell only through private attributes (result._result, result._host,
-# self._connection._shell); there is no public accessor. Recorded once here
-# rather than as inline noqa lines so the coupling reads as one fact about
-# the plugin API and the rule keeps firing everywhere else.
-"infra/ansible/plugins/callback/lab_ci_reporter.py" = ["SLF001"]
-"infra/ansible/plugins/action/async_status.py" = ["SLF001"]
 # These are intentionally stdlib unittest suites because the gate is runnable
 # without pytest. PT009 asks for bare asserts and PT027 asks for pytest.raises;
 # both would make the syntax disagree with the portable stdlib runner. Normal
 # TestCase assertions and assertRaises keep unittest's failure context and
 # avoid the custom Expectations mixin this suite previously used to evade it.
+"scripts/hil/tapo_control.py" = ["SLF001"]
+"infra/ansible/plugins/callback/lab_ci_reporter.py" = ["SLF001"]
+"infra/ansible/plugins/action/async_status.py" = ["SLF001"]
+"tools/vela/tests/test_vela_gen.py" = ["PT009", "PT027"]
 
 [tool.ruff.lint.pydocstyle]
 # MEASURED across all 143 first-party Python files before choosing, the same
@@ -324,9 +319,10 @@ max-complexity = 15
 
 # ---------------------------------------------------------------------------
 # Deliberately NOT selected. Every count below was RE-MEASURED against
-# the current tree (124 first-party Python files, ruff 0.15.19), not carried
-# over from the previous pass -- a stale number is how a dropped family stops
-# being a decision and becomes an omission.
+# the current tree (124 first-party Python files, ruff 0.15.19 baseline,
+# bumped to ruff 0.16.10 cleanly), not carried over from the previous pass --
+# a stale number is how a dropped family stops being a decision and becomes
+# an omission.
 #
 # Two families have LEFT this list rather than being re-justified: D and
 # ANN are both selected above, with their measurements recorded there.

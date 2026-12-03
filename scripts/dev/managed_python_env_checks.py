@@ -342,9 +342,7 @@ def consumer_contract_selftest() -> list[str]:
         (root / "scripts/dev/setup_python.sh").write_text(  # PATHREF-OK: cross-repo
             "\n".join(grouped["setup_python.sh"]) + "\n", encoding="ascii"
         )
-        multistage = (
-            good_dockerfile + "FROM base AS dev\nUSER root\nRUN true\nUSER ${USERNAME}\n"
-        )
+        multistage = good_dockerfile + "FROM base AS dev\nUSER root\nRUN true\nUSER ${USERNAME}\n"
         dockerfile.write_text(multistage, encoding="ascii")
         if consumer_findings(root):
             findings.append("consumer selftest rejected a valid multi-stage dev image")
