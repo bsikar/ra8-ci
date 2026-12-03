@@ -332,6 +332,8 @@ rm -f /tmp/source.tar
 cd ~/ra8-bake
 df -h /
 RA8_CONTAINER_RUNTIME="sudo podman" scripts/ci/devcontainer_image.sh ensure
+sudo podman image prune -f >/dev/null 2>&1 || true
+sudo podman run --rm localhost/ra8-ci:latest /bin/true
 df -h /
 
 # Cleanup
@@ -339,20 +341,35 @@ rm -rf ~/ra8-bake /tmp/source.tar
 sudo apt-get clean
 sudo cloud-init clean --logs 2>/dev/null || true
 sudo truncate -s 0 /etc/machine-id
+sudo sync
 GUEST_BAKE
 
 success "ra8-ci:latest built successfully inside baker VM."
+
+info "Gracefully powering off baker VM before sealing..."
+ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" \
+  'sudo nohup sh -c "sleep 1; sync; systemctl poweroff" >/dev/null 2>&1 &' >/dev/null 2>&1 || true
 
 info "Sealing baker VM as new golden template $ORIGINAL_TEMPLATE_ID..."
 remote_root "$ORIGINAL_TEMPLATE_ID" "$BAKER_VM_ID" "$POOL_ID" "$STORAGE_ID" <<'REMOTE'
 set -euo pipefail
 orig="$1"; baker="$2"; pool="$3"; storage="$4"
 
-qm stop "$baker" --timeout 30 >/dev/null 2>&1 || true
-for _ in {1..30}; do
+for _ in {1..60}; do
   [[ "$(qm status "$baker" 2>/dev/null | awk '{print $2}')" == "stopped" ]] && break
   sleep 1
 done
+if [[ "$(qm status "$baker" 2>/dev/null | awk '{print $2}')" != "stopped" ]]; then
+  qm shutdown "$baker" --timeout 60 >/dev/null 2>&1 || true
+  for _ in {1..30}; do
+    [[ "$(qm status "$baker" 2>/dev/null | awk '{print $2}')" == "stopped" ]] && break
+    sleep 1
+  done
+fi
+if [[ "$(qm status "$baker" 2>/dev/null | awk '{print $2}')" != "stopped" ]]; then
+  printf 'error: baker VM %s did not power off cleanly; refusing to seal dirty disk\n' "$baker" >&2
+  exit 1
+fi
 
 # Clean cloudinit, NIC, CPU, and temporary disk state from baker VM
 qm set "$baker" --protection 0
