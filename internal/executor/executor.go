@@ -87,13 +87,28 @@ func Run(ctx context.Context, root string, task catalog.Task, stdout, stderr io.
 // without caller-supplied argument values. Arguments are bound only after the
 // task has been proven to be the reviewed definition, so a task that is not
 // in the catalog is refused as unreviewed rather than on its arguments.
+// RunWithCatalog executes task verified against an already-loaded,
+// digest-pinned catalog instead of reloading from process environment variables.
+func RunWithCatalog(ctx context.Context, root string, definitions *catalog.Catalog, task catalog.Task, values map[string]string,
+	stdout, stderr io.Writer, stepWriters ...func(string) (io.Writer, io.Writer)) (Result, error) {
+	if definitions == nil {
+		return Result{}, catalog.ErrInvalidCatalog
+	}
+	return runReviewedWithCatalog(ctx, root, definitions, task, values, nil, stdout, stderr, stepWriters...)
+}
+
 func runReviewed(ctx context.Context, root string, task catalog.Task, values map[string]string, isolation *sandboxConfig,
 	stdout, stderr io.Writer, stepWriters ...func(string) (io.Writer, io.Writer)) (Result, error) {
-	verifiedRoot, err := checkoutRoot(root)
+	definitions, err := catalog.Load()
 	if err != nil {
 		return Result{}, err
 	}
-	definitions, err := catalog.Load()
+	return runReviewedWithCatalog(ctx, root, definitions, task, values, isolation, stdout, stderr, stepWriters...)
+}
+
+func runReviewedWithCatalog(ctx context.Context, root string, definitions *catalog.Catalog, task catalog.Task, values map[string]string, isolation *sandboxConfig,
+	stdout, stderr io.Writer, stepWriters ...func(string) (io.Writer, io.Writer)) (Result, error) {
+	verifiedRoot, err := checkoutRoot(root)
 	if err != nil {
 		return Result{}, err
 	}

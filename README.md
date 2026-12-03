@@ -1,73 +1,95 @@
 # BenchCI
 
-BenchCI runs reviewed CI tasks, manages job attempts, and coordinates access to
-shared test hardware.
+BenchCI runs reviewed, digest-pinned CI tasks, manages job attempts, and
+coordinates exclusive leases over shared test hardware.
 
-## Layout
+## Install
 
-The repository root holds the build entry and the module: `main.go` hands
-`os.Args` to the command surface and nothing else. The command surface
-(dispatch table, usage line, and every top-level command, including the local
-task path) lives in `internal/cli`. The engine packages it dispatches to
-(catalog, server, agent, store, and the gates and helpers) live in
-`internal/`, database migrations in `migrations/`, and reference material in
-`docs/` and `examples/`. The command surface is Linux-only.
+Use the Go version specified in `go.mod`:
 
-## Build
+```sh
+go install github.com/bsikar/benchci@latest
+```
 
-Use the Go version specified in `go.mod`. From the checkout, run:
+Or build from a local checkout:
 
 ```sh
 go build -trimpath -o benchci .
 go test ./...
 ```
 
+## 2-Minute Quickstart
+
+Inside any Git repository:
+
+```sh
+benchci init          # creates .benchci/tasks.json, sha256.txt, deployment.yaml, controller.example.json
+benchci doctor        # verifies checkout, catalog SHA-256 pin, providers, and tooling
+benchci tasks         # lists reviewed tasks in the pinned catalog
+benchci smoke         # runs the scaffolded 'smoke' task locally and records a spool receipt
+```
+
+When run inside a Git repository, interactive local commands (`init`, `doctor`,
+`tasks`, and `<task>`) auto-detect:
+
+- the checkout root (`git rev-parse --show-toplevel`, override with `BENCHCI_CHECKOUT`),
+- the local repository slug from `origin` (override with `BENCHCI_REPOSITORY`),
+- a digest-pinned catalog at `.benchci/tasks.json` + `.benchci/sha256.txt` (or `catalog/tasks.json` + `catalog/sha256.txt`).
+
+Strict service commands (`benchci server`, `benchci agent`, `benchci github listen`)
+continue to require explicit `BENCHCI_CATALOG_FILE` + `BENCHCI_CATALOG_SHA256`
+configuration and fail closed when omitted.
+
+## Layout
+
+- `main.go`: CLI entry handing `os.Args` to `github.com/bsikar/benchci/internal/cli`.
+- `internal/`: engine packages (`catalog`, `server`, `agent`, `boardagent`, `containerdriver`, `store`, and built-in gates).
+- `labsupply/` and `scaleset/`: public provider registry & runner scale-set interfaces.
+- `migrations/`: PostgreSQL schema migrations for `benchci db migrate`.
+- `docs/` and `examples/`: protocol and deployment reference documentation.
+
+The controller service is Linux-only; unit checks vet cleanly across `linux`, `windows`, and `darwin`.
+
 ## Configuration
 
-Environment names are `BENCHCI_*`: `internal/envnames` reads `BENCHCI_<NAME>`
-first and accepts the pre-rename `RA8CI_<NAME>` spelling as a deprecated
-alias. Name a configuration knob by its `BENCHCI_` spelling:
+Environment variables use the `BENCHCI_*` prefix (accepting `RA8CI_*` as a deprecated alias):
 
-- `BENCHCI_CATALOG_FILE`: the absolute path of a reviewed task manifest, and
-  `BENCHCI_CATALOG_SHA256`: the SHA-256 of its canonical JSON. Supply the same
-  manifest and pin to the server, workers, and operator commands.
-- `BENCHCI_CHECKOUT`: the absolute path of the Git checkout to run or submit
-  tasks against. `BENCHCI_REPOSITORY`: its owner and repository name, when
-  verified local results or server dispatch are needed.
-- `BENCHCI_DEPLOYMENT_FILE`: the optional YAML file the server reads
-  board-to-repository bindings from.
+- `BENCHCI_CATALOG_FILE` & `BENCHCI_CATALOG_SHA256`: absolute path and canonical JSON SHA-256 digest of the task manifest.
+- `BENCHCI_CHECKOUT`: absolute path of the Git checkout to run or submit tasks against.
+- `BENCHCI_REPOSITORY`: `owner/repository` slug when verified local receipts or server dispatch are needed.
+- `BENCHCI_DEPLOYMENT_FILE`: optional YAML file mapping hardware boards to repositories (`version: 1`, `board_repositories`).
+- Server/DB settings: `BENCHCI_DATABASE_URL`, `BENCHCI_MIGRATION_DATABASE_URL`, `BENCHCI_LISTEN_ADDR`, and `BENCHCI_TLS_*`.
+- GitHub scale-set controller settings: `BENCHCI_GITHUB_*`.
 
-- Server and migration settings use `BENCHCI_DATABASE_URL`,
-  `BENCHCI_MIGRATION_DATABASE_URL`, `BENCHCI_LISTEN_ADDR`, and the
-  `BENCHCI_TLS_*` certificate settings. Scale-set controller and check-run
-  settings use `BENCHCI_GITHUB_*`. Existing runtime files may still use
-  the same setting names with the `RA8CI_` prefix.
+## Ephemeral Runner Providers (`labsupply`)
 
-The staleness report accepts a pin inventory through `--inventory`.
+BenchCI selects an infrastructure provider by `"provider"` and `"provider_config"`
+in the controller configuration via `labsupply.Register`.
 
-## Downstream integration
+- **Built-in `"container"` driver**: BenchCI ships a batteries-included local
+  `"container"` driver (`podman` or `docker`) requiring zero custom Go code:
 
-The engine is generic; an integration checkout supplies the project-specific
-side. A downstream integration (for RA8, the `ra8-ci` checkout) supplies:
+  ```json
+  "provider": "container",
+  "provider_config": {
+    "runtime": "podman",
+    "image": "docker.io/library/debian:bookworm-slim",
+    "network": "none",
+    "allowed_slots": ["slot-1", "slot-2"],
+    "cpus": 2,
+    "memory_mb": 2048
+  }
+  ```
 
-- its task catalog, pinned through `BENCHCI_CATALOG_FILE` and
-  `BENCHCI_CATALOG_SHA256`;
-- its deployment file, the board-to-repository bindings, through
-  `BENCHCI_DEPLOYMENT_FILE`;
-- its lab scripts and OpenTofu environment, located by the controller
-  configuration's `repository_root`.
+- **Custom downstream drivers**: External infrastructure (for example, Proxmox VE)
+  imports `github.com/bsikar/benchci/labsupply` and `github.com/bsikar/benchci/scaleset`,
+  registers its driver via `labsupply.Register`, and builds with `benchci/cli.Main`.
+  During co-development of BenchCI and a downstream adapter repo, use `go work init`
+  or `BENCHCI_SOURCE_DIR` instead of requiring a fixed sibling checkout layout.
 
-The GitHub ephemeral-runner listener and reaper select a named infrastructure
-driver from `"provider"` and `"provider_config"` in the controller
-configuration file via the `labsupply.Register` registry. The RA8 integration
-registers its `"proxmox"` driver in a downstream controller binary built with
-`just adapter-build` against the pinned BenchCI source. The standalone BenchCI
-binary serves the API and runs workers without bundled provider drivers.
+## Shared Hardware Leasing (HIL)
 
-In the scale-set controller JSON, give each `policy.workflow_rules` entry a
-full `workflow_ref`, its allowed `events`, and its exact `job_names`. For
-example, allow `pull_request` on a trusted `dev` workflow ref with the PR job,
-and `push` on the trusted `main` ref with the merge job. The enclosing
-`policy.repository` names the repository without its owner, and
-`policy.labels` applies to every entry. Keep legacy `workflow_refs`, `events`
-and `job_names` out of the policy when using `workflow_rules`.
+Attach physical benches with `benchci board-agent` running on the host connected
+to your probes/boards. Operators and CI jobs acquire exclusive, heartbeat-tracked
+leases cleanly through `benchci board` / `benchci hil` or catalog tasks declaring
+`board_policy`.
