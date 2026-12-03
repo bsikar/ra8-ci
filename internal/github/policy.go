@@ -24,10 +24,19 @@ type workflowTrigger struct {
 // Policy limits scale-set jobs to a repository, workflow triggers, and dedicated
 // labels. GitHub workflow policy must still restrict who can push to trusted refs.
 type Policy struct {
-	owner      string
-	repository string
-	jobs       map[workflowTrigger]map[string]struct{}
-	labels     map[string]struct{}
+	owner          string
+	repository     string
+	jobs           map[workflowTrigger]map[string]struct{}
+	labels         map[string]struct{}
+	prBaseResolver func(context.Context, Job) (string, error)
+}
+
+// SetPullRequestBaseResolver configures how pull_request jobs delivered with
+// @refs/pull/<N>/merge workflow refs resolve their authoritative base branch.
+func (p *Policy) SetPullRequestBaseResolver(fn func(context.Context, Job) (string, error)) {
+	if p != nil {
+		p.prBaseResolver = fn
+	}
 }
 
 // NewPolicy applies the same events and jobs to every trusted workflow ref.
@@ -86,21 +95,26 @@ func NewWorkflowPolicy(owner, repository string, rules []WorkflowRule, labels []
 	return p, nil
 }
 
+func (p *Policy) allowsPullRequestWorkflowJob(workflowPath, jobName string) bool {
+	prefix := p.owner + "/" + p.repository + "/" + workflowPath + "@refs/heads/"
+	for trigger, jobs := range p.jobs {
+		if trigger.event == "pull_request" && strings.HasPrefix(trigger.ref, prefix) {
+			if _, ok := jobs[jobName]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Allow rejects an incomplete or untrusted job before it is acknowledged or
 // acquired. It does not execute any command derived from the message.
-func (p *Policy) Allow(_ context.Context, job Job) error {
+func (p *Policy) Allow(ctx context.Context, job Job) error {
 	if p == nil {
 		return errors.New("missing github policy")
 	}
 	if job.Owner != p.owner || job.Repository != p.repository || !validRunnerRequestID(job) || job.JobID == "" || job.WorkflowRunID <= 0 {
 		return errors.New("github job identity does not match trusted repository")
-	}
-	jobs, ok := p.jobs[workflowTrigger{ref: job.WorkflowRef, event: job.EventName}]
-	if !ok {
-		return fmt.Errorf("untrusted workflow ref %q for event %q", job.WorkflowRef, job.EventName)
-	}
-	if _, ok := jobs[job.DisplayName]; !ok {
-		return fmt.Errorf("untrusted github job name %q for workflow ref %q and event %q", job.DisplayName, job.WorkflowRef, job.EventName)
 	}
 	if len(job.Labels) == 0 {
 		return errors.New("github job has no runner label")
@@ -109,6 +123,30 @@ func (p *Policy) Allow(_ context.Context, job Job) error {
 		if _, ok := p.labels[label]; !ok {
 			return fmt.Errorf("untrusted runner label %q", label)
 		}
+	}
+	workflowRef := job.WorkflowRef
+	jobs, ok := p.jobs[workflowTrigger{ref: workflowRef, event: job.EventName}]
+	if !ok && job.EventName == "pull_request" {
+		if workflowPath, _, validPRRef := parsePullRequestWorkflowRef(job.WorkflowRef, p.owner, p.repository); validPRRef {
+			if !p.allowsPullRequestWorkflowJob(workflowPath, job.DisplayName) {
+				return fmt.Errorf("untrusted github job name %q for workflow ref %q and event %q", job.DisplayName, job.WorkflowRef, job.EventName)
+			}
+			if p.prBaseResolver == nil {
+				return fmt.Errorf("untrusted workflow ref %q for event %q (no pull request base resolver)", job.WorkflowRef, job.EventName)
+			}
+			baseBranch, err := p.prBaseResolver(ctx, job)
+			if err != nil || baseBranch == "" {
+				return fmt.Errorf("untrusted workflow ref %q for event %q: %w", job.WorkflowRef, job.EventName, err)
+			}
+			workflowRef = p.owner + "/" + p.repository + "/" + workflowPath + "@refs/heads/" + baseBranch
+			jobs, ok = p.jobs[workflowTrigger{ref: workflowRef, event: job.EventName}]
+		}
+	}
+	if !ok {
+		return fmt.Errorf("untrusted workflow ref %q for event %q", job.WorkflowRef, job.EventName)
+	}
+	if _, ok := jobs[job.DisplayName]; !ok {
+		return fmt.Errorf("untrusted github job name %q for workflow ref %q and event %q", job.DisplayName, workflowRef, job.EventName)
 	}
 	return nil
 }
