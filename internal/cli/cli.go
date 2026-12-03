@@ -93,7 +93,7 @@ type topLevelCommand struct {
 func topLevelCommands() []topLevelCommand {
 	return []topLevelCommand{
 		{Name: "tasks", Usage: "tasks [--digest|--json]", Run: func(_ context.Context, args []string) int {
-			cat, err := catalog.Load()
+			cat, err := loadLocalCatalog()
 			if err != nil {
 				return reportError(err)
 			}
@@ -236,8 +236,21 @@ func run(ctx context.Context, args []string) int {
 	return runLocalTask(ctx, args)
 }
 
+func loadLocalCatalog() (*catalog.Catalog, error) {
+	_, configured, err := catalog.LoadExternal()
+	if err != nil || configured != nil {
+		return configured, err
+	}
+	root, rootErr := findCheckoutRoot()
+	if rootErr == nil {
+		_, _, discovered, discErr := catalog.DiscoverLocal(root)
+		return discovered, discErr
+	}
+	return catalog.Load()
+}
+
 func runLocalTask(ctx context.Context, args []string) int {
-	cat, err := catalog.Load()
+	cat, err := loadLocalCatalog()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "benchci:", err)
 		return 1
@@ -319,8 +332,71 @@ func configuredRepository() (string, error) {
 	return repository, nil
 }
 
+func configuredRepositoryForRoot(ctx context.Context, root string) (string, error) {
+	if repository, err := configuredRepository(); err == nil {
+		return repository, nil
+	}
+	if strings.TrimSpace(root) != "" {
+		cmd := exec.CommandContext(ctx, "git", "-C", root, "remote", "get-url", "origin")
+		if out, err := cmd.Output(); err == nil {
+			if slug, ok := parseGitRepositorySlug(strings.TrimSpace(string(out))); ok {
+				return slug, nil
+			}
+		}
+	}
+	return configuredRepository()
+}
+
+func parseGitRepositorySlug(remoteURL string) (string, bool) {
+	trimmed := strings.TrimSpace(remoteURL)
+	if trimmed == "" {
+		return "", false
+	}
+	trimmed = strings.TrimSuffix(trimmed, ".git")
+	trimmed = strings.TrimSuffix(trimmed, "/")
+	var pathPart string
+	switch {
+	case strings.Contains(trimmed, "://"):
+		idx := strings.Index(trimmed, "://")
+		rest := trimmed[idx+3:]
+		slash := strings.IndexByte(rest, '/')
+		if slash < 0 {
+			return "", false
+		}
+		pathPart = rest[slash+1:]
+	case strings.Contains(trimmed, ":"):
+		colon := strings.LastIndexByte(trimmed, ':')
+		pathPart = trimmed[colon+1:]
+	default:
+		return "", false
+	}
+	parts := strings.Split(pathPart, "/")
+	if len(parts) < 2 {
+		return "", false
+	}
+	owner, repo := parts[len(parts)-2], parts[len(parts)-1]
+	if !validRepoSegment(owner) || !validRepoSegment(repo) {
+		return "", false
+	}
+	return owner + "/" + repo, true
+}
+
+func validRepoSegment(segment string) bool {
+	if segment == "" || segment == "." || segment == ".." {
+		return false
+	}
+	for i := 0; i < len(segment); i++ {
+		c := segment[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func localSourceIdentity(ctx context.Context, root string) (spool.SourceIdentity, error) {
-	repository, err := configuredRepository()
+	repository, err := configuredRepositoryForRoot(ctx, root)
 	if err != nil {
 		return spool.SourceIdentity{}, err
 	}
