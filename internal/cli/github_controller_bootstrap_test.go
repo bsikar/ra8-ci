@@ -51,3 +51,10 @@ func TestWindowsSetupScriptAndCatalogVerification(t *testing.T) {
 		t.Fatal("short sha256 line count accepted")
 	}
 }
+
+func TestGuestSetupScriptSymlinksBenchci(t *testing.T) {
+	script := guestSetupScript("2.338.2", "ra8ci", "")
+	if !strings.Contains(script, "ln -sfn /usr/local/bin/ra8ci /usr/local/bin/benchci") {
+		t.Fatalf("guestSetupScript missing /usr/local/bin/benchci symlink:\n%s", script)
+	}
+}

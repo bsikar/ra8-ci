@@ -117,6 +117,7 @@ func TestResolvePRMetadataUsesTargetBranchAndSourceJob(t *testing.T) {
 
 func TestResolvePRMergeWorkflowRef(t *testing.T) {
 	const sha = "6867872491a11150b69b96d310b4ea173fba232e"
+	const newerSHA = "0123456789abcdef0123456789abcdef01234567"
 	for _, tc := range []struct {
 		name      string
 		event     string
@@ -124,13 +125,15 @@ func TestResolvePRMergeWorkflowRef(t *testing.T) {
 		baseRef   string
 		headRepo  int64
 		prNumber  int64
+		prHeadSHA string
 		wantBase  string
 		wantError string
 	}{
-		{name: "same-repo PR merge ref resolves dev base", event: "pull_request", wref: "example/firmware/.github/workflows/verify.yml@refs/pull/4321/merge", baseRef: "dev", headRepo: 19, prNumber: 4321, wantBase: "dev"},
-		{name: "fork PR merge ref is rejected", event: "pull_request", wref: "example/firmware/.github/workflows/verify.yml@refs/pull/4321/merge", baseRef: "dev", headRepo: 99, prNumber: 4321, wantError: "does not match"},
-		{name: "mismatched PR number is rejected", event: "pull_request", wref: "example/firmware/.github/workflows/verify.yml@refs/pull/9999/merge", baseRef: "dev", headRepo: 19, prNumber: 4321, wantError: "does not match"},
-		{name: "non-PR event rejects merge ref", event: "push", wref: "example/firmware/.github/workflows/verify.yml@refs/pull/4321/merge", baseRef: "dev", headRepo: 19, prNumber: 4321, wantError: "not an exact branch or PR merge ref"},
+		{name: "same-repo PR merge ref resolves dev base", event: "pull_request", wref: "example/firmware/.github/workflows/verify.yml@refs/pull/4321/merge", baseRef: "dev", headRepo: 19, prNumber: 4321, prHeadSHA: sha, wantBase: "dev"},
+		{name: "superseded PR head SHA resolves dev base", event: "pull_request", wref: "example/firmware/.github/workflows/verify.yml@refs/pull/4321/merge", baseRef: "dev", headRepo: 19, prNumber: 4321, prHeadSHA: newerSHA, wantBase: "dev"},
+		{name: "fork PR merge ref is rejected", event: "pull_request", wref: "example/firmware/.github/workflows/verify.yml@refs/pull/4321/merge", baseRef: "dev", headRepo: 99, prNumber: 4321, prHeadSHA: sha, wantError: "does not match"},
+		{name: "mismatched PR number is rejected", event: "pull_request", wref: "example/firmware/.github/workflows/verify.yml@refs/pull/9999/merge", baseRef: "dev", headRepo: 19, prNumber: 4321, prHeadSHA: sha, wantError: "does not match"},
+		{name: "non-PR event rejects merge ref", event: "push", wref: "example/firmware/.github/workflows/verify.yml@refs/pull/4321/merge", baseRef: "dev", headRepo: 19, prNumber: 4321, prHeadSHA: sha, wantError: "not an exact branch or PR merge ref"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -140,7 +143,7 @@ func TestResolvePRMergeWorkflowRef(t *testing.T) {
 						"path":".github/workflows/verify.yml","event":%q,
 						"repository":{"id":19,"full_name":"example/firmware"},"pull_requests":[{"number":%d,
 						"base":{"ref":%q,"repo":{"id":19}},"head":{"ref":"topic","sha":%q,"repo":{"id":%d}}}]}`,
-						sha, tc.event, tc.prNumber, tc.baseRef, sha, tc.headRepo)
+						sha, tc.event, tc.prNumber, tc.baseRef, tc.prHeadSHA, tc.headRepo)
 				case "/repos/example/firmware/actions/runs/42/attempts/1/jobs":
 					fmt.Fprintf(w, `{"total_count":1,"jobs":[{"id":24,"run_id":42,"name":"verify","head_sha":%q,"head_branch":"topic"}]}`, sha)
 				default:
