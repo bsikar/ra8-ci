@@ -93,6 +93,12 @@ type topLevelCommand struct {
 // reportError rather than through a tail the table cannot see.
 func topLevelCommands() []topLevelCommand {
 	return []topLevelCommand{
+		{Name: "init", Usage: "init [--dir PATH] [--force]", Run: func(ctx context.Context, args []string) int {
+			return initCommand(ctx, args, os.Stdout, os.Stderr)
+		}},
+		{Name: "doctor", Usage: "doctor [--json]", Run: func(ctx context.Context, args []string) int {
+			return doctorCommand(ctx, args, os.Stdout, os.Stderr)
+		}},
 		{Name: "tasks", Usage: "tasks [--digest|--json]", Run: func(_ context.Context, args []string) int {
 			cat, err := loadLocalCatalog()
 			if err != nil {
@@ -300,7 +306,7 @@ func runLocalTask(ctx context.Context, args []string) int {
 		fmt.Fprintln(os.Stderr, "benchci:", err)
 		return 1
 	}
-	result, err := executor.RunWithArguments(ctx, root, task, values, os.Stdout, os.Stderr)
+	result, err := executor.RunWithCatalog(ctx, root, cat, task, values, os.Stdout, os.Stderr)
 	finished, recordErr := localSpool.Finish(started, result, err)
 	if recordErr != nil {
 		fmt.Fprintln(os.Stderr, "benchci: unable to persist local result:", recordErr)
