@@ -54,7 +54,9 @@ set -uo pipefail
 # Removing our own file while bash still holds the fd is safe on Linux (and the
 # bench host is Linux by definition -- it is where the J-Link is plugged in),
 # and it keeps /tmp from filling with one copy of this script per acquire.
-rm -f -- "$0" 2>/dev/null || true
+case "$0" in
+  /tmp/*) rm -f -- "$0" 2>/dev/null || true ;;
+esac
 
 readonly BH_EXIT_OK=0
 readonly BH_EXIT_HELD=1
