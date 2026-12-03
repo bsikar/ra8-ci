@@ -2,7 +2,7 @@ module github.com/bsikar/ra8-ci/tools/benchci-adapter
 
 go 1.27.1
 
-require github.com/bsikar/benchci v0.0.0-20261203195248-9295c4ae5d1c
+require github.com/bsikar/benchci v0.0.0-20261203212213-a3be674aef30
 
 require (
 	github.com/actions/scaleset v0.4.0 // indirect

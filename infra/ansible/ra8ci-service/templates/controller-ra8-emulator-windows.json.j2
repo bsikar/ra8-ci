@@ -1,7 +1,7 @@
 {
   "actor": "{{ benchci_controller_actor | default('benchci-controller') }}",
   "repository_root": "{{ benchci_controller_repository_root }}",
-  "runtime_directory": "{{ benchci_controller_runtime_directory | default('/srv/ra8ci-data/controller-ra8-emulator-windows') }}",
+  "runtime_directory": "{{ benchci_controller_runtime_directory | default('/var/lib/benchci/controller-ra8-emulator-windows') }}",
   "provider": "proxmox",
   "provider_config": {
     "node": "pve1",
