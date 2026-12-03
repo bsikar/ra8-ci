@@ -35,15 +35,15 @@ func findCheckoutRoot() (string, error) {
 	return "", fmt.Errorf("configure %s with the absolute path of a Git checkout (or run from inside a Git repository)", checkoutRootEnv)
 }
 
-// findFirmwareRoot resolves the ra8-firmware checkout root directory.
-// The HIL commands read examples/.../hil.conf from the ra8-firmware checkout,
+// findFirmwareRoot resolves the target firmware checkout root directory.
+// The HIL commands read examples/.../hil.conf from that checkout,
 // which is no longer the repository BenchCI sits in. The operator therefore
 // names it with BENCHCI_FIRMWARE_ROOT; the pre-rename RA8CI_FIRMWARE_ROOT
 // remains accepted as a deprecated alias.
 func findFirmwareRoot() (string, error) {
 	value := envnames.Get("FIRMWARE_ROOT")
 	if strings.TrimSpace(value) == "" {
-		return "", errors.New("set BENCHCI_FIRMWARE_ROOT (RA8CI_FIRMWARE_ROOT is accepted) naming an ra8-firmware checkout")
+		return "", errors.New("set BENCHCI_FIRMWARE_ROOT (RA8CI_FIRMWARE_ROOT is accepted) naming a target checkout with an examples directory")
 	}
 	resolved, err := resolveCheckoutRoot(firmwareRootName, value)
 	if err != nil {

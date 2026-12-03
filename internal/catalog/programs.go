@@ -12,7 +12,7 @@ import (
 // The dispatch seam. A reviewed task reaches its work through exactly three
 // shapes: an ra8ci tool the executor runs in process, the pinned shell running
 // a reviewed script that lives in the verified checkout, or `zig build <step>`
-// naming an allowlisted step of ra8-firmware/build.zig with only typed -D
+// naming an allowlisted step of the project's build.zig with only typed -D
 // options declared in args_schema.defines. Everything else is refused at
 // catalog review time.
 //

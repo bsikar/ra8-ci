@@ -276,7 +276,7 @@ func (api *actionsAPI) get(ctx context.Context, endpoint string, query url.Value
 	}
 	request.Header.Set("Accept", "application/vnd.github+json")
 	request.Header.Set("Authorization", "Bearer "+api.token)
-	request.Header.Set("User-Agent", "ra8-firmware-runner-clock")
+	request.Header.Set("User-Agent", "benchci-runner-clock")
 	request.Header.Set("X-GitHub-Api-Version", apiVersion)
 	response, err := api.client.Do(request)
 	if err != nil {
