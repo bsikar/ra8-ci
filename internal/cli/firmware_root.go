@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -25,7 +26,13 @@ func findCheckoutRoot() (string, error) {
 	if envnames.Get("FIRMWARE_ROOT") != "" {
 		return findFirmwareRoot()
 	}
-	return "", fmt.Errorf("configure %s with the absolute path of a Git checkout", checkoutRootEnv)
+	if out, err := exec.Command("git", "rev-parse", "--show-toplevel").Output(); err == nil {
+		discovered := strings.TrimSpace(string(out))
+		if discovered != "" {
+			return resolveCheckoutRoot(checkoutRootEnv, discovered)
+		}
+	}
+	return "", fmt.Errorf("configure %s with the absolute path of a Git checkout (or run from inside a Git repository)", checkoutRootEnv)
 }
 
 // findFirmwareRoot resolves the ra8-firmware checkout root directory.
