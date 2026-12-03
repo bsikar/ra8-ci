@@ -31,7 +31,7 @@ PROFILES = {
         "vmid_max": 9039,
         "reserved_vmids": (9021,),
         "guest_name": "ra8-lab-linux",
-        "disk_limit_mib": 128 * 1024,
+        "disk_limit_mib": 160 * 1024,
     },
     "windows": {
         "template_id": 9012,

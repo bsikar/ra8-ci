@@ -60,7 +60,7 @@ resource "proxmox_virtual_environment_vm" "runner" {
   disk {
     datastore_id = var.datastore_id
     interface    = var.guest_os == "windows" ? "sata0" : "scsi0"
-    size         = var.guest_os == "windows" ? 64 : 128
+    size         = var.guest_os == "windows" ? 64 : 160
     discard      = "on"
     iothread     = var.guest_os != "windows"
   }

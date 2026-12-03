@@ -1128,7 +1128,7 @@
     "positional": [],
     "flags": []
    },
-   "deadline_seconds": 3600,
+   "deadline_seconds": 7200,
    "board_policy": "none",
    "steps": [
     {

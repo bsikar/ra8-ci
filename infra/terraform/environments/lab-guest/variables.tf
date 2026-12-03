@@ -168,15 +168,15 @@ variable "guest_username" {
 }
 
 variable "disk_size_gb" {
-  description = "Profile-specific root disk ceiling: 128 GiB for Linux or 64 GiB for Windows."
+  description = "Profile-specific root disk ceiling: 160 GiB for Linux or 64 GiB for Windows."
   type        = number
-  default     = 128
+  default     = 160
 
   validation {
     condition = (
-      var.guest_profile == "windows" ? var.disk_size_gb == 64 : var.disk_size_gb == 128
+      var.guest_profile == "windows" ? var.disk_size_gb == 64 : var.disk_size_gb == 160
     )
-    error_message = "Linux guests use a 128 GiB disk and Windows guests use a 64 GiB disk."
+    error_message = "Linux guests use a 160 GiB disk and Windows guests use a 64 GiB disk."
   }
 }
 
