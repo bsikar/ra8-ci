@@ -3,7 +3,7 @@
 
 package boardclient
 
-import "benchci/internal/board"
+import "github.com/bsikar/benchci/internal/board"
 
 // beatAnswersThisLease reports whether what came back from a heartbeat is an
 // answer about the lease the beat was made under.

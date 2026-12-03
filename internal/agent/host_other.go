@@ -6,8 +6,8 @@
 package agent
 
 import (
-	"benchci/internal/protocol"
 	"errors"
+	"github.com/bsikar/benchci/internal/protocol"
 )
 
 // HostFacts fails closed on an unsupported host OS.

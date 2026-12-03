@@ -6,7 +6,7 @@ package syncclient
 import (
 	"fmt"
 
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // Two of the three fields on a receipt are ours before the upload starts: the

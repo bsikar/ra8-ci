@@ -6,7 +6,7 @@ package server
 import (
 	"net/http"
 
-	"benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/protocol"
 )
 
 // agentArtifactChunk takes one ordered slice of a step's declared output.

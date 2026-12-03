@@ -6,7 +6,7 @@ package store
 import (
 	"fmt"
 
-	"benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/protocol"
 )
 
 // closedArtifactMatchesTheManifest judges a manifest that arrives after the

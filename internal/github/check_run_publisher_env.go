@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/envnames"
 )
 
 // check_run_env_config.go reads which mode a publisher runs in and which

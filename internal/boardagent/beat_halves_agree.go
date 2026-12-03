@@ -4,8 +4,8 @@
 package boardagent
 
 import (
-	"benchci/internal/board"
-	"benchci/internal/boardclient"
+	"github.com/bsikar/benchci/internal/board"
+	"github.com/bsikar/benchci/internal/boardclient"
 )
 
 // A beat comes back in two halves: the board snapshot the server now holds,

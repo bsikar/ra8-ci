@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"benchci/privatefile"
 	"github.com/actions/scaleset"
 	"github.com/actions/scaleset/listener"
+	"github.com/bsikar/benchci/privatefile"
 )
 
 const maxGitHubPrivateKeyBytes = 64 << 10

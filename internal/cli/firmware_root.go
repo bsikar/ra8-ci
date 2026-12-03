@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/envnames"
 )
 
 const (

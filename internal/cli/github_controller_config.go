@@ -18,11 +18,11 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/github"
-	"benchci/internal/store"
-	"benchci/labsupply"
-	"benchci/privatefile"
-	"benchci/scaleset"
+	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/benchci/labsupply"
+	"github.com/bsikar/benchci/privatefile"
+	"github.com/bsikar/benchci/scaleset"
 )
 
 const (

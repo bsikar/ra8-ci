@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/internal/github"
-	"benchci/internal/store"
-	"benchci/scaleset"
+	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/benchci/scaleset"
 )
 
 func (h *Handler) assigned(ctx context.Context, job github.Job) error {

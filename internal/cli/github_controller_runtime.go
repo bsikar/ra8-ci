@@ -18,15 +18,15 @@ import (
 	"sync"
 	"time"
 
-	"benchci/internal/catalog"
-	"benchci/internal/envnames"
-	"benchci/internal/github"
-	"benchci/internal/provision"
-	"benchci/internal/scaler"
-	"benchci/internal/store"
-	"benchci/labsupply"
-	"benchci/privatefile"
-	"benchci/scaleset"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/benchci/internal/provision"
+	"github.com/bsikar/benchci/internal/scaler"
+	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/benchci/labsupply"
+	"github.com/bsikar/benchci/privatefile"
+	"github.com/bsikar/benchci/scaleset"
 )
 
 type controllerStack struct {

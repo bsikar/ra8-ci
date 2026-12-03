@@ -3,7 +3,7 @@
 
 package server
 
-import "benchci/internal/store"
+import "github.com/bsikar/benchci/internal/store"
 
 // Holding a run event page's cursor to the events it actually delivered.
 //

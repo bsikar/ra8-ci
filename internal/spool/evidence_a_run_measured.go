@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"benchci/internal/executor"
+	"github.com/bsikar/benchci/internal/executor"
 )
 
 // errUnmeasuredEvidence names the one thing this rule refuses: a result

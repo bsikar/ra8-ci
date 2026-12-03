@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/protocol"
 )
 
 // captureStampResolution is what the column holding a capture stamp can keep.

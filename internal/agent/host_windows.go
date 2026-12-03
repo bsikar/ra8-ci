@@ -12,7 +12,7 @@ import (
 	"time"
 	"unsafe"
 
-	"benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/protocol"
 )
 
 type memoryStatus struct {

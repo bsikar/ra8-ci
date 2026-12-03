@@ -20,12 +20,12 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"benchci/internal/github"
-	"benchci/internal/provision"
-	"benchci/internal/scaler"
-	"benchci/internal/store"
-	"benchci/labsupply"
-	"benchci/scaleset"
+	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/benchci/internal/provision"
+	"github.com/bsikar/benchci/internal/scaler"
+	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/benchci/labsupply"
+	"github.com/bsikar/benchci/scaleset"
 )
 
 type sshGuestBootstrapper struct {

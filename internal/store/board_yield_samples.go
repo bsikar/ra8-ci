@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"benchci/internal/board"
+	"github.com/bsikar/benchci/internal/board"
 )
 
 // Retaining the request-to-neutral measurement a yield leaves behind.

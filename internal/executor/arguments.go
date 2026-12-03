@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 
-	"benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/catalog"
 )
 
 // RunWithArguments executes a reviewed task whose caller supplies named

@@ -10,7 +10,7 @@ import (
 	"runtime"
 	"time"
 
-	"benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/catalog"
 )
 
 const sandboxLauncher = "/usr/bin/bwrap"

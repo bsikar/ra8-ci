@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"sort"
 
-	"benchci/internal/store"
-	"benchci/scaleset"
+	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/benchci/scaleset"
 )
 
 // Comparing what the provider actually holds against what the ledger accounts for.

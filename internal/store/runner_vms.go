@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"benchci/scaleset"
+	"github.com/bsikar/benchci/scaleset"
 )
 
 var runnerVMNode = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)

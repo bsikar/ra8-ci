@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"benchci/internal/catalog"
-	"benchci/internal/protocol"
-	"benchci/migrations"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/protocol"
+	"github.com/bsikar/benchci/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // The third step of the unclaimed sequence, release_lease.

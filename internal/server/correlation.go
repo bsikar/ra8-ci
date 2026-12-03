@@ -6,7 +6,7 @@ package server
 import (
 	"net/http"
 
-	"benchci/internal/correlate"
+	"github.com/bsikar/benchci/internal/correlate"
 )
 
 // correlationHeader carries one request's identifier on the way in and on the

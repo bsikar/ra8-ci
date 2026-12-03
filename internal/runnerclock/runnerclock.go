@@ -5,12 +5,12 @@
 package runnerclock
 
 import (
-	"benchci/internal/envnames"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/bsikar/benchci/internal/envnames"
 	"io"
 	"net/http"
 	"net/url"

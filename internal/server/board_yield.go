@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"time"
 
-	"benchci/internal/board"
-	"benchci/internal/boardapi"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/board"
+	"github.com/bsikar/benchci/internal/boardapi"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // Asking a board to yield, over HTTP.

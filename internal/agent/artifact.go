@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/catalog"
-	"benchci/internal/checkoutartifact"
-	"benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/checkoutartifact"
+	"github.com/bsikar/benchci/internal/protocol"
 )
 
 // ErrUnsafeArtifact is a guest-side refusal: the declared output is not a

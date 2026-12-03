@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"benchci/privatefile"
+	"github.com/bsikar/benchci/privatefile"
 )
 
 var (

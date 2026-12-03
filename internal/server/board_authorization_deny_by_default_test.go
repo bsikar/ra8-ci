@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"benchci/internal/board"
-	"benchci/internal/catalog"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/board"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // The reviewed grant map is the only door board dispatch opens. These tests

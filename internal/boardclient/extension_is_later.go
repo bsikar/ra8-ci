@@ -6,7 +6,7 @@ package boardclient
 import (
 	"time"
 
-	"benchci/internal/board"
+	"github.com/bsikar/benchci/internal/board"
 )
 
 // extensionIsLater reports whether asking for expiry actually extends the

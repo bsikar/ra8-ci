@@ -5,13 +5,13 @@
 package catalog
 
 import (
-	"benchci/internal/envnames"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bsikar/benchci/internal/envnames"
 	"io"
 	"os"
 	"path"

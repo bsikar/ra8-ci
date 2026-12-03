@@ -14,11 +14,11 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"benchci/internal/board"
-	"benchci/internal/boardclient"
-	"benchci/internal/envnames"
-	"benchci/internal/neutral"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/board"
+	"github.com/bsikar/benchci/internal/boardclient"
+	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/neutral"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 const (

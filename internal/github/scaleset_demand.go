@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"benchci/internal/demand"
+	"github.com/bsikar/benchci/internal/demand"
 )
 
 // maxScaleSetDemandFailures bounds how many jobs in one message this source

@@ -6,7 +6,7 @@ package store
 import (
 	"fmt"
 
-	"benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/catalog"
 )
 
 // The outbound-assignment argument rule, stated once.

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // InboxStore is the narrow PostgreSQL persistence contract used by the

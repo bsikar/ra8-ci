@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode"
 
-	"benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/envnames"
 )
 
 const (

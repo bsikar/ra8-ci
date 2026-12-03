@@ -14,9 +14,9 @@ import (
 	"path/filepath"
 	"sort"
 
-	"benchci/internal/store"
-	"benchci/labsupply"
-	"benchci/privatefile"
+	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/benchci/labsupply"
+	"github.com/bsikar/benchci/privatefile"
 )
 
 func terraformLifecycleOutcome(kind string, hasStateRunner, vmAbsent bool, vmStatus string) (string, error) {

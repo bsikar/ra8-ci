@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/internal/board"
-	"benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/board"
+	"github.com/bsikar/benchci/internal/catalog"
 	"github.com/jackc/pgx/v5"
 )
 

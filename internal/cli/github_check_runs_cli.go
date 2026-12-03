@@ -10,8 +10,8 @@ import (
 	"io"
 	"strings"
 
-	"benchci/internal/catalog"
-	"benchci/internal/github"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/github"
 )
 
 // maxCheckRunPublishBytes bounds the outcome document this reads. One commit's

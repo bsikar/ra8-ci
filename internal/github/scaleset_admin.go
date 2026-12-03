@@ -12,7 +12,7 @@ import (
 
 	"github.com/actions/scaleset"
 
-	"benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/envnames"
 )
 
 // EnvScaleSetName configures the GitHub runner scale-set name for creation and

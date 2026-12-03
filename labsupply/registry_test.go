@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"benchci/scaleset"
+	"github.com/bsikar/benchci/scaleset"
 )
 
 type stubTestDriver struct{}

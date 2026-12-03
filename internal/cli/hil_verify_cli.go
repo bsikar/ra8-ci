@@ -13,7 +13,7 @@ import (
 	"os"
 	"strings"
 
-	"benchci/internal/hilspec"
+	"github.com/bsikar/benchci/internal/hilspec"
 )
 
 const maxHILCaptureBytes = 8 << 20

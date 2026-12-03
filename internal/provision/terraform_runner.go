@@ -19,9 +19,9 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/store"
-	"benchci/labsupply"
-	"benchci/scaleset"
+	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/benchci/labsupply"
+	"github.com/bsikar/benchci/scaleset"
 )
 
 var terraformRunnerVersionPattern = regexp.MustCompile("^[0-9]+[.][0-9]+[.][0-9]+$")

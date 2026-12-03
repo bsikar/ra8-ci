@@ -11,9 +11,9 @@ import (
 	"net/http"
 	"time"
 
-	"benchci/internal/catalog"
-	"benchci/internal/spool"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/spool"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // ingestOffline accepts historical local evidence only. It never creates a

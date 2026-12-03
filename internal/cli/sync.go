@@ -11,10 +11,10 @@ import (
 	"os"
 	"time"
 
-	"benchci/internal/envnames"
-	"benchci/internal/spool"
-	"benchci/internal/syncclient"
-	"benchci/mtls"
+	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/spool"
+	"github.com/bsikar/benchci/internal/syncclient"
+	"github.com/bsikar/benchci/mtls"
 )
 
 // syncLocalRuns reports historical evidence. It cannot schedule a task, and

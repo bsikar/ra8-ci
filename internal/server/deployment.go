@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/store"
 	"gopkg.in/yaml.v3"
 )
 

@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/source"
+	"github.com/bsikar/benchci/internal/source"
 )
 
 const (

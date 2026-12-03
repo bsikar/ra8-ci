@@ -5,7 +5,7 @@ package scaler
 import (
 	"testing"
 
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 func TestReservationIdentityUsesApprovedProviderName(t *testing.T) {

@@ -18,8 +18,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"benchci/internal/store"
-	"benchci/privatefile"
+	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/benchci/privatefile"
 	"golang.org/x/crypto/ssh"
 )
 

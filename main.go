@@ -9,7 +9,7 @@ package main
 import (
 	"os"
 
-	"benchci/internal/cli"
+	"github.com/bsikar/benchci/internal/cli"
 )
 
 func main() {

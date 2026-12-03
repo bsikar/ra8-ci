@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/internal/board"
+	"github.com/bsikar/benchci/internal/board"
 )
 
 // Reading back the history a yield estimate rests on.

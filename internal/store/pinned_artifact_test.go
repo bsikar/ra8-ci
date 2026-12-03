@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/catalog"
 )
 
 func digest256() string {

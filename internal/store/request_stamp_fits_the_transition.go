@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/internal/board"
+	"github.com/bsikar/benchci/internal/board"
 )
 
 // Holding a recorded yield sample's request stamp to the transition that ends

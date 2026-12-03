@@ -6,7 +6,7 @@ package server
 import (
 	"net/http"
 
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {

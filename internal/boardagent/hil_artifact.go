@@ -13,8 +13,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"benchci/internal/protocol"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // HILArtifactClient fetches the bytes of the artifact the server pinned to

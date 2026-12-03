@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/protocol"
 )
 
 var ErrUnsafe = errors.New("unsafe checkout artifact")

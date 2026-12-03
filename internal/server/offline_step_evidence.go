@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"regexp"
 
-	"benchci/internal/executor"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/executor"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // Holding a spooled step's log evidence to a shape it could have been

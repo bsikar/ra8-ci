@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/catalog"
 )
 
 const stopGrace = 30 * time.Second
