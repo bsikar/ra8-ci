@@ -8,7 +8,7 @@ mod quality 'just/ci.just'
 mod hil 'just/hil.just'
 mod workspace 'just/ws.just'
 
-benchci_revision := "f464758a6acb967ae79a7af309fe6c1f2d94c756"
+benchci_revision := "9295c4ae5d1cfbcf139f21a981b6258ce7bfe534"
 
 # Show help menu
 default:
@@ -67,7 +67,7 @@ _with-adapter checkout action *args:
         trap cleanup EXIT
         cp -- "$adapter/go.mod" "$temp/adapter.mod"
         cp -- "$adapter/go.sum" "$temp/adapter.sum"
-        go -C "$adapter" mod edit -modfile="$temp/adapter.mod" -replace "benchci=$PWD"
+        go -C "$adapter" mod edit -modfile="$temp/adapter.mod" -replace "github.com/bsikar/benchci=$PWD"
         action="$1"
         shift
         CGO_ENABLED=0 go -C "$adapter" "$action" -modfile="$temp/adapter.mod" -mod=readonly "$@"

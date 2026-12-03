@@ -9,7 +9,7 @@ package main
 import (
 	"os"
 
-	benchcli "benchci/cli"
+	benchcli "github.com/bsikar/benchci/cli"
 
 	_ "github.com/bsikar/ra8-ci/tools/benchci-adapter/proxmox"
 )

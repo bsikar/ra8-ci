@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"benchci/labsupply"
+	"github.com/bsikar/benchci/labsupply"
 )
 
 func TestCheckAttachedVolumesAndDisks(t *testing.T) {

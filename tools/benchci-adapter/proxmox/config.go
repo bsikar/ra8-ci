@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"benchci/labsupply"
-	"benchci/scaleset"
+	"github.com/bsikar/benchci/labsupply"
+	"github.com/bsikar/benchci/scaleset"
 )
 
 const (

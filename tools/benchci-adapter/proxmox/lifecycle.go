@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"benchci/scaleset"
+	"github.com/bsikar/benchci/scaleset"
 )
 
 // The scale-set seam types moved to benchci/scaleset (RA8CI-143); these
