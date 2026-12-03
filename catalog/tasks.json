@@ -1041,6 +1041,7 @@
      "program": "bash",
      "args": [
       "scripts/builders/build_host_tools.sh",
+      "build",
       "all"
      ]
     }

@@ -82,7 +82,7 @@ VM_ID="${RA8_TOFU_GUEST_VM_ID:-}"
 TEMPLATE_ID=9001
 TEMPLATE_NAME="ra8-lab-debian-template"
 TEMPLATE_MARKER="RA8_LAB_TEMPLATE=linux-ci-v1"
-DISK_SIZE_GB=32
+DISK_SIZE_GB=64
 GUEST_USERNAME=terraform-lab
 GUEST_ADDRESS="${RA8_LAB_CI_ADDRESS_PREFIX}30"
 BRIDGE="$RA8_LAB_CI_BRIDGE"
@@ -209,7 +209,7 @@ select_profile() {
     linux)
       PROFILE=linux
       TEMPLATE_NAME=ra8-lab-debian-template TEMPLATE_MARKER=RA8_LAB_TEMPLATE=linux-ci-v1
-      TEMPLATE_ID=9001 DISK_SIZE_GB=32 GUEST_USERNAME=terraform-lab
+      TEMPLATE_ID=9001 DISK_SIZE_GB=64 GUEST_USERNAME=terraform-lab
       if [[ -z "$VM_ID" ]]; then
         VM_ID=9020
       fi
@@ -544,7 +544,7 @@ EOF
   rm -rf -- "$temp_dir"
   case "$PROFILE" in
     linux)
-      [[ "$VM_ID" =~ ^90(2[0-9]|3[0-9])$ && "$VM_ID" != 9021 && "$TEMPLATE_ID" == 9001 && "$DISK_SIZE_GB" == 32 ]] ||
+      [[ "$VM_ID" =~ ^90(2[0-9]|3[0-9])$ && "$VM_ID" != 9021 && "$TEMPLATE_ID" == 9001 && "$DISK_SIZE_GB" == 64 ]] ||
         say_error "Linux profile selftest failed its VMID, template, or disk selection"
       [[ "$GUEST_ADDRESS" == "${RA8_LAB_CI_ADDRESS_PREFIX}$((VM_ID - 8990))" ]] ||
         say_error "Linux profile selftest failed its VMID address mapping"
