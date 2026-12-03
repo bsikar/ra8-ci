@@ -67,6 +67,19 @@ def _port(name: str, value: str) -> int:
     return port
 
 
+def _endpoints(value: str) -> list[tuple[ipaddress._BaseAddress, int]]:
+    items: list[tuple[ipaddress._BaseAddress, int]] = []
+    for raw_item in value.split():
+        host, sep, port_str = raw_item.rpartition(":")
+        if not sep or not host or not port_str:
+            message = f"PLANE_EGRESS_ENDPOINTS entry {raw_item!r} must be ip:port"
+            raise ConfigError(message)
+        items.append(
+            (ipaddress.ip_address(host), _port("PLANE_EGRESS_ENDPOINTS", port_str))
+        )
+    return items
+
+
 def load(path: Path) -> dict[str, object]:
     """Read and validate the private environment file."""
     info = path.lstat()
@@ -102,6 +115,16 @@ def load(path: Path) -> dict[str, object]:
         "controller_ports": [
             _port("CONTROLLER_PORTS", item) for item in raw["CONTROLLER_PORTS"].split()
         ],
+        "host_ssh_port": (
+            _port("PLANE_HOST_SSH_PORT", raw["PLANE_HOST_SSH_PORT"])
+            if raw.get("PLANE_HOST_SSH_PORT")
+            else None
+        ),
+        "egress_endpoints": (
+            _endpoints(raw["PLANE_EGRESS_ENDPOINTS"])
+            if raw.get("PLANE_EGRESS_ENDPOINTS")
+            else []
+        ),
     }
 
 
@@ -117,19 +140,30 @@ def render(cfg: dict[str, object]) -> str:
         f"ip saddr {cfg['controller']} ip daddr {cfg['subnet']} tcp dport {{ {controller_ports} }}"
     )
     forward_in = f"ip daddr {cfg['lan_ip']} ip saddr {{ {clients} }} tcp dport {cfg['public_port']}"
+    host_ssh_rule = (
+        f'        iifname "{bridge}" ip saddr {cfg["plane_ip"]} '
+        f'tcp dport {cfg["host_ssh_port"]} accept\n'
+        if cfg["host_ssh_port"] is not None
+        else ""
+    )
+    egress_rules = "".join(
+        f'        iifname "{bridge}" oifname "{lan_if}" ip saddr {cfg["plane_ip"]} '
+        f'ip daddr {ip} tcp dport {port} accept\n'
+        for ip, port in cfg["egress_endpoints"]
+    )
     return f"""table inet {TABLE}
 delete table inet {TABLE}
 table inet {TABLE} {{
     chain input {{
         type filter hook input priority -10; policy accept;
         iifname "{bridge}" ct state established,related accept
-        iifname "{bridge}" drop
+{host_ssh_rule}        iifname "{bridge}" drop
     }}
     chain forward {{
         type filter hook forward priority -10; policy accept;
         ct state established,related accept
         iifname "{bridge}" oifname "{bridge}" accept
-        iifname "{bridge}" ip daddr {{ {private} }} drop
+{egress_rules}        iifname "{bridge}" ip daddr {{ {private} }} drop
         iifname "{bridge}" oifname "{lan_if}" udp dport {{ 53, 123 }} accept
         iifname "{bridge}" oifname "{lan_if}" tcp dport {{ 53, 80, 443 }} accept
         iifname "{bridge}" drop
@@ -166,6 +200,8 @@ def selftest() -> int:
             "LAN_IF=vmbr1\nLAN_IP=192.0.2.5\nPUBLIC_PORT=8443\n"
             "API_CLIENTS=192.0.2.20 192.0.2.30\n"
             "CONTROLLER_IP=192.0.2.20\nCONTROLLER_PORTS=22 9000\n"
+            "PLANE_HOST_SSH_PORT=49352\n"
+            "PLANE_EGRESS_ENDPOINTS=192.0.2.20:32200\n"
         )
         path.chmod(0o600)
         rules = render(load(path))
@@ -182,6 +218,11 @@ def selftest() -> int:
         "ip saddr { 192.0.2.20, 192.0.2.30 } tcp dport 8443",
         'oifname "vmbr3999" drop',
         "tcp dport { 22, 9000 } accept",
+        "ip saddr 198.51.100.10 tcp dport 49352 accept",
+        (
+            'iifname "vmbr3999" oifname "vmbr1" ip saddr 198.51.100.10 '
+            'ip daddr 192.0.2.20 tcp dport 32200 accept'
+        ),
         "udp dport { 53, 123 } accept",
         "masquerade",
     ]

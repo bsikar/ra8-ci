@@ -62,89 +62,92 @@ if [[ "$-" == *p* ]]; then
   unset -v RA8_STARTUP_ENV_SCRUBBED
   unset -f _ra8_startup_refuse
 
-set -euo pipefail
-umask 077
+  set -euo pipefail
+  umask 077
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-# shellcheck source=scripts/dev/lib/lab_ci_network.sh
-source "$REPO_ROOT/scripts/dev/lib/lab_ci_network.sh"
+  # shellcheck source=scripts/dev/lib/lab_ci_network.sh
+  source "$REPO_ROOT/scripts/dev/lib/lab_ci_network.sh"
 
-SSH_ALIAS="${SSH_ALIAS:-pve}"
-ORIGINAL_TEMPLATE_ID=9001
-BAKER_VM_ID=9020
-STORAGE_ID="ra8-tf-lab"
-POOL_ID="ra8-tf-lab"
-BRIDGE="$RA8_LAB_CI_BRIDGE"
-GATEWAY="$RA8_LAB_CI_GATEWAY"
-GUEST_IP="${RA8_LAB_CI_ADDRESS_PREFIX}30"
-GUEST_USER="terraform-lab"
+  SSH_ALIAS="${SSH_ALIAS:-pve}"
+  ORIGINAL_TEMPLATE_ID=9001
+  BAKER_VM_ID=9020
+  STORAGE_ID="ra8-tf-lab"
+  POOL_ID="ra8-tf-lab"
+  BRIDGE="$RA8_LAB_CI_BRIDGE"
+  GATEWAY="$RA8_LAB_CI_GATEWAY"
+  GUEST_IP="${RA8_LAB_CI_ADDRESS_PREFIX}30"
+  GUEST_USER="terraform-lab"
 
-info() { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
-success() { printf '\033[1;32m[OK]\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33m[WARN]\033[0m %s\n' "$*"; }
-die() { printf '\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2; exit 1; }
+  info() { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
+  success() { printf '\033[1;32m[OK]\033[0m %s\n' "$*"; }
+  warn() { printf '\033[1;33m[WARN]\033[0m %s\n' "$*"; }
+  die() {
+    printf '\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2
+    exit 1
+  }
 
-remote_root() {
-  ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n /bin/bash -s -- "$@"
-}
+  remote_root() {
+    ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n /bin/bash -s -- "$@"
+  }
 
-network_up=0
-bake_run_id=""
-KEY_FILE=""
-proxy_pid=""
-proxy_log=""
+  network_up=0
+  bake_run_id=""
+  KEY_FILE=""
+  proxy_pid=""
+  proxy_log=""
 
-cleanup() {
-  local rc=$?
-  if ((rc != 0)); then
-    warn "Cleaning up temporary baker VM $BAKER_VM_ID on failure..."
-    remote_root "$BAKER_VM_ID" <<'REMOTE' || true
+  cleanup() {
+    local rc=$?
+    if ((rc != 0)); then
+      warn "Cleaning up temporary baker VM $BAKER_VM_ID on failure..."
+      remote_root "$BAKER_VM_ID" <<'REMOTE' || true
 qm stop "$1" --timeout 10 >/dev/null 2>&1 || true
 qm set "$1" --protection 0 >/dev/null 2>&1 || true
 qm destroy "$1" --purge 1 >/dev/null 2>&1 || true
 REMOTE
+    fi
+    if [[ -n "$proxy_pid" ]] && kill -0 "$proxy_pid" 2>/dev/null; then
+      kill "$proxy_pid" 2>/dev/null || true
+      wait "$proxy_pid" 2>/dev/null || true
+    fi
+    if ((network_up)) && [[ -n "$bake_run_id" ]]; then
+      RA8_LAB_NODE=pve1 RA8_LAB_NETWORK_APPROVED=1 RA8_LAB_EGRESS_APPROVED=1 \
+        RA8_TOFU_GUEST_PROFILE=linux RA8_TOFU_GUEST_VM_ID=9020 \
+        /bin/bash -p "$REPO_ROOT/infra/terraform/lab-guest.sh" network down "$bake_run_id" >/dev/null 2>&1 || true
+      network_up=0
+    fi
+    [[ -z "$KEY_FILE" ]] || rm -f "$KEY_FILE" "$KEY_FILE.pub"
+    [[ -z "$proxy_log" ]] || rm -f "$proxy_log"
+    exit "$rc"
+  }
+  trap cleanup EXIT INT TERM
+
+  info "Checking SSH connection to Proxmox host '$SSH_ALIAS'..."
+  if ! ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" /bin/true >/dev/null 2>&1; then
+    die "Cannot connect to '$SSH_ALIAS' via SSH."
   fi
-  if [[ -n "$proxy_pid" ]] && kill -0 "$proxy_pid" 2>/dev/null; then
-    kill "$proxy_pid" 2>/dev/null || true
-    wait "$proxy_pid" 2>/dev/null || true
-  fi
-  if ((network_up)) && [[ -n "$bake_run_id" ]]; then
-    RA8_LAB_NODE=pve1 RA8_LAB_NETWORK_APPROVED=1 RA8_LAB_EGRESS_APPROVED=1 \
-      RA8_TOFU_GUEST_PROFILE=linux RA8_TOFU_GUEST_VM_ID=9020 \
-      /bin/bash -p "$REPO_ROOT/infra/terraform/lab-guest.sh" network down "$bake_run_id" >/dev/null 2>&1 || true
-    network_up=0
-  fi
-  [[ -z "$KEY_FILE" ]] || rm -f "$KEY_FILE" "$KEY_FILE.pub"
-  [[ -z "$proxy_log" ]] || rm -f "$proxy_log"
-  exit "$rc"
-}
-trap cleanup EXIT INT TERM
 
-info "Checking SSH connection to Proxmox host '$SSH_ALIAS'..."
-if ! ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" /bin/true >/dev/null 2>&1; then
-  die "Cannot connect to '$SSH_ALIAS' via SSH."
-fi
+  # Ensure cache server is up
+  "$SCRIPT_DIR/setup_lab_cache.sh"
 
-# Ensure cache server is up
-"$SCRIPT_DIR/setup_lab_cache.sh"
+  info "Bringing up temporary lab bridge $BRIDGE for baking..."
+  bake_run_id="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  RA8_LAB_NODE=pve1 RA8_LAB_NETWORK_APPROVED=1 RA8_LAB_EGRESS_APPROVED=1 \
+    RA8_TOFU_GUEST_PROFILE=linux RA8_TOFU_GUEST_VM_ID=9020 \
+    /bin/bash -p "$REPO_ROOT/infra/terraform/lab-guest.sh" network up "$bake_run_id"
+  network_up=1
 
-info "Bringing up temporary lab bridge $BRIDGE for baking..."
-bake_run_id="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
-RA8_LAB_NODE=pve1 RA8_LAB_NETWORK_APPROVED=1 RA8_LAB_EGRESS_APPROVED=1 \
-  RA8_TOFU_GUEST_PROFILE=linux RA8_TOFU_GUEST_VM_ID=9020 \
-  /bin/bash -p "$REPO_ROOT/infra/terraform/lab-guest.sh" network up "$bake_run_id"
-network_up=1
+  info "Preparing temporary baker VM $BAKER_VM_ID from template $ORIGINAL_TEMPLATE_ID..."
+  run_id="$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+  KEY_FILE="/tmp/ra8_bake_$run_id"
+  rm -f "$KEY_FILE" "$KEY_FILE.pub"
+  ssh-keygen -q -t ed25519 -N '' -C "ra8-bake-$run_id" -f "$KEY_FILE"
+  scp -q "$KEY_FILE.pub" "$SSH_ALIAS:/tmp/ra8_bake.pub"
 
-info "Preparing temporary baker VM $BAKER_VM_ID from template $ORIGINAL_TEMPLATE_ID..."
-run_id="$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
-KEY_FILE="/tmp/ra8_bake_$run_id"
-rm -f "$KEY_FILE" "$KEY_FILE.pub"
-ssh-keygen -q -t ed25519 -N '' -C "ra8-bake-$run_id" -f "$KEY_FILE"
-scp -q "$KEY_FILE.pub" "$SSH_ALIAS:/tmp/ra8_bake.pub"
-
-remote_root "$ORIGINAL_TEMPLATE_ID" "$BAKER_VM_ID" "$POOL_ID" "$STORAGE_ID" "$BRIDGE" "$GUEST_IP" "$GATEWAY" "$GUEST_USER" <<'REMOTE'
+  remote_root "$ORIGINAL_TEMPLATE_ID" "$BAKER_VM_ID" "$POOL_ID" "$STORAGE_ID" "$BRIDGE" "$GUEST_IP" "$GATEWAY" "$GUEST_USER" <<'REMOTE'
 set -euo pipefail
 orig="$1"; baker="$2"; pool="$3"; storage="$4"; bridge="$5"; ip="$6"; gw="$7"; user="$8"
 
@@ -171,71 +174,71 @@ rm -f /tmp/ra8_bake.pub
 qm start "$baker"
 REMOTE
 
-proxy_log="/tmp/ra8_bake_proxy_${run_id}.log"
-proxy_port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
-python3 "$REPO_ROOT/scripts/dev/ssh_loopback_proxy.py" --port "$proxy_port" --target guest --vmid "$BAKER_VM_ID" >"$proxy_log" 2>&1 &
-proxy_pid=$!
+  proxy_log="/tmp/ra8_bake_proxy_${run_id}.log"
+  proxy_port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+  python3 "$REPO_ROOT/scripts/dev/ssh_loopback_proxy.py" --port "$proxy_port" --target guest --vmid "$BAKER_VM_ID" >"$proxy_log" 2>&1 &
+  proxy_pid=$!
 
-proxy_ready=0
-for _ in {1..30}; do
-  if ! kill -0 "$proxy_pid" 2>/dev/null; then
-    proxy_err=""
-    if [[ -s "$proxy_log" ]]; then
-      proxy_err="$(cat "$proxy_log")"
+  proxy_ready=0
+  for _ in {1..30}; do
+    if ! kill -0 "$proxy_pid" 2>/dev/null; then
+      proxy_err=""
+      if [[ -s "$proxy_log" ]]; then
+        proxy_err="$(cat "$proxy_log")"
+      fi
+      die "Guest SSH loopback proxy exited early: $proxy_err"
     fi
-    die "Guest SSH loopback proxy exited early: $proxy_err"
+    if (echo >/dev/tcp/127.0.0.1/"$proxy_port") >/dev/null 2>&1; then
+      proxy_ready=1
+      break
+    fi
+    sleep 1
+  done
+  if ((!proxy_ready)); then
+    die "Localhost guest SSH proxy did not accept connections on port $proxy_port"
   fi
-  if (echo >/dev/tcp/127.0.0.1/"$proxy_port") >/dev/null 2>&1; then
-    proxy_ready=1
-    break
+
+  SSH_OPTS=(-i "$KEY_FILE" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=3)
+
+  info "Waiting for baker VM SSH to come online..."
+  ready=0
+  last_ssh_err=""
+  for _ in {1..120}; do
+    if ssh_err="$(ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" true 2>&1)"; then
+      ready=1
+      break
+    fi
+    last_ssh_err="$ssh_err"
+    sleep 2
+  done
+  if ((!ready)); then
+    set +e
+    qm_status_out="$(ssh -n -o BatchMode=yes "$SSH_ALIAS" sudo -n qm status "$BAKER_VM_ID" 2>&1)"
+    nc_out="$(ssh -n -o BatchMode=yes "$SSH_ALIAS" /usr/bin/nc -vz -w 2 "$GUEST_IP" 22 2>&1)"
+    proxy_out="$(cat "$proxy_log" 2>/dev/null)"
+    set -e
+    warn "qm status: $qm_status_out"
+    warn "pve nc check: $nc_out"
+    warn "last ssh stderr: $last_ssh_err"
+    warn "proxy log: $proxy_out"
+    die "Timed out waiting for baker VM SSH."
   fi
-  sleep 1
-done
-if ((!proxy_ready)); then
-  die "Localhost guest SSH proxy did not accept connections on port $proxy_port"
-fi
+  success "Baker VM is online."
 
-SSH_OPTS=(-i "$KEY_FILE" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=3)
-
-info "Waiting for baker VM SSH to come online..."
-ready=0
-last_ssh_err=""
-for _ in {1..120}; do
-  if ssh_err="$(ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" true 2>&1)"; then
-    ready=1
-    break
-  fi
-  last_ssh_err="$ssh_err"
-  sleep 2
-done
-if ((!ready)); then
-  set +e
-  qm_status_out="$(ssh -n -o BatchMode=yes "$SSH_ALIAS" sudo -n qm status "$BAKER_VM_ID" 2>&1)"
-  nc_out="$(ssh -n -o BatchMode=yes "$SSH_ALIAS" /usr/bin/nc -vz -w 2 "$GUEST_IP" 22 2>&1)"
-  proxy_out="$(cat "$proxy_log" 2>/dev/null)"
-  set -e
-  warn "qm status: $qm_status_out"
-  warn "pve nc check: $nc_out"
-  warn "last ssh stderr: $last_ssh_err"
-  warn "proxy log: $proxy_out"
-  die "Timed out waiting for baker VM SSH."
-fi
-success "Baker VM is online."
-
-info "Packaging repository context for devcontainer build..."
-temp_tar="/tmp/ra8_bake_src.tar"
-python3 -c '
+  info "Packaging repository context for devcontainer build..."
+  temp_tar="/tmp/ra8_bake_src.tar"
+  python3 -c '
 import os, sys, subprocess, shutil
 repo_root = sys.argv[1]
 tar_out = sys.argv[2]
 subprocess.run(["git", "-C", repo_root, "archive", "--format=tar", "-o", tar_out, "HEAD"], check=True)
 ' "$REPO_ROOT" "$temp_tar"
 
-scp "${SSH_OPTS[@]}" -P "$proxy_port" "$temp_tar" "$GUEST_USER@127.0.0.1:/tmp/source.tar"
-rm -f "$temp_tar"
+  scp "${SSH_OPTS[@]}" -P "$proxy_port" "$temp_tar" "$GUEST_USER@127.0.0.1:/tmp/source.tar"
+  rm -f "$temp_tar"
 
-info "Building ra8-ci:latest inside baker VM (using local apt and artifact caches)..."
-ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" bash -s -- "$GATEWAY" <<'GUEST_BAKE'
+  info "Building ra8-ci:latest inside baker VM (using local apt and artifact caches)..."
+  ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" bash -s -- "$GATEWAY" <<'GUEST_BAKE'
 set -euo pipefail
 gateway="${1:-10.250.19.1}"
 
@@ -290,7 +293,24 @@ fi
 
 # Install substrate
 sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
-sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq podman git git-lfs python3 curl ca-certificates fuse-overlayfs gdb-multiarch
+sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq \
+  podman git git-lfs python3 python3-venv curl ca-certificates fuse-overlayfs \
+  gdb-multiarch libicu72 jq cmake ninja-build pkg-config build-essential ccache \
+  gnupg xz-utils
+
+# LLVM 22 toolchain (matches host C23 + clang-format-22 gate expectations)
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \
+  https://apt.llvm.org/llvm-snapshot.gpg.key -o /tmp/llvm-snapshot.gpg.key
+sudo rm -f /usr/share/keyrings/llvm-snapshot.gpg
+sudo gpg --batch --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg /tmp/llvm-snapshot.gpg.key
+rm -f /tmp/llvm-snapshot.gpg.key
+echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-22 main" |
+  sudo tee /etc/apt/sources.list.d/llvm-toolchain-bookworm-22.list >/dev/null
+sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
+sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq clang-22 clang-format-22
+[ -e /usr/bin/clang ] || sudo ln -sfn /usr/bin/clang-22 /usr/bin/clang
+[ -e /usr/bin/clang++ ] || sudo ln -sfn /usr/bin/clang++-22 /usr/bin/clang++
+[ -e /usr/bin/clang-format ] || sudo ln -sfn /usr/bin/clang-format-22 /usr/bin/clang-format
 sudo git lfs install --system >/dev/null 2>&1 || true
 
 # Configure container runtime
@@ -313,6 +333,52 @@ EOF
 mkdir -p ~/ra8-bake
 tar -xf /tmp/source.tar -C ~/ra8-bake
 rm -f /tmp/source.tar
+
+# Install pinned native host & cross toolchains (single source of truth: .devcontainer/Dockerfile)
+df_pin() {
+  local key="$1"
+  awk -F= -v k="ARG ${key}" '$1 == k { print $2; exit }' ~/ra8-bake/.devcontainer/Dockerfile
+}
+zig_version="$(df_pin ZIG_VERSION)"
+zig_sha="$(df_pin ZIG_SHA256_X86_64)"
+just_version="$(df_pin JUST_VERSION)"
+just_sha="$(df_pin JUST_SHA256_X86_64)"
+arm_release="$(df_pin ARM_GCC_RELEASE)"
+arm_sha="$(df_pin ARM_GCC_SHA256_X86_64)"
+[[ -n "$zig_version" && -n "$zig_sha" && -n "$just_version" && -n "$just_sha" && -n "$arm_release" && -n "$arm_sha" ]]
+
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /tmp/zig.tar.xz \
+  "https://ziglang.org/download/${zig_version}/zig-x86_64-linux-${zig_version}.tar.xz"
+printf '%s  %s\n' "$zig_sha" /tmp/zig.tar.xz | sha256sum -c -
+sudo rm -rf /usr/local/zig
+sudo mkdir -p /usr/local/zig
+sudo tar -xf /tmp/zig.tar.xz --strip-components=1 -C /usr/local/zig
+rm -f /tmp/zig.tar.xz
+sudo ln -sfn /usr/local/zig/zig /usr/local/bin/zig
+[ "$(/usr/local/bin/zig version)" = "$zig_version" ]
+
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /tmp/just.tar.gz \
+  "https://github.com/casey/just/releases/download/${just_version}/just-${just_version}-x86_64-unknown-linux-musl.tar.gz"
+printf '%s  %s\n' "$just_sha" /tmp/just.tar.gz | sha256sum -c -
+rm -rf /tmp/just
+mkdir -p /tmp/just
+tar -xzf /tmp/just.tar.gz -C /tmp/just just
+sudo install -m 0755 /tmp/just/just /usr/local/bin/just
+rm -rf /tmp/just /tmp/just.tar.gz
+/usr/local/bin/just --version
+
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 -o /tmp/armgcc.tar.xz \
+  "https://developer.arm.com/-/media/Files/downloads/gnu/${arm_release}/binrel/arm-gnu-toolchain-${arm_release}-x86_64-arm-none-eabi.tar.xz"
+printf '%s  %s\n' "$arm_sha" /tmp/armgcc.tar.xz | sha256sum -c -
+sudo rm -rf /opt/arm-gnu-toolchain-15.2
+sudo mkdir -p /opt/arm-gnu-toolchain-15.2
+sudo tar -xf /tmp/armgcc.tar.xz --strip-components=1 -C /opt/arm-gnu-toolchain-15.2
+rm -f /tmp/armgcc.tar.xz
+for bin in /opt/arm-gnu-toolchain-15.2/bin/arm-none-eabi-*; do
+  sudo ln -sfn "$bin" "/usr/local/bin/$(basename "$bin")"
+done
+arm-none-eabi-gcc --version | head -n 1
+clang-22 --version | head -n 1
 
 # Build ra8-ci:latest through THE blessed builder, never a raw `podman build`.
 # The stale-image fix makes the image carry its build context's sha256 as an OCI label, and
@@ -344,14 +410,14 @@ sudo truncate -s 0 /etc/machine-id
 sudo sync
 GUEST_BAKE
 
-success "ra8-ci:latest built successfully inside baker VM."
+  success "ra8-ci:latest built successfully inside baker VM."
 
-info "Gracefully powering off baker VM before sealing..."
-ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" \
-  'sudo nohup sh -c "sleep 1; sync; systemctl poweroff" >/dev/null 2>&1 &' >/dev/null 2>&1 || true
+  info "Gracefully powering off baker VM before sealing..."
+  ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" \
+    'sudo nohup sh -c "sleep 1; sync; systemctl poweroff" >/dev/null 2>&1 &' >/dev/null 2>&1 || true
 
-info "Sealing baker VM as new golden template $ORIGINAL_TEMPLATE_ID..."
-remote_root "$ORIGINAL_TEMPLATE_ID" "$BAKER_VM_ID" "$POOL_ID" "$STORAGE_ID" <<'REMOTE'
+  info "Sealing baker VM as new golden template $ORIGINAL_TEMPLATE_ID..."
+  remote_root "$ORIGINAL_TEMPLATE_ID" "$BAKER_VM_ID" "$POOL_ID" "$STORAGE_ID" <<'REMOTE'
 set -euo pipefail
 orig="$1"; baker="$2"; pool="$3"; storage="$4"
 
@@ -392,21 +458,21 @@ qm set "$orig" --protection 1
 qm destroy "$baker" --purge 1
 REMOTE
 
-if [[ -n "$proxy_pid" ]] && kill -0 "$proxy_pid" 2>/dev/null; then
-  kill "$proxy_pid" 2>/dev/null || true
-  wait "$proxy_pid" 2>/dev/null || true
-  proxy_pid=""
-fi
-if ((network_up)) && [[ -n "$bake_run_id" ]]; then
-  RA8_LAB_NODE=pve1 RA8_LAB_NETWORK_APPROVED=1 RA8_LAB_EGRESS_APPROVED=1 \
-    RA8_TOFU_GUEST_PROFILE=linux RA8_TOFU_GUEST_VM_ID=9020 \
-    /bin/bash -p "$REPO_ROOT/infra/terraform/lab-guest.sh" network down "$bake_run_id"
-  network_up=0
-fi
-rm -f "$KEY_FILE" "$KEY_FILE.pub"
-rm -f "$proxy_log"
-trap - EXIT
-success "Template $ORIGINAL_TEMPLATE_ID pre-baked and sealed successfully!"
+  if [[ -n "$proxy_pid" ]] && kill -0 "$proxy_pid" 2>/dev/null; then
+    kill "$proxy_pid" 2>/dev/null || true
+    wait "$proxy_pid" 2>/dev/null || true
+    proxy_pid=""
+  fi
+  if ((network_up)) && [[ -n "$bake_run_id" ]]; then
+    RA8_LAB_NODE=pve1 RA8_LAB_NETWORK_APPROVED=1 RA8_LAB_EGRESS_APPROVED=1 \
+      RA8_TOFU_GUEST_PROFILE=linux RA8_TOFU_GUEST_VM_ID=9020 \
+      /bin/bash -p "$REPO_ROOT/infra/terraform/lab-guest.sh" network down "$bake_run_id"
+    network_up=0
+  fi
+  rm -f "$KEY_FILE" "$KEY_FILE.pub"
+  rm -f "$proxy_log"
+  trap - EXIT
+  success "Template $ORIGINAL_TEMPLATE_ID pre-baked and sealed successfully!"
 else
   [[ "$-" == *p* ]]
 fi

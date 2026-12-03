@@ -17,7 +17,7 @@
   block:
     - name: Create private runtime directories for declared controllers
       ansible.builtin.file:
-        path: "{{ item.runtime_directory | default('/srv/ra8ci-data/controller-' ~ item.name) }}"
+        path: "{{ item.runtime_directory | default('/var/lib/benchci/controller-' ~ item.name) }}"
         state: directory
         owner: ra8ci_service
         group: ra8ci_service
@@ -30,9 +30,9 @@
       ansible.builtin.template:
         src: "{{ item.template | default('controller-' ~ item.name ~ '.json.j2') }}"
         dest: "/etc/ra8ci/controller-{{ item.name }}.json"
-        owner: root
+        owner: ra8ci_service
         group: ra8ci_service
-        mode: '0640'
+        mode: '0600'
       loop: "{{ benchci_controller_instances }}"
       loop_control:
         label: "{{ item.name }}"
@@ -44,10 +44,21 @@
         group: ra8ci_service
         mode: '0640'
         content: |
+          HOME={{ item.wrapper_home | default('/var/lib/benchci/controller-home') }}
+          BENCHCI_DATABASE_URL={{ ra8ci_service_dsn }}
+          BENCHCI_CATALOG_FILE={{ item.catalog_file | default('/etc/ra8ci/tasks.json') }}
+          BENCHCI_CATALOG_SHA256={{ item.catalog_sha256 | default(ra8ci_catalog_sha256 | default('')) }}
           RA8CI_CONTROLLER_CONFIG_FILE=/etc/ra8ci/controller-{{ item.name }}.json
           RA8CI_TERRAFORM_STATE_KEY_FILE=/etc/ra8ci/terraform-state.key
           RA8CI_CATALOG_FILE={{ item.catalog_file | default('/etc/ra8ci/tasks.json') }}
           RA8CI_CATALOG_SHA256={{ item.catalog_sha256 | default(ra8ci_catalog_sha256 | default('')) }}
+          RA8CI_GITHUB_CONFIG_URL={{ item.github_config_url }}
+          RA8CI_GITHUB_APP_CLIENT_ID={{ item.github_app_client_id }}
+          RA8CI_GITHUB_INSTALLATION_ID={{ item.github_installation_id }}
+          RA8CI_GITHUB_PRIVATE_KEY_FILE={{ item.github_private_key_file | default('/etc/ra8ci/github-app.pem') }}
+          RA8CI_GITHUB_OWNER={{ item.github_owner }}
+          RA8CI_GITHUB_SCALE_SET_ID={{ item.github_scale_set_id }}
+          RA8CI_GITHUB_MAX_RUNNERS={{ item.github_max_runners | default(1) }}
       loop: "{{ benchci_controller_instances }}"
       loop_control:
         label: "{{ item.name }}"

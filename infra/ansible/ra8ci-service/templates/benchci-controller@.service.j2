@@ -31,7 +31,7 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0077
-ReadWritePaths=/srv/ra8ci-data/controller-%i
+ReadWritePaths=/var/lib/benchci/controller-%i /var/lib/benchci/controller-home/.local/state
 
 [Install]
 WantedBy=multi-user.target

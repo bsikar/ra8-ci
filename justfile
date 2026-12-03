@@ -8,7 +8,7 @@ mod quality 'just/ci.just'
 mod hil 'just/hil.just'
 mod workspace 'just/ws.just'
 
-benchci_revision := "9295c4ae5d1cfbcf139f21a981b6258ce7bfe534"
+benchci_revision := "a3be674aef307e322369d189cfd7915c2eac7c70"
 
 # Show help menu
 default:
