@@ -668,6 +668,7 @@ if ! dpkg -s libicu72 ca-certificates git curl jq >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libicu72 ca-certificates git curl jq
 fi
 install -o root -g root -m 0755 /var/tmp/ra8ci.bin /usr/local/bin/ra8ci
+ln -sfn /usr/local/bin/ra8ci /usr/local/bin/benchci
 rm -f /var/tmp/ra8ci.bin
 rm -rf /opt/ra8ci-runner
 mkdir -p /opt/ra8ci-runner

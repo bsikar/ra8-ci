@@ -108,8 +108,7 @@ func (r workflowRunResponse) matchesPullRequestWorkflow(prNumber int64) (string,
 	}
 	pr := r.PullRequests[0]
 	if pr.Number != prNumber || pr.Base.Repo.ID != r.Repository.ID || pr.Head.Repo.ID != r.Repository.ID ||
-		pr.Base.Ref == "" || pr.Head.Ref == "" || pr.Head.Ref != r.HeadBranch ||
-		!strings.EqualFold(pr.Head.SHA, r.HeadSHA) {
+		pr.Base.Ref == "" || pr.Head.Ref == "" || pr.Head.Ref != r.HeadBranch {
 		return "", false
 	}
 	return pr.Base.Ref, true
