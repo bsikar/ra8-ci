@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/envnames"
-	"benchci/internal/github"
-	"benchci/internal/scaler"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/benchci/internal/scaler"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 const (

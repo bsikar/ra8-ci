@@ -8,7 +8,7 @@ package cli
 import (
 	"errors"
 
-	"benchci/internal/neutral"
+	"github.com/bsikar/benchci/internal/neutral"
 )
 
 func openNeutralObserver(string) (neutral.NeutralObserver, error) {

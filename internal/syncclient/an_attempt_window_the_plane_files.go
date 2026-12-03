@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"benchci/internal/spool"
+	"github.com/bsikar/benchci/internal/spool"
 )
 
 // ErrUnfilableAttemptWindow is the refusal of a local record whose execution

@@ -11,8 +11,8 @@ import (
 	"io"
 	"strings"
 
-	"benchci/internal/catalog"
-	"benchci/internal/github"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/github"
 )
 
 // reconcileSurvey is one task's standing on the commit, as the read-only

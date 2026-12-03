@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/catalog"
 )
 
 func TestReservationIsolation(t *testing.T) {

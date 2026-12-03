@@ -3,7 +3,7 @@
 
 package agent
 
-import "benchci/internal/protocol"
+import "github.com/bsikar/benchci/internal/protocol"
 
 // endHostFacts answers with the host snapshot the terminal receipt carries for
 // the end of the attempt, and whether that snapshot is a reading genuinely

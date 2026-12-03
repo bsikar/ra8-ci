@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/internal/spool"
+	"github.com/bsikar/benchci/internal/spool"
 )
 
 // uploadedClockDisagreement is how far a step's reported duration may exceed

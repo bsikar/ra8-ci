@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/catalog"
-	"benchci/internal/hilspec"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/hilspec"
 	"github.com/jackc/pgx/v5"
 )
 

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/internal/board"
+	"github.com/bsikar/benchci/internal/board"
 )
 
 // Holding a stored yield sample to the clock the history was read against.

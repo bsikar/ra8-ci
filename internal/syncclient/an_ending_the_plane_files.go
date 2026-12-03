@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"benchci/internal/spool"
+	"github.com/bsikar/benchci/internal/spool"
 )
 
 // ErrContradictoryEnding is the refusal of a record stating a step that both

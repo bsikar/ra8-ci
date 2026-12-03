@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/protocol"
 )
 
 // HostFacts measures capacity and one-minute Linux load at the call site.

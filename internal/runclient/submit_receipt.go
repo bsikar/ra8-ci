@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // checkSubmitReceipt holds a submission receipt to a run the plane could

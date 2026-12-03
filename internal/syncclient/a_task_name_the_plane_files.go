@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"benchci/internal/spool"
+	"github.com/bsikar/benchci/internal/spool"
 )
 
 // maxFilableTaskNameBytes is local_runs.task_name's bound, restated rather

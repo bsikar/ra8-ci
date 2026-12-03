@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"benchci/internal/spool"
+	"github.com/bsikar/benchci/internal/spool"
 )
 
 // The three classifications durable history files a local run under. They are

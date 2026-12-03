@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/catalog"
-	"benchci/internal/github"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/github"
 )
 
 // githubSubcommand is one thing `ra8ci github` does, named the way it is

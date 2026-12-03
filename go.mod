@@ -1,4 +1,4 @@
-module benchci
+module github.com/bsikar/benchci
 
 go 1.27.1
 

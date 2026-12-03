@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"benchci/migrations"
+	"github.com/bsikar/benchci/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

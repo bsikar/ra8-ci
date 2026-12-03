@@ -11,7 +11,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // TakeRequest is the request payload to take or queue for a board (POST /v1/boards/{board_id}/take).

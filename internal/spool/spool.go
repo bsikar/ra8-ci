@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/envnames"
-	"benchci/internal/executor"
-	"benchci/privatefile"
+	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/executor"
+	"github.com/bsikar/benchci/privatefile"
 )
 
 const schemaVersion = 2

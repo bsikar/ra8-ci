@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/envnames"
 )
 
 // shadow_correspondence.go says the task-to-job correspondence is operator

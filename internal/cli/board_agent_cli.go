@@ -10,9 +10,9 @@ import (
 	"runtime"
 	"time"
 
-	"benchci/internal/boardagent"
-	"benchci/internal/boardclient"
-	"benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/boardagent"
+	"github.com/bsikar/benchci/internal/boardclient"
+	"github.com/bsikar/benchci/internal/envnames"
 )
 
 // runBoardAgent operates with a board-agent-only certificate and a durable,

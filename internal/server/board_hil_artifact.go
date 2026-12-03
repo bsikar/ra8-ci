@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 type durableBoardHILArtifactReader interface {

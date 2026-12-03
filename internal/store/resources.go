@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/protocol"
 	"github.com/jackc/pgx/v5"
 )
 

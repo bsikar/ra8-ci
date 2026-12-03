@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"benchci/internal/executor"
+	"github.com/bsikar/benchci/internal/executor"
 )
 
 const (

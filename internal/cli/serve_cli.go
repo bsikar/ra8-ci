@@ -14,13 +14,13 @@ import (
 	"os"
 	"time"
 
-	"benchci/internal/boardsweep"
-	"benchci/internal/catalog"
-	"benchci/internal/envnames"
-	"benchci/internal/neutral"
-	"benchci/internal/server"
-	"benchci/internal/store"
-	"benchci/mtls"
+	"github.com/bsikar/benchci/internal/boardsweep"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/neutral"
+	"github.com/bsikar/benchci/internal/server"
+	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/benchci/mtls"
 )
 
 func serve(ctx context.Context) error {

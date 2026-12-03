@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"benchci/internal/github"
+	"github.com/bsikar/benchci/internal/github"
 )
 
 func TestControllerPolicyKeepsJobsWithTheirTrigger(t *testing.T) {

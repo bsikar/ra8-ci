@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/catalog"
 )
 
 // The catalog refuses a reviewed step naming an ra8ci: tool nothing

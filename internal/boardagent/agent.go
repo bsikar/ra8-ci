@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"benchci/internal/board"
-	"benchci/internal/boardclient"
-	"benchci/internal/catalog"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/board"
+	"github.com/bsikar/benchci/internal/boardclient"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 var ErrInvalidAgent = errors.New("invalid persistent board agent configuration")

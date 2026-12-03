@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/internal/demand"
+	"github.com/bsikar/benchci/internal/demand"
 
 	"github.com/jackc/pgx/v5"
 )

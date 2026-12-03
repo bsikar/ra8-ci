@@ -16,9 +16,9 @@ import (
 	"os"
 	"time"
 
-	"benchci/internal/envnames"
-	"benchci/internal/store"
-	"benchci/mtls"
+	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/benchci/mtls"
 )
 
 type slowReportPayload struct {

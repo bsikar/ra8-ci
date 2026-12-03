@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/protocol"
 )
 
 func TestRunDigestsNestedELF(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/mtls"
+	"github.com/bsikar/benchci/mtls"
 )
 
 // checkTerraformStateClientIdentity judges the client key pair this process is

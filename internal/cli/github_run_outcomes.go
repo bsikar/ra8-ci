@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"io"
 
-	"benchci/internal/github"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 type checkRunPublishRequest struct {

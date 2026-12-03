@@ -6,7 +6,7 @@ package boardagent
 import (
 	"time"
 
-	"benchci/internal/boardclient"
+	"github.com/bsikar/benchci/internal/boardclient"
 )
 
 // A beat comes back carrying the stamp the holder is supposed to act on.

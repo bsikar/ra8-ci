@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/board"
-	"benchci/internal/boardapi"
-	"benchci/internal/catalog"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/board"
+	"github.com/bsikar/benchci/internal/boardapi"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // BoardStore is the durable, cert-authorized board control surface. A test

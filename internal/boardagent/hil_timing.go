@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/internal/catalog"
-	"benchci/internal/hilspec"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/hilspec"
 )
 
 type HILHistoryClient interface {

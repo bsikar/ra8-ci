@@ -14,11 +14,11 @@ import (
 	"os/exec"
 	"strings"
 
-	"benchci/internal/catalog"
-	"benchci/internal/envnames"
-	"benchci/internal/runclient"
-	"benchci/internal/source"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/runclient"
+	"github.com/bsikar/benchci/internal/source"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // runSubcommand is one thing `ra8ci run` dispatches, named the way it is

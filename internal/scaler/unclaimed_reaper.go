@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // The unclaimed-runner reaper. A just-in-time credential is minted before the

@@ -15,13 +15,13 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/board"
-	"benchci/internal/boardapi"
-	"benchci/internal/catalog"
-	"benchci/internal/hilspec"
-	"benchci/internal/protocol"
-	"benchci/internal/source"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/board"
+	"github.com/bsikar/benchci/internal/boardapi"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/hilspec"
+	"github.com/bsikar/benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/source"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 func waitPoll(ctx context.Context, duration time.Duration) error {

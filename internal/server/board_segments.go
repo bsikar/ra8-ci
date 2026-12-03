@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"time"
 
-	"benchci/internal/board"
-	"benchci/internal/boardapi"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/board"
+	"github.com/bsikar/benchci/internal/boardapi"
+	"github.com/bsikar/benchci/internal/store"
 	"github.com/google/uuid"
 )
 

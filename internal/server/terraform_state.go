@@ -5,7 +5,7 @@ import (
 	"io"
 	"net/http"
 
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 const maxTerraformStateBody = 16 << 20

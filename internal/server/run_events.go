@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 func parseEventQuery(query url.Values) (int64, int, bool) {

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"benchci/internal/envnames"
-	"benchci/internal/hilspec"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/hilspec"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // hilSubcommand is one thing `ra8ci hil` does, named the way it is typed.

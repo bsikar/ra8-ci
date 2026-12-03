@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"benchci/internal/board"
+	"github.com/bsikar/benchci/internal/board"
 	"github.com/jackc/pgx/v5"
 )
 

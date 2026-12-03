@@ -26,12 +26,12 @@ import (
 	"sync"
 	"time"
 
-	"benchci/internal/catalog"
-	"benchci/internal/executor"
-	"benchci/internal/protocol"
-	"benchci/internal/source"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/executor"
+	"github.com/bsikar/benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/source"
 
-	"benchci/mtls"
+	"github.com/bsikar/benchci/mtls"
 )
 
 const (

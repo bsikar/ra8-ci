@@ -28,9 +28,9 @@ import (
 	"os"
 	"strings"
 
-	"benchci/internal/catalog"
-	"benchci/internal/checkoutartifact"
-	"benchci/internal/protocol"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/checkoutartifact"
+	"github.com/bsikar/benchci/internal/protocol"
 )
 
 // Run digests every ELF the argument patterns match under root, writing

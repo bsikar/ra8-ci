@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"time"
 
-	"benchci/internal/board"
-	"benchci/internal/boardclient"
-	"benchci/internal/catalog"
-	"benchci/internal/hilspec"
-	"benchci/internal/store"
+	"github.com/bsikar/benchci/internal/board"
+	"github.com/bsikar/benchci/internal/boardclient"
+	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/hilspec"
+	"github.com/bsikar/benchci/internal/store"
 )
 
 // HILStepRunner runs one catalog-bound step and must stop and reap every child
