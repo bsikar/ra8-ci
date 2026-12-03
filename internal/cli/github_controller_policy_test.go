@@ -75,20 +75,20 @@ func TestControllerPolicyAcceptsLegacyAllowlists(t *testing.T) {
 }
 
 func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
-	t.Run("ra8-firmware", func(t *testing.T) {
+	t.Run("example-firmware", func(t *testing.T) {
 		var cfg controllerPolicyCfg
 		err := json.Unmarshal([]byte(`{
-			"repository":"ra8-firmware",
+			"repository":"example-firmware",
 			"labels":["ra8ci-linux"],
 			"workflow_rules":[
-				{"workflow_ref":"bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev","events":["pull_request","push","workflow_dispatch"],"job_names":["regen-drift","firmware-pr","eil-ek-ra8d2","eil-fpb-ra8e1","eil-fpb-ra4t1"]},
-				{"workflow_ref":"bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main","events":["push","workflow_dispatch"],"job_names":["firmware-main","eil-ek-ra8d2","eil-fpb-ra8e1","eil-fpb-ra4t1","hil-ek-ra8d2","hil-fpb-ra8e1","hil-fpb-ra4t1"]}
+				{"workflow_ref":"example-org/example-firmware/.github/workflows/ci.yml@refs/heads/dev","events":["pull_request","push","workflow_dispatch"],"job_names":["regen-drift","firmware-pr","eil-ek-ra8d2","eil-fpb-ra8e1","eil-fpb-ra4t1"]},
+				{"workflow_ref":"example-org/example-firmware/.github/workflows/ci.yml@refs/heads/main","events":["push","workflow_dispatch"],"job_names":["firmware-main","eil-ek-ra8d2","eil-fpb-ra8e1","eil-fpb-ra4t1","hil-ek-ra8d2","hil-fpb-ra8e1","hil-fpb-ra4t1"]}
 			]
 		}`), &cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
-		policy, err := cfg.newPolicy("bsikar")
+		policy, err := cfg.newPolicy("example-org")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -112,8 +112,8 @@ func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				job := github.Job{
-					Owner: "bsikar", Repository: "ra8-firmware", WorkflowRunID: 1, JobID: "1",
-					WorkflowRef: "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/" + tt.branch,
+					Owner: "example-org", Repository: "example-firmware", WorkflowRunID: 1, JobID: "1",
+					WorkflowRef: "example-org/example-firmware/.github/workflows/ci.yml@refs/heads/" + tt.branch,
 					EventName:   tt.event, DisplayName: tt.job, Labels: []string{"ra8ci-linux"},
 				}
 				if err := policy.Allow(t.Context(), job); (err == nil) != tt.allowed {
@@ -123,19 +123,19 @@ func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
 		}
 	})
 
-	t.Run("ra8-emulator", func(t *testing.T) {
+	t.Run("example-emulator", func(t *testing.T) {
 		var cfg controllerPolicyCfg
 		err := json.Unmarshal([]byte(`{
-			"repository":"ra8-emulator",
+			"repository":"example-emulator",
 			"labels":["ra8ci-linux","ra8ci-windows"],
 			"workflow_rules":[
-				{"workflow_ref":"bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/main","events":["pull_request","push","workflow_dispatch"],"job_names":["suites","windows-sr2","lint","public-clients","provisioning"]}
+				{"workflow_ref":"example-org/example-emulator/.github/workflows/ci.yml@refs/heads/main","events":["pull_request","push","workflow_dispatch"],"job_names":["suites","windows-sr2","lint","public-clients","provisioning"]}
 			]
 		}`), &cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
-		policy, err := cfg.newPolicy("bsikar")
+		policy, err := cfg.newPolicy("example-org")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -154,8 +154,8 @@ func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				job := github.Job{
-					Owner: "bsikar", Repository: "ra8-emulator", WorkflowRunID: 1, JobID: "1",
-					WorkflowRef: "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/" + tt.branch,
+					Owner: "example-org", Repository: "example-emulator", WorkflowRunID: 1, JobID: "1",
+					WorkflowRef: "example-org/example-emulator/.github/workflows/ci.yml@refs/heads/" + tt.branch,
 					EventName:   tt.event, DisplayName: tt.job, Labels: []string{tt.label},
 				}
 				if err := policy.Allow(t.Context(), job); (err == nil) != tt.allowed {
