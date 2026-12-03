@@ -24,6 +24,7 @@ import (
 	"github.com/bsikar/benchci/internal/asciigate"
 	"github.com/bsikar/benchci/internal/catalog"
 	"github.com/bsikar/benchci/internal/committerms"
+	_ "github.com/bsikar/benchci/internal/containerdriver"
 	"github.com/bsikar/benchci/internal/envnames"
 	"github.com/bsikar/benchci/internal/executor"
 	"github.com/bsikar/benchci/internal/newlinegate"
