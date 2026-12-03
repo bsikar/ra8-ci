@@ -27,7 +27,7 @@ fire, clean fixtures and asserts silence, tests the race detector, exercises cov
 floor enforcement, and verifies the worktree-scope exclusion check. A collapsed scope
 trips the file floor instead of reporting a clean tree.
 
-The benchci-adapter module requires the bare module ``benchci``, which no module
+The benchci-adapter module requires ``github.com/bsikar/benchci``, which no public module
 proxy serves: the helper binds it to a provisioned checkout (``RA8CI_BENCHCI_DIR``,
 else ``/opt/benchci``) through a generated ``-modfile`` replace, verifies the
 checkout's HEAD against the revision go.mod pins, and when the checkout is missing,
@@ -138,7 +138,7 @@ def _module_roots(files: list[str]) -> list[Path]:
 # ---------------------------------------------------------------------------
 # The benchci-adapter module
 #
-# tools/benchci-adapter requires the bare module `benchci`, which no module
+# tools/benchci-adapter requires `github.com/bsikar/benchci`, which no public module
 # proxy serves: the checked-in go.mod/go.sum cannot resolve it on their own.
 # The only buildable path is a modfile replace against a local benchci
 # checkout, which is how RA8CI-190 verified the pin. These helpers make that
@@ -147,11 +147,11 @@ def _module_roots(files: list[str]) -> list[Path]:
 # misleading missing-go.sum errors.
 # ---------------------------------------------------------------------------
 
-#: The module whose go.mod requires the local-only benchci module.
-_BENCHCI_MODULE = "benchci"
+#: The module whose go.mod requires the private benchci module.
+_BENCHCI_MODULE = "github.com/bsikar/benchci"
 #: The require line's pseudo-version form: v0.0.0-<timestamp>-<revision>.
 _BENCHCI_REQUIRE_RE = re.compile(
-    r"^require\s+benchci\s+v0\.0\.0-\d{14}-([0-9a-f]{8,12})\b", re.MULTILINE
+    r"^require\s+github\.com/bsikar/benchci\s+v0\.0\.0-\d{14}-([0-9a-f]{8,12})\b", re.MULTILINE
 )
 #: The generated modfile fed to `go -modfile`; its `.sum` sibling is derived.
 _BENCHCI_MODFILE = "go.ci.mod"
@@ -228,7 +228,7 @@ def _benchci_env(root: Path) -> Iterator[tuple[str | None, str | None]]:
     checkout = _benchci_checkout()
     if checkout is None:
         yield None, (
-            "the benchci-adapter module requires the benchci module, which no "
+            "the benchci-adapter module requires github.com/bsikar/benchci, which no public "
             "module proxy serves; provision a benchci checkout at the revision "
             f"go.mod pins ({pinned}) and point RA8CI_BENCHCI_DIR at it (the CI "
             "image mounts it at /opt/benchci)"
@@ -530,7 +530,7 @@ def _selftest_benchci(failures: list[str]) -> None:
             root = Path(tmp) / "mod"
             root.mkdir()
             (root / "go.mod").write_text(
-                "module selftest\n\ngo 1.27.1\n\nrequire benchci "
+                "module selftest\n\ngo 1.27.1\n\nrequire github.com/bsikar/benchci "
                 "v0.0.0-20260101000000-abcdefabcdef\n",
                 encoding="utf-8",
             )
@@ -564,7 +564,7 @@ def _selftest_benchci(failures: list[str]) -> None:
             root = Path(tmp) / "mod"
             root.mkdir()
             (root / "go.mod").write_text(
-                "module selftest\n\ngo 1.27.1\n\nrequire benchci "
+                "module selftest\n\ngo 1.27.1\n\nrequire github.com/bsikar/benchci "
                 "v0.0.0-20260101000000-abcdefabcdef\n",
                 encoding="utf-8",
             )
@@ -579,7 +579,7 @@ def _selftest_benchci(failures: list[str]) -> None:
                 failures.append("  the selftest checkout lost its HEAD mid-test")
             else:
                 (root / "go.mod").write_text(
-                    "module selftest\n\ngo 1.27.1\n\nrequire benchci "
+                    "module selftest\n\ngo 1.27.1\n\nrequire github.com/bsikar/benchci "
                     f"v0.0.0-20260101000000-{head[:12]}\n",
                     encoding="utf-8",
                 )

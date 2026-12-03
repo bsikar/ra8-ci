@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"benchci/labsupply"
-	"benchci/scaleset"
+	"github.com/bsikar/benchci/labsupply"
+	"github.com/bsikar/benchci/scaleset"
 )
 
 // Driver implements benchci/labsupply.Driver for config-driven Proxmox VE

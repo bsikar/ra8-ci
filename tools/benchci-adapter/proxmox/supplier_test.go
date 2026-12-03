@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"benchci/labsupply"
+	"github.com/bsikar/benchci/labsupply"
 )
 
 func TestDriverRegisteredOnlyAsProxmox(t *testing.T) {
