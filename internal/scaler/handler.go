@@ -128,17 +128,14 @@ type Ledger interface {
 	RecordRunnerVMBootstrapEvidence(context.Context, string, store.RunnerVMBootstrapEvidence) error
 }
 
-const defaultCapacityRetryWait = 3 * time.Second
-
 type Handler struct {
-	config            Options
-	ledger            Ledger
-	vms               Provisioner
-	metadata          MetadataResolver
-	bootstrap         Bootstrapper
-	runners           RunnerObserver
-	admission         github.Admission
-	capacityRetryWait time.Duration
+	config    Options
+	ledger    Ledger
+	vms       Provisioner
+	metadata  MetadataResolver
+	bootstrap Bootstrapper
+	runners   RunnerObserver
+	admission github.Admission
 }
 
 var _ MetadataResolver = (*github.MetadataResolver)(nil)
@@ -363,58 +360,36 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 	if !errors.Is(err, store.ErrNotFound) {
 		return store.RunnerVM{}, err
 	}
-	for {
-		capacityReached := false
-		for _, instanceID := range h.config.InstanceIDs {
-			input, err := h.jobInput(ctx, job, instanceID)
-			if err != nil {
-				return store.RunnerVM{}, err
-			}
-			vm, _, err := h.ledger.ReserveRunnerVM(ctx, h.config.Actor, input, h.config.unclaimedLease())
-			if err == nil {
-				return vm, nil
-			}
-			if errors.Is(err, store.ErrCapacityReached) {
-				capacityReached = true
-				break
-			}
-			if !errors.Is(err, store.ErrConflict) {
-				return store.RunnerVM{}, err
-			}
-			concurrent, lookupErr := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID)
-			if lookupErr == nil {
-				if concurrent.RunnerVMInput != input {
-					return store.RunnerVM{}, errors.New("concurrent reservation changed job identity")
-				}
-				return concurrent, nil
-			}
-			if !errors.Is(lookupErr, store.ErrNotFound) {
-				return store.RunnerVM{}, lookupErr
-			}
-		}
-		if !capacityReached {
-			return store.RunnerVM{}, errors.New("no approved disposable instance is free")
-		}
-		if err := waitCapacityRetry(ctx, h.capacityRetryDelay()); err != nil {
+	var capErr error
+	for _, instanceID := range h.config.InstanceIDs {
+		input, err := h.jobInput(ctx, job, instanceID)
+		if err != nil {
 			return store.RunnerVM{}, err
 		}
+		vm, _, err := h.ledger.ReserveRunnerVM(ctx, h.config.Actor, input, h.config.unclaimedLease())
+		if err == nil {
+			return vm, nil
+		}
+		if errors.Is(err, store.ErrCapacityReached) {
+			capErr = err
+			break
+		}
+		if !errors.Is(err, store.ErrConflict) {
+			return store.RunnerVM{}, err
+		}
+		concurrent, lookupErr := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID)
+		if lookupErr == nil {
+			if concurrent.RunnerVMInput != input {
+				return store.RunnerVM{}, errors.New("concurrent reservation changed job identity")
+			}
+			return concurrent, nil
+		}
+		if !errors.Is(lookupErr, store.ErrNotFound) {
+			return store.RunnerVM{}, lookupErr
+		}
 	}
-}
-
-func (h *Handler) capacityRetryDelay() time.Duration {
-	if h != nil && h.capacityRetryWait > 0 {
-		return h.capacityRetryWait
+	if capErr != nil {
+		return store.RunnerVM{}, capErr
 	}
-	return defaultCapacityRetryWait
-}
-
-func waitCapacityRetry(ctx context.Context, delay time.Duration) error {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
+	return store.RunnerVM{}, errors.New("no approved disposable instance is free")
 }
