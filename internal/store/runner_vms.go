@@ -440,6 +440,25 @@ func (s *Store) GetRunnerVMByJob(ctx context.Context, scaleSetID int64, jobID st
 	return vm, nil
 }
 
+// GetRunnerVMByExternalRunner looks up the latest VM reservation holding a
+// minted or registered GitHub scale-set runner identity.
+func (s *Store) GetRunnerVMByExternalRunner(ctx context.Context, scaleSetID, externalRunnerID int64, externalRunnerName string) (RunnerVM, error) {
+	if s == nil || s.pool == nil || scaleSetID <= 0 || externalRunnerID <= 0 || externalRunnerName == "" || len(externalRunnerName) > 128 {
+		return RunnerVM{}, ErrInvalid
+	}
+	vm, err := scanRunnerVM(s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+`
+		FROM runner_vms
+		WHERE scale_set_id=$1 AND external_runner_id=$2 AND external_runner_name=$3
+		ORDER BY created_at DESC LIMIT 1`, scaleSetID, externalRunnerID, externalRunnerName))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RunnerVM{}, ErrNotFound
+	}
+	if err != nil {
+		return RunnerVM{}, fmt.Errorf("%w: read runner VM by external runner: %v", ErrUnavailable, err)
+	}
+	return vm, nil
+}
+
 func runnerVMOperationStates(kind, from string) (string, string, bool) {
 	switch kind {
 	case "clone":

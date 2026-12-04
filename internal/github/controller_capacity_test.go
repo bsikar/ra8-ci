@@ -213,3 +213,63 @@ func TestControllerDefersAssignedOnErrCapacityReachedAndDrainsAfterCompletion(t 
 		t.Fatalf("inbox.marked = %v, want [2 1]", inbox.marked)
 	}
 }
+
+func TestControllerPrunesDeferredJobOnRunnerlessCancellation(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	var observedCaps []int
+
+	handler := &capacityBackpressureHandler{atCapacity: true}
+	inbox := &trackingInbox{}
+
+	poll := 0
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(_ context.Context, _ int, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+			poll++
+			observedCaps = append(observedCaps, maxCapacity)
+			switch poll {
+			case 1:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  1,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobAssignedMessages: []*scaleset.JobAssigned{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-deferred-cancel", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator"}},
+					},
+				}, nil
+			case 2:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  2,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobCompletedMessages: []*scaleset.JobCompleted{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-deferred-cancel", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator", FinishTime: time.Now().UTC()}, Result: "canceled"},
+					},
+				}, nil
+			default:
+				return nil, stopErr
+			}
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+	if !slices.Equal(observedCaps, []int{4, 0, 4}) {
+		t.Fatalf("observed GetMessage maxCapacity = %v, want [4 0 4]", observedCaps)
+	}
+	if !slices.Equal(handler.processed, []string{"completed:job-deferred-cancel"}) {
+		t.Fatalf("processed = %v, want [completed:job-deferred-cancel]", handler.processed)
+	}
+	if !slices.Equal(inbox.marked, []int{1, 2}) {
+		t.Fatalf("inbox.marked = %v, want [1 2]", inbox.marked)
+	}
+}

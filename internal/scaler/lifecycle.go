@@ -117,14 +117,14 @@ func (h *Handler) started(ctx context.Context, job github.Job) error {
 	if !provesRunnerStarted(job) {
 		return errors.New("started event is not a job-started message")
 	}
-	vm, err := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID)
+	vm, matchedByRunner, err := h.lookupRunnerVMForEvent(ctx, job)
 	if err != nil {
 		return err
 	}
 	if _, err := h.identity(vm); err != nil {
 		return err
 	}
-	if !h.matchesMessage(vm, job) {
+	if !h.matchesEvent(vm, job, matchedByRunner) {
 		return errors.New("started event does not match durable GitHub job")
 	}
 	if vm.CleanupRequested {
@@ -182,7 +182,7 @@ func (h *Handler) completed(ctx context.Context, job github.Job) error {
 	if !provesJobCompleted(job) || job.Result == "" || job.FinishTime.IsZero() || job.FinishTime.After(time.Now().Add(time.Minute)) {
 		return errors.New("completed event lacks terminal result or finish time")
 	}
-	vm, err := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID)
+	vm, matchedByRunner, err := h.lookupRunnerVMForEvent(ctx, job)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil // no VM was ever reserved for this job
 	}
@@ -192,7 +192,7 @@ func (h *Handler) completed(ctx context.Context, job github.Job) error {
 	if _, err := h.identity(vm); err != nil {
 		return err
 	}
-	if !h.matchesMessage(vm, job) {
+	if !h.matchesEvent(vm, job, matchedByRunner) {
 		return errors.New("completed event does not match durable GitHub job")
 	}
 	if vm.State == "released" {

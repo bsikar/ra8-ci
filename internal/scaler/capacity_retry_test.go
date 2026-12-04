@@ -23,6 +23,10 @@ func (l *stubLedger) GetRunnerVMByJob(context.Context, int64, string) (store.Run
 	return store.RunnerVM{}, store.ErrNotFound
 }
 
+func (l *stubLedger) GetRunnerVMByExternalRunner(context.Context, int64, int64, string) (store.RunnerVM, error) {
+	return store.RunnerVM{}, store.ErrNotFound
+}
+
 func (l *stubLedger) ReserveRunnerVM(ctx context.Context, actor string, in store.RunnerVMInput, lease time.Duration) (store.RunnerVM, bool, error) {
 	return l.reserveFn(ctx, actor, in, lease)
 }
