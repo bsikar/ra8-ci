@@ -296,7 +296,7 @@ sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
 sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq \
   podman git git-lfs python3 python3-venv curl ca-certificates fuse-overlayfs \
   gdb-multiarch libicu72 jq cmake ninja-build pkg-config build-essential ccache \
-  gnupg xz-utils
+  gnupg xz-utils poppler-utils
 
 # LLVM 22 toolchain (matches host C23 + clang-format-22 gate expectations)
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \
@@ -379,6 +379,13 @@ for bin in /opt/arm-gnu-toolchain-15.2/bin/arm-none-eabi-*; do
 done
 arm-none-eabi-gcc --version | head -n 1
 clang-22 --version | head -n 1
+
+# Pinned uv binary (single source of truth: scripts/dev/uv_release.json)
+uv_bin="$(sudo /usr/bin/python3 -B -I -S ~/ra8-bake/scripts/dev/bootstrap_uv.py \
+  --manifest ~/ra8-bake/scripts/dev/uv_release.json \
+  --cache-root /opt/ra8-uv-cache --ensure)"
+sudo ln -sfn "$uv_bin" /usr/local/bin/uv
+/usr/local/bin/uv --version
 
 # Build ra8-ci:latest through THE blessed builder, never a raw `podman build`.
 # The stale-image fix makes the image carry its build context's sha256 as an OCI label, and
