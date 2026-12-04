@@ -45,8 +45,8 @@ func newCapacityTestHandler(reserveFn func(context.Context, string, store.Runner
 			Actor:          "controller",
 			ScaleSetID:     1,
 			Provider:       "proxmox",
-			InstanceIDs:    []string{"370"},
-			InstanceNames:  map[string]string{"370": "isolated-worker"},
+			InstanceIDs:    []string{"370", "372"},
+			InstanceNames:  map[string]string{"370": "isolated-worker-1", "372": "isolated-worker-2"},
 			Location:       "node",
 			Scope:          "disposable",
 			Storage:        "storage",
@@ -70,50 +70,38 @@ func sampleCapacityTestJob() github.Job {
 	}
 }
 
-func TestHandlerReservationRetriesOnErrCapacityReached(t *testing.T) {
+func TestHandlerReservationReturnsErrCapacityReachedPromptly(t *testing.T) {
 	attempts := 0
+	h := newCapacityTestHandler(func(_ context.Context, _ string, _ store.RunnerVMInput, _ time.Duration) (store.RunnerVM, bool, error) {
+		attempts++
+		return store.RunnerVM{}, false, fmt.Errorf("%w: active=4 limit=4", store.ErrCapacityReached)
+	})
+
+	start := time.Now()
+	_, err := h.reservation(context.Background(), sampleCapacityTestJob())
+	elapsed := time.Since(start)
+	if !errors.Is(err, store.ErrCapacityReached) {
+		t.Fatalf("reservation() error = %v, want store.ErrCapacityReached", err)
+	}
+	if attempts != 1 {
+		t.Fatalf("ReserveRunnerVM attempts = %d, want 1 (must return without blocking)", attempts)
+	}
+	if elapsed >= 100*time.Millisecond {
+		t.Fatalf("reservation() took %s, expected prompt non-blocking return", elapsed)
+	}
+}
+
+func TestHandlerReservationSucceedsWhenCapacityAvailable(t *testing.T) {
 	wantID := "0195a3f1-7b4d-7000-8000-000000000099"
 	h := newCapacityTestHandler(func(_ context.Context, _ string, in store.RunnerVMInput, _ time.Duration) (store.RunnerVM, bool, error) {
-		attempts++
-		if attempts < 3 {
-			return store.RunnerVM{}, false, fmt.Errorf("%w: active=1 limit=1", store.ErrCapacityReached)
-		}
 		return store.RunnerVM{ID: wantID, RunnerVMInput: in}, true, nil
 	})
-	h.capacityRetryWait = 5 * time.Millisecond
 
 	vm, err := h.reservation(context.Background(), sampleCapacityTestJob())
 	if err != nil {
 		t.Fatalf("reservation() error = %v", err)
 	}
-	if attempts != 3 {
-		t.Fatalf("ReserveRunnerVM attempts = %d, want 3", attempts)
-	}
 	if vm.ID != wantID {
 		t.Fatalf("reserved vm.ID = %q, want %q", vm.ID, wantID)
-	}
-}
-
-func TestHandlerReservationCapacityRetryRespectsContextCancel(t *testing.T) {
-	attempts := 0
-	h := newCapacityTestHandler(func(_ context.Context, _ string, _ store.RunnerVMInput, _ time.Duration) (store.RunnerVM, bool, error) {
-		attempts++
-		return store.RunnerVM{}, false, fmt.Errorf("%w: active=1 limit=1", store.ErrCapacityReached)
-	})
-
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
-	defer cancel()
-
-	start := time.Now()
-	_, err := h.reservation(ctx, sampleCapacityTestJob())
-	elapsed := time.Since(start)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("reservation() error = %v, want context.DeadlineExceeded", err)
-	}
-	if attempts != 1 {
-		t.Fatalf("ReserveRunnerVM attempts = %d, want 1", attempts)
-	}
-	if elapsed >= time.Second {
-		t.Fatalf("reservation() took %s, expected prompt cancellation before 3s retry", elapsed)
 	}
 }
