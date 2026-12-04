@@ -43,6 +43,10 @@ type DemandObserver interface {
 
 var _ DemandObserver = (*ScaleSetSource)(nil)
 
+// CapacityFunc returns the dynamic maximum runner capacity to advertise on
+// the next scale-set poll.
+type CapacityFunc func(context.Context) (int, error)
+
 // Controller polls the official scale-set client while preserving an inbox
 // across acknowledgement and callback failures. It never runs workflow code.
 type Controller struct {
@@ -55,6 +59,7 @@ type Controller struct {
 	processTimeout time.Duration
 	demand         DemandObserver
 	demandReport   func(ScaleSetReport, error)
+	capacity       CapacityFunc
 }
 
 // NewController requires every safety dependency and a bounded callback time.
@@ -81,6 +86,15 @@ func (c *Controller) ObserveDemand(observer DemandObserver, report func(ScaleSet
 	return nil
 }
 
+// SetCapacityFunc attaches an optional callback queried before each scale-set
+// poll to dynamically clamp the advertised runner capacity. Call it before Run.
+func (c *Controller) SetCapacityFunc(fn CapacityFunc) {
+	if c == nil {
+		return
+	}
+	c.capacity = fn
+}
+
 // Run replays acknowledged messages before fetching new ones. A failure stops
 // this listener so the supervisor can restart it without silently losing work.
 func (c *Controller) Run(ctx context.Context) error {
@@ -100,7 +114,15 @@ func (c *Controller) Run(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		message, err := c.client.GetMessage(ctx, lastMessageID, c.maxRunners)
+		maxCap := c.maxRunners
+		if c.capacity != nil {
+			if dynamicCap, err := c.capacity(ctx); err == nil && dynamicCap >= 0 && dynamicCap < maxCap {
+				maxCap = dynamicCap
+			} else if err != nil && ctx.Err() != nil {
+				return ctx.Err()
+			}
+		}
+		message, err := c.client.GetMessage(ctx, lastMessageID, maxCap)
 		if err != nil {
 			return fmt.Errorf("poll github scale set: %w", err)
 		}

@@ -340,7 +340,7 @@ func (p *TerraformRunnerProvisioner) reservation(ctx context.Context, identity s
 	if vm.ID != identity.ReservationID || vm.InstanceID != identity.InstanceID || vm.Location != identity.Location ||
 		vm.Scope != identity.Scope || vm.Storage != identity.Storage || vm.Name != identity.Name ||
 		vm.CreationOperationID != identity.CreationOperationID ||
-		identity.RunID != fmt.Sprintf("%016x", uint64(vm.WorkflowRunID)) {
+		identity.RunID != store.ReservationRunID(vm.ID) {
 		return store.RunnerVM{}, scaleset.ErrConflict
 	}
 	profile, ok := p.config.Profiles[vm.InstanceID]
@@ -389,7 +389,7 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action scaleset.
 		return scaleset.Result{}, err
 	}
 	profile := p.config.Profiles[vm.InstanceID]
-	runID := fmt.Sprintf("%016x", uint64(vm.WorkflowRunID))
+	runID := store.ReservationRunID(vm.ID)
 	variables, err := p.config.BuildVariables(labsupply.TerraformVariablesInput{
 		EndpointVariableName: p.config.EndpointVariableName,
 		ProviderEndpoint:     p.config.ProviderEndpoint,
