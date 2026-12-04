@@ -59,6 +59,8 @@
           RA8CI_GITHUB_OWNER={{ item.github_owner }}
           RA8CI_GITHUB_SCALE_SET_ID={{ item.github_scale_set_id }}
           RA8CI_GITHUB_MAX_RUNNERS={{ item.github_max_runners | default(1) }}
+          RA8CI_ALLOW_MULTI_RUNNER={{ item.allow_multi_runner | default(1 if (item.github_max_runners | default(1) | int) > 1 else 0) }}
+          BENCHCI_MAX_CONCURRENT_VMS={{ item.max_concurrent_vms | default(benchci_max_concurrent_vms | default(4)) }}
       loop: "{{ benchci_controller_instances }}"
       loop_control:
         label: "{{ item.name }}"
