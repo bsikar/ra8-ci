@@ -245,6 +245,11 @@ func (c *Controller) processEntry(parent context.Context, entry Message, isDefer
 			return false, fmt.Errorf("acquire github jobs: %w", err)
 		}
 	}
+	if !isDeferred {
+		if err := c.pruneDeferredCanceled(ctx, entry.Completed); err != nil {
+			return false, err
+		}
+	}
 	assignedIDs := make(map[string]struct{}, len(entry.Assigned))
 	for _, job := range entry.Assigned {
 		assignedIDs[job.JobID] = struct{}{}
@@ -301,6 +306,41 @@ func (c *Controller) processEntry(parent context.Context, entry Message, isDefer
 		return false, fmt.Errorf("mark github message processed: %w", err)
 	}
 	return false, nil
+}
+
+func isRunnerlessCancellationJob(job Job) bool {
+	return (job.Kind == "" || job.Kind == "JobCompleted") && job.Result == "canceled" &&
+		(job.FinishTime.IsZero() || (job.RunnerID == 0 && job.RunnerName == "" && job.StartTime.IsZero()))
+}
+
+func (c *Controller) pruneDeferredCanceled(ctx context.Context, completed []Job) error {
+	if len(c.deferred) == 0 || len(completed) == 0 {
+		return nil
+	}
+	canceledIDs := make(map[string]struct{})
+	for _, job := range completed {
+		if isRunnerlessCancellationJob(job) && job.JobID != "" {
+			canceledIDs[job.JobID] = struct{}{}
+		}
+	}
+	if len(canceledIDs) == 0 {
+		return nil
+	}
+	kept := c.deferred[:0]
+	for _, def := range c.deferred {
+		def.Assigned = filterJobsWithoutID(def.Assigned, canceledIDs)
+		def.Started = filterJobsWithoutID(def.Started, canceledIDs)
+		def.Completed = filterJobsWithoutID(def.Completed, canceledIDs)
+		if len(def.Assigned) == 0 {
+			if err := c.inbox.MarkProcessed(ctx, def); err != nil {
+				return fmt.Errorf("mark pruned deferred github message processed: %w", err)
+			}
+			continue
+		}
+		kept = append(kept, def)
+	}
+	c.deferred = kept
+	return nil
 }
 
 func filterJobsWithID(jobs []Job, ids map[string]struct{}) []Job {

@@ -94,8 +94,8 @@ func (o *GitHubRunnerObserver) DrainAndDeregister(ctx context.Context, vm store.
 		vm.ExternalRunnerID <= 0 || vm.ExternalRunnerName != o.expectedRunnerName(vm.InstanceID) {
 		return RunnerObservation{}, errors.New("invalid durable runner identity for drain")
 	}
-	if !provesJobCompleted(job) || job.JobID != vm.JobID || !compatibleRunnerRequestID(vm.RunnerRequestID, job.RunnerRequestID) ||
-		job.WorkflowRunID != vm.WorkflowRunID || jobFullRepository(job) != vm.Repository || job.WorkflowRef != vm.WorkflowRef ||
+	if !provesJobCompleted(job) || job.JobID == "" || job.WorkflowRunID <= 0 || job.WorkflowRef == "" ||
+		jobFullRepository(job) != vm.Repository ||
 		job.RunnerID != int(vm.ExternalRunnerID) || job.RunnerName != vm.ExternalRunnerName || job.Result == "" ||
 		job.FinishTime.IsZero() || job.FinishTime.After(time.Now().Add(time.Minute)) {
 		return RunnerObservation{}, errors.New("terminal job event does not prove completion for this runner")

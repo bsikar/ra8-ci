@@ -114,6 +114,7 @@ type Provisioner = scaleset.Provider
 // implements this interface; tests use the same CAS and replay contract.
 type Ledger interface {
 	GetRunnerVMByJob(context.Context, int64, string) (store.RunnerVM, error)
+	GetRunnerVMByExternalRunner(context.Context, int64, int64, string) (store.RunnerVM, error)
 	GetRunnerVM(context.Context, string) (store.RunnerVM, error)
 	GetRunnerVMOperation(context.Context, string) (store.RunnerVMOperation, error)
 	ReserveRunnerVM(context.Context, string, store.RunnerVMInput, time.Duration) (store.RunnerVM, bool, error)
@@ -188,7 +189,16 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 	if h == nil || message.ScaleSetID != int(h.config.ScaleSetID) {
 		return errors.New("foreign or unconfigured scale-set message")
 	}
+	canceledIDs := make(map[string]struct{})
+	for _, job := range message.Completed {
+		if runnerlessCancellation(job) {
+			canceledIDs[job.JobID] = struct{}{}
+		}
+	}
 	for _, job := range message.Assigned {
+		if _, canceled := canceledIDs[job.JobID]; canceled {
+			continue
+		}
 		if err := h.admission.Allow(ctx, job); err != nil {
 			return err
 		}
@@ -232,6 +242,13 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 func (h *Handler) canonicalDirectJob(ctx context.Context, job github.Job) (github.Job, error) {
 	if job.RunnerRequestID != 0 || runnerlessCancellation(job) {
 		return job, nil
+	}
+	if job.RunnerID > 0 && job.RunnerName != "" {
+		if _, err := h.ledger.GetRunnerVMByExternalRunner(ctx, h.config.ScaleSetID, int64(job.RunnerID), job.RunnerName); err == nil {
+			return job, nil
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return job, err
+		}
 	}
 	// Existing reservations addressed by the opaque ID can still settle.
 	if _, err := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID); err == nil {
@@ -328,6 +345,30 @@ func (h *Handler) matchesMessage(vm store.RunnerVM, job github.Job) bool {
 	return vm.ScaleSetID == h.config.ScaleSetID && vm.JobID == job.JobID &&
 		compatibleRunnerRequestID(vm.RunnerRequestID, job.RunnerRequestID) && vm.WorkflowRunID == job.WorkflowRunID &&
 		vm.Repository == jobFullRepository(job) && vm.WorkflowRef == job.WorkflowRef
+}
+
+func (h *Handler) lookupRunnerVMForEvent(ctx context.Context, job github.Job) (store.RunnerVM, bool, error) {
+	if job.RunnerID > 0 && job.RunnerName != "" {
+		vm, err := h.ledger.GetRunnerVMByExternalRunner(ctx, h.config.ScaleSetID, int64(job.RunnerID), job.RunnerName)
+		if err == nil {
+			return vm, true, nil
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return store.RunnerVM{}, false, err
+		}
+	}
+	vm, err := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID)
+	return vm, false, err
+}
+
+func (h *Handler) matchesEvent(vm store.RunnerVM, job github.Job, matchedByRunner bool) bool {
+	if !matchedByRunner {
+		return h.matchesMessage(vm, job)
+	}
+	return vm.ScaleSetID == h.config.ScaleSetID && vm.Repository == jobFullRepository(job) &&
+		vm.ExternalRunnerID > 0 && vm.ExternalRunnerID == int64(job.RunnerID) &&
+		vm.ExternalRunnerName == job.RunnerName && job.JobID != "" &&
+		job.WorkflowRunID > 0 && job.WorkflowRef != ""
 }
 
 func (h *Handler) jobInput(ctx context.Context, job github.Job, instanceID string) (store.RunnerVMInput, error) {
