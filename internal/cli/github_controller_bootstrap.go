@@ -117,8 +117,13 @@ func (b *sshGuestBootstrapper) mintAndRecordJIT(ctx context.Context, vm store.Ru
 		return github.RunnerIdentity{}, nil, "", fmt.Errorf("record runner registration intent: %w", err)
 	}
 	mintCtx, cancelMint := context.WithDeadline(ctx, vm.UnclaimedDeadline)
+	defer cancelMint()
+	if existing, exists, lookupErr := b.session.RunnerByName(mintCtx, runnerName); lookupErr == nil && exists {
+		if rmErr := b.session.RemoveRunner(mintCtx, existing.ID); rmErr != nil {
+			return github.RunnerIdentity{}, nil, "", fmt.Errorf("remove stale GitHub runner %s (%d): %w", runnerName, existing.ID, rmErr)
+		}
+	}
 	jit, err := b.session.GenerateJIT(mintCtx, runnerName)
-	cancelMint()
 	if err != nil {
 		return github.RunnerIdentity{}, nil, "", fmt.Errorf("mint JIT runner config for %s: %w", runnerName, err)
 	}
@@ -334,10 +339,13 @@ func (b *sshGuestBootstrapper) provisionWindowsGuest(ctx context.Context, instan
 		return fmt.Errorf("upload actions-runner archive to instance %s: %w", instanceID, err)
 	}
 	if b.catalogManifest != nil {
-		b64Manifest := base64.StdEncoding.EncodeToString(b.catalogManifest)
-		ps := fmt.Sprintf(`[IO.File]::WriteAllBytes('C:\ProgramData\benchci\tasks.json', [Convert]::FromBase64String('%s'))`, b64Manifest)
-		if out, err := guestPowerShellRun(ctx, userHost, port, identityFile, knownHosts, nil, ps); err != nil {
-			return fmt.Errorf("install Windows guest task catalog: %w: %s", err, out)
+		tmpPath, err := writeTempCatalogFile(b.catalogManifest)
+		if err != nil {
+			return fmt.Errorf("stage Windows guest task catalog: %w", err)
+		}
+		defer func() { _ = os.Remove(tmpPath) }()
+		if err := guestSCPFile(ctx, userHost, port, identityFile, knownHosts, tmpPath, "C:/ProgramData/benchci/tasks.json"); err != nil {
+			return fmt.Errorf("install Windows guest task catalog: %w", err)
 		}
 	}
 	setupPS := windowsSetupScript(b.cfg.RunnerPackage.ListenerVersion, serviceUser, b.catalogDigest)
@@ -345,6 +353,24 @@ func (b *sshGuestBootstrapper) provisionWindowsGuest(ctx context.Context, instan
 		return fmt.Errorf("provision Windows instance %s guest runner: %w: %s", instanceID, err, out)
 	}
 	return nil
+}
+
+func writeTempCatalogFile(manifest []byte) (string, error) {
+	f, err := os.CreateTemp("", "benchci-tasks-*.json")
+	if err != nil {
+		return "", err
+	}
+	path := f.Name()
+	if _, err := f.Write(manifest); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", err
+	}
+	return path, nil
 }
 
 func (b *sshGuestBootstrapper) startWindowsJITRunner(ctx context.Context, vm store.RunnerVM,
