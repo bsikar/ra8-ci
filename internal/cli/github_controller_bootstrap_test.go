@@ -28,6 +28,7 @@ func TestWindowsSetupScriptAndCatalogVerification(t *testing.T) {
 		"2.323.0",
 		"BenchCIJITRunner",
 		"Administrator",
+		"ra8\\mingit\\cmd",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("windowsSetupScript missing %q", want)
@@ -64,6 +65,15 @@ func TestGuestSetupScriptSymlinksBenchciAndAllowsSudo(t *testing.T) {
 	}
 	if strings.Contains(script, "NoNewPrivileges=true") {
 		t.Fatalf("guestSetupScript must not set NoNewPrivileges=true (blocks sudo unshare in workflows):\n%s", script)
+	}
+	for _, want := range []string{
+		"--default-toolchain 1.89.0",
+		"cargo --version | grep -q '^cargo 1\\.89\\.0 '",
+		"ln -sf /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/cargo /usr/local/bin/cargo",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("guestSetupScript missing pinned Rust install %q:\n%s", want, script)
+		}
 	}
 }
 
