@@ -4,9 +4,11 @@
 package cli
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 )
@@ -56,5 +58,29 @@ func TestGuestSetupScriptSymlinksBenchci(t *testing.T) {
 	script := guestSetupScript("2.338.2", "ra8ci", "")
 	if !strings.Contains(script, "ln -sfn /usr/local/bin/ra8ci /usr/local/bin/benchci") {
 		t.Fatalf("guestSetupScript missing /usr/local/bin/benchci symlink:\n%s", script)
+	}
+}
+
+func TestWriteTempCatalogFileStagesLargeManifestPrivately(t *testing.T) {
+	manifest := bytes.Repeat([]byte(`{"task":"x"}`), 3000)
+	path, err := writeTempCatalogFile(manifest)
+	if err != nil {
+		t.Fatalf("writeTempCatalogFile() error = %v", err)
+	}
+	defer func() { _ = os.Remove(path) }()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("Stat(%q) error = %v", path, err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("staged catalog permissions = %o, want 0600", perm)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(%q) error = %v", path, err)
+	}
+	if !bytes.Equal(got, manifest) {
+		t.Fatalf("staged catalog bytes mismatch: got %d, want %d", len(got), len(manifest))
 	}
 }
