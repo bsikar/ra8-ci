@@ -6,11 +6,13 @@ package cli
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func TestWindowsSetupScriptAndCatalogVerification(t *testing.T) {
@@ -82,5 +84,31 @@ func TestWriteTempCatalogFileStagesLargeManifestPrivately(t *testing.T) {
 	}
 	if !bytes.Equal(got, manifest) {
 		t.Fatalf("staged catalog bytes mismatch: got %d, want %d", len(got), len(manifest))
+	}
+}
+
+func TestBuildPowerShellRemoteCommandSilencesProgress(t *testing.T) {
+	cmd := buildPowerShellRemoteCommand("Write-Output 'ok'")
+	const prefix = "powershell -NoProfile -NonInteractive -EncodedCommand "
+	if !strings.HasPrefix(cmd, prefix) {
+		t.Fatalf("unexpected remote command prefix: %q", cmd)
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(cmd, prefix))
+	if err != nil {
+		t.Fatalf("decode EncodedCommand: %v", err)
+	}
+	if len(raw)%2 != 0 {
+		t.Fatalf("UTF-16LE payload has odd length %d", len(raw))
+	}
+	units := make([]uint16, len(raw)/2)
+	for i := range units {
+		units[i] = uint16(raw[2*i]) | uint16(raw[2*i+1])<<8
+	}
+	decoded := string(utf16.Decode(units))
+	if !strings.HasPrefix(decoded, "$ProgressPreference = 'SilentlyContinue'\n") {
+		t.Fatalf("missing $ProgressPreference prefix in %q", decoded)
+	}
+	if !strings.Contains(decoded, "Write-Output 'ok'") {
+		t.Fatalf("missing script body in %q", decoded)
 	}
 }
