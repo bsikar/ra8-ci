@@ -54,6 +54,7 @@ type TerraformRunnerLedger interface {
 // The registered provider supplies the reviewed topology before any job is admitted.
 type TerraformRunnerProfile struct {
 	InstanceID   string
+	GuestOS      string
 	Name         string
 	RunnerName   string
 	TemplateID   string
@@ -390,37 +391,7 @@ func (p *TerraformRunnerProvisioner) apply(ctx context.Context, action scaleset.
 	}
 	profile := p.config.Profiles[vm.InstanceID]
 	runID := store.ReservationRunID(vm.ID)
-	variables, err := p.config.BuildVariables(labsupply.TerraformVariablesInput{
-		EndpointVariableName: p.config.EndpointVariableName,
-		ProviderEndpoint:     p.config.ProviderEndpoint,
-		OpenBaoAddress:       p.config.OpenBaoAddress,
-		OpenBaoKVMount:       p.config.OpenBaoKVMount,
-		OpenBaoSecretPath:    p.config.OpenBaoSecretPath,
-		ReservationID:        vm.ID,
-		CreationOperationID:  vm.CreationOperationID,
-		RunID:                runID,
-		InstanceID:           vm.InstanceID,
-		TemplateID:           profile.TemplateID,
-		TemplateName:         profile.TemplateName,
-		Location:             profile.Location,
-		Scope:                profile.Scope,
-		Storage:              profile.Storage,
-		Network:              profile.Network,
-		Profile: labsupply.RunnerProfile{
-			InstanceID:  profile.InstanceID,
-			Name:        profile.Name,
-			RunnerName:  profile.RunnerName,
-			IPv4Address: profile.IPv4Address,
-			IPv4Gateway: profile.IPv4Gateway,
-			UserName:    profile.UserName,
-			Cores:       profile.Cores,
-			MemoryMB:    profile.MemoryMB,
-			Labels:      maps.Clone(profile.Labels),
-		},
-		SSHPublicKey:   key.PublicKey,
-		Started:        started,
-		NetworkEnabled: networkEnabled,
-	})
+	variables, err := p.config.BuildVariables(p.buildVariablesInput(vm, profile, runID, key.PublicKey, started, networkEnabled))
 	if err != nil {
 		return scaleset.Result{}, fmt.Errorf("build Terraform variables: %w", err)
 	}
@@ -658,4 +629,40 @@ func (p *TerraformRunnerProvisioner) pullDecryptedState(ctx context.Context, res
 		return nil, err
 	}
 	return pulled, nil
+}
+
+func (p *TerraformRunnerProvisioner) buildVariablesInput(vm store.RunnerVM, profile TerraformRunnerProfile,
+	runID, publicKey string, started, networkEnabled bool) labsupply.TerraformVariablesInput {
+	return labsupply.TerraformVariablesInput{
+		EndpointVariableName: p.config.EndpointVariableName,
+		ProviderEndpoint:     p.config.ProviderEndpoint,
+		OpenBaoAddress:       p.config.OpenBaoAddress,
+		OpenBaoKVMount:       p.config.OpenBaoKVMount,
+		OpenBaoSecretPath:    p.config.OpenBaoSecretPath,
+		ReservationID:        vm.ID,
+		CreationOperationID:  vm.CreationOperationID,
+		RunID:                runID,
+		InstanceID:           vm.InstanceID,
+		TemplateID:           profile.TemplateID,
+		TemplateName:         profile.TemplateName,
+		Location:             profile.Location,
+		Scope:                profile.Scope,
+		Storage:              profile.Storage,
+		Network:              profile.Network,
+		Profile: labsupply.RunnerProfile{
+			InstanceID:  profile.InstanceID,
+			GuestOS:     profile.GuestOS,
+			Name:        profile.Name,
+			RunnerName:  profile.RunnerName,
+			IPv4Address: profile.IPv4Address,
+			IPv4Gateway: profile.IPv4Gateway,
+			UserName:    profile.UserName,
+			Cores:       profile.Cores,
+			MemoryMB:    profile.MemoryMB,
+			Labels:      maps.Clone(profile.Labels),
+		},
+		SSHPublicKey:   publicKey,
+		Started:        started,
+		NetworkEnabled: networkEnabled,
+	}
 }

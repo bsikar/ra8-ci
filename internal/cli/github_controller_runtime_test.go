@@ -2,7 +2,11 @@
 
 package cli
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/bsikar/benchci/labsupply"
+)
 
 func TestParseMaxConcurrentVMs(t *testing.T) {
 	t.Setenv("BENCHCI_MAX_CONCURRENT_VMS", "")
@@ -57,5 +61,35 @@ func TestEffectiveScaleSetCapacity(t *testing.T) {
 					tt.maxRunners, tt.globalCap, tt.totalActive, tt.myActive, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestBuildRunnerProfilesPropagatesGuestOS(t *testing.T) {
+	cfg := controllerConfig{
+		topology: labsupply.ResolvedTopology{
+			GuestOS:      "windows",
+			TemplateID:   "9012",
+			TemplateName: "ra8-lab-windows-template",
+			Location:     "pve1",
+			Scope:        "ra8-tf-lab",
+			Storage:      "ra8-tf-lab",
+			Network:      "vmbr19",
+			InstanceIDs:  []string{"9021", "9022"},
+			Profiles: map[string]labsupply.RunnerProfile{
+				"9021": {InstanceID: "9021", GuestOS: "windows", Name: "ra8-lab-ci-9021"},
+				"9022": {InstanceID: "9022", GuestOS: "", Name: "ra8-lab-ci-9022"},
+			},
+		},
+		runnerNames: map[string]string{
+			"9021": "runner-9021",
+			"9022": "runner-9022",
+		},
+	}
+	profiles := buildRunnerProfiles(cfg)
+	if profiles["9021"].GuestOS != "windows" {
+		t.Fatalf("explicit profiles[9021].GuestOS = %q, want windows", profiles["9021"].GuestOS)
+	}
+	if profiles["9022"].GuestOS != "windows" {
+		t.Fatalf("fallback profiles[9022].GuestOS = %q, want windows", profiles["9022"].GuestOS)
 	}
 }

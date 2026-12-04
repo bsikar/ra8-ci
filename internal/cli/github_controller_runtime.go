@@ -302,8 +302,13 @@ func buildRunnerProfiles(cfg controllerConfig) map[string]provision.TerraformRun
 		if profile.RunnerName == "" {
 			profile.RunnerName = runnerName
 		}
+		guestOS := profile.GuestOS
+		if guestOS == "" {
+			guestOS = cfg.topology.GuestOS
+		}
 		profiles[id] = provision.TerraformRunnerProfile{
 			InstanceID:   id,
+			GuestOS:      guestOS,
 			Name:         profile.Name,
 			RunnerName:   runnerName,
 			TemplateID:   cfg.topology.TemplateID,
