@@ -699,6 +699,11 @@ if ($ver -ne '` + expectedVersion + `') {
 $launcher = @'
 $ErrorActionPreference = 'Stop'
 $env:RUNNER_MANUALLY_TRAP_SIG = '1'
+# git is not on the runner service's PATH; the template installs PortableGit for ra8ci.
+$mingit = Join-Path $env:ProgramData 'ra8\mingit\cmd'
+if (Test-Path (Join-Path $mingit 'git.exe')) {
+  $env:PATH = "$mingit;$env:PATH"
+}
 ` + catalogEnv + `$jit = (Get-Content -Raw 'C:\ProgramData\benchci-jit\jit.config').Trim()
 $env:ACTIONS_RUNNER_INPUT_JITCONFIG = $jit
 try {
@@ -732,6 +737,16 @@ if ! dpkg -s libicu72 ca-certificates git curl jq >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get update
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libicu72 ca-certificates git curl jq
 fi
+# test-suites fixtures build with the pinned Rust toolchain (see RA8FW docs/TOOLCHAIN.md).
+# Install the official rustup distribution the same way the devcontainer does, with real
+# binaries on PATH so no rustup shim environment is needed at task time.
+if ! cargo --version 2>/dev/null | grep -q '^cargo 1\.89\.0 '; then
+  export RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain 1.89.0
+  ln -sf /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/cargo /usr/local/bin/cargo
+  ln -sf /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustc /usr/local/bin/rustc
+fi
+cargo --version | grep -q '^cargo 1\.89\.0 '
 install -o root -g root -m 0755 /var/tmp/ra8ci.bin /usr/local/bin/ra8ci
 ln -sfn /usr/local/bin/ra8ci /usr/local/bin/benchci
 rm -f /var/tmp/ra8ci.bin
