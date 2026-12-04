@@ -34,9 +34,8 @@ resource "proxmox_virtual_environment_vm" "runner" {
   # This module manages only a pre-created template and an explicitly assigned
   # disposable VMID. It never uploads images or changes host storage/networking.
   clone {
-    vm_id        = var.template_vm_id
-    datastore_id = var.datastore_id
-    full         = true
+    vm_id = var.template_vm_id
+    full  = false
   }
 
   agent {
