@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -210,7 +209,7 @@ func verifyTerraformRunnerResource(resource map[string]json.RawMessage, vm store
 	err := verifyFn(attributes, labsupply.TerraformStateVerifyInput{
 		ReservationID:       vm.ID,
 		CreationOperationID: vm.CreationOperationID,
-		RunID:               fmt.Sprintf("%016x", uint64(vm.WorkflowRunID)),
+		RunID:               store.ReservationRunID(vm.ID),
 		InstanceID:          vm.InstanceID,
 		Name:                vm.Name,
 	})

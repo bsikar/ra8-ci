@@ -26,6 +26,20 @@ var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 type Store struct {
 	pool               *pgxpool.Pool
 	terraformStateAEAD cipher.AEAD
+	maxActiveRunnerVMs int
+}
+
+// SetMaxActiveRunnerVMs configures the global cap on active (non-released)
+// runner VM reservations per provider/location. Zero disables the cap.
+func (s *Store) SetMaxActiveRunnerVMs(limit int) error {
+	if s == nil {
+		return ErrInvalid
+	}
+	if limit < 0 || limit > 10000 {
+		return fmt.Errorf("%w: max active runner VMs %d outside [0,10000]", ErrInvalid, limit)
+	}
+	s.maxActiveRunnerVMs = limit
+	return nil
 }
 
 // Open connects with the runtime role. It never runs DDL or silently upgrades

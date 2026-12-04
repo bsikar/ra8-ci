@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
@@ -290,6 +292,21 @@ func (s *Store) ReserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return RunnerVM{}, false, fmt.Errorf("%w: reservation lookup: %v", ErrUnavailable, err)
 	}
+	if s.maxActiveRunnerVMs > 0 {
+		capKey := fmt.Sprintf("runner-vm-cap:%s:%s", in.Provider, in.Location)
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 10))", capKey); err != nil {
+			return RunnerVM{}, false, fmt.Errorf("%w: VM capacity lock: %v", ErrUnavailable, err)
+		}
+		var active int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM runner_vms WHERE provider=$1 AND location=$2 AND state <> 'released'`,
+			in.Provider, in.Location).Scan(&active); err != nil {
+			return RunnerVM{}, false, fmt.Errorf("%w: count active runner VMs: %v", ErrUnavailable, err)
+		}
+		if active >= s.maxActiveRunnerVMs {
+			return RunnerVM{}, false, fmt.Errorf("%w: active=%d limit=%d on %s/%s",
+				ErrCapacityReached, active, s.maxActiveRunnerVMs, in.Provider, in.Location)
+		}
+	}
 	id, err := NewID()
 	if err != nil {
 		return RunnerVM{}, false, fmt.Errorf("%w: reservation ID: %v", ErrUnavailable, err)
@@ -366,6 +383,44 @@ func (s *Store) ListActiveRunnerInstances(ctx context.Context, provider, locatio
 		return nil, fmt.Errorf("%w: finish active runner instance listing: %v", ErrUnavailable, err)
 	}
 	return ids, nil
+}
+
+// CountActiveRunnerVMs counts durable reservations on one provider/location
+// whose state is not 'released'.
+func (s *Store) CountActiveRunnerVMs(ctx context.Context, provider, location string) (int, error) {
+	if s == nil || s.pool == nil || ctx == nil || !scaleset.ValidProviderName(provider) || !runnerVMNode.MatchString(location) {
+		return 0, ErrInvalid
+	}
+	var active int
+	if err := s.pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM runner_vms WHERE provider=$1 AND location=$2 AND state <> 'released'`,
+		provider, location).Scan(&active); err != nil {
+		return 0, fmt.Errorf("%w: count active runner VMs: %v", ErrUnavailable, err)
+	}
+	return active, nil
+}
+
+// CountActiveRunnerVMsForScaleSet counts durable reservations for one scale set
+// whose state is not 'released'.
+func (s *Store) CountActiveRunnerVMsForScaleSet(ctx context.Context, scaleSetID int64) (int, error) {
+	if s == nil || s.pool == nil || ctx == nil || scaleSetID <= 0 {
+		return 0, ErrInvalid
+	}
+	var active int
+	if err := s.pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM runner_vms WHERE scale_set_id=$1 AND state <> 'released'`,
+		scaleSetID).Scan(&active); err != nil {
+		return 0, fmt.Errorf("%w: count active runner VMs for scale set: %v", ErrUnavailable, err)
+	}
+	return active, nil
+}
+
+// ReservationRunID derives a deterministic 16-hex identifier from a reservation ID
+// so concurrent jobs from the same workflow run do not collide on per-run lab
+// networking resources.
+func ReservationRunID(reservationID string) string {
+	sum := sha256.Sum256([]byte("runner-vm-run:" + reservationID))
+	return hex.EncodeToString(sum[:8])
 }
 
 // GetRunnerVMByJob must be called before choosing a VMID on inbox replay.

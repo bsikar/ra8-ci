@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -386,6 +387,10 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	maxConcurrentVMs, err := parseMaxConcurrentVMs()
+	if err != nil {
+		return err
+	}
 	manifest, taskCatalog, err := catalog.LoadExternal()
 	if err == nil && taskCatalog == nil {
 		// Verify that an embedded catalog is available for this build.
@@ -424,6 +429,11 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("open store for GitHub controller: %w", err)
 	}
 	defer st.Close()
+	if maxConcurrentVMs > 0 {
+		if err := st.SetMaxActiveRunnerVMs(maxConcurrentVMs); err != nil {
+			return err
+		}
+	}
 	inbox, err := github.NewStoreInbox(st, sessionCfg.ScaleSetID)
 	if err != nil {
 		return err
@@ -469,13 +479,35 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_ = json.NewEncoder(out).Encode(map[string]any{
+	if maxConcurrentVMs > 0 {
+		globalCap := maxConcurrentVMs
+		provider := ctrlCfg.Provider
+		location := ctrlCfg.topology.Location
+		scaleSetID := int64(sessionCfg.ScaleSetID)
+		maxRunners := sessionCfg.MaxRunners
+		controllerSession.SetCapacityFunc(func(callCtx context.Context) (int, error) {
+			totalActive, err := st.CountActiveRunnerVMs(callCtx, provider, location)
+			if err != nil {
+				return 0, err
+			}
+			myActive, err := st.CountActiveRunnerVMsForScaleSet(callCtx, scaleSetID)
+			if err != nil {
+				return 0, err
+			}
+			return effectiveScaleSetCapacity(maxRunners, globalCap, totalActive, myActive), nil
+		})
+	}
+	listening := map[string]any{
 		"status":       "listening",
 		"owner":        sessionCfg.Owner,
 		"repository":   ctrlCfg.Policy.Repository,
 		"scale_set_id": sessionCfg.ScaleSetID,
 		"max_runners":  sessionCfg.MaxRunners,
-	})
+	}
+	if maxConcurrentVMs > 0 {
+		listening["max_concurrent_vms"] = maxConcurrentVMs
+	}
+	_ = json.NewEncoder(out).Encode(listening)
 	runErr := controllerSession.Run(ctx)
 	if runErr != nil && ctx.Err() != nil && isOnlyContextCanceled(runErr) {
 		_ = json.NewEncoder(out).Encode(map[string]any{
@@ -485,6 +517,22 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 		return nil
 	}
 	return runErr
+}
+
+func parseMaxConcurrentVMs() (int, error) {
+	raw := strings.TrimSpace(envnames.Get("MAX_CONCURRENT_VMS"))
+	if raw == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 || n > 1000 {
+		return 0, fmt.Errorf("BENCHCI_MAX_CONCURRENT_VMS must be an integer between 0 and 1000, got %q", raw)
+	}
+	return n, nil
+}
+
+func effectiveScaleSetCapacity(maxRunners, globalCap, totalActive, myActive int) int {
+	return min(maxRunners, max(myActive, max(0, globalCap-max(0, totalActive-myActive))))
 }
 
 func isOnlyContextCanceled(err error) bool {
