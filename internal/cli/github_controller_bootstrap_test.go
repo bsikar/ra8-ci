@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -56,10 +57,28 @@ func TestWindowsSetupScriptAndCatalogVerification(t *testing.T) {
 	}
 }
 
-func TestGuestSetupScriptSymlinksBenchci(t *testing.T) {
+func TestGuestSetupScriptSymlinksBenchciAndAllowsSudo(t *testing.T) {
 	script := guestSetupScript("2.338.2", "ra8ci", "")
 	if !strings.Contains(script, "ln -sfn /usr/local/bin/ra8ci /usr/local/bin/benchci") {
 		t.Fatalf("guestSetupScript missing /usr/local/bin/benchci symlink:\n%s", script)
+	}
+	if strings.Contains(script, "NoNewPrivileges=true") {
+		t.Fatalf("guestSetupScript must not set NoNewPrivileges=true (blocks sudo unshare in workflows):\n%s", script)
+	}
+}
+
+func TestWindowsClockSyncScriptSetsUTCAndRealTimeIsUniversal(t *testing.T) {
+	now := time.Date(2026, 12, 4, 5, 3, 38, 0, time.UTC)
+	script := windowsClockSyncScript(now)
+	for _, want := range []string{
+		"RealTimeIsUniversal",
+		"tzutil.exe /s 'UTC'",
+		"2026-12-04T05:03:38Z",
+		"Set-Date -Date",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("windowsClockSyncScript missing %q:\n%s", want, script)
+		}
 	}
 }
 
