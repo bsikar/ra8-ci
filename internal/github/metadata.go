@@ -15,12 +15,15 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	maxMetadataResponse = 1 << 20
-	githubAPIVersion    = "2022-11-28"
+	maxMetadataResponse        = 1 << 20
+	githubAPIVersion           = "2022-11-28"
+	maxMetadataRequestAttempts = 3
+	maxMetadataCacheEntries    = 512
 )
 
 var repositoryPart = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}$`)
@@ -52,11 +55,23 @@ type MetadataConfig struct {
 
 // MetadataResolver fetches trusted workflow-run metadata with a repository-
 // scoped, read-only GitHub App installation token.
+type metadataCacheKey struct {
+	workflowRunID int64
+	workflowRef   string
+	eventName     string
+	displayName   string
+}
+
 type MetadataResolver struct {
 	config MetadataConfig
 	apiURL *url.URL
 	client *http.Client
 	tokens *appInstallation
+
+	cacheMu    sync.Mutex
+	cache      map[metadataCacheKey]JobMetadata
+	cacheOrder []metadataCacheKey
+	cacheHead  int
 }
 
 type installationTokenRequest struct {
@@ -180,20 +195,18 @@ func (r *MetadataResolver) Resolve(ctx context.Context, job Job) (JobMetadata, e
 	if !ok {
 		return JobMetadata{}, errors.New("scale-set workflow reference is not an exact branch or PR merge ref")
 	}
+	if cached, hit := r.lookupCachedMetadata(job); hit {
+		return cached, nil
+	}
 	token, err := r.installationToken(ctx)
 	if err != nil {
 		return JobMetadata{}, err
 	}
 	endpoint := *r.apiURL
 	endpoint.Path = path.Join(endpoint.Path, "repos", job.Owner, job.Repository, "actions", "runs", fmt.Sprint(job.WorkflowRunID))
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
-	if err != nil {
-		return JobMetadata{}, errors.New("build GitHub workflow metadata request")
-	}
-	request.Header.Set("Accept", "application/vnd.github+json")
-	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
-	response, err := r.client.Do(request)
+	response, err := r.doRequestWithRetry(ctx, func() (*http.Request, error) {
+		return newMetadataGETRequest(ctx, endpoint.String(), token, "build GitHub workflow metadata request")
+	})
 	if err != nil {
 		return JobMetadata{}, fmt.Errorf("fetch GitHub workflow metadata: %w", err)
 	}
@@ -228,8 +241,10 @@ func (r *MetadataResolver) Resolve(ctx context.Context, job Job) (JobMetadata, e
 	if actionsJobID == 0 {
 		return JobMetadata{}, errors.New("GitHub workflow attempt does not contain the scale-set job")
 	}
-	return JobMetadata{WorkflowAttempt: run.RunAttempt, CommitSHA: strings.ToLower(run.HeadSHA),
-		JobID: job.JobID, ActionsJobID: actionsJobID, WorkflowRunID: run.ID, Repository: run.Repository.FullName, BaseBranch: baseBranch}, nil
+	meta := JobMetadata{WorkflowAttempt: run.RunAttempt, CommitSHA: strings.ToLower(run.HeadSHA),
+		JobID: job.JobID, ActionsJobID: actionsJobID, WorkflowRunID: run.ID, Repository: run.Repository.FullName, BaseBranch: baseBranch}
+	r.storeCachedMetadata(job, meta)
+	return meta, nil
 }
 
 func (r *MetadataResolver) findWorkflowJob(ctx context.Context, token string, job Job, run workflowRunResponse) (int64, error) {
@@ -241,14 +256,9 @@ func (r *MetadataResolver) findWorkflowJob(ctx context.Context, token string, jo
 		query.Set("per_page", "100")
 		query.Set("page", fmt.Sprint(page))
 		endpoint.RawQuery = query.Encode()
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
-		if err != nil {
-			return 0, errors.New("build GitHub workflow jobs request")
-		}
-		request.Header.Set("Accept", "application/vnd.github+json")
-		request.Header.Set("Authorization", "Bearer "+token)
-		request.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
-		response, err := r.client.Do(request)
+		response, err := r.doRequestWithRetry(ctx, func() (*http.Request, error) {
+			return newMetadataGETRequest(ctx, endpoint.String(), token, "build GitHub workflow jobs request")
+		})
 		if err != nil {
 			return 0, fmt.Errorf("fetch GitHub workflow jobs: %w", err)
 		}
@@ -352,4 +362,107 @@ func validCommitSHA(value string) bool {
 // checks:write token is minted the same way and differs only in permissions.
 func (r *MetadataResolver) installationToken(ctx context.Context) (string, error) {
 	return r.tokens.accessToken(ctx)
+}
+
+func newMetadataGETRequest(ctx context.Context, endpoint, token, buildErrMsg string) (*http.Request, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, errors.New(buildErrMsg)
+	}
+	request.Header.Set("Accept", "application/vnd.github+json")
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
+	return request, nil
+}
+
+func isRetryableMetadataStatus(status int) bool {
+	switch status {
+	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+// doRequestWithRetry executes up to maxMetadataRequestAttempts GET attempts with
+// 1s then 2s backoff on transport/timeout errors or 500/502/503/504 responses.
+func (r *MetadataResolver) doRequestWithRetry(ctx context.Context, buildReq func() (*http.Request, error)) (*http.Response, error) {
+	for attempt := 0; attempt < maxMetadataRequestAttempts; attempt++ {
+		request, err := buildReq()
+		if err != nil {
+			return nil, err
+		}
+		response, err := r.client.Do(request)
+		if err == nil && !isRetryableMetadataStatus(response.StatusCode) {
+			return response, nil
+		}
+		if err == nil {
+			if attempt == maxMetadataRequestAttempts-1 {
+				return response, nil
+			}
+			response.Body.Close()
+		} else if ctx.Err() != nil || attempt == maxMetadataRequestAttempts-1 {
+			return nil, err
+		}
+		backoff := time.Second << attempt
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return nil, errors.New("exhausted GitHub metadata request attempts")
+}
+
+func metadataCacheKeyForJob(job Job) metadataCacheKey {
+	return metadataCacheKey{
+		workflowRunID: job.WorkflowRunID,
+		workflowRef:   job.WorkflowRef,
+		eventName:     job.EventName,
+		displayName:   job.DisplayName,
+	}
+}
+
+func (r *MetadataResolver) lookupCachedMetadata(job Job) (JobMetadata, bool) {
+	key := metadataCacheKeyForJob(job)
+	r.cacheMu.Lock()
+	defer r.cacheMu.Unlock()
+	if r.cache == nil {
+		return JobMetadata{}, false
+	}
+	cached, ok := r.cache[key]
+	if !ok {
+		return JobMetadata{}, false
+	}
+	cached.JobID = job.JobID
+	return cached, true
+}
+
+func (r *MetadataResolver) storeCachedMetadata(job Job, meta JobMetadata) {
+	if meta.ActionsJobID <= 0 {
+		return
+	}
+	key := metadataCacheKeyForJob(job)
+	cached := meta
+	cached.JobID = ""
+	r.cacheMu.Lock()
+	defer r.cacheMu.Unlock()
+	if r.cache == nil {
+		r.cache = make(map[metadataCacheKey]JobMetadata, maxMetadataCacheEntries)
+	}
+	if _, exists := r.cache[key]; exists {
+		r.cache[key] = cached
+		return
+	}
+	if len(r.cacheOrder) < maxMetadataCacheEntries {
+		r.cacheOrder = append(r.cacheOrder, key)
+	} else {
+		delete(r.cache, r.cacheOrder[r.cacheHead])
+		r.cacheOrder[r.cacheHead] = key
+		cacheNext := (r.cacheHead + 1) % maxMetadataCacheEntries
+		r.cacheHead = cacheNext
+	}
+	r.cache[key] = cached
 }

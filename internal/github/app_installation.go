@@ -164,7 +164,7 @@ func appHTTPClient(seam *http.Client) *http.Client {
 	if client == nil {
 		transport := http.DefaultTransport.(*http.Transport).Clone()
 		transport.Proxy = nil
-		client = &http.Client{Transport: transport, Timeout: 10 * time.Second}
+		client = &http.Client{Transport: transport, Timeout: 30 * time.Second}
 	} else {
 		copyClient := *client
 		if copyClient.Transport == nil {
