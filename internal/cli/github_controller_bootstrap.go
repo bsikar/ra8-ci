@@ -431,9 +431,13 @@ func encodePowerShellCommand(script string) string {
 	return base64.StdEncoding.EncodeToString(buf)
 }
 
+func buildPowerShellRemoteCommand(script string) string {
+	// Silence PowerShell module-preload CLIXML progress records on stderr.
+	return "powershell -NoProfile -NonInteractive -EncodedCommand " + encodePowerShellCommand("$ProgressPreference = 'SilentlyContinue'\n"+script)
+}
+
 func guestPowerShellRun(ctx context.Context, userHost string, port int, keyFile, knownHosts string, stdin io.Reader, script string) (string, error) {
-	remoteCmd := "powershell -NoProfile -NonInteractive -EncodedCommand " + encodePowerShellCommand(script)
-	return guestSSHRun(ctx, userHost, port, keyFile, knownHosts, stdin, remoteCmd)
+	return guestSSHStdout(ctx, userHost, port, keyFile, knownHosts, stdin, buildPowerShellRemoteCommand(script))
 }
 
 func guestSCPFile(ctx context.Context, userHost string, port int, keyFile, knownHosts, localPath, remotePath string) error {
@@ -509,7 +513,7 @@ func checkWindowsCatalog(out, digest string, manifest []byte) error {
 	wantSum := fmt.Sprintf("%x", sha256.Sum256(manifest))
 	want := fmt.Sprintf("has_path=True;sha=%s;has_digest=True", wantSum)
 	if digest == "" || trimmed != want {
-		return errors.New("on-guest Windows task catalog does not match controller configuration")
+		return fmt.Errorf("on-guest Windows task catalog does not match controller configuration (got=%q want=%q)", trimmed, want)
 	}
 	return nil
 }
@@ -538,7 +542,7 @@ func waitGuestSSHReady(ctx context.Context, userHost string, port int, keyFile, 
 	return errors.New("timed out waiting for disposable guest SSH and passwordless sudo readiness")
 }
 
-func guestSSHRun(ctx context.Context, userHost string, port int, keyFile, knownHosts string, stdin io.Reader, remoteCmd string) (string, error) {
+func guestSSHCommand(ctx context.Context, userHost string, port int, keyFile, knownHosts string, stdin io.Reader, remoteCmd string) *exec.Cmd {
 	args := []string{
 		"-i", keyFile,
 		"-p", strconv.Itoa(port),
@@ -551,8 +555,24 @@ func guestSSHRun(ctx context.Context, userHost string, port int, keyFile, knownH
 	}
 	cmd := exec.CommandContext(ctx, "ssh", args...)
 	cmd.Stdin = stdin
-	out, err := cmd.CombinedOutput()
+	return cmd
+}
+
+func guestSSHRun(ctx context.Context, userHost string, port int, keyFile, knownHosts string, stdin io.Reader, remoteCmd string) (string, error) {
+	out, err := guestSSHCommand(ctx, userHost, port, keyFile, knownHosts, stdin, remoteCmd).CombinedOutput()
 	return string(out), err
+}
+
+func guestSSHStdout(ctx context.Context, userHost string, port int, keyFile, knownHosts string, stdin io.Reader, remoteCmd string) (string, error) {
+	cmd := guestSSHCommand(ctx, userHost, port, keyFile, knownHosts, stdin, remoteCmd)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err != nil {
+		return stdout.String() + stderr.String(), err
+	}
+	return stdout.String(), nil
 }
 
 func guestUploadFile(ctx context.Context, userHost string, port int, keyFile, knownHosts, localPath, remotePath string) error {
