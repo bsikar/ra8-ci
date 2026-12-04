@@ -278,6 +278,9 @@ func (b *sshGuestBootstrapper) prepareWindowsGuest(ctx context.Context, vm store
 	if err := waitWindowsSSHReady(ctx, userHost, port, identityFile, knownHosts); err != nil {
 		return scaler.BootstrapReceipt{}, err
 	}
+	if err := syncWindowsGuestClock(ctx, userHost, port, identityFile, knownHosts, time.Now().UTC()); err != nil {
+		return scaler.BootstrapReceipt{}, fmt.Errorf("sync Windows guest UTC clock on instance %s: %w", vm.InstanceID, err)
+	}
 	jitSHA, err := readWindowsJITSHA(ctx, userHost, port, identityFile, knownHosts)
 	if err != nil {
 		return scaler.BootstrapReceipt{}, fmt.Errorf("check Windows runner state on instance %s: %w", vm.InstanceID, err)
@@ -397,8 +400,24 @@ Start-ScheduledTask -TaskName 'BenchCIJITRunner'
 	return runner, jitSHA, nil
 }
 
+func syncWindowsGuestClock(ctx context.Context, userHost string, port int, identityFile, knownHosts string, now time.Time) error {
+	_, err := guestPowerShellRun(ctx, userHost, port, identityFile, knownHosts, nil, windowsClockSyncScript(now))
+	return err
+}
+
+func windowsClockSyncScript(now time.Time) string {
+	utc := now.UTC().Format("2006-01-02T15:04:05Z")
+	return fmt.Sprintf(`$ErrorActionPreference = 'Stop'
+Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\TimeZoneInformation' -Name 'RealTimeIsUniversal' -Type DWord -Value 1
+& tzutil.exe /s 'UTC'
+if ($LASTEXITCODE -ne 0) { throw "tzutil failed with exit code $LASTEXITCODE" }
+$targetUtc = [DateTime]::SpecifyKind([DateTime]::ParseExact('%s', 'yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture), [DateTimeKind]::Utc)
+Set-Date -Date $targetUtc.ToLocalTime() | Out-Null
+`, utc)
+}
+
 func waitWindowsSSHReady(ctx context.Context, userHost string, port int, keyFile, knownHosts string) error {
-	readyCtx, cancelReady := context.WithTimeout(ctx, 5*time.Minute)
+	readyCtx, cancelReady := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancelReady()
 	for readyCtx.Err() == nil {
 		probeCtx, cancelProbe := context.WithTimeout(readyCtx, 10*time.Second)
@@ -520,7 +539,7 @@ func checkWindowsCatalog(out, digest string, manifest []byte) error {
 
 func waitGuestSSHReady(ctx context.Context, userHost string, port int, keyFile, knownHosts string) error {
 	// Cold clones can take longer than two minutes to start SSH.
-	readyCtx, cancelReady := context.WithTimeout(ctx, 4*time.Minute)
+	readyCtx, cancelReady := context.WithTimeout(ctx, 6*time.Minute)
 	defer cancelReady()
 	for readyCtx.Err() == nil {
 		probeCtx, cancelProbe := context.WithTimeout(readyCtx, 8*time.Second)
@@ -744,7 +763,6 @@ Restart=no
 KillSignal=SIGINT
 TimeoutStopSec=5min
 UMask=0077
-NoNewPrivileges=true
 ProtectSystem=full
 
 [Install]

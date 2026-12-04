@@ -245,11 +245,6 @@ func (c *Controller) processEntry(parent context.Context, entry Message, isDefer
 			return false, fmt.Errorf("acquire github jobs: %w", err)
 		}
 	}
-	if !isDeferred {
-		if err := c.pruneDeferredCanceled(ctx, entry.Completed); err != nil {
-			return false, err
-		}
-	}
 	assignedIDs := make(map[string]struct{}, len(entry.Assigned))
 	for _, job := range entry.Assigned {
 		assignedIDs[job.JobID] = struct{}{}
@@ -267,6 +262,11 @@ func (c *Controller) processEntry(parent context.Context, entry Message, isDefer
 		}
 		if err := c.handler.Process(ctx, ready); err != nil {
 			return false, fmt.Errorf("process github message: %w", err)
+		}
+	}
+	if !isDeferred {
+		if err := c.pruneDeferredCompleted(ctx, entry.Completed); err != nil {
+			return false, err
 		}
 	}
 	for i, job := range entry.Assigned {
@@ -308,29 +308,28 @@ func (c *Controller) processEntry(parent context.Context, entry Message, isDefer
 	return false, nil
 }
 
-func isRunnerlessCancellationJob(job Job) bool {
-	return (job.Kind == "" || job.Kind == "JobCompleted") && job.Result == "canceled" &&
-		(job.FinishTime.IsZero() || (job.RunnerID == 0 && job.RunnerName == "" && job.StartTime.IsZero()))
+func isCompletedJobEvent(job Job) bool {
+	return (job.Kind == "" || job.Kind == "JobCompleted") && job.JobID != ""
 }
 
-func (c *Controller) pruneDeferredCanceled(ctx context.Context, completed []Job) error {
+func (c *Controller) pruneDeferredCompleted(ctx context.Context, completed []Job) error {
 	if len(c.deferred) == 0 || len(completed) == 0 {
 		return nil
 	}
-	canceledIDs := make(map[string]struct{})
+	completedIDs := make(map[string]struct{})
 	for _, job := range completed {
-		if isRunnerlessCancellationJob(job) && job.JobID != "" {
-			canceledIDs[job.JobID] = struct{}{}
+		if isCompletedJobEvent(job) {
+			completedIDs[job.JobID] = struct{}{}
 		}
 	}
-	if len(canceledIDs) == 0 {
+	if len(completedIDs) == 0 {
 		return nil
 	}
 	kept := c.deferred[:0]
 	for _, def := range c.deferred {
-		def.Assigned = filterJobsWithoutID(def.Assigned, canceledIDs)
-		def.Started = filterJobsWithoutID(def.Started, canceledIDs)
-		def.Completed = filterJobsWithoutID(def.Completed, canceledIDs)
+		def.Assigned = filterJobsWithoutID(def.Assigned, completedIDs)
+		def.Started = filterJobsWithoutID(def.Started, completedIDs)
+		def.Completed = filterJobsWithoutID(def.Completed, completedIDs)
 		if len(def.Assigned) == 0 {
 			if err := c.inbox.MarkProcessed(ctx, def); err != nil {
 				return fmt.Errorf("mark pruned deferred github message processed: %w", err)
