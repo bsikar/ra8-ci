@@ -68,8 +68,11 @@ func TestGuestSetupScriptSymlinksBenchciAndAllowsSudo(t *testing.T) {
 	}
 	for _, want := range []string{
 		"--default-toolchain 1.89.0",
+		"--component rust-docs",
 		"cargo --version | grep -q '^cargo 1\\.89\\.0 '",
+		"/usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustdoc --version >/dev/null",
 		"ln -sf /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/cargo /usr/local/bin/cargo",
+		"ln -sf /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustdoc /usr/local/bin/rustdoc",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("guestSetupScript missing pinned Rust install %q:\n%s", want, script)
