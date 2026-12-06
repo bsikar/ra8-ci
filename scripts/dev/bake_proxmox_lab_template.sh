@@ -382,6 +382,170 @@ done
 arm-none-eabi-gcc --version | head -n 1
 clang-22 --version | head -n 1
 
+# Shared build cache: sccache 0.21.0 + WebDAV config + CMake ccache launcher shim
+sccache_version="0.21.0"
+sccache_sha="178e37c0b0d48f8f95f72b6ea9e1f2c1327be93822dc98de36d25c851dc65c80"
+sccache_tar="sccache-v${sccache_version}-x86_64-unknown-linux-musl.tar.gz"
+if ! curl --connect-timeout 2 -fsSL -o /tmp/sccache.tar.gz "http://${gateway}:8080/${sccache_tar}"; then
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /tmp/sccache.tar.gz \
+    "https://github.com/mozilla/sccache/releases/download/v${sccache_version}/${sccache_tar}"
+fi
+printf '%s  %s\n' "$sccache_sha" /tmp/sccache.tar.gz | sha256sum -c -
+rm -rf /tmp/sccache
+mkdir -p /tmp/sccache
+tar -xzf /tmp/sccache.tar.gz --strip-components=1 -C /tmp/sccache
+sudo install -m 0755 /tmp/sccache/sccache /usr/local/bin/sccache
+rm -rf /tmp/sccache /tmp/sccache.tar.gz
+/usr/local/bin/sccache --version
+
+sudo mkdir -p /etc/sccache /etc/skel/.config/sccache
+cat <<EOF | sudo tee /etc/sccache/config /etc/skel/.config/sccache/config >/dev/null
+[cache.webdav]
+endpoint = "http://${gateway}:8080/sccache/"
+EOF
+sudo chmod 0644 /etc/sccache/config /etc/skel/.config/sccache/config
+
+cat <<EOF | sudo tee /usr/local/bin/ccache >/dev/null
+#!/bin/sh
+set -eu
+GATEWAY="${gateway}"
+CONF_FILE="/etc/sccache/config"
+probe_mode() {
+  uid="\$(id -u)"
+  marker="/tmp/.ra8-sccache-mode-\${uid}"
+  if [ -r "\$marker" ]; then
+    cat "\$marker"
+    return 0
+  fi
+  mode="ccache"
+  if [ -r "\$CONF_FILE" ] && curl -fsS --connect-timeout 1 --max-time 2 "http://\${GATEWAY}:8080/health" >/dev/null 2>&1; then
+    if SCCACHE_CONF="\$CONF_FILE" /usr/local/bin/sccache --start-server >/dev/null 2>&1; then
+      mode="sccache"
+    fi
+  fi
+  tmp_marker="\${marker}.\$\$"
+  printf '%s\n' "\$mode" > "\$tmp_marker" 2>/dev/null && mv -f "\$tmp_marker" "\$marker" 2>/dev/null || rm -f "\$tmp_marker"
+  printf '%s\n' "\$mode"
+}
+if [ "\$#" -eq 0 ]; then
+  exec /usr/bin/ccache
+fi
+case "\$1" in
+  -V|--version|-p|--get-config|-c|-C|--cleanup|--clear|-h|--help|-z|--zero-stats)
+    exec /usr/bin/ccache "\$@"
+    ;;
+  -s|--show-stats)
+    if [ "\$(probe_mode)" = "sccache" ]; then
+      export SCCACHE_CONF="\${SCCACHE_CONF:-\$CONF_FILE}"
+      exec /usr/local/bin/sccache --show-stats
+    fi
+    exec /usr/bin/ccache "\$@"
+    ;;
+esac
+if [ "\$(probe_mode)" = "sccache" ]; then
+  export SCCACHE_CONF="\${SCCACHE_CONF:-\$CONF_FILE}"
+  exec /usr/local/bin/sccache "\$@"
+fi
+exec /usr/bin/ccache "\$@"
+EOF
+sudo chmod 0755 /usr/local/bin/ccache
+
+# Shared Zig global cache: prefetch esp-hosted-mcu + pinned deps and pre-warm std/compiler_rt
+zig_global_cache="/var/cache/ra8-zig-global"
+sudo rm -rf "$zig_global_cache"
+sudo mkdir -p "$zig_global_cache"
+sudo chmod 0777 "$zig_global_cache"
+
+zig_prefetch() {
+  local name="$1" url="$2" expected_hash="$3" mirror_url="${4:-}" got=""
+  if [[ -n "$mirror_url" ]] && curl --connect-timeout 2 -fsSL -o "/tmp/zig-${name}.tar.gz" "$mirror_url" 2>/dev/null; then
+    got="$(ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig fetch "/tmp/zig-${name}.tar.gz" || true)"
+    rm -f "/tmp/zig-${name}.tar.gz"
+  fi
+  if [[ "$got" != "$expected_hash" ]]; then
+    got="$(ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig fetch "$url")"
+  fi
+  if [[ "$got" != "$expected_hash" ]]; then
+    echo "error: zig fetch $name returned $got (expected $expected_hash)" >&2
+    return 1
+  fi
+}
+
+zig_prefetch esp_hosted \
+  "https://github.com/espressif/esp-hosted-mcu/archive/949bb30612747a3bd9e402eda8d01fbfa1f8503e.tar.gz" \
+  "N-V-__8AAPk7yQDK2oreQ5VXoxAgGf5nMpSFAB6_6Dialtw4" \
+  "http://${gateway}:8080/zig-p/esp-hosted-mcu-949bb30612747a3bd9e402eda8d01fbfa1f8503e.tar.gz"
+zig_prefetch protobuf_c \
+  "https://github.com/bsikar/protobuf-c/archive/838ea1bda90098366e3dc413af000930936822d3.tar.gz" \
+  "N-V-__8AAD2FCgB9sNw2LD-T5l6Byr2jcJgH_fWbbT0DBR0C"
+zig_prefetch threadx \
+  "https://github.com/eclipse-threadx/threadx/archive/3726d7906b4808bfec7855fc088e073199df9120.tar.gz" \
+  "N-V-__8AACeHVAWQnalf6pLkI_X_OgjmjhX_AXiqy625pqeO"
+zig_prefetch netxduo \
+  "https://github.com/eclipse-threadx/netxduo/archive/8b6e03ac30ab688bec02c69d42f2304b7f72a202.tar.gz" \
+  "N-V-__8AAPZtwAhYa3pneorsST1dPMt0UEWk2_bDy9Cdc3To"
+zig_prefetch mbedtls \
+  "https://github.com/bsikar/mbedtls/archive/f06d8d7cb0ce4f9c0ebc6db3e1dbf3ca02973e00.tar.gz" \
+  "N-V-__8AAONGfwDjjMjSEyow7xCaH-cj9BOe1iHzR_n4TxFQ"
+zig_prefetch tf_psa_crypto \
+  "https://github.com/bsikar/TF-PSA-Crypto/archive/fe051ec96e072ae8499eba8741950ff209b32e49.tar.gz" \
+  "N-V-__8AAGXETQH82E7iW1WCWsDfDOuaNu545OeJ4Z_ffPs6"
+zig_prefetch usbx \
+  "https://github.com/eclipse-threadx/usbx/archive/6dc0cf233d5b7ee6e1a7434581964975f8d8d37b.tar.gz" \
+  "N-V-__8AAOXoRQGfmvONnuF6PJBJcnL5BhJXM69TKQ9f_w3A"
+zig_prefetch levelx \
+  "https://github.com/eclipse-threadx/levelx/archive/a46b74fb8aa133796ccbc13e7902cb8bb818e12f.tar.gz" \
+  "N-V-__8AAGSoDQDB0db5wTeihbe1fdhAZxfHTxNomUA-QNfC"
+zig_prefetch flatbuffers \
+  "https://github.com/google/flatbuffers/archive/187240970746d00bbd26b0f5873ed54d2477f9f3.tar.gz" \
+  "N-V-__8AABzBxwBMl4El_S7LHuoUmX_djbnoBjd-bFivTVUO"
+zig_prefetch gemmlowp \
+  "https://github.com/google/gemmlowp/archive/719139ce755a0f31cbf1c37f7f98adcc7fc9f425.tar.gz" \
+  "N-V-__8AAF8UUQDfw2gf77-gAA8_kdu0idv5S00VssPCWByg"
+zig_prefetch ruy \
+  "https://github.com/google/ruy/archive/d37128311b445e758136b8602d1bbd2a755e115d.tar.gz" \
+  "N-V-__8AAHM2GQD1bQLoOLlEhGDOEM8O1g0jjvII9F_PUyat"
+zig_prefetch tflite_micro \
+  "https://github.com/tensorflow/tflite-micro/archive/fddd3707a3c5733af4cb866f18650441e6712504.tar.gz" \
+  "N-V-__8AABnHqwH0WNMqhd6EOZNeMNA60iRlcWUh_osHYQKZ"
+zig_prefetch nimble \
+  "https://github.com/apache/mynewt-nimble/archive/a7a156f28954819e158b62dd613008f22f9cf73b.tar.gz" \
+  "N-V-__8AAGXukwCsPZWLszqjHEq2BSv7gwvQcmCQ8FZ3C7BA"
+zig_prefetch translate_c \
+  "git+https://codeberg.org/ziglang/translate-c#875969d3493e245e01bf5d7860f792d8f3eb9ef5" \
+  "translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_"
+
+# Pre-warm Zig std / compiler_rt / ubsan_rt cache for host and Cortex-M targets
+mkdir -p /tmp/ra8-zig-warmup
+cat > /tmp/ra8-zig-warmup/lib.zig <<'ZIGEOF'
+const std = @import("std");
+pub export fn ra8_warmup(x: u32) u32 { return x +% 1; }
+test "warmup" { try std.testing.expectEqual(@as(u32, 2), ra8_warmup(1)); }
+ZIGEOF
+(
+  cd /tmp/ra8-zig-warmup
+  ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build-lib -OReleaseSafe lib.zig
+  ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build-lib -ODebug lib.zig
+  ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig test lib.zig
+  ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build-lib -target thumb-freestanding -mcpu=cortex_m85 -OReleaseSmall lib.zig
+  ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build-lib -target thumb-freestanding -mcpu=cortex_m85 -OReleaseSafe lib.zig
+  ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build-lib -target thumb-freestanding -mcpu=cortex_m33 -OReleaseSmall lib.zig
+)
+rm -rf /tmp/ra8-zig-warmup "$zig_global_cache/tmp"
+sudo chmod -R a+rwX "$zig_global_cache"
+
+if ! grep -q '^ZIG_GLOBAL_CACHE_DIR=' /etc/environment 2>/dev/null; then
+  printf 'ZIG_GLOBAL_CACHE_DIR=%s\n' "$zig_global_cache" | sudo tee -a /etc/environment >/dev/null
+fi
+printf 'export ZIG_GLOBAL_CACHE_DIR=%s\n' "$zig_global_cache" | sudo tee /etc/profile.d/ra8-lab-cache.sh >/dev/null
+sudo chmod 0644 /etc/profile.d/ra8-lab-cache.sh
+sudo mkdir -p /etc/systemd/system/ra8ci-jit-runner.service.d
+cat <<EOF | sudo tee /etc/systemd/system/ra8ci-jit-runner.service.d/10-lab-cache.conf >/dev/null
+[Service]
+Environment=ZIG_GLOBAL_CACHE_DIR=${zig_global_cache}
+EOF
+sudo chmod 0644 /etc/systemd/system/ra8ci-jit-runner.service.d/10-lab-cache.conf
+
 # Pinned uv binary (single source of truth: scripts/dev/uv_release.json)
 uv_bin="$(sudo /usr/bin/python3 -B -I -S ~/ra8-bake/scripts/dev/bootstrap_uv.py \
   --manifest ~/ra8-bake/scripts/dev/uv_release.json \

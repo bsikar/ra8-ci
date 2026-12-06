@@ -184,6 +184,7 @@ table ip $table {
   chain input {
     type filter hook input priority -100; policy accept;
     ct state established,related accept
+    iifname @lab_ingress tcp dport { 3142, 8080 } accept
     iifname @lab_ingress drop
   }
 
@@ -272,6 +273,7 @@ table ip $table {
   chain input {
     type filter hook input priority -100; policy accept;
     ct state established,related accept
+    iifname @lab_ingress tcp dport { 3142, 8080 } accept
     iifname @lab_ingress drop
   }
 
