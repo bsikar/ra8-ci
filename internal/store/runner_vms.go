@@ -127,24 +127,30 @@ type RunnerVMBootstrapEvidence struct {
 // RecordRunnerVMBootstrapEvidence durably audits validated readiness and JIT
 // metadata against the exact, still-running reservation. It intentionally
 // stores only digests and never receives the JIT credential bytes.
+const maxBootstrapDuration = 15 * time.Minute
+
+func validRunnerVMBootstrapEvidence(evidence RunnerVMBootstrapEvidence, now time.Time) bool {
+	return ValidID(evidence.ReservationID) && scaleset.ValidInstanceID(evidence.InstanceID) &&
+		commitSHA.MatchString(evidence.CommitSHA) &&
+		(evidence.GuestOS == "linux" || evidence.GuestOS == "windows") &&
+		(evidence.GuestArchitecture == "amd64" || evidence.GuestArchitecture == "arm64") &&
+		scaleset.ValidUserName(evidence.ServiceAccount) &&
+		runnerVMHexSHA256.MatchString(evidence.RunnerBinarySHA256) &&
+		runnerVMHexSHA256.MatchString(evidence.AgentBinarySHA256) &&
+		runnerVMHexSHA256.MatchString(evidence.ReadinessSHA256) &&
+		runnerVMHexSHA256.MatchString(evidence.JITConfigSHA256) &&
+		ValidID(evidence.EvidenceID) && !evidence.StartedAt.IsZero() && !evidence.CompletedAt.IsZero() && !evidence.PreparedAt.IsZero() &&
+		!evidence.StartedAt.After(evidence.CompletedAt) && evidence.CompletedAt.Sub(evidence.StartedAt) <= maxBootstrapDuration &&
+		!evidence.CompletedAt.After(now.Add(time.Second)) && now.Sub(evidence.CompletedAt) <= 5*time.Minute &&
+		!evidence.PreparedAt.After(now.Add(time.Second)) && now.Sub(evidence.PreparedAt) <= 5*time.Minute &&
+		evidence.JITConfigExpiresAt.After(now) &&
+		!evidence.JITConfigExpiresAt.After(now.Add(time.Hour))
+}
+
 func (s *Store) RecordRunnerVMBootstrapEvidence(ctx context.Context, actor string, evidence RunnerVMBootstrapEvidence) error {
 	now := time.Now()
 	if s == nil || s.pool == nil || ctx == nil || actor == "" || len(actor) > 256 ||
-		!ValidID(evidence.ReservationID) || !scaleset.ValidInstanceID(evidence.InstanceID) ||
-		!commitSHA.MatchString(evidence.CommitSHA) ||
-		(evidence.GuestOS != "linux" && evidence.GuestOS != "windows") ||
-		(evidence.GuestArchitecture != "amd64" && evidence.GuestArchitecture != "arm64") ||
-		!scaleset.ValidUserName(evidence.ServiceAccount) ||
-		!runnerVMHexSHA256.MatchString(evidence.RunnerBinarySHA256) ||
-		!runnerVMHexSHA256.MatchString(evidence.AgentBinarySHA256) ||
-		!runnerVMHexSHA256.MatchString(evidence.ReadinessSHA256) ||
-		!runnerVMHexSHA256.MatchString(evidence.JITConfigSHA256) ||
-		!ValidID(evidence.EvidenceID) || evidence.StartedAt.IsZero() || evidence.CompletedAt.IsZero() || evidence.PreparedAt.IsZero() ||
-		evidence.StartedAt.After(evidence.CompletedAt) || evidence.CompletedAt.Sub(evidence.StartedAt) > 5*time.Minute ||
-		evidence.CompletedAt.After(now.Add(time.Second)) || now.Sub(evidence.CompletedAt) > 5*time.Minute ||
-		evidence.PreparedAt.After(now.Add(time.Second)) || now.Sub(evidence.PreparedAt) > 5*time.Minute ||
-		!evidence.JITConfigExpiresAt.After(now) ||
-		evidence.JITConfigExpiresAt.After(now.Add(time.Hour)) {
+		!validRunnerVMBootstrapEvidence(evidence, now) {
 		return ErrInvalid
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})

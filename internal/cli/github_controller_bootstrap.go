@@ -687,10 +687,11 @@ func windowsSetupScript(expectedVersion, serviceUser, catalogDigest string) stri
 			"$env:BENCHCI_CATALOG_SHA256 = '" + catalogDigest + "'\n"
 	}
 	return `$ErrorActionPreference = 'Stop'
+Remove-Item -Recurse -Force 'C:\benchci-runner' -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path 'C:\Program Files\benchci', 'C:\ProgramData\benchci-jit', 'C:\benchci-runner' | Out-Null
 Move-Item -Force 'C:\Windows\Temp\benchci.exe' 'C:\Program Files\benchci\benchci.exe'
-Remove-Item -Recurse -Force 'C:\benchci-runner\*' -ErrorAction SilentlyContinue
-Expand-Archive -Path 'C:\Windows\Temp\actions-runner.zip' -DestinationPath 'C:\benchci-runner' -Force
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::ExtractToDirectory('C:\Windows\Temp\actions-runner.zip', 'C:\benchci-runner')
 Remove-Item -Force 'C:\Windows\Temp\actions-runner.zip'
 $ver = (& 'C:\benchci-runner\bin\Runner.Listener.exe' --version | Select-Object -First 1).Trim()
 if ($ver -ne '` + expectedVersion + `') {
