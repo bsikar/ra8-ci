@@ -28,7 +28,13 @@ func TestWindowsSetupScriptAndCatalogVerification(t *testing.T) {
 		"2.323.0",
 		"BenchCIJITRunner",
 		"Administrator",
+		"PortableGit-2.55.0.3-64-bit.7z.exe",
+		"https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip",
+		"b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428",
 		"ra8\\mingit\\cmd",
+		"ra8\\mingit\\bin",
+		"ra8\\mingit\\usr\\bin",
+		"ra8\\zig",
 		"[IO.Compression.ZipFile]::ExtractToDirectory",
 	} {
 		if !strings.Contains(script, want) {
