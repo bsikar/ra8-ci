@@ -34,6 +34,8 @@ func TestWindowsSetupScriptAndCatalogVerification(t *testing.T) {
 		"ra8\\mingit\\cmd",
 		"ra8\\mingit\\bin",
 		"ra8\\mingit\\usr\\bin",
+		"AllowDevelopmentWithoutDevLicense",
+		"SeCreateSymbolicLinkPrivilege",
 		"ra8\\zig",
 		"[IO.Compression.ZipFile]::ExtractToDirectory",
 	} {
