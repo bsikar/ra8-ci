@@ -333,8 +333,8 @@ function Install-PinnedTools([string]$ToolsRoot) {
   $mingitDir = 'C:\ProgramData\ra8\mingit'
   Remove-Item -Recurse -Force $mingitDir -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $mingitDir) | Out-Null
-  & $gitPkg -y "-o$mingitDir"
-  if ($LASTEXITCODE -ne 0) { throw "PortableGit extraction failed with exit $LASTEXITCODE" }
+  $gitProc = Start-Process -FilePath $gitPkg -ArgumentList @('-y', "-o$mingitDir") -Wait -PassThru
+  if ($gitProc.ExitCode -ne 0) { throw "PortableGit extraction failed with exit $($gitProc.ExitCode)" }
   $gitExe = Join-Path $mingitDir 'cmd\git.exe'
   if (-not (Test-Path $gitExe)) { throw "git.exe missing after PortableGit extraction at $gitExe" }
   Add-MachinePathEntries @("$mingitDir\cmd", "$mingitDir\bin", "$mingitDir\usr\bin")
