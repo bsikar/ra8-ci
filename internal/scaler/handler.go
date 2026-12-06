@@ -265,7 +265,27 @@ func (h *Handler) canonicalDirectJob(ctx context.Context, job github.Job) (githu
 		return job, errors.New("trusted GitHub metadata does not match the direct assignment")
 	}
 	if metadata.ActionsJobID > 0 {
-		job.JobID = "actions:" + strconv.FormatInt(metadata.ActionsJobID, 10)
+		actionsID := "actions:" + strconv.FormatInt(metadata.ActionsJobID, 10)
+		if provesJobAssigned(job) {
+			existing, err := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, actionsID)
+			if err == nil {
+				// Coalesce onto the existing actions:<id> reservation only while it
+				// remains an unclaimed, non-draining guest that can still pick up a
+				// queued job. Once claimed (including by a cross-job dispatch),
+				// marked for cleanup, or released, keep the new assignment's JobID
+				// so it reserves a fresh VM.
+				if !existing.CleanupRequested && existing.State != "released" &&
+					existing.State != "registered" && existing.State != "draining" &&
+					existing.ClaimedAt == nil {
+					job.JobID = actionsID
+				}
+				return job, nil
+			}
+			if !errors.Is(err, store.ErrNotFound) {
+				return job, err
+			}
+		}
+		job.JobID = actionsID
 	}
 	return job, nil
 }
