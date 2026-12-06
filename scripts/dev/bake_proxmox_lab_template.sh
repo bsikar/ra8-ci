@@ -307,10 +307,12 @@ rm -f /tmp/llvm-snapshot.gpg.key
 echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-22 main" |
   sudo tee /etc/apt/sources.list.d/llvm-toolchain-bookworm-22.list >/dev/null
 sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
-sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq clang-22 clang-format-22
+sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq clang-22 clang-format-22 lld-22
 [ -e /usr/bin/clang ] || sudo ln -sfn /usr/bin/clang-22 /usr/bin/clang
 [ -e /usr/bin/clang++ ] || sudo ln -sfn /usr/bin/clang++-22 /usr/bin/clang++
 [ -e /usr/bin/clang-format ] || sudo ln -sfn /usr/bin/clang-format-22 /usr/bin/clang-format
+[ -e /usr/bin/ld.lld ] || sudo ln -sfn /usr/bin/ld.lld-22 /usr/bin/ld.lld
+[ -e /usr/bin/lld ] || sudo ln -sfn /usr/bin/lld-22 /usr/bin/lld
 sudo git lfs install --system >/dev/null 2>&1 || true
 
 # Configure container runtime
@@ -386,6 +388,20 @@ uv_bin="$(sudo /usr/bin/python3 -B -I -S ~/ra8-bake/scripts/dev/bootstrap_uv.py 
   --cache-root /opt/ra8-uv-cache --ensure)"
 sudo ln -sfn "$uv_bin" /usr/local/bin/uv
 /usr/local/bin/uv --version
+
+# Pinned Rust toolchain + rust-docs (matches benchci bootstrap guard so runners skip download)
+rust_version="$(df_pin RUST_VERSION || true)"
+rust_version="${rust_version:-1.89.0}"
+sudo rm -rf /usr/local/rustup /usr/local/cargo
+sudo env RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo bash -c \
+  "curl --proto '=https' --proto-redir '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain '${rust_version}' --component rust-docs"
+sudo chmod -R a+rX /usr/local/rustup /usr/local/cargo
+sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/cargo" /usr/local/bin/cargo
+sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/rustc" /usr/local/bin/rustc
+sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/rustdoc" /usr/local/bin/rustdoc
+/usr/local/bin/cargo --version | grep -q "^cargo ${rust_version} "
+"/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/rustdoc" --version >/dev/null
+/usr/bin/ld.lld --version | head -n 1
 
 # Build ra8-ci:latest through THE blessed builder, never a raw `podman build`.
 # The stale-image fix makes the image carry its build context's sha256 as an OCI label, and

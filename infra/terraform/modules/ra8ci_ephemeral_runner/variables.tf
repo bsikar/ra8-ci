@@ -121,8 +121,8 @@ variable "cores" {
   default     = 4
 
   validation {
-    condition     = var.cores == 4
-    error_message = "Runner VMs must use exactly 4 vCPUs."
+    condition     = var.cores >= 4 && var.cores <= 8
+    error_message = "Runner VMs must use between 4 and 8 vCPUs."
   }
 }
 
