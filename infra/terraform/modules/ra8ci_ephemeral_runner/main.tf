@@ -118,8 +118,8 @@ resource "proxmox_virtual_environment_vm" "runner" {
     }
 
     precondition {
-      condition     = var.cores == 4 && var.memory_mb == 8192 && var.run_id != ""
-      error_message = "Runner guests are capped at 4 vCPU, 8 GB and require a run marker."
+      condition     = var.cores >= 4 && var.cores <= 8 && var.memory_mb == 8192 && var.run_id != ""
+      error_message = "Runner guests are capped at 8 vCPU, 8 GB and require a run marker."
     }
 
     precondition {

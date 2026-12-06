@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 NODE = "pve1"
-MAX_GUEST_VCPUS = 4
+MAX_GUEST_VCPUS = 8
 MAX_GUEST_MEMORY_MIB = 8192
 LINUX_VMID_FIRST = 9020
 LINUX_VMID_SECOND = 9022
@@ -232,7 +232,7 @@ def check_guest(
     _require(facts.get("status") in statuses, "guest is not in an allowed lifecycle state")
     _require(
         int(facts.get("cores", 0)) * int(facts.get("sockets", 1)) <= MAX_GUEST_VCPUS,
-        "guest exceeds 4 vCPU",
+        "guest exceeds 8 vCPU",
     )
     _require(
         int(facts.get("memory", 0)) <= MAX_GUEST_MEMORY_MIB,
@@ -733,7 +733,7 @@ def selftest() -> None:
             ("guest run tag", "tags", []),
             ("post-copy digest binding", "digest", "c" * 40),
             ("guest boot state", "status", "stopped"),
-            ("guest CPU ceiling", "cores", 5),
+            ("guest CPU ceiling", "cores", MAX_GUEST_VCPUS + 1),
             ("guest memory ceiling", "memory", 8193),
         ):
             broken = dict(guest)
