@@ -29,6 +29,7 @@ func TestWindowsSetupScriptAndCatalogVerification(t *testing.T) {
 		"BenchCIJITRunner",
 		"Administrator",
 		"ra8\\mingit\\cmd",
+		"[IO.Compression.ZipFile]::ExtractToDirectory",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("windowsSetupScript missing %q", want)
