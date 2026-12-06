@@ -690,6 +690,7 @@ func windowsSetupScript(expectedVersion, serviceUser, catalogDigest string) stri
 Remove-Item -Recurse -Force 'C:\benchci-runner' -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path 'C:\Program Files\benchci', 'C:\ProgramData\benchci-jit', 'C:\benchci-runner' | Out-Null
 Move-Item -Force 'C:\Windows\Temp\benchci.exe' 'C:\Program Files\benchci\benchci.exe'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::ExtractToDirectory('C:\Windows\Temp\actions-runner.zip', 'C:\benchci-runner')
 Remove-Item -Force 'C:\Windows\Temp\actions-runner.zip'
@@ -697,13 +698,68 @@ $ver = (& 'C:\benchci-runner\bin\Runner.Listener.exe' --version | Select-Object 
 if ($ver -ne '` + expectedVersion + `') {
   throw "Unexpected Windows Runner.Listener version: $ver"
 }
+$mingitRoot = Join-Path $env:ProgramData 'ra8\mingit'
+if (-not ((Test-Path (Join-Path $mingitRoot 'cmd\git.exe')) -and (Test-Path (Join-Path $mingitRoot 'bin\bash.exe')))) {
+  Remove-Item -Recurse -Force $mingitRoot -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path $mingitRoot | Out-Null
+  $gitExe = 'C:\Windows\Temp\portablegit-2.55.0.3.7z.exe'
+  Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/git-for-windows/git/releases/download/v2.55.0.windows.3/PortableGit-2.55.0.3-64-bit.7z.exe' -OutFile $gitExe
+  $proc = Start-Process -FilePath $gitExe -ArgumentList '-y', "-o$mingitRoot" -Wait -PassThru
+  Remove-Item -Force $gitExe -ErrorAction SilentlyContinue
+  if ($proc.ExitCode -ne 0) {
+    throw "PortableGit extraction failed with exit code $($proc.ExitCode)"
+  }
+}
+if (-not ((Test-Path (Join-Path $mingitRoot 'cmd\git.exe')) -and (Test-Path (Join-Path $mingitRoot 'bin\bash.exe')))) {
+  throw 'PortableGit missing git.exe or bash.exe after install'
+}
+$zigRoot = Join-Path $env:ProgramData 'ra8\zig'
+$zigExe = Join-Path $zigRoot 'zig.exe'
+$zigOk = $false
+if (Test-Path $zigExe) {
+  $zigVer = (& $zigExe version 2>$null | Select-Object -First 1)
+  if ($zigVer -and $zigVer.Trim() -eq '0.17.0') {
+    $zigOk = $true
+  }
+}
+if (-not $zigOk) {
+  $zigZip = 'C:\Windows\Temp\zig-0.17.0.zip'
+  $zigStage = 'C:\Windows\Temp\zig-0.17.0-stage'
+  Remove-Item -Recurse -Force $zigRoot, $zigStage -ErrorAction SilentlyContinue
+  Remove-Item -Force $zigZip -ErrorAction SilentlyContinue
+  Invoke-WebRequest -UseBasicParsing -Uri 'https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip' -OutFile $zigZip
+  $zigHash = (Get-FileHash -Algorithm SHA256 -Path $zigZip).Hash.ToLowerInvariant()
+  if ($zigHash -ne 'b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428') {
+    Remove-Item -Force $zigZip -ErrorAction SilentlyContinue
+    throw "Unexpected Zig SHA256: $zigHash"
+  }
+  [IO.Compression.ZipFile]::ExtractToDirectory($zigZip, $zigStage)
+  $zigDir = Get-ChildItem -Directory $zigStage | Select-Object -First 1
+  if (-not $zigDir) {
+    throw 'Extracted Zig archive had no top-level directory'
+  }
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $zigRoot) | Out-Null
+  Move-Item -Force $zigDir.FullName $zigRoot
+  Remove-Item -Recurse -Force $zigStage -ErrorAction SilentlyContinue
+  Remove-Item -Force $zigZip -ErrorAction SilentlyContinue
+}
+if (((& $zigExe version | Select-Object -First 1).Trim()) -ne '0.17.0') {
+  throw 'Pinned Zig 0.17.0 verification failed'
+}
 $launcher = @'
 $ErrorActionPreference = 'Stop'
 $env:RUNNER_MANUALLY_TRAP_SIG = '1'
-# git is not on the runner service's PATH; the template installs PortableGit for ra8ci.
-$mingit = Join-Path $env:ProgramData 'ra8\mingit\cmd'
-if (Test-Path (Join-Path $mingit 'git.exe')) {
-  $env:PATH = "$mingit;$env:PATH"
+# git/bash/zig may not be on the runner service's PATH on fresh templates.
+$toolDirs = @(
+  (Join-Path $env:ProgramData 'ra8\mingit\cmd'),
+  (Join-Path $env:ProgramData 'ra8\mingit\bin'),
+  (Join-Path $env:ProgramData 'ra8\mingit\usr\bin'),
+  (Join-Path $env:ProgramData 'ra8\zig')
+)
+foreach ($d in $toolDirs) {
+  if (Test-Path $d) {
+    $env:PATH = "$d;$env:PATH"
+  }
 }
 ` + catalogEnv + `$jit = (Get-Content -Raw 'C:\ProgramData\benchci-jit\jit.config').Trim()
 $env:ACTIONS_RUNNER_INPUT_JITCONFIG = $jit
