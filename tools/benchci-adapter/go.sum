@@ -4,6 +4,8 @@ github.com/bsikar/benchci v0.0.0-20261206024334-b6431fe3e9ee h1:YWaJ/PF5UXmGpEY6
 github.com/bsikar/benchci v0.0.0-20261206024334-b6431fe3e9ee/go.mod h1:0kXGGtgrMHqLE90uuJPITXglqehXWAcB1LPJtxm1k3U=
 github.com/bsikar/benchci v0.0.0-20261206043422-b9a60cb688a7 h1:1yhPsKdXD81SyU0gwQut6luZOoQuEHN61CiO7FAl69Y=
 github.com/bsikar/benchci v0.0.0-20261206043422-b9a60cb688a7/go.mod h1:0kXGGtgrMHqLE90uuJPITXglqehXWAcB1LPJtxm1k3U=
+github.com/bsikar/benchci v0.0.0-20261206050452-dda40fe223d2 h1:F6rYNly5Y7icqfTxMPxU5RMXYOD8T0UkL1Z2RbhjthA=
+github.com/bsikar/benchci v0.0.0-20261206050452-dda40fe223d2/go.mod h1:0kXGGtgrMHqLE90uuJPITXglqehXWAcB1LPJtxm1k3U=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1VwoXQT9A3Wy9MM3WgvqSxFWenqJduM=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
