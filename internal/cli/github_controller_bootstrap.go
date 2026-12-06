@@ -687,6 +687,8 @@ func windowsSetupScript(expectedVersion, serviceUser, catalogDigest string) stri
 			"$env:BENCHCI_CATALOG_SHA256 = '" + catalogDigest + "'\n"
 	}
 	return `$ErrorActionPreference = 'Stop'
+New-Item -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -Force | Out-Null
+Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -Name 'AllowDevelopmentWithoutDevLicense' -Type DWord -Value 1
 Remove-Item -Recurse -Force 'C:\benchci-runner' -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path 'C:\Program Files\benchci', 'C:\ProgramData\benchci-jit', 'C:\benchci-runner' | Out-Null
 Move-Item -Force 'C:\Windows\Temp\benchci.exe' 'C:\Program Files\benchci\benchci.exe'
@@ -761,6 +763,10 @@ foreach ($d in $toolDirs) {
     $env:PATH = "$d;$env:PATH"
   }
 }
+try {
+  Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class SymlinkPriv { [StructLayout(LayoutKind.Sequential)] public struct LUID { public uint LowPart; public int HighPart; } [StructLayout(LayoutKind.Sequential)] public struct LUID_AND_ATTRIBUTES { public LUID Luid; public uint Attributes; } [StructLayout(LayoutKind.Sequential)] public struct TOKEN_PRIVILEGES { public uint PrivilegeCount; public LUID_AND_ATTRIBUTES Privileges; } [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess(); [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h); [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t); [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool LookupPrivilegeValue(string s, string n, out LUID l); [DllImport("advapi32.dll", SetLastError=true)] static extern bool AdjustTokenPrivileges(IntPtr t, bool d, ref TOKEN_PRIVILEGES tp, uint bl, IntPtr ps, IntPtr rl); public static void Enable() { IntPtr tok; if (!OpenProcessToken(GetCurrentProcess(), 0x28, out tok)) return; try { LUID luid; if (!LookupPrivilegeValue(null, "SeCreateSymbolicLinkPrivilege", out luid)) return; TOKEN_PRIVILEGES tp = new TOKEN_PRIVILEGES { PrivilegeCount = 1, Privileges = new LUID_AND_ATTRIBUTES { Luid = luid, Attributes = 2 } }; AdjustTokenPrivileges(tok, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero); } finally { CloseHandle(tok); } } }'
+  [SymlinkPriv]::Enable()
+} catch {}
 ` + catalogEnv + `$jit = (Get-Content -Raw 'C:\ProgramData\benchci-jit\jit.config').Trim()
 $env:ACTIONS_RUNNER_INPUT_JITCONFIG = $jit
 try {
