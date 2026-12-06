@@ -45,6 +45,16 @@
     "labels": ["ra8ci-linux"],
     "workflow_rules": [
       {
+        "workflow_ref": "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/dev",
+        "events": ["pull_request", "push", "workflow_dispatch"],
+        "job_names": [
+          "suites",
+          "lint",
+          "public-clients",
+          "provisioning"
+        ]
+      },
+      {
         "workflow_ref": "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/main",
         "events": ["pull_request", "push", "workflow_dispatch"],
         "job_names": [

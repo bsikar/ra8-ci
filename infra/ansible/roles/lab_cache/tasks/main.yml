@@ -6,6 +6,7 @@
     name:
       - apt-cacher-ng
       - nginx
+      - libnginx-mod-http-dav-ext
       - curl
       - ca-certificates
     state: present
@@ -21,13 +22,17 @@
     mode: "0644"
   notify: Restart apt-cacher-ng
 
-- name: Ensure artifact cache directory exists
+- name: Ensure artifact, sccache, and zig package cache directories exist
   ansible.builtin.file:
-    path: "{{ lab_cache_dir }}"
+    path: "{{ item }}"
     state: directory
     owner: www-data
     group: www-data
     mode: "0755"
+  loop:
+    - "{{ lab_cache_dir }}"
+    - "{{ lab_cache_sccache_dir }}"
+    - "{{ lab_cache_zig_p_dir }}"
 
 - name: Deploy Nginx artifact cache configuration
   ansible.builtin.template:

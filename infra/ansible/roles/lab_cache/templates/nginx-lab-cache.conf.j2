@@ -14,8 +14,19 @@ server {
         try_files $uri $uri/ =404;
     }
 
+    location /sccache/ {
+        root {{ lab_cache_sccache_dir | dirname }};
+        dav_methods PUT DELETE MKCOL COPY MOVE;
+        dav_ext_methods PROPFIND OPTIONS;
+        create_full_put_path on;
+        dav_access user:rw group:rw all:r;
+        client_max_body_size 512m;
+        autoindex on;
+    }
+
     location /health {
-        return 200 "ra8-lab-cache ok\n";
+        return 200 "ra8-lab-cache ok
+";
         add_header Content-Type text/plain;
     }
 }

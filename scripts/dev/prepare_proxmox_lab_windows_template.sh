@@ -76,6 +76,12 @@ ISO_STORAGE="local"
 WIN_ISO="WindowsServer2025_26100.1742.240906-0331.ge_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso"
 VIRTIO_ISO="virtio-win-0.1.271.iso"
 UNATTEND_ISO_NAME="unattend-9012.iso"
+MINGIT_ARCHIVE="PortableGit-2.55.0.3-64-bit.7z.exe"
+MINGIT_URL="https://github.com/git-for-windows/git/releases/download/v2.55.0.windows.3/PortableGit-2.55.0.3-64-bit.7z.exe"
+MINGIT_SHA256="ab00566336b5472120f9a52d34f2e79c5406535792acb0548001ffd0bd090e5d"
+ZIG_ARCHIVE="zig-x86_64-windows-0.17.0.zip"
+ZIG_URL="https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip"
+ZIG_SHA256="b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428"
 
 run_dir=""
 created=0
@@ -271,6 +277,96 @@ function Install-QemuGa([string]$SourceMsi) {
     throw "qemu-ga MSI failed with exit $code"
   }
 }
+
+function Add-MachinePathEntries([string[]]$Entries) {
+  $current = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  $parts = @()
+  if ($current) {
+    $parts = @($current -split ';' | Where-Object { $_ -and $_.Trim() -ne '' })
+  }
+  foreach ($entry in $Entries) {
+    if ($parts -notcontains $entry) { $parts += $entry }
+  }
+  $updated = $parts -join ';'
+  [Environment]::SetEnvironmentVariable('Path', $updated, 'Machine')
+  $env:Path = "$updated;$env:Path"
+}
+
+function Enable-SymbolicLinkPolicy {
+  New-Item -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -Force | Out-Null
+  New-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -Name 'AllowDevelopmentWithoutDevLicense' -Value 1 -PropertyType DWord -Force | Out-Null
+  $cfgPath = Join-Path $setupDir 'secpol-symlink.cfg'
+  $dbPath = Join-Path $setupDir 'secpol-symlink.sdb'
+  & secedit.exe /export /cfg $cfgPath /areas USER_RIGHTS | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "secedit export failed with exit $LASTEXITCODE" }
+  $lines = Get-Content -Path $cfgPath
+  $found = $false
+  $outLines = foreach ($line in $lines) {
+    if ($line -match '^SeCreateSymbolicLinkPrivilege\s*=\s*(.*)$') {
+      $found = $true
+      $holders = @($matches[1].Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+      foreach ($sid in @('*S-1-5-32-544', 'Administrator')) {
+        if ($holders -notcontains $sid) { $holders += $sid }
+      }
+      'SeCreateSymbolicLinkPrivilege = ' + ($holders -join ',')
+    } else {
+      $line
+    }
+  }
+  if (-not $found) {
+    $outLines = @($outLines) + @('[Privilege Rights]', 'SeCreateSymbolicLinkPrivilege = *S-1-5-32-544,Administrator')
+  }
+  Set-Content -Path $cfgPath -Value $outLines -Encoding Unicode
+  & secedit.exe /configure /db $dbPath /cfg $cfgPath /areas USER_RIGHTS | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "secedit configure failed with exit $LASTEXITCODE" }
+  Remove-Item -Path $cfgPath, $dbPath -Force -ErrorAction SilentlyContinue
+  Write-BakeLog 'Enabled Windows Developer Mode and SeCreateSymbolicLinkPrivilege'
+}
+
+function Install-PinnedTools([string]$ToolsRoot) {
+  $gitPkg = Join-Path $ToolsRoot 'PortableGit-2.55.0.3-64-bit.7z.exe'
+  if (-not (Test-Path $gitPkg)) { throw "missing staged PortableGit package: $gitPkg" }
+  $gitHash = (Get-FileHash -Algorithm SHA256 -Path $gitPkg).Hash.ToLowerInvariant()
+  if ($gitHash -ne 'ab00566336b5472120f9a52d34f2e79c5406535792acb0548001ffd0bd090e5d') {
+    throw "Unexpected PortableGit SHA256: $gitHash"
+  }
+  $mingitDir = 'C:\ProgramData\ra8\mingit'
+  Remove-Item -Recurse -Force $mingitDir -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $mingitDir) | Out-Null
+  & $gitPkg -y "-o$mingitDir"
+  if ($LASTEXITCODE -ne 0) { throw "PortableGit extraction failed with exit $LASTEXITCODE" }
+  $gitExe = Join-Path $mingitDir 'cmd\git.exe'
+  if (-not (Test-Path $gitExe)) { throw "git.exe missing after PortableGit extraction at $gitExe" }
+  Add-MachinePathEntries @("$mingitDir\cmd", "$mingitDir\bin", "$mingitDir\usr\bin")
+  & $gitExe config --system core.symlinks true
+  if ($LASTEXITCODE -ne 0) { throw "git config --system core.symlinks failed with exit $LASTEXITCODE" }
+  if (((& $gitExe config --system --get core.symlinks | Select-Object -First 1).Trim()) -ne 'true') {
+    throw 'core.symlinks verification failed'
+  }
+  $gitVer = (& $gitExe --version | Select-Object -First 1).Trim()
+  Write-BakeLog "Installed $gitVer at $mingitDir (core.symlinks=true)"
+
+  $zigPkg = Join-Path $ToolsRoot 'zig-x86_64-windows-0.17.0.zip'
+  if (-not (Test-Path $zigPkg)) { throw "missing staged Zig package: $zigPkg" }
+  $zigHash = (Get-FileHash -Algorithm SHA256 -Path $zigPkg).Hash.ToLowerInvariant()
+  if ($zigHash -ne 'b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428') {
+    throw "Unexpected Zig SHA256: $zigHash"
+  }
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zigDir = 'C:\ProgramData\ra8\zig'
+  $zigStage = Join-Path $setupDir 'zig-stage'
+  Remove-Item -Recurse -Force $zigDir, $zigStage -ErrorAction SilentlyContinue
+  [IO.Compression.ZipFile]::ExtractToDirectory($zigPkg, $zigStage)
+  $extracted = Get-ChildItem -Directory $zigStage | Select-Object -First 1
+  if (-not $extracted) { throw 'Extracted Zig archive had no top-level directory' }
+  Move-Item -Force $extracted.FullName $zigDir
+  Remove-Item -Recurse -Force $zigStage -ErrorAction SilentlyContinue
+  $zigExe = Join-Path $zigDir 'zig.exe'
+  $zigVer = (& $zigExe version | Select-Object -First 1).Trim()
+  if ($zigVer -ne '0.17.0') { throw "Unexpected Zig version: $zigVer" }
+  Add-MachinePathEntries @($zigDir)
+  Write-BakeLog "Installed Zig $zigVer at $zigDir"
+}
 PSEOF
 }
 
@@ -308,6 +404,8 @@ try {
   if (-not (Get-NetFirewallRule -Name 'RA8-OpenSSH-In-TCP' -ErrorAction SilentlyContinue)) {
     New-NetFirewallRule -Name 'RA8-OpenSSH-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -Profile Any | Out-Null
   }
+  Enable-SymbolicLinkPolicy
+  Install-PinnedTools (Join-Path $PSScriptRoot 'tools')
   & icacls.exe $setupDir /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' /grant '*S-1-5-32-544:(OI)(CI)F' | Out-Null
   Copy-Item -Path (Join-Path $PSScriptRoot 'bootstrap.ps1') -Destination (Join-Path $setupDir 'bootstrap.ps1') -Force
   & icacls.exe (Join-Path $setupDir 'bootstrap.ps1') /inheritance:r /grant '*S-1-5-18:F' /grant '*S-1-5-32-544:F' | Out-Null
@@ -456,6 +554,37 @@ PSEOF
 generate_bootstrap_script() {
   generate_bootstrap_net
   generate_bootstrap_keys
+}
+
+download_pinned_tool() {
+  local filename="$1" url="$2" sha="$3" cache_dir="$4" dest_dir="$5"
+  local cached="$cache_dir/$filename" tmp_file="$cache_dir/${filename}.tmp.$$"
+  mkdir -p "$cache_dir" "$dest_dir"
+  if [[ -f "$cached" ]] && printf '%s  %s\n' "$sha" "$cached" | sha256sum -c --status 2>/dev/null; then
+    cp -f "$cached" "$dest_dir/$filename"
+    return 0
+  fi
+  rm -f "$tmp_file"
+  if [[ -n "${RA8_LAB_CACHE_URL:-}" ]]; then
+    if curl -fsSL --connect-timeout 3 --retry 2 "${RA8_LAB_CACHE_URL%/}/${filename}" -o "$tmp_file" &&
+      printf '%s  %s\n' "$sha" "$tmp_file" | sha256sum -c --status 2>/dev/null; then
+      mv -f "$tmp_file" "$cached"
+      cp -f "$cached" "$dest_dir/$filename"
+      return 0
+    fi
+    rm -f "$tmp_file"
+  fi
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 "$url" -o "$tmp_file"
+  printf '%s  %s\n' "$sha" "$tmp_file" | sha256sum -c -
+  mv -f "$tmp_file" "$cached"
+  cp -f "$cached" "$dest_dir/$filename"
+}
+
+stage_pinned_windows_tools() {
+  local cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/ra8-win-template-tools"
+  local tools_dir="$run_dir/tools"
+  download_pinned_tool "$MINGIT_ARCHIVE" "$MINGIT_URL" "$MINGIT_SHA256" "$cache_dir" "$tools_dir"
+  download_pinned_tool "$ZIG_ARCHIVE" "$ZIG_URL" "$ZIG_SHA256" "$cache_dir" "$tools_dir"
 }
 
 stage_iso_remote() {
@@ -608,7 +737,10 @@ selftest() {
   local bake_txt boot_txt
   bake_txt="$(generate_bake_script)"
   boot_txt="$(generate_bootstrap_script)"
-  for req in 'vioser.inf' 'netkvm.inf' 'qemu-ga-x86_64.msi' 'AutoAdminLogon' 'RA8LabBootstrap'; do
+  for req in 'vioser.inf' 'netkvm.inf' 'qemu-ga-x86_64.msi' 'AutoAdminLogon' 'RA8LabBootstrap' \
+    'PortableGit-2.55.0.3-64-bit.7z.exe' 'C:\ProgramData\ra8\mingit' 'C:\ProgramData\ra8\zig' \
+    'b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428' \
+    'AllowDevelopmentWithoutDevLicense' 'SeCreateSymbolicLinkPrivilege' 'core.symlinks'; do
     [[ "$bake_txt" == *"$req"* ]] || die "bake script missing expected token: $req"
   done
   [[ "$boot_txt" == *'administrators_authorized_keys'* ]] || die "bootstrap script missing authorized_keys target"
@@ -631,7 +763,7 @@ main() {
   fi
   validate_template_id "$TEMPLATE_ID"
   UNATTEND_ISO_NAME="unattend-${TEMPLATE_ID}.iso"
-  for tool in ssh tar od awk; do require_cmd "$tool"; done
+  for tool in ssh tar od awk curl sha256sum; do require_cmd "$tool"; done
   ssh -n -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" /bin/true >/dev/null
   run_dir="$(mktemp -d "${TMPDIR:-/tmp}/ra8-lab-win-template.XXXXXXXX")"
   chmod 0700 -- "$run_dir"
@@ -641,6 +773,7 @@ main() {
   generate_autounattend "$bake_pw" > "$run_dir/Autounattend.xml"
   generate_bake_script > "$run_dir/bake.ps1"
   generate_bootstrap_script > "$run_dir/bootstrap.ps1"
+  stage_pinned_windows_tools
   stage_iso_remote
   created=1
   create_remote_vm

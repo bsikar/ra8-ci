@@ -93,9 +93,10 @@ remote_root <<'REMOTE'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
-# 1. Install apt-cacher-ng and nginx
+# 1. Install apt-cacher-ng, nginx, and WebDAV extension module
 apt-get update -qq
-apt-get install -qq -y --no-install-recommends apt-cacher-ng nginx curl ca-certificates >/dev/null
+apt-get install -qq -y --no-install-recommends \
+  apt-cacher-ng nginx libnginx-mod-http-dav-ext curl ca-certificates >/dev/null
 
 # 2. Configure apt-cacher-ng
 cat > /etc/apt-cacher-ng/acng.conf <<'EOF'
@@ -117,11 +118,13 @@ EOF
 systemctl enable apt-cacher-ng >/dev/null 2>&1 || true
 systemctl restart apt-cacher-ng
 
-# 3. Configure Artifact Cache Directory and Nginx
+# 3. Configure Artifact, sccache WebDAV, and Zig package cache directories
 CACHE_DIR="/var/lib/ra8-lab/cache"
-mkdir -p "$CACHE_DIR"
-chown -R www-data:www-data "$CACHE_DIR" 2>/dev/null || true
-chmod 0755 "$CACHE_DIR"
+SCCACHE_DIR="/var/lib/ra8-lab/sccache"
+ZIG_P_DIR="$CACHE_DIR/zig-p"
+mkdir -p "$CACHE_DIR" "$SCCACHE_DIR" "$ZIG_P_DIR"
+chown -R www-data:www-data "$CACHE_DIR" "$SCCACHE_DIR" 2>/dev/null || true
+chmod 0755 "$CACHE_DIR" "$SCCACHE_DIR" "$ZIG_P_DIR"
 
 cat > /etc/nginx/sites-available/ra8-lab-cache <<EOF
 server {
@@ -137,6 +140,16 @@ server {
 
     location / {
         try_files \$uri \$uri/ =404;
+    }
+
+    location /sccache/ {
+        root /var/lib/ra8-lab;
+        dav_methods PUT DELETE MKCOL COPY MOVE;
+        dav_ext_methods PROPFIND OPTIONS;
+        create_full_put_path on;
+        dav_access user:rw group:rw all:r;
+        client_max_body_size 512m;
+        autoindex on;
     }
 
     # Health check endpoint
@@ -199,6 +212,30 @@ fetch_pinned "doxygen-1.16.1.linux.bin.tar.gz" \
   "https://github.com/doxygen/doxygen/releases/download/Release_1_16_1/doxygen-1.16.1.linux.bin.tar.gz" \
   "a56f885d37e3aae08a99f638d17bbb381224c03a878d9e2dda4f9fa4baf1d8bd" || true
 
+# sccache 0.21.0 (Linux x86_64 musl)
+fetch_pinned "sccache-v0.21.0-x86_64-unknown-linux-musl.tar.gz" \
+  "https://github.com/mozilla/sccache/releases/download/v0.21.0/sccache-v0.21.0-x86_64-unknown-linux-musl.tar.gz" \
+  "178e37c0b0d48f8f95f72b6ea9e1f2c1327be93822dc98de36d25c851dc65c80" || true
+
+# Zig 0.17.0 (Linux & Windows x86_64)
+fetch_pinned "zig-x86_64-linux-0.17.0.tar.xz" \
+  "https://ziglang.org/download/0.17.0/zig-x86_64-linux-0.17.0.tar.xz" \
+  "1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026" || true
+
+fetch_pinned "zig-x86_64-windows-0.17.0.zip" \
+  "https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip" \
+  "b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428" || true
+
+# PortableGit 2.55.0.3 (Windows x64)
+fetch_pinned "PortableGit-2.55.0.3-64-bit.7z.exe" \
+  "https://github.com/git-for-windows/git/releases/download/v2.55.0.windows.3/PortableGit-2.55.0.3-64-bit.7z.exe" \
+  "ab00566336b5472120f9a52d34f2e79c5406535792acb0548001ffd0bd090e5d" || true
+
+# esp-hosted-mcu pinned snapshot
+fetch_pinned "zig-p/esp-hosted-mcu-949bb30612747a3bd9e402eda8d01fbfa1f8503e.tar.gz" \
+  "https://github.com/espressif/esp-hosted-mcu/archive/949bb30612747a3bd9e402eda8d01fbfa1f8503e.tar.gz" \
+  "a91f364a4011cc987437d494e735d2349e6d1b47725d931861e4b0327c998baa" || true
+
 # Just 1.40.0 for Windows
 if [[ ! -f "just-1.40.0-x86_64-pc-windows-msvc.zip" ]]; then
   echo "  [DOWNLOADING] just-1.40.0-x86_64-pc-windows-msvc.zip..."
@@ -221,6 +258,19 @@ if ssh "$SSH_ALIAS" curl -fsSL http://127.0.0.1:8080/health >/dev/null 2>&1; the
   success "Nginx artifact cache is online on port 8080."
 else
   warn "Nginx artifact cache health check did not respond as expected."
+fi
+
+if ssh "$SSH_ALIAS" bash -s <<'DAVCHECK' >/dev/null 2>&1
+set -euo pipefail
+curl -fsS -X PROPFIND -H "Depth: 0" http://127.0.0.1:8080/sccache/ >/dev/null
+printf '%s\n' ok | curl -fsS -X PUT --data-binary @- http://127.0.0.1:8080/sccache/.healthcheck >/dev/null
+curl -fsS http://127.0.0.1:8080/sccache/.healthcheck >/dev/null
+curl -fsS -X DELETE http://127.0.0.1:8080/sccache/.healthcheck >/dev/null
+DAVCHECK
+then
+  success "Nginx sccache WebDAV endpoint is online and read/write verified."
+else
+  warn "Nginx sccache WebDAV check did not respond as expected."
 fi
 
 success "Proxmox lab cache setup complete."
