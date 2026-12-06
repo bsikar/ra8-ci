@@ -396,6 +396,10 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	reapInterval, err := parseReapInterval()
+	if err != nil {
+		return err
+	}
 	manifest, taskCatalog, err := catalog.LoadExternal()
 	if err == nil && taskCatalog == nil {
 		// Verify that an embedded catalog is available for this build.
@@ -449,6 +453,11 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	}
 	defer stack.Close()
 
+	var (
+		lifecycleMu   sync.Mutex
+		activeSession *github.Session
+		activeHandler *scaler.Handler
+	)
 	controllerSession, err := github.OpenControllerWithHandlerFactory(ctx, sessionCfg, inbox, policy,
 		20*time.Minute, func(session *github.Session) (github.Handler, error) {
 			runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(sessionCfg.ScaleSetID), ctrlCfg.instanceNames, ctrlCfg.runnerNames, session)
@@ -464,7 +473,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 				catalogManifest: manifest,
 				catalogDigest:   taskCatalog.Digest(),
 			}
-			return scaler.NewHandler(scaler.Options{
+			handler, err := scaler.NewHandler(scaler.Options{
 				Actor:             ctrlCfg.Actor,
 				ScaleSetID:        int64(sessionCfg.ScaleSetID),
 				Provider:          ctrlCfg.Provider,
@@ -480,9 +489,26 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 				CleanupApprovalID: ctrlCfg.CleanupApprovalID,
 				UnclaimedLease:    time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,
 			}, st, stack.provisioner, metadata, bootstrapper, runnerObserver, policy)
+			if err != nil {
+				return nil, err
+			}
+			activeSession = session
+			activeHandler = handler
+			return &serializedControllerHandler{mu: &lifecycleMu, inner: handler}, nil
 		})
 	if err != nil {
 		return err
+	}
+	var reapFn func(context.Context) (scaler.UnclaimedReport, error)
+	if reapInterval > 0 {
+		reaper, err := newControllerUnclaimedReaper(ctrlCfg.Actor, activeSession, activeHandler, st)
+		if err != nil {
+			closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = activeSession.Close(closeCtx)
+			cancel()
+			return err
+		}
+		reapFn = reaper.Reap
 	}
 	if maxConcurrentVMs > 0 {
 		globalCap := maxConcurrentVMs
@@ -512,10 +538,26 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	if maxConcurrentVMs > 0 {
 		listening["max_concurrent_vms"] = maxConcurrentVMs
 	}
-	_ = json.NewEncoder(out).Encode(listening)
-	runErr := controllerSession.Run(ctx)
+	if reapInterval > 0 {
+		listening["reap_interval"] = reapInterval.String()
+	}
+	var outMu sync.Mutex
+	encodeEvent := func(payload any) {
+		outMu.Lock()
+		defer outMu.Unlock()
+		_ = json.NewEncoder(out).Encode(payload)
+	}
+	encodeEvent(listening)
+	runErr := runControllerWithReap(ctx, controllerSession, &lifecycleMu, reapInterval, defaultReapPassTimeout, reapFn, func(report scaler.UnclaimedReport, reapErr error) {
+		if reapErr != nil && ctx.Err() != nil && isOnlyContextCanceled(reapErr) {
+			return
+		}
+		if payload, ok := formatReapUnclaimedEvent(sessionCfg.ScaleSetID, report, reapErr); ok {
+			encodeEvent(payload)
+		}
+	})
 	if runErr != nil && ctx.Err() != nil && isOnlyContextCanceled(runErr) {
-		_ = json.NewEncoder(out).Encode(map[string]any{
+		encodeEvent(map[string]any{
 			"status":       "stopped",
 			"scale_set_id": sessionCfg.ScaleSetID,
 		})
@@ -553,4 +595,176 @@ func isOnlyContextCanceled(err error) bool {
 		return true
 	}
 	return errors.Is(err, context.Canceled)
+}
+
+const (
+	defaultReapInterval    = 2 * time.Minute
+	minReapInterval        = 10 * time.Second
+	maxReapInterval        = 24 * time.Hour
+	defaultReapPassTimeout = 20 * time.Minute
+)
+
+// serializedControllerHandler serializes scaler lifecycle callbacks against
+// periodic unclaimed-runner reaping so message handling and reaping never
+// race on Terraform state, provider calls, or reservation rows.
+type serializedControllerHandler struct {
+	mu    *sync.Mutex
+	inner github.Handler
+}
+
+func (h *serializedControllerHandler) Process(ctx context.Context, message github.Message) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.inner.Process(ctx, message)
+}
+
+func (h *serializedControllerHandler) Reconcile(ctx context.Context, stats github.Statistics) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.inner.Reconcile(ctx, stats)
+}
+
+type controllerRunner interface {
+	Run(context.Context) error
+}
+
+func newControllerUnclaimedReaper(actor string, session *github.Session, handler *scaler.Handler, st *store.Store) (*scaler.UnclaimedReaper, error) {
+	if session == nil || handler == nil || st == nil {
+		return nil, errors.New("controller unclaimed reaper requires session, handler, and store")
+	}
+	revoker, err := github.NewRegistrationRevoker(session)
+	if err != nil {
+		return nil, err
+	}
+	destroyer, err := handler.UnclaimedDestroyer(revoker)
+	if err != nil {
+		return nil, err
+	}
+	leaseGuard, err := scaler.NewUnclaimedLeaseGuard(st)
+	if err != nil {
+		return nil, err
+	}
+	revocation, err := scaler.NewUnclaimedRevocation(actor, revoker, destroyer, leaseGuard, st)
+	if err != nil {
+		return nil, err
+	}
+	return handler.UnclaimedReaper(revocation)
+}
+
+func runControllerWithReap(
+	ctx context.Context,
+	runner controllerRunner,
+	mu *sync.Mutex,
+	interval time.Duration,
+	passTimeout time.Duration,
+	reap func(context.Context) (scaler.UnclaimedReport, error),
+	onReport func(scaler.UnclaimedReport, error),
+) error {
+	if ctx == nil || runner == nil {
+		return errors.New("controller runner requires a context and runner")
+	}
+	var (
+		reapCancel context.CancelFunc
+		reapWG     sync.WaitGroup
+	)
+	if interval > 0 && mu != nil && reap != nil {
+		var reapCtx context.Context
+		reapCtx, reapCancel = context.WithCancel(ctx)
+		reapWG.Add(1)
+		go func() {
+			defer reapWG.Done()
+			runPeriodicUnclaimedReap(reapCtx, mu, interval, passTimeout, reap, onReport)
+		}()
+	}
+	runErr := runner.Run(ctx)
+	if reapCancel != nil {
+		reapCancel()
+		reapWG.Wait()
+	}
+	return runErr
+}
+
+func runPeriodicUnclaimedReap(
+	ctx context.Context,
+	mu *sync.Mutex,
+	interval time.Duration,
+	passTimeout time.Duration,
+	reap func(context.Context) (scaler.UnclaimedReport, error),
+	onReport func(scaler.UnclaimedReport, error),
+) {
+	if ctx == nil || mu == nil || interval <= 0 || reap == nil {
+		return
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if ctx.Err() != nil {
+				return
+			}
+			mu.Lock()
+			if ctx.Err() != nil {
+				mu.Unlock()
+				return
+			}
+			passCtx := ctx
+			var cancel context.CancelFunc
+			if passTimeout > 0 {
+				passCtx, cancel = context.WithTimeout(ctx, passTimeout)
+			}
+			report, err := reap(passCtx)
+			if cancel != nil {
+				cancel()
+			}
+			mu.Unlock()
+			if onReport != nil {
+				onReport(report, err)
+			}
+		}
+	}
+}
+
+func formatReapUnclaimedEvent(scaleSetID int, report scaler.UnclaimedReport, err error) (map[string]any, bool) {
+	if err == nil && report.Scanned == 0 && report.Reaped == 0 && report.Claimed == 0 && report.Partial == 0 {
+		return nil, false
+	}
+	event := map[string]any{
+		"status":       "reap_unclaimed",
+		"scale_set_id": scaleSetID,
+		"scanned":      report.Scanned,
+		"reaped":       report.Reaped,
+		"claimed":      report.Claimed,
+		"partial":      report.Partial,
+	}
+	if len(report.Steps) > 0 {
+		event["steps"] = report.Steps
+	}
+	if err != nil {
+		event["error"] = err.Error()
+	}
+	return event, true
+}
+
+func parseReapInterval() (time.Duration, error) {
+	raw := strings.TrimSpace(envnames.Get("REAP_INTERVAL"))
+	if raw == "" {
+		return defaultReapInterval, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("BENCHCI_REAP_INTERVAL must be 0 or a duration between %s and %s, got %q", minReapInterval, maxReapInterval, raw)
+	}
+	if d == 0 {
+		return 0, nil
+	}
+	if d < minReapInterval || d > maxReapInterval {
+		return 0, fmt.Errorf("BENCHCI_REAP_INTERVAL must be 0 or between %s and %s, got %q", minReapInterval, maxReapInterval, raw)
+	}
+	return d, nil
 }
