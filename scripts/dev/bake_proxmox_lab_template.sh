@@ -476,22 +476,33 @@ ZIGEOF
 
 # Pre-seed Codeberg packages (aro + translate_c) from the lab mirror when present
 # so ephemeral runners do not depend on codeberg.org availability.
-# GitHub .lazy=true archives are intentionally excluded to avoid p/ nesting conflicts.
+# Zig 0.17 requires zig fetch to register p/<hash> and p/<hash>.tar.gz together;
+# GitHub .lazy=true archives are intentionally excluded to avoid nesting conflicts.
 seed_zig_mirror_pkg() {
   local expected_hash="$1"
   local expected_sha="$2"
   local fallback_url="$3"
   local tmp_tgz="/tmp/zig-${expected_hash}.tar.gz"
-  local pkg_dir="${zig_global_cache}/p/${expected_hash}"
-  sudo mkdir -p "${zig_global_cache}/p"
+  local stage_dir="/tmp/ra8-zig-stage-${expected_hash}"
+  local got=""
+  rm -rf "$stage_dir"
+  mkdir -p "$stage_dir"
   if curl --connect-timeout 5 -fsSL -o "$tmp_tgz" "http://${gateway}:8080/zig-p/${expected_hash}.tar.gz"; then
     printf '%s  %s\n' "$expected_sha" "$tmp_tgz" | sha256sum -c -
-    sudo tar -xzf "$tmp_tgz" -C "${zig_global_cache}/p"
+    tar -xzf "$tmp_tgz" -C "$stage_dir"
     rm -f "$tmp_tgz"
+    got="$(ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig fetch "${stage_dir}/${expected_hash}")"
+    rm -rf "$stage_dir"
   else
-    ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig fetch "$fallback_url" >/dev/null
+    rm -rf "$stage_dir"
+    got="$(ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig fetch "$fallback_url")"
   fi
-  test -f "${pkg_dir}/build.zig.zon"
+  if [[ "$got" != "$expected_hash" ]]; then
+    echo "error: zig fetch returned ${got} (expected ${expected_hash})" >&2
+    return 1
+  fi
+  test -f "${zig_global_cache}/p/${expected_hash}/build.zig.zon"
+  test -f "${zig_global_cache}/p/${expected_hash}.tar.gz"
 }
 seed_zig_mirror_pkg \
   "aro-0.0.0-JSD1QtuBNwCASyBtNF3pqTl_W3oAJQGEVyFAtrBSE_Pa" \
