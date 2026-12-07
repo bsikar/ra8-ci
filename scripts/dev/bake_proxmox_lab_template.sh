@@ -481,18 +481,17 @@ seed_zig_mirror_pkg() {
   local expected_hash="$1"
   local expected_sha="$2"
   local fallback_url="$3"
-  local tmp_tgz="/tmp/zig-\${expected_hash}.tar.gz"
-  local pkg_dir="\${zig_global_cache}/p/\${expected_hash}"
-  sudo mkdir -p "\${zig_global_cache}/p"
-  if curl --connect-timeout 5 -fsSL -o "\$tmp_tgz" "http://\${gateway}:8080/zig-p/\${expected_hash}.tar.gz"; then
-    printf '%s  %s
-' "\$expected_sha" "\$tmp_tgz" | sha256sum -c -
-    sudo tar -xzf "\$tmp_tgz" -C "\${zig_global_cache}/p"
-    rm -f "\$tmp_tgz"
+  local tmp_tgz="/tmp/zig-${expected_hash}.tar.gz"
+  local pkg_dir="${zig_global_cache}/p/${expected_hash}"
+  sudo mkdir -p "${zig_global_cache}/p"
+  if curl --connect-timeout 5 -fsSL -o "$tmp_tgz" "http://${gateway}:8080/zig-p/${expected_hash}.tar.gz"; then
+    printf '%s  %s\n' "$expected_sha" "$tmp_tgz" | sha256sum -c -
+    sudo tar -xzf "$tmp_tgz" -C "${zig_global_cache}/p"
+    rm -f "$tmp_tgz"
   else
-    ZIG_GLOBAL_CACHE_DIR="\$zig_global_cache" /usr/local/bin/zig fetch "\$fallback_url" >/dev/null
+    ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig fetch "$fallback_url" >/dev/null
   fi
-  test -f "\${pkg_dir}/build.zig.zon"
+  test -f "${pkg_dir}/build.zig.zon"
 }
 seed_zig_mirror_pkg \
   "aro-0.0.0-JSD1QtuBNwCASyBtNF3pqTl_W3oAJQGEVyFAtrBSE_Pa" \
@@ -503,8 +502,8 @@ seed_zig_mirror_pkg \
   "fa558558330f8c900c27c6b2c22da0ef6d481374536f1447de57eaad416b25f5" \
   "git+https://codeberg.org/ziglang/translate-c#875969d3493e245e01bf5d7860f792d8f3eb9ef5"
 (
-  cd "\${zig_global_cache}/p/translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_"
-  ZIG_GLOBAL_CACHE_DIR="\$zig_global_cache" /usr/local/bin/zig build --help >/dev/null
+  cd "${zig_global_cache}/p/translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_"
+  ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build --help >/dev/null
 )
 
 rm -rf /tmp/ra8-zig-warmup "$zig_global_cache/tmp"
