@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 ---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
 - name: Restart apt-cacher-ng
   ansible.builtin.service:
     name: apt-cacher-ng
@@ -10,3 +14,15 @@
   ansible.builtin.service:
     name: nginx
     state: restarted
+
+- name: Restart lab artifact server
+  ansible.builtin.systemd:
+    name: ra8-lab-artifact-server.service
+    state: restarted
+    daemon_reload: true
+
+- name: Restart lab cache firewall
+  ansible.builtin.systemd:
+    name: ra8ci-cache-firewall.service
+    state: restarted
+    daemon_reload: true

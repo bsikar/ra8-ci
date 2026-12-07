@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 ---
-- name: Ensure apt-cacher-ng and nginx packages are installed
+- name: Ensure apt-cacher-ng, nginx, and python3 packages are installed
   ansible.builtin.apt:
     name:
       - apt-cacher-ng
@@ -9,6 +9,7 @@
       - libnginx-mod-http-dav-ext
       - curl
       - ca-certificates
+      - python3
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -22,7 +23,7 @@
     mode: "0644"
   notify: Restart apt-cacher-ng
 
-- name: Ensure artifact, sccache, and zig package cache directories exist
+- name: Ensure artifact, sccache, emu-cache, hil-artifacts, and zig-p directories exist
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -32,12 +33,61 @@
   loop:
     - "{{ lab_cache_dir }}"
     - "{{ lab_cache_sccache_dir }}"
+    - "{{ lab_cache_emu_dir }}"
+    - "{{ lab_cache_hil_dir }}"
     - "{{ lab_cache_zig_p_dir }}"
+
+- name: Install lab artifact server, prune tool, and cache firewall helper
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - src: "{{ role_path }}/../../../proxmox/cache/lab_artifact_server.py"
+      dest: /usr/local/libexec/ra8-lab-artifact-server.py
+    - src: "{{ role_path }}/../../../proxmox/cache/lab_cache_prune.py"
+      dest: /usr/local/libexec/ra8-lab-cache-prune.py
+    - src: "{{ role_path }}/../../../proxmox/cache/ra8ci_cache_firewall.py"
+      dest: /usr/local/sbin/ra8ci_cache_firewall.py
+  notify:
+    - Restart lab artifact server
+    - Restart lab cache firewall
+
+- name: Install lab cache systemd units and prune timer
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - src: "{{ role_path }}/../../../proxmox/cache/ra8-lab-artifact-server.service"
+      dest: /etc/systemd/system/ra8-lab-artifact-server.service
+    - src: "{{ role_path }}/../../../proxmox/cache/ra8-lab-cache-prune.service"
+      dest: /etc/systemd/system/ra8-lab-cache-prune.service
+    - src: "{{ role_path }}/../../../proxmox/cache/ra8-lab-cache-prune.timer"
+      dest: /etc/systemd/system/ra8-lab-cache-prune.timer
+    - src: "{{ role_path }}/../../../proxmox/cache/ra8ci-cache-firewall.service"
+      dest: /etc/systemd/system/ra8ci-cache-firewall.service
+  notify:
+    - Reload systemd
+    - Restart lab artifact server
 
 - name: Deploy Nginx artifact cache configuration
   ansible.builtin.template:
     src: nginx-lab-cache.conf.j2
     dest: /etc/nginx/sites-available/ra8-lab-cache
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart nginx
+
+- name: Deploy Nginx read-only HIL TLS site configuration
+  ansible.builtin.template:
+    src: nginx-hil-artifacts-tls.conf.j2
+    dest: /etc/nginx/sites-available/ra8-lab-hil-tls
     owner: root
     group: root
     mode: "0644"
@@ -50,14 +100,50 @@
     state: link
   notify: Restart nginx
 
-- name: Ensure services are enabled and running
-  ansible.builtin.service:
+- name: Check whether HIL TLS certificates exist on host
+  ansible.builtin.stat:
+    path: "{{ lab_cache_hil_tls_cert }}"
+  register: lab_cache_hil_cert_stat
+
+- name: Enable Nginx HIL TLS site when enabled and certificate is present
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/ra8-lab-hil-tls
+    dest: /etc/nginx/sites-enabled/ra8-lab-hil-tls
+    state: link
+  when: lab_cache_hil_tls_enabled | bool and lab_cache_hil_cert_stat.stat.exists
+  notify: Restart nginx
+
+- name: Disable Nginx HIL TLS site when disabled
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/ra8-lab-hil-tls
+    state: absent
+  when: not (lab_cache_hil_tls_enabled | bool)
+  notify: Restart nginx
+
+- name: Ensure services and prune timer are enabled and running
+  ansible.builtin.systemd:
     name: "{{ item }}"
     state: started
     enabled: true
+    daemon_reload: true
   loop:
     - apt-cacher-ng
+    - ra8-lab-artifact-server.service
+    - ra8-lab-cache-prune.timer
     - nginx
+
+- name: Check whether cache firewall env file exists
+  ansible.builtin.stat:
+    path: /etc/ra8ci/cache-network.env
+  register: lab_cache_fw_env_stat
+
+- name: Enable cache firewall service when env file is present
+  ansible.builtin.systemd:
+    name: ra8ci-cache-firewall.service
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: lab_cache_fw_env_stat.stat.exists
 
 - name: Pre-seed pinned artifacts into local cache
   ansible.builtin.get_url:
