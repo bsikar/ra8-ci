@@ -473,7 +473,41 @@ ZIGEOF
   ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build-lib -target thumb-freestanding -mcpu=cortex_m85 -OReleaseSafe lib.zig
   ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build-lib -target thumb-freestanding -mcpu=cortex_m33 -OReleaseSmall lib.zig
 )
-rm -rf /tmp/ra8-zig-warmup "$zig_global_cache/tmp" "$zig_global_cache/p"
+
+# Pre-seed Codeberg packages (aro + translate_c) from the lab mirror when present
+# so ephemeral runners do not depend on codeberg.org availability.
+# GitHub .lazy=true archives are intentionally excluded to avoid p/ nesting conflicts.
+seed_zig_mirror_pkg() {
+  local expected_hash="$1"
+  local expected_sha="$2"
+  local fallback_url="$3"
+  local tmp_tgz="/tmp/zig-\${expected_hash}.tar.gz"
+  local pkg_dir="\${zig_global_cache}/p/\${expected_hash}"
+  sudo mkdir -p "\${zig_global_cache}/p"
+  if curl --connect-timeout 5 -fsSL -o "\$tmp_tgz" "http://\${gateway}:8080/zig-p/\${expected_hash}.tar.gz"; then
+    printf '%s  %s
+' "\$expected_sha" "\$tmp_tgz" | sha256sum -c -
+    sudo tar -xzf "\$tmp_tgz" -C "\${zig_global_cache}/p"
+    rm -f "\$tmp_tgz"
+  else
+    ZIG_GLOBAL_CACHE_DIR="\$zig_global_cache" /usr/local/bin/zig fetch "\$fallback_url" >/dev/null
+  fi
+  test -f "\${pkg_dir}/build.zig.zon"
+}
+seed_zig_mirror_pkg \
+  "aro-0.0.0-JSD1QtuBNwCASyBtNF3pqTl_W3oAJQGEVyFAtrBSE_Pa" \
+  "cbe70387fdec7ba9bdaea4c28f1ea4a09a771eec03fd8165bff1f9ae9f604daa" \
+  "git+https://codeberg.org/ziglang/arocc#d0c8c4d9c55daa7ef6e40cf0f630a5b5e900989b"
+seed_zig_mirror_pkg \
+  "translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_" \
+  "fa558558330f8c900c27c6b2c22da0ef6d481374536f1447de57eaad416b25f5" \
+  "git+https://codeberg.org/ziglang/translate-c#875969d3493e245e01bf5d7860f792d8f3eb9ef5"
+(
+  cd "\${zig_global_cache}/p/translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_"
+  ZIG_GLOBAL_CACHE_DIR="\$zig_global_cache" /usr/local/bin/zig build --help >/dev/null
+)
+
+rm -rf /tmp/ra8-zig-warmup "$zig_global_cache/tmp"
 sudo chmod -R a+rwX "$zig_global_cache"
 
 if ! grep -q '^ZIG_GLOBAL_CACHE_DIR=' /etc/environment 2>/dev/null; then
