@@ -501,7 +501,6 @@ seed_zig_mirror_pkg() {
     echo "error: zig fetch returned ${got} (expected ${expected_hash})" >&2
     return 1
   fi
-  test -f "${zig_global_cache}/p/${expected_hash}/build.zig.zon"
   test -f "${zig_global_cache}/p/${expected_hash}.tar.gz"
 }
 seed_zig_mirror_pkg \
@@ -513,12 +512,15 @@ seed_zig_mirror_pkg \
   "fa558558330f8c900c27c6b2c22da0ef6d481374536f1447de57eaad416b25f5" \
   "git+https://codeberg.org/ziglang/translate-c#875969d3493e245e01bf5d7860f792d8f3eb9ef5"
 sudo chmod -R a+rwX "$zig_global_cache"
+rm -rf /tmp/ra8-zig-verify-src /tmp/ra8-zig-verify-cache
+mkdir -p /tmp/ra8-zig-verify-src
+tar -xzf "${zig_global_cache}/p/translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_.tar.gz" -C /tmp/ra8-zig-verify-src
 (
-  cd "${zig_global_cache}/p/translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_"
+  cd /tmp/ra8-zig-verify-src/translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_
   ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build --cache-dir /tmp/ra8-zig-verify-cache --help >/dev/null
 )
 
-rm -rf /tmp/ra8-zig-warmup /tmp/ra8-zig-verify-cache "$zig_global_cache/tmp"
+rm -rf /tmp/ra8-zig-warmup /tmp/ra8-zig-verify-src /tmp/ra8-zig-verify-cache "$zig_global_cache/tmp"
 sudo chmod -R a+rwX "$zig_global_cache"
 
 if ! grep -q '^ZIG_GLOBAL_CACHE_DIR=' /etc/environment 2>/dev/null; then
