@@ -501,12 +501,13 @@ seed_zig_mirror_pkg \
   "translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_" \
   "fa558558330f8c900c27c6b2c22da0ef6d481374536f1447de57eaad416b25f5" \
   "git+https://codeberg.org/ziglang/translate-c#875969d3493e245e01bf5d7860f792d8f3eb9ef5"
+sudo chmod -R a+rwX "$zig_global_cache"
 (
   cd "${zig_global_cache}/p/translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_"
-  ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build --help >/dev/null
+  ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build --cache-dir /tmp/ra8-zig-verify-cache --help >/dev/null
 )
 
-rm -rf /tmp/ra8-zig-warmup "$zig_global_cache/tmp"
+rm -rf /tmp/ra8-zig-warmup /tmp/ra8-zig-verify-cache "$zig_global_cache/tmp"
 sudo chmod -R a+rwX "$zig_global_cache"
 
 if ! grep -q '^ZIG_GLOBAL_CACHE_DIR=' /etc/environment 2>/dev/null; then
