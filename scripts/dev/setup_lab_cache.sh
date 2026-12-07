@@ -142,6 +142,7 @@ mkdir -p "$CACHE_DIR" "$SCCACHE_DIR" "$EMU_DIR" "$HIL_DIR" "$ZIG_P_DIR"
 chown -R www-data:www-data "$CACHE_DIR" "$SCCACHE_DIR" "$EMU_DIR" "$HIL_DIR" 2>/dev/null || true
 chmod 0755 "$CACHE_DIR" "$SCCACHE_DIR" "$EMU_DIR" "$HIL_DIR" "$ZIG_P_DIR"
 
+mkdir -p /usr/local/libexec /usr/local/sbin
 install -m 0755 "$stage_dir/lab_artifact_server.py" /usr/local/libexec/ra8-lab-artifact-server.py
 install -m 0755 "$stage_dir/lab_cache_prune.py" /usr/local/libexec/ra8-lab-cache-prune.py
 install -m 0755 "$stage_dir/ra8ci_cache_firewall.py" /usr/local/sbin/ra8ci_cache_firewall.py
