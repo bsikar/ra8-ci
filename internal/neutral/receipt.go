@@ -26,6 +26,9 @@ const (
 	MaxEvidenceBytes  = 16384
 	maxChallengeAge   = 30 * time.Second
 	maxObservationAge = 5 * time.Second
+	// maxClockSkew bounds cross-host NTP drift between the challenge issuer,
+	// board agent, and verifier clocks (strictly less than maxChallengeAge).
+	maxClockSkew = 2 * time.Second
 )
 
 const domain = "ra8ci/board-neutral-receipt/v1\x00"
@@ -222,8 +225,9 @@ func (v *Verifier) VerifyNeutralReceipt(_ context.Context, challenge store.Neutr
 	}
 	signedAt, err := time.Parse(time.RFC3339Nano, receipt.Payload.SignedAt)
 	if err != nil || formatTime(signedAt) != receipt.Payload.SignedAt || receipt.Payload.State != "neutral" ||
-		observedAt.Before(challenge.IssuedAt) || !checkObservationIsFresh(observedAt, signedAt) ||
-		signedAt.After(now) || !signedAt.Before(challenge.ExpiresAt) ||
+		observedAt.Add(maxClockSkew).Before(challenge.IssuedAt) || !checkObservationIsFresh(observedAt, signedAt) ||
+		signedAt.Before(challenge.IssuedAt.Add(-maxClockSkew)) || signedAt.After(now.Add(maxClockSkew)) ||
+		!signedAt.Before(challenge.ExpiresAt) ||
 		!evidenceWasMeasured(receipt.Payload.EvidenceSHA256) {
 		return ErrInvalidReceipt
 	}
@@ -272,7 +276,7 @@ func validObservation(c store.NeutralChallenge, o Observation, now time.Time) bo
 		o.Generation == c.Generation && o.AgentHighWater == c.AgentHighWater &&
 		o.FixtureRevision == c.FixtureRevision && o.ProfileSHA256 == c.ProfileSHA256 &&
 		len(o.Evidence) > 0 && len(o.Evidence) <= MaxEvidenceBytes &&
-		!o.ObservedAt.IsZero() && !o.ObservedAt.Before(c.IssuedAt) &&
+		!o.ObservedAt.IsZero() && !o.ObservedAt.Add(maxClockSkew).Before(c.IssuedAt) &&
 		!o.ObservedAt.After(now) && now.Sub(o.ObservedAt) <= maxObservationAge &&
 		o.ObservedAt.Before(c.ExpiresAt)
 }
@@ -289,7 +293,7 @@ func validateChallenge(c store.NeutralChallenge, now time.Time) error {
 		!c.ExpiresAt.After(c.IssuedAt) || c.ExpiresAt.Sub(c.IssuedAt) > maxChallengeAge {
 		return ErrInvalidChallenge
 	}
-	if now.Before(c.IssuedAt) || !now.Before(c.ExpiresAt) {
+	if now.Add(maxClockSkew).Before(c.IssuedAt) || !now.Before(c.ExpiresAt) {
 		return ErrExpired
 	}
 	return nil
