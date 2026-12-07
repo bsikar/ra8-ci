@@ -72,6 +72,8 @@ if [[ "$-" == *p* ]]; then
 set -euo pipefail
 umask 077
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SSH_ALIAS="${SSH_ALIAS:-pve}"
 
 info() { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
@@ -88,15 +90,27 @@ if ! ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" /bin/true >/dev/null 2>&
   die "Cannot connect to '$SSH_ALIAS' via SSH."
 fi
 
+info "Staging lab cache server and firewall units on '$SSH_ALIAS'..."
+cache_pkg_dir="$REPO_ROOT/infra/proxmox/cache"
+remote_stage="$(ssh -n -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n mktemp -d /tmp/ra8-cache-pkg.XXXXXXXX)"
+tar -C "$cache_pkg_dir" -cf - \
+  lab_artifact_server.py lab_cache_prune.py ra8ci_cache_firewall.py \
+  ra8-lab-artifact-server.service ra8-lab-cache-prune.service \
+  ra8-lab-cache-prune.timer ra8ci-cache-firewall.service |
+  ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n tar -C "$remote_stage" -xf -
+
 info "Configuring apt-cacher-ng and Nginx artifact cache on '$SSH_ALIAS'..."
-remote_root <<'REMOTE'
+ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n /bin/bash -s -- "$remote_stage" <<'REMOTE'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
+stage_dir="$1"
+cleanup_stage() { rm -rf -- "$stage_dir"; }
+trap cleanup_stage EXIT
 
-# 1. Install apt-cacher-ng, nginx, and WebDAV extension module
+# 1. Install apt-cacher-ng, nginx, WebDAV extension module, and python3
 apt-get update -qq
 apt-get install -qq -y --no-install-recommends \
-  apt-cacher-ng nginx libnginx-mod-http-dav-ext curl ca-certificates >/dev/null
+  apt-cacher-ng nginx libnginx-mod-http-dav-ext curl ca-certificates python3 >/dev/null
 
 # 2. Configure apt-cacher-ng
 cat > /etc/apt-cacher-ng/acng.conf <<'EOF'
@@ -118,13 +132,30 @@ EOF
 systemctl enable apt-cacher-ng >/dev/null 2>&1 || true
 systemctl restart apt-cacher-ng
 
-# 3. Configure Artifact, sccache WebDAV, and Zig package cache directories
+# 3. Configure Artifact, sccache, emu-cache, hil-artifacts, and Zig package cache
 CACHE_DIR="/var/lib/ra8-lab/cache"
 SCCACHE_DIR="/var/lib/ra8-lab/sccache"
+EMU_DIR="/var/lib/ra8-lab/emu-cache"
+HIL_DIR="/var/lib/ra8-lab/hil-artifacts"
 ZIG_P_DIR="$CACHE_DIR/zig-p"
-mkdir -p "$CACHE_DIR" "$SCCACHE_DIR" "$ZIG_P_DIR"
-chown -R www-data:www-data "$CACHE_DIR" "$SCCACHE_DIR" 2>/dev/null || true
-chmod 0755 "$CACHE_DIR" "$SCCACHE_DIR" "$ZIG_P_DIR"
+mkdir -p "$CACHE_DIR" "$SCCACHE_DIR" "$EMU_DIR" "$HIL_DIR" "$ZIG_P_DIR"
+chown -R www-data:www-data "$CACHE_DIR" "$SCCACHE_DIR" "$EMU_DIR" "$HIL_DIR" 2>/dev/null || true
+chmod 0755 "$CACHE_DIR" "$SCCACHE_DIR" "$EMU_DIR" "$HIL_DIR" "$ZIG_P_DIR"
+
+install -m 0755 "$stage_dir/lab_artifact_server.py" /usr/local/libexec/ra8-lab-artifact-server.py
+install -m 0755 "$stage_dir/lab_cache_prune.py" /usr/local/libexec/ra8-lab-cache-prune.py
+install -m 0755 "$stage_dir/ra8ci_cache_firewall.py" /usr/local/sbin/ra8ci_cache_firewall.py
+install -m 0644 "$stage_dir/ra8-lab-artifact-server.service" /etc/systemd/system/ra8-lab-artifact-server.service
+install -m 0644 "$stage_dir/ra8-lab-cache-prune.service" /etc/systemd/system/ra8-lab-cache-prune.service
+install -m 0644 "$stage_dir/ra8-lab-cache-prune.timer" /etc/systemd/system/ra8-lab-cache-prune.timer
+install -m 0644 "$stage_dir/ra8ci-cache-firewall.service" /etc/systemd/system/ra8ci-cache-firewall.service
+systemctl daemon-reload
+systemctl enable ra8-lab-artifact-server.service ra8-lab-cache-prune.timer >/dev/null 2>&1 || true
+systemctl restart ra8-lab-artifact-server.service
+systemctl start ra8-lab-cache-prune.timer
+if [[ -f /etc/ra8ci/cache-network.env ]]; then
+  systemctl enable --now ra8ci-cache-firewall.service >/dev/null 2>&1 || true
+fi
 
 cat > /etc/nginx/sites-available/ra8-lab-cache <<EOF
 server {
@@ -152,6 +183,22 @@ server {
         autoindex on;
     }
 
+    location /emu-cache/ {
+        client_max_body_size 256m;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_pass http://127.0.0.1:8081;
+    }
+
+    location /hil-artifacts/ {
+        client_max_body_size 256m;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_pass http://127.0.0.1:8081;
+    }
+
     # Health check endpoint
     location /health {
         return 200 "ra8-lab-cache ok\n";
@@ -160,7 +207,47 @@ server {
 }
 EOF
 
+cat > /etc/nginx/sites-available/ra8-lab-hil-tls <<'EOF'
+server {
+    listen 8444 ssl;
+    server_name _;
+
+    ssl_certificate /etc/ra8ci/hil-artifacts/server.crt;
+    ssl_certificate_key /etc/ra8ci/hil-artifacts/server.key;
+    ssl_client_certificate /etc/ra8ci/hil-artifacts/client-ca.crt;
+    ssl_verify_client on;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    location /hil-artifacts/ {
+        limit_except GET HEAD {
+            deny all;
+        }
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_set_header X-RA8-Read-Only "1";
+        proxy_pass http://127.0.0.1:8081;
+    }
+
+    location = /health {
+        limit_except GET HEAD {
+            deny all;
+        }
+        return 200 "ra8-hil-artifacts ok\n";
+        add_header Content-Type text/plain;
+    }
+
+    location / {
+        return 404;
+    }
+}
+EOF
+
 ln -sf /etc/nginx/sites-available/ra8-lab-cache /etc/nginx/sites-enabled/ra8-lab-cache
+if [[ -f /etc/ra8ci/hil-artifacts/server.crt && -f /etc/ra8ci/hil-artifacts/server.key && -f /etc/ra8ci/hil-artifacts/client-ca.crt ]]; then
+  ln -sf /etc/nginx/sites-available/ra8-lab-hil-tls /etc/nginx/sites-enabled/ra8-lab-hil-tls
+else
+  rm -f /etc/nginx/sites-enabled/ra8-lab-hil-tls
+fi
 # Test and restart nginx
 nginx -t >/dev/null 2>&1
 systemctl enable nginx >/dev/null 2>&1 || true
@@ -236,6 +323,15 @@ fetch_pinned "zig-p/esp-hosted-mcu-949bb30612747a3bd9e402eda8d01fbfa1f8503e.tar.
   "https://github.com/espressif/esp-hosted-mcu/archive/949bb30612747a3bd9e402eda8d01fbfa1f8503e.tar.gz" \
   "a91f364a4011cc987437d494e735d2349e6d1b47725d931861e4b0327c998baa" || true
 
+# Emulator build.zig.zon pinned snapshots (ra8_firmware + zlinter)
+fetch_pinned "zig-p/ra8-firmware-4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz" \
+  "https://github.com/bsikar/ra8-firmware/archive/4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz" \
+  "a1e9e9dfe4a74e135c3df3885af8b8818f5e8c27597d852763e9be33c72d6abd" || true
+
+fetch_pinned "zig-p/zlinter-625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz" \
+  "https://github.com/KurtWagner/zlinter/archive/625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz" \
+  "86c931340ee53705fd2ab3a0341d79748337b21630f735507781b1cc375f276c" || true
+
 # Just 1.40.0 for Windows
 if [[ ! -f "just-1.40.0-x86_64-pc-windows-msvc.zip" ]]; then
   echo "  [DOWNLOADING] just-1.40.0-x86_64-pc-windows-msvc.zip..."
@@ -271,6 +367,25 @@ then
   success "Nginx sccache WebDAV endpoint is online and read/write verified."
 else
   warn "Nginx sccache WebDAV check did not respond as expected."
+fi
+
+if ssh "$SSH_ALIAS" bash -s <<'ARTIFACTCHECK' >/dev/null 2>&1
+set -euo pipefail
+key="00000000-x86_64-0.17.0-health00"
+payload="ok"
+sha="$(printf '%s' "$payload" | sha256sum | awk '{print $1}')"
+printf '%s' "$payload" | curl -fsS -X PUT -H "Content-Length: 2" --data-binary @- "http://127.0.0.1:8080/emu-cache/${key}.bin" >/dev/null
+printf '%s  %s.bin\n' "$sha" "$key" | curl -fsS -X PUT --data-binary @- "http://127.0.0.1:8080/emu-cache/${key}.sha256" >/dev/null
+curl -fsS "http://127.0.0.1:8080/emu-cache/${key}.bin" >/dev/null
+curl -fsS -X DELETE "http://127.0.0.1:8080/emu-cache/${key}.bin" >/dev/null
+printf '%s' "$payload" | curl -fsS -X PUT -H "Content-Length: 2" --data-binary @- "http://127.0.0.1:8080/hil-artifacts/healthcheck/abcdef1/ek-ra8d2/health.elf" >/dev/null
+curl -fsS "http://127.0.0.1:8080/hil-artifacts/healthcheck/abcdef1/ek-ra8d2/health.elf" >/dev/null
+curl -fsS -X DELETE "http://127.0.0.1:8080/hil-artifacts/healthcheck/abcdef1/ek-ra8d2/health.elf" >/dev/null
+ARTIFACTCHECK
+then
+  success "Nginx /emu-cache/ and /hil-artifacts/ endpoints are online and verified."
+else
+  warn "Nginx /emu-cache/ or /hil-artifacts/ check did not respond as expected."
 fi
 
 success "Proxmox lab cache setup complete."

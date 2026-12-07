@@ -82,6 +82,12 @@ MINGIT_SHA256="ab00566336b5472120f9a52d34f2e79c5406535792acb0548001ffd0bd090e5d"
 ZIG_ARCHIVE="zig-x86_64-windows-0.17.0.zip"
 ZIG_URL="https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip"
 ZIG_SHA256="b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428"
+RA8_FW_ARCHIVE="zig-p/ra8-firmware-4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz"
+RA8_FW_URL="https://github.com/bsikar/ra8-firmware/archive/4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz"
+RA8_FW_SHA256="a1e9e9dfe4a74e135c3df3885af8b8818f5e8c27597d852763e9be33c72d6abd"
+ZLINTER_ARCHIVE="zig-p/zlinter-625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz"
+ZLINTER_URL="https://github.com/KurtWagner/zlinter/archive/625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz"
+ZLINTER_SHA256="86c931340ee53705fd2ab3a0341d79748337b21630f735507781b1cc375f276c"
 
 run_dir=""
 created=0
@@ -366,6 +372,81 @@ function Install-PinnedTools([string]$ToolsRoot) {
   if ($zigVer -ne '0.17.0') { throw "Unexpected Zig version: $zigVer" }
   Add-MachinePathEntries @($zigDir)
   Write-BakeLog "Installed Zig $zigVer at $zigDir"
+  Initialize-ZigGlobalCache $ToolsRoot $zigExe
+}
+PSEOF
+}
+
+generate_bake_zig_warmup() {
+  cat <<'PSEOF'
+function Invoke-ZigStdWarmup([string]$ZigExe, [string]$WarmupDir) {
+  Remove-Item -Recurse -Force $WarmupDir -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path $WarmupDir | Out-Null
+  @'
+const std = @import("std");
+pub export fn ra8_warmup(x: u32) u32 { return x +% 1; }
+test "warmup" { try std.testing.expectEqual(@as(u32, 2), ra8_warmup(1)); }
+'@ | Set-Content -Path (Join-Path $warmupDir 'lib.zig') -Encoding ascii
+  Push-Location $warmupDir
+  try {
+    & $ZigExe build-lib -OReleaseSafe lib.zig
+    if ($LASTEXITCODE -ne 0) { throw 'zig warmup ReleaseSafe failed' }
+    & $ZigExe build-lib -ODebug lib.zig
+    if ($LASTEXITCODE -ne 0) { throw 'zig warmup Debug failed' }
+    & $ZigExe test lib.zig
+    if ($LASTEXITCODE -ne 0) { throw 'zig warmup test failed' }
+  } finally {
+    Pop-Location
+  }
+}
+PSEOF
+}
+
+generate_bake_zig_cache() {
+  cat <<'PSEOF'
+function Initialize-ZigGlobalCache([string]$ToolsRoot, [string]$ZigExe) {
+  $zigCache = 'C:\ProgramData\ra8\zig-global-cache'
+  Remove-Item -Recurse -Force $zigCache -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path $zigCache | Out-Null
+  [Environment]::SetEnvironmentVariable('ZIG_GLOBAL_CACHE_DIR', $zigCache, 'Machine')
+  $env:ZIG_GLOBAL_CACHE_DIR = $zigCache
+
+  $warmupDir = Join-Path $setupDir 'zig-warmup'
+  Invoke-ZigStdWarmup $ZigExe $warmupDir
+
+  $deps = @(
+    @{
+      Archive = 'zig-p\ra8-firmware-4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz'
+      Sha256  = 'a1e9e9dfe4a74e135c3df3885af8b8818f5e8c27597d852763e9be33c72d6abd'
+      PkgHash = 'ra8_firmware-0.1.0-HagwjcH1QQpZgdU_hm60Ab2TqAPOde9mjwTWzF0GQAIl'
+    },
+    @{
+      Archive = 'zig-p\zlinter-625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz'
+      Sha256  = '86c931340ee53705fd2ab3a0341d79748337b21630f735507781b1cc375f276c'
+      PkgHash = 'zlinter-0.0.1-OjQ08ftpFgDQ3g8eA9mvbFIp_JMCkR91eyYGKXEGCiJc'
+    }
+  )
+  foreach ($dep in $deps) {
+    $pkgPath = Join-Path $ToolsRoot $dep.Archive
+    if (-not (Test-Path $pkgPath)) { throw "missing staged Zig dependency: $pkgPath" }
+    $actualSha = (Get-FileHash -Algorithm SHA256 -Path $pkgPath).Hash.ToLowerInvariant()
+    if ($actualSha -ne $dep.Sha256) { throw "Unexpected SHA256 for $($dep.Archive): $actualSha" }
+    $pkgStage = Join-Path $setupDir 'zig-pkg-stage'
+    Remove-Item -Recurse -Force $pkgStage -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path $pkgStage | Out-Null
+    & tar.exe -xzf $pkgPath -C $pkgStage
+    if ($LASTEXITCODE -ne 0) { throw "tar.exe failed extracting $($dep.Archive)" }
+    $pkgRoot = Get-ChildItem -Directory $pkgStage | Select-Object -First 1
+    if (-not $pkgRoot) { throw "No directory extracted from $($dep.Archive)" }
+    $gotHash = (& $ZigExe fetch $pkgRoot.FullName | Select-Object -First 1).Trim()
+    if ($LASTEXITCODE -ne 0 -or $gotHash -ne $dep.PkgHash) {
+      throw "zig fetch returned '$gotHash' (expected '$($dep.PkgHash)')"
+    }
+    Remove-Item -Recurse -Force $pkgStage -ErrorAction SilentlyContinue
+  }
+  Remove-Item -Recurse -Force $warmupDir, (Join-Path $zigCache 'tmp') -ErrorAction SilentlyContinue
+  & icacls.exe $zigCache /grant '*S-1-5-32-545:(OI)(CI)M' /grant '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+  Write-BakeLog "Pre-seeded Zig global cache at $zigCache"
 }
 PSEOF
 }
@@ -432,6 +513,8 @@ PSEOF
 
 generate_bake_script() {
   generate_bake_helpers
+  generate_bake_zig_warmup
+  generate_bake_zig_cache
   generate_bake_main
 }
 
@@ -559,7 +642,7 @@ generate_bootstrap_script() {
 download_pinned_tool() {
   local filename="$1" url="$2" sha="$3" cache_dir="$4" dest_dir="$5"
   local cached="$cache_dir/$filename" tmp_file="$cache_dir/${filename}.tmp.$$"
-  mkdir -p "$cache_dir" "$dest_dir"
+  mkdir -p "$(dirname "$cached")" "$(dirname "$dest_dir/$filename")"
   if [[ -f "$cached" ]] && printf '%s  %s\n' "$sha" "$cached" | sha256sum -c --status 2>/dev/null; then
     cp -f "$cached" "$dest_dir/$filename"
     return 0
@@ -585,6 +668,8 @@ stage_pinned_windows_tools() {
   local tools_dir="$run_dir/tools"
   download_pinned_tool "$MINGIT_ARCHIVE" "$MINGIT_URL" "$MINGIT_SHA256" "$cache_dir" "$tools_dir"
   download_pinned_tool "$ZIG_ARCHIVE" "$ZIG_URL" "$ZIG_SHA256" "$cache_dir" "$tools_dir"
+  download_pinned_tool "$RA8_FW_ARCHIVE" "$RA8_FW_URL" "$RA8_FW_SHA256" "$cache_dir" "$tools_dir"
+  download_pinned_tool "$ZLINTER_ARCHIVE" "$ZLINTER_URL" "$ZLINTER_SHA256" "$cache_dir" "$tools_dir"
 }
 
 stage_iso_remote() {
@@ -740,7 +825,10 @@ selftest() {
   for req in 'vioser.inf' 'netkvm.inf' 'qemu-ga-x86_64.msi' 'AutoAdminLogon' 'RA8LabBootstrap' \
     'PortableGit-2.55.0.3-64-bit.7z.exe' 'C:\ProgramData\ra8\mingit' 'C:\ProgramData\ra8\zig' \
     'b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428' \
-    'AllowDevelopmentWithoutDevLicense' 'SeCreateSymbolicLinkPrivilege' 'core.symlinks'; do
+    'AllowDevelopmentWithoutDevLicense' 'SeCreateSymbolicLinkPrivilege' 'core.symlinks' \
+    'ZIG_GLOBAL_CACHE_DIR' 'C:\ProgramData\ra8\zig-global-cache' \
+    'ra8_firmware-0.1.0-HagwjcH1QQpZgdU_hm60Ab2TqAPOde9mjwTWzF0GQAIl' \
+    'zlinter-0.0.1-OjQ08ftpFgDQ3g8eA9mvbFIp_JMCkR91eyYGKXEGCiJc'; do
     [[ "$bake_txt" == *"$req"* ]] || die "bake script missing expected token: $req"
   done
   [[ "$boot_txt" == *'administrators_authorized_keys'* ]] || die "bootstrap script missing authorized_keys target"

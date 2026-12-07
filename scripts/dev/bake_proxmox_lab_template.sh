@@ -474,24 +474,28 @@ ZIGEOF
   ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build-lib -target thumb-freestanding -mcpu=cortex_m33 -OReleaseSmall lib.zig
 )
 
-# Pre-seed Codeberg packages (aro + translate_c) from the lab mirror when present
-# so ephemeral runners do not depend on codeberg.org availability.
-# Zig 0.17 requires zig fetch to register p/<hash> and p/<hash>.tar.gz together;
-# GitHub .lazy=true archives are intentionally excluded to avoid nesting conflicts.
+# Pre-seed pinned Zig packages (Codeberg aro/translate_c + emulator build.zig.zon
+# deps ra8_firmware/zlinter) from the lab mirror when present so ephemeral
+# runners avoid upstream network fetches. Zig 0.17 requires zig fetch to register
+# p/<hash> and p/<hash>.tar.gz together.
 seed_zig_mirror_pkg() {
   local expected_hash="$1"
   local expected_sha="$2"
   local fallback_url="$3"
+  local mirror_name="${4:-${expected_hash}.tar.gz}"
   local tmp_tgz="/tmp/zig-${expected_hash}.tar.gz"
   local stage_dir="/tmp/ra8-zig-stage-${expected_hash}"
+  local pkg_root=""
   local got=""
   rm -rf "$stage_dir"
   mkdir -p "$stage_dir"
-  if curl --connect-timeout 5 -fsSL -o "$tmp_tgz" "http://${gateway}:8080/zig-p/${expected_hash}.tar.gz"; then
+  if curl --connect-timeout 5 -fsSL -o "$tmp_tgz" "http://${gateway}:8080/zig-p/${mirror_name}"; then
     printf '%s  %s\n' "$expected_sha" "$tmp_tgz" | sha256sum -c -
     tar -xzf "$tmp_tgz" -C "$stage_dir"
     rm -f "$tmp_tgz"
-    got="$(ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig fetch "${stage_dir}/${expected_hash}")"
+    pkg_root="$(find "$stage_dir" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+    test -n "$pkg_root"
+    got="$(ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig fetch "$pkg_root")"
     rm -rf "$stage_dir"
   else
     rm -rf "$stage_dir"
@@ -511,6 +515,16 @@ seed_zig_mirror_pkg \
   "translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_" \
   "fa558558330f8c900c27c6b2c22da0ef6d481374536f1447de57eaad416b25f5" \
   "git+https://codeberg.org/ziglang/translate-c#875969d3493e245e01bf5d7860f792d8f3eb9ef5"
+seed_zig_mirror_pkg \
+  "ra8_firmware-0.1.0-HagwjcH1QQpZgdU_hm60Ab2TqAPOde9mjwTWzF0GQAIl" \
+  "a1e9e9dfe4a74e135c3df3885af8b8818f5e8c27597d852763e9be33c72d6abd" \
+  "https://github.com/bsikar/ra8-firmware/archive/4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz" \
+  "ra8-firmware-4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz"
+seed_zig_mirror_pkg \
+  "zlinter-0.0.1-OjQ08ftpFgDQ3g8eA9mvbFIp_JMCkR91eyYGKXEGCiJc" \
+  "86c931340ee53705fd2ab3a0341d79748337b21630f735507781b1cc375f276c" \
+  "https://github.com/KurtWagner/zlinter/archive/625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz" \
+  "zlinter-625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz"
 sudo chmod -R a+rwX "$zig_global_cache"
 rm -rf /tmp/ra8-zig-verify-src /tmp/ra8-zig-verify-cache
 mkdir -p /tmp/ra8-zig-verify-src
@@ -519,19 +533,31 @@ tar -xzf "${zig_global_cache}/p/translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUK
   cd /tmp/ra8-zig-verify-src/translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_
   ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build --cache-dir /tmp/ra8-zig-verify-cache --help >/dev/null
 )
+tar -xzf "${zig_global_cache}/p/zlinter-0.0.1-OjQ08ftpFgDQ3g8eA9mvbFIp_JMCkR91eyYGKXEGCiJc.tar.gz" -C /tmp/ra8-zig-verify-src
+(
+  cd /tmp/ra8-zig-verify-src/zlinter-0.0.1-OjQ08ftpFgDQ3g8eA9mvbFIp_JMCkR91eyYGKXEGCiJc
+  ZIG_GLOBAL_CACHE_DIR="$zig_global_cache" /usr/local/bin/zig build --cache-dir /tmp/ra8-zig-verify-cache --help >/dev/null
+)
 
-rm -rf /tmp/ra8-zig-warmup /tmp/ra8-zig-verify-src /tmp/ra8-zig-verify-cache "$zig_global_cache/tmp"
+rm -rf /tmp/ra8-zig-verify-src /tmp/ra8-zig-verify-cache /tmp/ra8-zig-warmup "$zig_global_cache/tmp"
 sudo chmod -R a+rwX "$zig_global_cache"
 
 if ! grep -q '^ZIG_GLOBAL_CACHE_DIR=' /etc/environment 2>/dev/null; then
   printf 'ZIG_GLOBAL_CACHE_DIR=%s\n' "$zig_global_cache" | sudo tee -a /etc/environment >/dev/null
 fi
-printf 'export ZIG_GLOBAL_CACHE_DIR=%s\n' "$zig_global_cache" | sudo tee /etc/profile.d/ra8-lab-cache.sh >/dev/null
+if ! grep -q '^RA8_LAB_CACHE_URL=' /etc/environment 2>/dev/null; then
+  printf 'RA8_LAB_CACHE_URL=http://%s:8080\n' "$gateway" | sudo tee -a /etc/environment >/dev/null
+fi
+cat <<EOF | sudo tee /etc/profile.d/ra8-lab-cache.sh >/dev/null
+export ZIG_GLOBAL_CACHE_DIR=${zig_global_cache}
+export RA8_LAB_CACHE_URL=http://${gateway}:8080
+EOF
 sudo chmod 0644 /etc/profile.d/ra8-lab-cache.sh
 sudo mkdir -p /etc/systemd/system/ra8ci-jit-runner.service.d
 cat <<EOF | sudo tee /etc/systemd/system/ra8ci-jit-runner.service.d/10-lab-cache.conf >/dev/null
 [Service]
 Environment=ZIG_GLOBAL_CACHE_DIR=${zig_global_cache}
+Environment=RA8_LAB_CACHE_URL=http://${gateway}:8080
 EOF
 sudo chmod 0644 /etc/systemd/system/ra8ci-jit-runner.service.d/10-lab-cache.conf
 

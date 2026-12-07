@@ -185,6 +185,10 @@ check-scripts:
     python3 -B -I infra/bench/post_run_check.py --selftest
     python3 -B -I scripts/dev/fleet_mutation_lock.py --selftest
     python3 -B -I infra/proxmox/plane/ra8ci_plane_firewall.py --selftest
+    python3 -B -I infra/proxmox/cache/lab_artifact_server.py --selftest
+    python3 -B -I infra/proxmox/cache/lab_cache_prune.py --selftest
+    python3 -B -I infra/proxmox/cache/ra8ci_cache_firewall.py --selftest
+    /bin/bash -p scripts/dev/prepare_proxmox_lab_windows_template.sh --selftest
     python3 -B -I scripts/dev/bootstrap_uv.py --selftest
     python3 -B -I scripts/dev/verify_locked_environment.py --selftest
     .venv/bin/python3 -B scripts/checks/check_ansible_collections.py --selftest

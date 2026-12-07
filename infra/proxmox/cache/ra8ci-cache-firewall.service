@@ -1,0 +1,15 @@
+[Unit]
+Description=Restrict LAN ingress to RA8 Lab HIL Artifact TLS Port
+After=network-online.target nftables.service
+Wants=network-online.target
+ConditionPathExists=/etc/ra8ci/cache-network.env
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/ra8ci_cache_firewall.py apply
+ExecReload=/usr/bin/python3 -I /usr/local/sbin/ra8ci_cache_firewall.py apply
+ExecStop=/usr/bin/python3 -I /usr/local/sbin/ra8ci_cache_firewall.py remove
+
+[Install]
+WantedBy=multi-user.target
