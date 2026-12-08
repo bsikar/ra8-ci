@@ -158,7 +158,10 @@
       - hil_bench_eth_iface | length > 0
       - hil_bench_eth_mac is match('^[0-9a-f]{2}(:[0-9a-f]{2}){5}$')
       - hil_bench_eth_sysfs_device is match('^/sys/devices/[A-Za-z0-9_.:/-]+$')
-      - hil_bench_eth_phc_index | int >= 0
+      - not hil_bench_eth_sysfs_device.startswith('/sys/devices/virtual/')
+      - hil_bench_eth_phc_index is none
+        or (hil_bench_eth_phc_index is integer
+            and hil_bench_eth_phc_index | int >= 0)
     fail_msg: >-
       The board interface name, permanent MAC, canonical sysfs device, and PHC
       index must be derived from infra/fleet.yml; empty role defaults are not
@@ -249,12 +252,14 @@
   changed_when: false
 
 - name: Assert the PHC character device exists
+  when: hil_bench_eth_phc_index is not none
   ansible.builtin.stat:
     path: "/dev/ptp{{ hil_bench_phc_index.stdout | trim }}"
   register: hil_bench_phc_dev
   failed_when: not hil_bench_phc_dev.stat.exists
 
 - name: Assert the PHC index matches the permanent fleet identity
+  when: hil_bench_eth_phc_index is not none
   ansible.builtin.assert:
     that:
       - hil_bench_phc_index.stdout | trim == hil_bench_eth_phc_index | string
@@ -262,6 +267,17 @@
       {{ hil_bench_eth_iface }} reports PHC
       {{ hil_bench_phc_index.stdout | trim }}, not fleet-declared PHC
       {{ hil_bench_eth_phc_index }}. Refuse a replacement or virtual link.
+
+- name: Assert a PHC-less physical USB NIC exposes no PTP clock
+  when: hil_bench_eth_phc_index is none
+  ansible.builtin.assert:
+    that:
+      - hil_bench_phc_index.stdout | trim == 'none'
+      - not (hil_bench_eth_device.stdout | trim).startswith('/sys/devices/virtual/')
+    fail_msg: >-
+      {{ hil_bench_eth_iface }} expected no PHC ('none') on a non-virtual
+      device, got {{ hil_bench_phc_index.stdout | trim }} on
+      {{ hil_bench_eth_device.stdout | trim }}.
 
 - name: Ensure the bench user can access the serial ports
   become: true
@@ -824,5 +840,7 @@
       ({{ 'Cortex-M85 found' if 'Cortex-M85' in hil_bench_jlink_probe.stdout else 'NOT found' }});
       linuxptp {{ hil_bench_linuxptp_installed.stdout | trim }} with
       {{ hil_bench_linuxptp_binaries | join(', ') }}, board-facing port
-      {{ hil_bench_eth_iface }} hardware-timestamps on
-      /dev/ptp{{ hil_bench_phc_index.stdout | trim }}.
+      {{ hil_bench_eth_iface }}
+      {{ 'hardware-timestamps on /dev/ptp' ~ (hil_bench_phc_index.stdout | trim)
+         if hil_bench_eth_phc_index is not none
+         else 'uses software timestamps (no PHC)' }}.

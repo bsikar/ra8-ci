@@ -82,11 +82,16 @@ boot and network details from the Debian trixie notes above:
 
 - Enable UART0 in `/boot/firmware/config.txt` with `dtoverlay=uart0` instead of
   only `enable_uart=1`.
-- NetworkManager + Netplan manage `wlan0` and the board-facing wired `eth0`
-  interface. Set `hil_bench_eth_disable_nm_ipv4: true` so NetworkManager does
-  not hold a persistent IPv4 address (such as `10.42.0.1/24` shared mode) on
-  `eth0`, allowing `ra8-hil-privileged net-prepare` to attach and remove the
-  isolated bench test address per test transaction cleanly.
+- NetworkManager + Netplan manage `wlan0` and the board-facing wired NIC
+  (`eth0` or a dedicated USB Ethernet dongle such as `enx...`). Set
+  `hil_bench_eth_disable_nm_ipv4: true` so NetworkManager does not hold a
+  persistent IPv4 address (such as `10.42.0.1/24` shared mode) on the board
+  NIC, allowing `ra8-hil-privileged net-prepare` to attach and remove the
+  isolated bench test address per test transaction cleanly. USB Ethernet
+  dongles without a PTP hardware clock (`ethtool -T` reports
+  `PTP Hardware Clock: none`) set `phc_index: null` in `fleet.yml` and
+  `/etc/ra8-hil-privileged-policy.json` (still pinned to the physical USB
+  `/sys/devices/...` path, permanent MAC, and rejecting `/sys/devices/virtual/`).
 - Join the tailnet (`tailscaled`) before converging `hil_bench` so the route
   guard can keep local bench subnets ahead of rule `5270`.
 - Stage non-apt vendor packages (SEGGER `JLink` arm64 `.deb`, `box64` +

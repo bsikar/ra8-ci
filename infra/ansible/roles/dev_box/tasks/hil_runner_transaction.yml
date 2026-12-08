@@ -33,7 +33,10 @@
       - dev_box_hil_runner_bench_iface | length > 0
       - dev_box_hil_runner_bench_mac is match('^[0-9a-f]{2}(:[0-9a-f]{2}){5}$')
       - dev_box_hil_runner_bench_sysfs_device is match('^/sys/devices/[A-Za-z0-9_.:/-]+$')
-      - dev_box_hil_runner_bench_phc_index | int >= 0
+      - not dev_box_hil_runner_bench_sysfs_device.startswith('/sys/devices/virtual/')
+      - dev_box_hil_runner_bench_phc_index is none
+        or (dev_box_hil_runner_bench_phc_index is integer
+            and dev_box_hil_runner_bench_phc_index | int >= 0)
       - dev_box_hil_runner_bench_policy_sha256 is match('^[0-9a-f]{64}$')
     fail_msg: >-
       Native HIL identity and bench topology come from infra/fleet.yml. Run
