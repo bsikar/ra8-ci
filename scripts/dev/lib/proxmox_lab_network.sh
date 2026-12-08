@@ -174,6 +174,17 @@ else
   sysctl -w net.ipv4.ip_forward=1 >/dev/null
 fi
 
+plane_hil_upload_rule=""
+plane_env="/etc/ra8ci/plane-network.env"
+if [[ -f "$plane_env" && ! -L "$plane_env" && "$(stat -c %u "$plane_env")" == 0 && "$(stat -c %a "$plane_env")" == 600 ]]; then
+  plane_bridge="$(awk -F= '$1=="PLANE_BRIDGE"{print $2; exit}' "$plane_env" | tr -d '"' | tr -d '[:space:]')"
+  plane_ip="$(awk -F= '$1=="PLANE_IP"{print $2; exit}' "$plane_env" | tr -d '"' | tr -d '[:space:]')"
+  plane_hil_port="$(awk -F= '$1=="PLANE_HIL_UPLOAD_PORT"{print $2; exit}' "$plane_env" | tr -d '"' | tr -d '[:space:]')"
+  if [[ "$plane_bridge" =~ ^[[:alnum:]_.:-]{1,15}$ && "$plane_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ && "$plane_hil_port" =~ ^[0-9]{1,5}$ ]] && ((plane_hil_port >= 1 && plane_hil_port <= 65535)); then
+    plane_hil_upload_rule="    iifname @lab_ingress oifname \"${plane_bridge}\" ip daddr ${plane_ip} tcp dport ${plane_hil_port} accept"$'\n'
+  fi
+fi
+
 nft -f - <<EOF
 table ip $table {
   set lab_ingress {
@@ -192,7 +203,7 @@ table ip $table {
     type filter hook forward priority -100; policy accept;
     ct state established,related accept
     iifname != @lab_ingress accept
-    iifname @lab_ingress ip daddr { 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4 } drop
+${plane_hil_upload_rule}    iifname @lab_ingress ip daddr { 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4, 240.0.0.0/4 } drop
     iifname @lab_ingress oifname "$uplink" udp dport 53 accept
     iifname @lab_ingress oifname "$uplink" tcp dport 53 accept
     iifname @lab_ingress oifname "$uplink" tcp dport { 80, 443 } accept

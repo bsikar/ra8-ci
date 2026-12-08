@@ -20,9 +20,3 @@
     name: ra8-lab-artifact-server.service
     state: restarted
     daemon_reload: true
-
-- name: Restart lab cache firewall
-  ansible.builtin.systemd:
-    name: ra8ci-cache-firewall.service
-    state: restarted
-    daemon_reload: true

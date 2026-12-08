@@ -1,14 +1,15 @@
 [Unit]
-Description=RA8 Lab Artifact and LRU Emulator Cache Backend
-After=network.target
+Description=RA8 Lab LRU Emulator Cache Backend
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
 User=www-data
 Group=www-data
-ExecStart=/usr/bin/python3 -I /usr/local/libexec/ra8-lab-artifact-server.py --bind 127.0.0.1 --port 8081 --emu-cache-dir /var/lib/ra8-lab/emu-cache --hil-artifacts-dir /var/lib/ra8-lab/hil-artifacts
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/ra8-lab-artifact-server.py --bind 127.0.0.1 --port 8081 --emu-cache-dir /var/lib/ra8-lab/emu-cache
 Restart=on-failure
-RestartSec=2s
+RestartSec=3s
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
@@ -17,11 +18,10 @@ ProtectHome=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-RestrictAddressFamilies=AF_INET
 LockPersonality=true
 RestrictSUIDSGID=true
-UMask=0022
-ReadWritePaths=/var/lib/ra8-lab/emu-cache /var/lib/ra8-lab/hil-artifacts
+RestrictAddressFamilies=AF_INET AF_INET6
+ReadWritePaths=/var/lib/ra8-lab/emu-cache
 
 [Install]
 WantedBy=multi-user.target
