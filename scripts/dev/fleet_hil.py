@@ -174,12 +174,15 @@ def _check_board_interface(name: str, host: dict[str, Any]) -> list[str]:
     if (
         not isinstance(device, str)
         or not device.startswith("/sys/devices/")
+        or device.startswith("/sys/devices/virtual/")
         or ".." in Path(device).parts
         or re.fullmatch(r"/[A-Za-z0-9_.:/-]+", device) is None
     ):
         problems.append(f"{name}: board_interface.sysfs_device is not canonical /sys/devices")
-    if type(phc) is not int or phc < 0:
-        problems.append(f"{name}: board_interface.phc_index must be a non-negative integer")
+    if phc is not None and (type(phc) is not int or phc < 0):
+        problems.append(
+            f"{name}: board_interface.phc_index must be null or a non-negative integer"
+        )
     if not _is_test_address(interface["test_address"]):
         problems.append(f"{name}: board_interface.test_address must be a private IPv4 /24 host")
     return problems

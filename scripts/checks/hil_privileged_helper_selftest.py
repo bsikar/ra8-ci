@@ -288,7 +288,73 @@ def _interface_checks(module: ModuleType) -> list[tuple[str, bool]]:
             "PHC identity drift rejected",
             _rejects(module, validate, policy, facts(phc_index=1)),
         ),
+        (
+            "PHC-less physical USB NIC accepted when declared null",
+            _usb_phc_null_accepted(module, strict_policy, validate, facts_type),
+        ),
+        (
+            "virtual sysfs device rejected by strict policy",
+            _rejects(
+                module,
+                strict_policy,
+                {
+                    **policy,
+                    "sysfs_device": "/sys/devices/virtual/net/eth0",
+                    "declaration_sha256": module.hashlib.sha256(
+                        _member(module, "_canonical_policy")(
+                            {**policy, "sysfs_device": "/sys/devices/virtual/net/eth0"}
+                        )
+                    ).hexdigest(),
+                },
+            ),
+        ),
+        (
+            "negative PHC rejected by strict policy",
+            _rejects(module, strict_policy, {**policy, "phc_index": -1}),
+        ),
     ]
+
+
+def _usb_phc_null_accepted(
+    module: ModuleType,
+    strict_policy: Callable[..., dict[str, object]],
+    validate: Callable[..., object],
+    facts_type: type,
+) -> bool:
+    """Verify a physical USB Ethernet NIC without a PHC validates cleanly."""
+    usb_policy: dict[str, object] = {
+        "board_iface": "enx00051bdb75d3",
+        "mac": "02:00:00:00:00:19",
+        "phc_index": None,
+        "sysfs_device": "/sys/devices/platform/axi/usb3/3-1.4/3-1.4:1.0",
+        "version": 1,
+        "test_address": "198.51.100.1/24",
+    }
+    usb_policy["declaration_sha256"] = module.hashlib.sha256(
+        _member(module, "_canonical_policy")(usb_policy)
+    ).hexdigest()
+    loaded = strict_policy(usb_policy)
+    live = facts_type(
+        exists=True,
+        uplinks={"wlan0"},
+        ipv4_addresses=set(),
+        mac=usb_policy["mac"],
+        sysfs_device=usb_policy["sysfs_device"],
+        phc_index=None,
+    )
+    return validate(loaded, live) == "enx00051bdb75d3" and _rejects(
+        module,
+        validate,
+        loaded,
+        facts_type(
+            exists=True,
+            uplinks={"wlan0"},
+            ipv4_addresses=set(),
+            mac=usb_policy["mac"],
+            sysfs_device=usb_policy["sysfs_device"],
+            phc_index=0,
+        ),
+    )
 
 
 def _interface_address_checks(

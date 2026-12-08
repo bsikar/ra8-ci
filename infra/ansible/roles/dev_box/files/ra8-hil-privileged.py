@@ -61,7 +61,7 @@ class _LiveIfaceFacts:
     ipv4_addresses: set[str]
     mac: str
     sysfs_device: str
-    phc_index: int
+    phc_index: int | None
 
 
 def _fail(message: str) -> NoReturn:
@@ -105,10 +105,12 @@ def _strict_policy(value: object) -> dict[str, object]:
         _fail("installed helper policy has an invalid permanent MAC")
     if (
         not isinstance(device, str)
+        or device.startswith("/sys/devices/virtual/")
         or re.fullmatch(r"/sys/devices/[A-Za-z0-9_.:/-]+", device) is None
     ):
         _fail("installed helper policy has an invalid sysfs identity")
-    if type(value["phc_index"]) is not int or value["phc_index"] < 0:
+    phc_index = value["phc_index"]
+    if phc_index is not None and (type(phc_index) is not int or phc_index < 0):
         _fail("installed helper policy has an invalid PHC identity")
     if type(value["version"]) is not int or value["version"] != 1:
         _fail("installed helper policy has an invalid version")
@@ -350,20 +352,26 @@ def _iface_facts(iface: str) -> tuple[set[str], set[str], bool]:
     return uplinks, addresses, "UP" in flags
 
 
-def _live_physical_identity(policy: dict[str, object]) -> tuple[str, str, int]:
+def _live_physical_identity(policy: dict[str, object]) -> tuple[str, str, int | None]:
     """Resolve the interface's MAC, physical sysfs device, and PHC."""
     iface = str(policy["board_iface"])
     sysfs_entry = Path("/sys/class/net") / iface
-    phc_index = int(policy["phc_index"])
+    raw_phc = policy["phc_index"]
+    phc_index = None if raw_phc is None else int(raw_phc)
     try:
         device = (sysfs_entry / "device").resolve(strict=True)
         mac = (sysfs_entry / "address").read_text(encoding="ascii").strip()
-        phc_device = (Path("/sys/class/ptp") / f"ptp{phc_index}" / "device").resolve(strict=True)
         iface_device = (device / "net" / iface).resolve(strict=True)
+        ptp_dir = Path(f"/sys/class/ptp/ptp{phc_index}/device")
+        ptp_dev = None if phc_index is None else ptp_dir.resolve(strict=True)
     except (OSError, UnicodeError):
         _fail("fleet board interface physical identity is inaccessible")
-    if phc_device != iface_device:
+    if str(device).startswith("/sys/devices/virtual/"):
+        _fail("fleet board interface cannot be a virtual device")
+    if phc_index is not None and ptp_dev != iface_device:
         _fail("fleet board interface PHC belongs to a different device")
+    if phc_index is None and ((iface_device / "ptp").exists() or (device / "ptp").exists()):
+        _fail("fleet board interface exposes a PHC not declared in policy")
     return mac, str(device), phc_index
 
 

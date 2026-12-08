@@ -355,6 +355,9 @@ def _hil_interface_mutations() -> dict[str, Any]:
         "HIL bench with unsafe sysfs identity": lambda d: d["hosts"]["bench"][
             "board_interface"
         ].update(sysfs_device="/sys/devices/../escape"),
+        "HIL bench with virtual sysfs identity": lambda d: d["hosts"]["bench"][
+            "board_interface"
+        ].update(sysfs_device="/sys/devices/virtual/net/eth0"),
         "HIL bench with invalid PHC identity": lambda d: d["hosts"]["bench"][
             "board_interface"
         ].update(phc_index=-1),
