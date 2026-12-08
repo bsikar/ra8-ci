@@ -438,9 +438,11 @@ function Initialize-ZigGlobalCache([string]$ToolsRoot, [string]$ZigExe) {
     if ($LASTEXITCODE -ne 0) { throw "tar.exe failed extracting $($dep.Archive)" }
     $pkgRoot = Get-ChildItem -Directory $pkgStage | Select-Object -First 1
     if (-not $pkgRoot) { throw "No directory extracted from $($dep.Archive)" }
-    $gotHash = (& $ZigExe fetch $pkgRoot.FullName | Select-Object -First 1).Trim()
-    if ($LASTEXITCODE -ne 0 -or $gotHash -ne $dep.PkgHash) {
-      throw "zig fetch returned '$gotHash' (expected '$($dep.PkgHash)')"
+    $fetchLines = @(& $ZigExe fetch $pkgRoot.FullName)
+    $fetchExit = $LASTEXITCODE
+    $gotHash = (($fetchLines | Where-Object { $_ -and $_.Trim() -ne '' } | Select-Object -Last 1) + '').Trim()
+    if ($fetchExit -ne 0 -or $gotHash -ne $dep.PkgHash) {
+      throw "zig fetch exited $fetchExit and returned '$gotHash' (expected '$($dep.PkgHash)')"
     }
     Remove-Item -Recurse -Force $pkgStage -ErrorAction SilentlyContinue
   }
@@ -785,7 +787,7 @@ wait_for_bake_shutdown() {
         tail -n "+$((seen + 1))" "$log_file" 2>/dev/null || true)"
       if [[ -n "$out" ]]; then
         printf '%s\n' "$out"
-        if [[ "$out" == *"BAKE_ERROR:"* ]]; then
+        if [[ "$out" == *"BAKE_ERROR"* ]]; then
           die "Windows bake script reported an error in serial log"
         fi
       fi
