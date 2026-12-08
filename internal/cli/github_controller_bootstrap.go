@@ -15,12 +15,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
 
 	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/benchci/internal/hilstore"
 	"github.com/bsikar/benchci/internal/provision"
 	"github.com/bsikar/benchci/internal/scaler"
 	"github.com/bsikar/benchci/internal/store"
@@ -192,7 +194,7 @@ func (b *sshGuestBootstrapper) prepareLinuxGuest(ctx context.Context, vm store.R
 	var runner github.RunnerIdentity
 	if jitSHA == "" {
 		var err error
-		runner, jitSHA, err = b.startLinuxJITRunner(ctx, vm, userHost, port, identityFile, knownHosts, runnerName)
+		runner, jitSHA, err = b.startLinuxJITRunner(ctx, vm, serviceUser, userHost, port, identityFile, knownHosts, runnerName)
 		if err != nil {
 			return scaler.BootstrapReceipt{}, err
 		}
@@ -246,17 +248,42 @@ func (b *sshGuestBootstrapper) provisionLinuxGuest(ctx context.Context, instance
 }
 
 func (b *sshGuestBootstrapper) startLinuxJITRunner(ctx context.Context, vm store.RunnerVM,
-	userHost string, port int, identityFile, knownHosts, runnerName string) (github.RunnerIdentity, string, error) {
+	serviceUser, userHost string, port int, identityFile, knownHosts, runnerName string) (github.RunnerIdentity, string, error) {
+	hilUploadToken, hilCACert, hilUploadEnabled, err := buildHILUploadSpecForVM(b.cfg.HILArtifactUpload, vm, time.Now().UTC())
+	if err != nil {
+		return github.RunnerIdentity{}, "", fmt.Errorf("prepare HIL upload authorization for %s: %w", vm.InstanceID, err)
+	}
 	runner, jitCfg, jitSHA, err := b.mintAndRecordJIT(ctx, vm, runnerName)
 	if err != nil {
 		return github.RunnerIdentity{}, "", err
 	}
 	defer clear(jitCfg)
-	envPayload := make([]byte, 0, len("ACTIONS_RUNNER_INPUT_JITCONFIG=")+len(jitCfg)+1)
+	envPayload := make([]byte, 0, len("ACTIONS_RUNNER_INPUT_JITCONFIG=")+len(jitCfg)+256)
 	envPayload = append(envPayload, "ACTIONS_RUNNER_INPUT_JITCONFIG="...)
 	envPayload = append(envPayload, jitCfg...)
 	envPayload = append(envPayload, '\n')
 	defer clear(envPayload)
+
+	if hilUploadEnabled {
+		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, bytes.NewReader(hilCACert),
+			"sudo -n /bin/sh -c 'install -d -m 0755 /etc/ra8ci && install -m 0644 /dev/stdin /etc/ra8ci/hil-upload-ca.crt'"); err != nil {
+			return github.RunnerIdentity{}, "", fmt.Errorf("install HIL upload CA on instance %s: %w: %s", vm.InstanceID, err, out)
+		}
+		tokCmd := fmt.Sprintf("sudo -n /bin/bash -c 'umask 077 && install -d -m 0700 -o %s -g %s /run/ra8ci-hil && cat > /run/ra8ci-hil/upload.token && chown %s:%s /run/ra8ci-hil/upload.token && chmod 0600 /run/ra8ci-hil/upload.token'",
+			serviceUser, serviceUser, serviceUser, serviceUser)
+		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, strings.NewReader(hilUploadToken+"\n"), tokCmd); err != nil {
+			return github.RunnerIdentity{}, "", fmt.Errorf("deliver HIL upload token to instance %s: %w: %s", vm.InstanceID, err, out)
+		}
+		envPayload = append(envPayload,
+			"RA8_HIL_ARTIFACTS_URL="+strings.TrimRight(b.cfg.HILArtifactUpload.ServerURL, "/")+"\n"+
+				"RA8_HIL_ARTIFACTS_CACERT=/etc/ra8ci/hil-upload-ca.crt\n"+
+				"RA8_HIL_ARTIFACTS_TOKEN_FILE=/run/ra8ci-hil/upload.token\n"+
+				"RA8_HIL_ARTIFACTS_REPO="+vm.Repository+"\n"...)
+	} else {
+		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, nil, "sudo -n /bin/rm -rf /run/ra8ci-hil"); err != nil {
+			return github.RunnerIdentity{}, "", fmt.Errorf("scrub HIL upload directory on instance %s: %w: %s", vm.InstanceID, err, out)
+		}
+	}
 
 	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, bytes.NewReader(envPayload),
 		"sudo -n /bin/bash -c 'umask 077 && mkdir -p /run/ra8ci-jit && chmod 0700 /run/ra8ci-jit && cat > /run/ra8ci-jit/jit.env && chmod 0600 /run/ra8ci-jit/jit.env'"); err != nil {
@@ -841,7 +868,7 @@ EnvironmentFile=/run/ra8ci-jit/jit.env
 Environment=HOME=/home/` + serviceUser + `
 Environment=RUNNER_MANUALLY_TRAP_SIG=1
 ` + catalogEnvironment + `ExecStart=/opt/ra8ci-runner/run.sh
-ExecStopPost=+/bin/rm -f /run/ra8ci-jit/jit.env
+ExecStopPost=+/bin/rm -rf /run/ra8ci-jit/jit.env /run/ra8ci-hil
 Restart=no
 KillSignal=SIGINT
 TimeoutStopSec=5min
@@ -854,4 +881,29 @@ UNIT
 chmod 0644 /etc/systemd/system/ra8ci-jit-runner.service
 systemctl daemon-reload
 `
+}
+
+func buildHILUploadSpecForVM(cfg *controllerHILArtifactUploadCfg, vm store.RunnerVM, now time.Time) (string, []byte, bool, error) {
+	if cfg == nil || len(cfg.uploadKey) < hilstore.MinKeyBytes || !slices.Contains(cfg.AllowedWorkflowRefs, vm.WorkflowRef) {
+		return "", nil, false, nil
+	}
+	if vm.WorkflowRunID <= 0 || !digestHexPattern.MatchString(strings.ToLower(vm.CommitSHA)) || strings.TrimSpace(vm.Repository) == "" {
+		return "", nil, false, errors.New("runner reservation lacks run or commit metadata required for HIL upload")
+	}
+	token, err := hilstore.SignUploadToken(cfg.uploadKey, hilstore.UploadTokenClaims{
+		Version:       1,
+		ReservationID: vm.ID,
+		Repository:    vm.Repository,
+		WorkflowRunID: vm.WorkflowRunID,
+		CommitSHA:     strings.ToLower(vm.CommitSHA),
+		ExpiresAt:     now.Add(2 * time.Hour).Unix(),
+	})
+	if err != nil {
+		return "", nil, false, err
+	}
+	caPEM, err := os.ReadFile(cfg.ServerCABundleFile)
+	if err != nil {
+		return "", nil, false, fmt.Errorf("read HIL upload CA bundle: %w", err)
+	}
+	return token, caPEM, true, nil
 }

@@ -12,11 +12,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bsikar/benchci/internal/boardsweep"
 	"github.com/bsikar/benchci/internal/catalog"
 	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/benchci/internal/hilstore"
 	"github.com/bsikar/benchci/internal/neutral"
 	"github.com/bsikar/benchci/internal/server"
 	"github.com/bsikar/benchci/internal/store"
@@ -37,6 +40,24 @@ func serve(ctx context.Context) error {
 	deployment, err := server.LoadDeployment(envnames.Get("DEPLOYMENT_FILE"))
 	if err != nil {
 		return fmt.Errorf("load deployment configuration: %w", err)
+	}
+	hilCfg, hilUploadListenAddr, hilUploadKey, hilUploadRefs, err := loadHILArtifactServerConfig()
+	if err != nil {
+		return err
+	}
+	defer clear(hilUploadKey)
+	var hilArtifacts *hilstore.Store
+	if hilCfg != nil {
+		hilArtifacts, err = hilstore.New(*hilCfg)
+		if err != nil {
+			return fmt.Errorf("configure HIL artifact store: %w", err)
+		}
+		if _, err := hilArtifacts.Prune(time.Now().UTC()); err != nil {
+			return fmt.Errorf("initial HIL artifact prune: %w", err)
+		}
+		deployment.HILArtifacts = hilArtifacts
+		deployment.HILUploadKey = hilUploadKey
+		deployment.HILUploadAllowedRefs = hilUploadRefs
 	}
 	boardVerifier, err := neutral.LoadVerifierFile(boardAgentKeyPath)
 	if err != nil {
@@ -117,7 +138,18 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	defer listener.Close()
-	httpServer := &http.Server{Handler: api.Handler(), TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	httpServer := &http.Server{Handler: api.Handler(), TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second}
+	var uploadListener net.Listener
+	var uploadServer *http.Server
+	if hilUploadListenAddr != "" {
+		uploadListener, err = net.Listen("tcp", hilUploadListenAddr)
+		if err != nil {
+			return fmt.Errorf("listen HIL upload address %s: %w", hilUploadListenAddr, err)
+		}
+		defer uploadListener.Close()
+		uploadTLSConfig := &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.NoClientCert, GetCertificate: present}
+		uploadServer = &http.Server{Handler: api.HILUploadHandler(), TLSConfig: uploadTLSConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second}
+	}
 	serverCtx, serverCancel := context.WithCancel(ctx)
 	defer serverCancel()
 	done := make(chan struct{})
@@ -127,7 +159,22 @@ func serve(ctx context.Context) error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(shutdownCtx)
+		if uploadServer != nil {
+			_ = uploadServer.Shutdown(shutdownCtx)
+		}
 	}()
+	uploadErrCh := make(chan error, 1)
+	if uploadServer != nil {
+		go func() {
+			uErr := uploadServer.Serve(tls.NewListener(uploadListener, uploadServer.TLSConfig))
+			if uErr != nil && !errors.Is(uErr, http.ErrServerClosed) {
+				uploadErrCh <- uErr
+				serverCancel()
+				return
+			}
+			uploadErrCh <- nil
+		}()
+	}
 	// A board whose holder died is only reclaimed when something asks it a
 	// question, and an idle bench is asked nothing. This is what gives an
 	// idle board a clock; it runs on the maintenance tick already here
@@ -138,6 +185,7 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	maintenanceFailed := make(chan error, 1)
+	lastHILPrune := time.Now().UTC()
 	go func() {
 		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
@@ -146,11 +194,12 @@ func serve(ctx context.Context) error {
 			case <-serverCtx.Done():
 				return
 			case <-ticker.C:
+				now := time.Now().UTC()
 				checkCtx, stop := context.WithTimeout(serverCtx, 10*time.Second)
 				_, maintenanceErr := st.ReapAgentAssignments(checkCtx, cat, 100)
 				if maintenanceErr == nil {
 					var swept boardsweep.Report
-					swept, maintenanceErr = boardSweeper.Pass(checkCtx, time.Now().UTC())
+					swept, maintenanceErr = boardSweeper.Pass(checkCtx, now)
 					// The counts are what happened either way, so
 					// they are reported before the error is, and a
 					// quiet bench prints nothing.
@@ -164,6 +213,14 @@ func serve(ctx context.Context) error {
 					maintenanceErr = fmt.Errorf("reap expired agent assignments: %w", maintenanceErr)
 				}
 				stop()
+				if maintenanceErr == nil && hilArtifacts != nil && now.Sub(lastHILPrune) >= 10*time.Minute {
+					if stats, pErr := hilArtifacts.Prune(now); pErr != nil {
+						fmt.Fprintf(os.Stderr, "benchci: hil artifact prune error: %v\n", pErr)
+					} else if stats.RemovedBundles > 0 {
+						fmt.Fprintf(os.Stderr, "benchci: pruned %d HIL artifact bundle(s), freed %d bytes\n", stats.RemovedBundles, stats.RemovedBytes)
+					}
+					lastHILPrune = now
+				}
 				if maintenanceErr != nil && serverCtx.Err() == nil {
 					maintenanceFailed <- maintenanceErr
 					serverCancel()
@@ -175,6 +232,11 @@ func serve(ctx context.Context) error {
 	err = httpServer.Serve(tls.NewListener(listener, tlsConfig))
 	serverCancel()
 	<-done
+	if uploadServer != nil {
+		if uErr := <-uploadErrCh; uErr != nil && (err == nil || errors.Is(err, http.ErrServerClosed)) {
+			err = uErr
+		}
+	}
 	select {
 	case maintenanceErr := <-maintenanceFailed:
 		return maintenanceErr
@@ -184,4 +246,64 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+func loadHILArtifactServerConfig() (*hilstore.Config, string, []byte, []string, error) {
+	dir := strings.TrimSpace(envnames.Get("HIL_ARTIFACT_DIR"))
+	uploadListen := strings.TrimSpace(envnames.Get("HIL_UPLOAD_LISTEN_ADDR"))
+	uploadKeyFile := strings.TrimSpace(envnames.Get("HIL_UPLOAD_KEY_FILE"))
+	allowedRefsRaw := strings.TrimSpace(envnames.Get("HIL_UPLOAD_ALLOWED_WORKFLOW_REFS"))
+	maxBytesRaw := strings.TrimSpace(envnames.Get("HIL_ARTIFACT_MAX_BYTES"))
+	ttlRaw := strings.TrimSpace(envnames.Get("HIL_ARTIFACT_TTL"))
+
+	if uploadListen != "" && (dir == "" || uploadKeyFile == "") {
+		return nil, "", nil, nil, errors.New("HIL upload listener requires HIL_ARTIFACT_DIR and HIL_UPLOAD_KEY_FILE")
+	}
+	if dir == "" {
+		return nil, "", nil, nil, nil
+	}
+
+	var maxTotal int64
+	if maxBytesRaw != "" {
+		parsed, err := strconv.ParseInt(maxBytesRaw, 10, 64)
+		if err != nil || parsed <= 0 {
+			return nil, "", nil, nil, fmt.Errorf("invalid HIL_ARTIFACT_MAX_BYTES %q", maxBytesRaw)
+		}
+		maxTotal = parsed
+	}
+	var ttl time.Duration
+	if ttlRaw != "" {
+		parsed, err := time.ParseDuration(ttlRaw)
+		if err != nil || parsed <= 0 {
+			return nil, "", nil, nil, fmt.Errorf("invalid HIL_ARTIFACT_TTL %q", ttlRaw)
+		}
+		ttl = parsed
+	}
+
+	var key []byte
+	if uploadKeyFile != "" {
+		loaded, err := hilstore.LoadKeyFile(uploadKeyFile)
+		if err != nil {
+			return nil, "", nil, nil, err
+		}
+		key = loaded
+	}
+
+	var refs []string
+	if allowedRefsRaw != "" {
+		for _, part := range strings.Split(allowedRefsRaw, ",") {
+			trimmed := strings.TrimSpace(part)
+			if trimmed == "" {
+				clear(key)
+				return nil, "", nil, nil, errors.New("HIL_UPLOAD_ALLOWED_WORKFLOW_REFS contains an empty entry")
+			}
+			refs = append(refs, trimmed)
+		}
+	}
+
+	return &hilstore.Config{
+		RootDir:       dir,
+		MaxTotalBytes: maxTotal,
+		TTL:           ttl,
+	}, uploadListen, key, refs, nil
 }

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/bsikar/benchci/internal/hilstore"
 	"github.com/bsikar/benchci/internal/store"
 	"gopkg.in/yaml.v3"
 )
@@ -23,10 +24,13 @@ type DeploymentTarget struct {
 }
 
 type Deployment struct {
-	Version           int                         `yaml:"version"`
-	BoardRepositories map[string]string           `yaml:"board_repositories"`
-	Targets           map[string]DeploymentTarget `yaml:"targets"`
-	workerSources     *store.WorkerSourcePolicy
+	Version              int                         `yaml:"version"`
+	BoardRepositories    map[string]string           `yaml:"board_repositories"`
+	Targets              map[string]DeploymentTarget `yaml:"targets"`
+	workerSources        *store.WorkerSourcePolicy
+	HILArtifacts         *hilstore.Store `yaml:"-"`
+	HILUploadKey         []byte          `yaml:"-"`
+	HILUploadAllowedRefs []string        `yaml:"-"`
 }
 
 // LoadBoardRepositories reads an optional versioned deployment declaration.
