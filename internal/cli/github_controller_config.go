@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/benchci/internal/hilstore"
 	"github.com/bsikar/benchci/internal/store"
 	"github.com/bsikar/benchci/labsupply"
 	"github.com/bsikar/benchci/privatefile"
@@ -43,6 +44,14 @@ type controllerStateBackendCfg struct {
 	ClientCertificateFile string `json:"client_certificate_file"`
 	ClientPrivateKeyFile  string `json:"client_private_key_file"`
 	ServerCABundleFile    string `json:"server_ca_bundle_file"`
+}
+
+type controllerHILArtifactUploadCfg struct {
+	ServerURL           string   `json:"server_url"`
+	ServerCABundleFile  string   `json:"server_ca_bundle_file"`
+	UploadKeyFile       string   `json:"upload_key_file"`
+	AllowedWorkflowRefs []string `json:"allowed_workflow_refs"`
+	uploadKey           []byte
 }
 
 type controllerPolicyCfg struct {
@@ -73,22 +82,23 @@ type controllerRunnerPackageCfg struct {
 }
 
 type controllerConfig struct {
-	Actor                 string                     `json:"actor"`
-	RepositoryRoot        string                     `json:"repository_root"`
-	RuntimeDirectory      string                     `json:"runtime_directory"`
-	Provider              string                     `json:"provider"`
-	ProviderConfig        json.RawMessage            `json:"provider_config"`
-	CleanupApprovalID     string                     `json:"cleanup_approval_id"`
-	OpenBaoAddress        string                     `json:"openbao_address"`
-	OpenBaoKVMount        string                     `json:"openbao_kv_mount"`
-	OpenBaoSecretPath     string                     `json:"openbao_secret_path"`
-	TerraformBinaryPath   string                     `json:"terraform_binary_path"`
-	TerraformVersion      string                     `json:"terraform_version"`
-	WrapperHome           string                     `json:"wrapper_home"`
-	UnclaimedLeaseSeconds int                        `json:"unclaimed_lease_seconds"`
-	StateBackend          controllerStateBackendCfg  `json:"state_backend"`
-	Policy                controllerPolicyCfg        `json:"policy"`
-	RunnerPackage         controllerRunnerPackageCfg `json:"runner_package"`
+	Actor                 string                          `json:"actor"`
+	RepositoryRoot        string                          `json:"repository_root"`
+	RuntimeDirectory      string                          `json:"runtime_directory"`
+	Provider              string                          `json:"provider"`
+	ProviderConfig        json.RawMessage                 `json:"provider_config"`
+	CleanupApprovalID     string                          `json:"cleanup_approval_id"`
+	OpenBaoAddress        string                          `json:"openbao_address"`
+	OpenBaoKVMount        string                          `json:"openbao_kv_mount"`
+	OpenBaoSecretPath     string                          `json:"openbao_secret_path"`
+	TerraformBinaryPath   string                          `json:"terraform_binary_path"`
+	TerraformVersion      string                          `json:"terraform_version"`
+	WrapperHome           string                          `json:"wrapper_home"`
+	UnclaimedLeaseSeconds int                             `json:"unclaimed_lease_seconds"`
+	StateBackend          controllerStateBackendCfg       `json:"state_backend"`
+	Policy                controllerPolicyCfg             `json:"policy"`
+	RunnerPackage         controllerRunnerPackageCfg      `json:"runner_package"`
+	HILArtifactUpload     *controllerHILArtifactUploadCfg `json:"hil_artifact_upload,omitempty"`
 	driver                labsupply.Driver
 	topology              labsupply.ResolvedTopology
 	instanceNames         map[string]string
@@ -166,6 +176,9 @@ func validateControllerConfig(cfg *controllerConfig) error {
 		!filepath.IsAbs(cfg.RunnerPackage.AgentBinaryPath) || !sha256HexPattern.MatchString(cfg.RunnerPackage.AgentBinarySHA) ||
 		strings.TrimSpace(cfg.RunnerPackage.ListenerVersion) == "" {
 		return errors.New("controller runner_package configuration is incomplete")
+	}
+	if err := validateHILArtifactUploadCfg(cfg.HILArtifactUpload); err != nil {
+		return err
 	}
 	return nil
 }
@@ -300,4 +313,31 @@ func sha256FileHex(path string, maxBytes int64) (string, error) {
 		return "", fmt.Errorf("hash %s: %w", path, err)
 	}
 	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+func validateHILArtifactUploadCfg(hilCfg *controllerHILArtifactUploadCfg) error {
+	if hilCfg == nil {
+		return nil
+	}
+	if !strings.HasPrefix(hilCfg.ServerURL, "https://") ||
+		!filepath.IsAbs(hilCfg.ServerCABundleFile) ||
+		!filepath.IsAbs(hilCfg.UploadKeyFile) ||
+		len(hilCfg.AllowedWorkflowRefs) == 0 {
+		return errors.New("controller hil_artifact_upload configuration is incomplete")
+	}
+	caInfo, err := os.Stat(hilCfg.ServerCABundleFile)
+	if err != nil || !caInfo.Mode().IsRegular() || caInfo.Size() == 0 {
+		return errors.New("controller hil_artifact_upload server_ca_bundle_file is missing or empty")
+	}
+	for _, ref := range hilCfg.AllowedWorkflowRefs {
+		if strings.TrimSpace(ref) != ref || ref == "" {
+			return errors.New("controller hil_artifact_upload allowed_workflow_refs contains an invalid entry")
+		}
+	}
+	key, err := hilstore.LoadKeyFile(hilCfg.UploadKeyFile)
+	if err != nil {
+		return fmt.Errorf("controller hil_artifact_upload key: %w", err)
+	}
+	hilCfg.uploadKey = key
+	return nil
 }

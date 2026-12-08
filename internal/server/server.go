@@ -2,6 +2,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,10 +11,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/benchci/internal/hilstore"
 	"github.com/bsikar/benchci/internal/runapi"
 	"github.com/bsikar/benchci/internal/store"
 	"github.com/bsikar/benchci/migrations"
@@ -27,6 +30,10 @@ type Authorizer interface {
 type runLogReader interface {
 	LookupRunRepository(context.Context, string) (string, error)
 	AttemptLogs(context.Context, string, string, int64, int) (store.LogPage, error)
+}
+
+type runnerVMLookup interface {
+	GetRunnerVM(context.Context, string) (store.RunnerVM, error)
 }
 
 // MTLSAuthorizer requires a verified TLS client certificate and a current
@@ -54,14 +61,20 @@ type denialAuditor interface {
 }
 
 type Server struct {
-	store           *store.Store
-	logReader       runLogReader
-	audit           denialAuditor
-	catalog         *catalog.Catalog
-	auth            Authorizer
-	mux             *http.ServeMux
-	workerSources   store.WorkerSourcePolicy
-	readinessChecks []func(context.Context) error
+	store                *store.Store
+	logReader            runLogReader
+	runnerLookup         runnerVMLookup
+	audit                denialAuditor
+	catalog              *catalog.Catalog
+	auth                 Authorizer
+	mux                  *http.ServeMux
+	uploadMux            *http.ServeMux
+	workerSources        store.WorkerSourcePolicy
+	boardRepositories    map[string]string
+	hilStore             *hilstore.Store
+	hilUploadKey         []byte
+	hilUploadAllowedRefs []string
+	readinessChecks      []func(context.Context) error
 }
 
 // certificateActor is the only identifier a denial may record for a peer: the
@@ -149,9 +162,26 @@ func NewWithDeployment(st *store.Store, cat *catalog.Catalog, verifier store.Neu
 			return nil, fmt.Errorf("%w: nil readiness check", store.ErrInvalid)
 		}
 	}
-	s := &Server{store: st, logReader: st, audit: st, catalog: cat, auth: MTLSAuthorizer{Store: st},
-		mux: http.NewServeMux(), workerSources: workerSources,
-		readinessChecks: append([]func(context.Context) error(nil), readinessChecks...)}
+	boardRepositories := make(map[string]string, len(deployment.BoardRepositories))
+	for id, ownerRepo := range deployment.BoardRepositories {
+		boardRepositories[id] = ownerRepo
+	}
+	s := &Server{
+		store:                st,
+		logReader:            st,
+		runnerLookup:         st,
+		audit:                st,
+		catalog:              cat,
+		auth:                 MTLSAuthorizer{Store: st},
+		mux:                  http.NewServeMux(),
+		uploadMux:            http.NewServeMux(),
+		workerSources:        workerSources,
+		boardRepositories:    boardRepositories,
+		hilStore:             deployment.HILArtifacts,
+		hilUploadKey:         bytes.Clone(deployment.HILUploadKey),
+		hilUploadAllowedRefs: slices.Clone(deployment.HILUploadAllowedRefs),
+		readinessChecks:      append([]func(context.Context) error(nil), readinessChecks...),
+	}
 	s.mux.HandleFunc("GET /health/live", s.live)
 	s.mux.HandleFunc("GET /health/ready", s.ready)
 	s.mux.HandleFunc("POST /v1/runs", s.createRun)
@@ -169,14 +199,11 @@ func NewWithDeployment(st *store.Store, cat *catalog.Catalog, verifier store.Neu
 	s.mux.HandleFunc("POST /v1/attempts/{attempt_id}/artifacts/chunk", s.agentArtifactChunk)
 	s.mux.HandleFunc("POST /v1/attempts/{attempt_id}/artifacts/manifest", s.agentArtifactManifest)
 	s.mux.HandleFunc("POST /v1/agents/me/heartbeat", s.agentHeartbeat)
+	s.registerHILArtifactRoutes()
 	// The yield budget is wired only when the store behind this server can
 	// actually answer one. A test double that cannot leaves the door closed
 	// at 503, which is the documented behaviour, rather than open with the
 	// estimate skipped.
-	boardRepositories := deployment.BoardRepositories
-	if boardRepositories == nil {
-		boardRepositories = map[string]string{}
-	}
 	policy := BoardPolicy{Catalog: cat, TrustedCommit: trustedAgentCommit, Repositories: boardRepositories}
 	if budgetStore, ok := any(st).(YieldBudgetStore); ok {
 		policy.YieldBudget = NewStoreYieldBudget(budgetStore)
@@ -190,6 +217,10 @@ func NewWithDeployment(st *store.Store, cat *catalog.Catalog, verifier store.Neu
 // Handler wraps the mux so every request carries a correlation identifier on
 // the way back out, including the ones that never reach a route.
 func (s *Server) Handler() http.Handler { return withCorrelation(s.mux) }
+
+// HILUploadHandler exposes ONLY the internal runner HIL artifact upload route
+// plus /health/live, keeping all control-plane endpoints unreachable from runners.
+func (s *Server) HILUploadHandler() http.Handler { return withCorrelation(s.uploadMux) }
 
 func (s *Server) live(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": "alive"})
