@@ -87,5 +87,11 @@
     "agent_binary_path": "{{ benchci_controller_agent_binary_path | default('/usr/local/bin/benchci') }}",
     "agent_binary_sha256": "{{ benchci_controller_agent_binary_sha256 }}",
     "listener_version": "{{ benchci_controller_listener_version }}"
-  }
+  }{% if benchci_controller_hil_upload_url | default('') | length > 0 %},
+  "hil_artifact_upload": {
+    "server_url": "{{ benchci_controller_hil_upload_url }}",
+    "server_ca_bundle_file": "{{ benchci_controller_state_ca_file }}",
+    "upload_key_file": "{{ benchci_controller_hil_upload_key_file | default('/etc/ra8ci/hil-upload.key') }}",
+    "allowed_workflow_refs": {{ benchci_controller_hil_upload_allowed_workflow_refs | default(['bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main']) | to_json }}
+  }{% endif %}
 }

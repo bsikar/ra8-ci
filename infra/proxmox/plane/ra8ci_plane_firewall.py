@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -53,6 +54,7 @@ REQUIRED = (
 )
 MIN_PORT = 1
 MAX_PORT = 65535
+IFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
 
 
 class ConfigError(ValueError):
@@ -101,6 +103,17 @@ def load(path: Path) -> dict[str, object]:
     if plane_ip not in subnet:
         message = "PLANE_IP is outside PLANE_SUBNET"
         raise ConfigError(message)
+    runner_bridge = raw.get("PLANE_RUNNER_BRIDGE", "")
+    hil_upload_port_raw = raw.get("PLANE_HIL_UPLOAD_PORT", "")
+    if bool(runner_bridge) != bool(hil_upload_port_raw):
+        message = "PLANE_RUNNER_BRIDGE and PLANE_HIL_UPLOAD_PORT must be configured together"
+        raise ConfigError(message)
+    if runner_bridge and not IFACE_RE.fullmatch(runner_bridge):
+        message = "PLANE_RUNNER_BRIDGE is not a valid interface name"
+        raise ConfigError(message)
+    if runner_bridge == raw["PLANE_BRIDGE"]:
+        message = "PLANE_RUNNER_BRIDGE must differ from PLANE_BRIDGE"
+        raise ConfigError(message)
     clients = [ipaddress.ip_address(item) for item in raw["API_CLIENTS"].split()]
     return {
         "bridge": raw["PLANE_BRIDGE"],
@@ -125,6 +138,12 @@ def load(path: Path) -> dict[str, object]:
             if raw.get("PLANE_EGRESS_ENDPOINTS")
             else []
         ),
+        "runner_bridge": raw.get("PLANE_RUNNER_BRIDGE", ""),
+        "hil_upload_port": (
+            _port("PLANE_HIL_UPLOAD_PORT", raw["PLANE_HIL_UPLOAD_PORT"])
+            if raw.get("PLANE_HIL_UPLOAD_PORT")
+            else None
+        ),
     }
 
 
@@ -144,6 +163,12 @@ def render(cfg: dict[str, object]) -> str:
         f'        iifname "{bridge}" ip saddr {cfg["plane_ip"]} '
         f'tcp dport {cfg["host_ssh_port"]} accept\n'
         if cfg["host_ssh_port"] is not None
+        else ""
+    )
+    runner_upload_rule = (
+        f'        iifname "{cfg["runner_bridge"]}" oifname "{bridge}" '
+        f'ip daddr {cfg["plane_ip"]} tcp dport {cfg["hil_upload_port"]} accept\n'
+        if cfg.get("runner_bridge") and cfg.get("hil_upload_port") is not None
         else ""
     )
     egress_rules = "".join(
@@ -169,7 +194,7 @@ table inet {TABLE} {{
         iifname "{bridge}" drop
         oifname "{bridge}" {to_api} accept
         oifname "{bridge}" {from_controller} accept
-        oifname "{bridge}" drop
+{runner_upload_rule}        oifname "{bridge}" drop
     }}
     chain prerouting {{
         type nat hook prerouting priority dstnat; policy accept;
@@ -202,6 +227,8 @@ def selftest() -> int:
             "CONTROLLER_IP=192.0.2.20\nCONTROLLER_PORTS=22 9000\n"
             "PLANE_HOST_SSH_PORT=22222\n"
             "PLANE_EGRESS_ENDPOINTS=192.0.2.20:32200\n"
+            "PLANE_RUNNER_BRIDGE=vmbr3998\n"
+            "PLANE_HIL_UPLOAD_PORT=8445\n"
         )
         path.chmod(0o600)
         rules = render(load(path))
@@ -225,6 +252,10 @@ def selftest() -> int:
         ),
         "udp dport { 53, 123 } accept",
         "masquerade",
+        (
+            'iifname "vmbr3998" oifname "vmbr3999" '
+            'ip daddr 198.51.100.10 tcp dport 8445 accept'
+        ),
     ]
     failures += [f"missing rule: {item}" for item in expect if item not in rules]
     if Path(NFT).exists() and os.geteuid() == 0:

@@ -163,9 +163,6 @@ PATH_CLASS: dict[str, str] = {
     # says which of the three it is.
     "infra/ansible/roles/lab_cache/templates/acng.conf.j2": "ansible-config-template",
     "infra/ansible/roles/lab_cache/templates/nginx-lab-cache.conf.j2": "ansible-config-template",
-    "infra/ansible/roles/lab_cache/templates/nginx-hil-artifacts-tls.conf.j2": (
-        "ansible-config-template"
-    ),
     "infra/terraform/environments/lab/.terraform.lock.hcl": "validated-input",
     "infra/ansible/roles/dev_box/templates/ra8-hil-privileged-policy.json.j2": "validated-input",
     "scripts/hil/lib/ra8-hil-privileged.sha256": "validated-input",

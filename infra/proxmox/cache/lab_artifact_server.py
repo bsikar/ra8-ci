@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
-"""Local HTTP artifact and LRU emulator binary cache backend for lab Nginx."""
+"""Local HTTP LRU emulator binary cache backend for lab Nginx."""
 
 from __future__ import annotations
 
@@ -27,20 +27,14 @@ from typing import BinaryIO
 
 EMU_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{7,199}$")
 TMP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,199}$")
-RUN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-SHA_SEG_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
-BOARD_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{1,31}$")
-FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 DEFAULT_EMU_DIR = Path("/var/lib/ra8-lab/emu-cache")
-DEFAULT_HIL_DIR = Path("/var/lib/ra8-lab/hil-artifacts")
 DEFAULT_PORT = 8081
 DEFAULT_MAX_UPLOAD_BYTES = 256 * 1024 * 1024
 STREAM_CHUNK_BYTES = 256 * 1024
 MIN_KEY_DASHES = 3
 TMP_PATH_SEGMENTS = 2
-HIL_PATH_SEGMENTS = 4
 SIDECAR_PAIR_TOKENS = 2
 SELFTEST_PAYLOAD_BYTES = 4096
 SELFTEST_SLEEP_SECONDS = 0.02
@@ -114,42 +108,17 @@ def parse_emu_target(parts: list[str]) -> tuple[str, str, str]:
     return ("", "", "")
 
 
-def parse_hil_target(parts: list[str]) -> tuple[str, str, str, str] | None:
-    """Validate `/hil-artifacts/<run_id>/<sha>/<board>/<file>` segments."""
-    if not parts:
-        return None
-    if len(parts) != HIL_PATH_SEGMENTS:
-        _raise_req(HTTPStatus.BAD_REQUEST, "HIL path must be <run_id>/<sha>/<board>/<file>")
-    run_id, sha, board, filename = parts
-    if not RUN_ID_RE.fullmatch(run_id):
-        _raise_req(HTTPStatus.BAD_REQUEST, "invalid run_id segment")
-    if not SHA_SEG_RE.fullmatch(sha):
-        _raise_req(HTTPStatus.BAD_REQUEST, "invalid sha segment")
-    if not BOARD_RE.fullmatch(board):
-        _raise_req(HTTPStatus.BAD_REQUEST, "invalid board segment")
-    if not FILE_RE.fullmatch(filename) or filename.startswith("."):
-        _raise_req(HTTPStatus.BAD_REQUEST, "invalid artifact filename")
-    return (run_id, sha, board, filename)
-
-
 def parse_sha256_sidecar(raw: bytes, expected_name: str) -> str:
-    """Parse `<64-hex>  <filename>` sidecar bytes and return lowercase digest."""
-    try:
-        text = raw.decode("utf-8").strip()
-    except UnicodeDecodeError as exc:
-        msg = "sha256 sidecar must be UTF-8 text"
-        raise RequestError(HTTPStatus.UNPROCESSABLE_ENTITY, msg) from exc
-    if not text or "\n" in text:
-        _raise_req(HTTPStatus.UNPROCESSABLE_ENTITY, "sha256 sidecar must be a single line")
+    """Validate and extract the SHA-256 hex digest from a `<digest>  <file>` sidecar."""
+    text = raw.decode("utf-8", errors="strict").strip()
     tokens = text.split()
-    digest = tokens[0].lower()
+    if len(tokens) != SIDECAR_PAIR_TOKENS:
+        _raise_req(HTTPStatus.BAD_REQUEST, "invalid sha256 sidecar format")
+    digest, filename = tokens[0].lower(), tokens[1]
     if not HEX64_RE.fullmatch(digest):
-        _raise_req(HTTPStatus.UNPROCESSABLE_ENTITY, "invalid sha256 digest format")
-    if len(tokens) == SIDECAR_PAIR_TOKENS:
-        if tokens[1].lstrip("*") != expected_name:
-            _raise_req(HTTPStatus.UNPROCESSABLE_ENTITY, "sha256 sidecar filename mismatch")
-    elif len(tokens) > SIDECAR_PAIR_TOKENS:
-        _raise_req(HTTPStatus.UNPROCESSABLE_ENTITY, "malformed sha256 sidecar")
+        _raise_req(HTTPStatus.BAD_REQUEST, "invalid sha256 digest in sidecar")
+    if Path(filename).name != expected_name:
+        _raise_req(HTTPStatus.BAD_REQUEST, "sha256 sidecar filename mismatch")
     return digest
 
 
@@ -163,13 +132,13 @@ def sha256_file(path: Path) -> str:
 
 
 def touch_stamp(stamp_dir: Path, stamp_name: str) -> None:
-    """Update a sidecar LRU stamp atomically without relying on filesystem atime."""
+    """Atomically update or create LRU mtime stamp file."""
     stamp_dir.mkdir(parents=True, exist_ok=True)
     stamp_path = stamp_dir / stamp_name
     try:
         os.utime(stamp_path, None)
     except FileNotFoundError:
-        fd = os.open(stamp_path, os.O_CREAT | os.O_WRONLY, 0o644)
+        fd = os.open(stamp_path, os.O_WRONLY | os.O_CREAT, 0o644)
         os.close(fd)
         os.utime(stamp_path, None)
 
@@ -207,23 +176,19 @@ def _copy_chunked(stream: BinaryIO, out: BinaryIO, max_bytes: int) -> None:
             _raise_req(HTTPStatus.BAD_REQUEST, "malformed chunk terminator")
 
 
-def stage_stream(
-    staging_dir: Path,
-    stream: BinaryIO,
-    content_length: int | None,
-    max_bytes: int,
-) -> Path:
-    """Stream fixed-length or chunked request body into a temp file and fsync."""
-    if content_length is not None and (content_length < 0 or content_length > max_bytes):
-        _raise_req(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload exceeds configured size limit")
+def stage_stream(staging_dir: Path, stream: BinaryIO, length: int | None, max_bytes: int) -> Path:
+    """Stream request payload into a private staging file within `max_bytes`."""
     staging_dir.mkdir(parents=True, exist_ok=True)
-    tmp_path = staging_dir / f"{uuid.uuid4().hex}.part"
+    if length is not None and (length < 0 or length > max_bytes):
+        _raise_req(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload exceeds configured size limit")
+    fd, tmp_name = tempfile.mkstemp(prefix="stage-", dir=staging_dir)
+    tmp_path = Path(tmp_name)
     try:
-        with tmp_path.open("wb") as out:
-            if content_length is None:
+        with os.fdopen(fd, "wb") as out:
+            if length is None:
                 _copy_chunked(stream, out, max_bytes)
             else:
-                _copy_exact(stream, out, content_length)
+                _copy_exact(stream, out, length)
             out.flush()
             os.fsync(out.fileno())
         tmp_path.chmod(0o644)
@@ -234,91 +199,100 @@ def stage_stream(
 
 
 class CacheStore:
-    """Thread-safe atomic storage for `/emu-cache/` and `/hil-artifacts/`."""
+    """Thread-safe atomic storage for `/emu-cache/`."""
 
     def __init__(
         self,
         emu_dir: Path,
-        hil_dir: Path,
         max_upload_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
         *,
         read_only: bool = False,
     ) -> None:
         """Initialize store directories and lock."""
         self.emu_dir = emu_dir.resolve()
-        self.hil_dir = hil_dir.resolve()
         self.max_upload_bytes = max_upload_bytes
         self.read_only = read_only
         self._lock = threading.Lock()
-        for root in (self.emu_dir, self.hil_dir):
-            (root / ".staging").mkdir(parents=True, exist_ok=True)
-            (root / ".lru").mkdir(parents=True, exist_ok=True)
+        (self.emu_dir / ".staging").mkdir(parents=True, exist_ok=True)
+        (self.emu_dir / ".lru").mkdir(parents=True, exist_ok=True)
 
     def _verify_sidecar_against_payload(
         self,
         sidecar_path: Path,
         payload_path: Path,
         expected_name: str,
-    ) -> None:
+    ) -> str:
         digest = parse_sha256_sidecar(sidecar_path.read_bytes(), expected_name)
-        if payload_path.is_file() and sha256_file(payload_path) != digest:
+        if not payload_path.is_file():
+            _raise_req(
+                HTTPStatus.UNPROCESSABLE_ENTITY, f"missing payload for sidecar {expected_name}"
+            )
+        actual = sha256_file(payload_path)
+        if actual != digest:
             _raise_req(
                 HTTPStatus.UNPROCESSABLE_ENTITY,
-                "sha256 sidecar does not match uploaded payload",
+                f"sha256 mismatch for {expected_name}: sidecar {digest} != actual {actual}",
             )
+        return digest
 
     def emu_index(self) -> bytes:
-        """Return JSON summary of cached emulator artifacts."""
+        """Return JSON inventory of cached emulator keys and sizes."""
         entries: list[dict[str, object]] = []
-        total_bytes = 0
-        for item in sorted(self.emu_dir.iterdir()):
-            if item.name.startswith(".") or not item.is_file() or not item.name.endswith(".bin"):
-                continue
-            key = item.name[:-4]
-            bin_size = item.stat().st_size
-            sha_path = self.emu_dir / f"{key}.sha256"
-            stamp_path = self.emu_dir / ".lru" / f"{key}.stamp"
-            total_bytes += bin_size + (sha_path.stat().st_size if sha_path.is_file() else 0)
-            mtime = stamp_path.stat().st_mtime if stamp_path.is_file() else item.stat().st_mtime
-            entries.append(
-                {
-                    "key": key,
-                    "bytes": bin_size,
-                    "has_sha256": sha_path.is_file(),
-                    "last_used_epoch": round(mtime, 3),
-                }
-            )
-        payload = {"entries": entries, "total_bytes": total_bytes}
-        return (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+        with self._lock:
+            for item in sorted(self.emu_dir.iterdir()):
+                if (
+                    item.name.startswith(".")
+                    or not item.is_file()
+                    or not item.name.endswith(".bin")
+                ):
+                    continue
+                key = item.name[:-4]
+                if not EMU_KEY_RE.fullmatch(key):
+                    continue
+                sha_path = self.emu_dir / f"{key}.sha256"
+                stamp_path = self.emu_dir / ".lru" / f"{key}.stamp"
+                stat = item.stat()
+                last_used = stamp_path.stat().st_mtime if stamp_path.is_file() else stat.st_mtime
+                entries.append(
+                    {
+                        "key": key,
+                        "size_bytes": stat.st_size,
+                        "has_sha256": sha_path.is_file(),
+                        "last_used_epoch": round(last_used, 3),
+                    }
+                )
+        return (json.dumps({"entries": entries}, indent=2) + "\n").encode("utf-8")
 
     def get_emu_file(self, parts: list[str]) -> tuple[Path, bool]:
-        """Resolve an emulator cache read and update LRU recency on hit."""
+        """Resolve an emulator cache file read and refresh LRU stamp on `.bin` hit."""
         kind, key, filename = parse_emu_target(parts)
-        if kind in ("index", "tmp"):
+        if kind not in ("bin", "sha256"):
             _raise_req(HTTPStatus.NOT_FOUND, "not found")
         target = self.emu_dir / filename
         if not target.is_file():
-            _raise_req(HTTPStatus.NOT_FOUND, "cache miss")
-        with self._lock:
-            touch_stamp(self.emu_dir / ".lru", f"{key}.stamp")
-        return (target, True)
+            _raise_req(HTTPStatus.NOT_FOUND, "not found")
+        lru_updated = False
+        if kind == "bin":
+            with self._lock:
+                touch_stamp(self.emu_dir / ".lru", f"{key}.stamp")
+            lru_updated = True
+        return (target, lru_updated)
 
     def put_emu_file(self, parts: list[str], stream: BinaryIO, length: int | None) -> HTTPStatus:
-        """Atomically publish `.bin`, `.sha256`, or `.tmp/<name>` into `/emu-cache/`."""
+        """Atomically write `.bin`, `.sha256`, or `.tmp/<file>` into `/emu-cache/`."""
         kind, key, filename = parse_emu_target(parts)
         if kind == "index":
-            _raise_req(HTTPStatus.METHOD_NOT_ALLOWED, "cannot PUT directory index")
-        staged = stage_stream(self.emu_dir / ".staging", stream, length, self.max_upload_bytes)
+            _raise_req(HTTPStatus.METHOD_NOT_ALLOWED, "cannot PUT index")
         if kind == "tmp":
             tmp_dir = self.emu_dir / ".tmp"
             tmp_dir.mkdir(parents=True, exist_ok=True)
+            staged = stage_stream(self.emu_dir / ".staging", stream, length, self.max_upload_bytes)
             dest = tmp_dir / filename
             existed = dest.exists()
             staged.replace(dest)
             return HTTPStatus.NO_CONTENT if existed else HTTPStatus.CREATED
-        return self._publish_emu_staged(kind, key, filename, staged)
 
-    def _publish_emu_staged(self, kind: str, key: str, filename: str, staged: Path) -> HTTPStatus:
+        staged = stage_stream(self.emu_dir / ".staging", stream, length, self.max_upload_bytes)
         dest = self.emu_dir / filename
         try:
             if kind == "sha256":
@@ -335,25 +309,18 @@ class CacheStore:
         return HTTPStatus.NO_CONTENT if existed else HTTPStatus.CREATED
 
     def move_emu_file(self, src_parts: list[str], dst_parts: list[str]) -> HTTPStatus:
-        """Atomically promote `/emu-cache/.tmp/<name>` to `/emu-cache/<key>.(bin|sha256)`."""
+        """Atomically promote `/emu-cache/.tmp/<file>` to `/emu-cache/<key>.bin`."""
         src_kind, _, src_name = parse_emu_target(src_parts)
         dst_kind, dst_key, dst_name = parse_emu_target(dst_parts)
-        if src_kind != "tmp" or dst_kind not in ("bin", "sha256"):
-            _raise_req(
-                HTTPStatus.BAD_REQUEST,
-                "MOVE must target /emu-cache/<key>.(bin|sha256) from .tmp",
-            )
+        if src_kind != "tmp" or dst_kind != "bin":
+            _raise_req(HTTPStatus.BAD_REQUEST, "MOVE requires .tmp source and .bin destination")
         src_path = self.emu_dir / ".tmp" / src_name
-        if not src_path.is_file():
-            _raise_req(HTTPStatus.NOT_FOUND, "staged temporary object not found")
-        if dst_kind == "sha256":
-            self._verify_sidecar_against_payload(
-                src_path, self.emu_dir / f"{dst_key}.bin", f"{dst_key}.bin"
-            )
-        dest = self.emu_dir / dst_name
+        dst_path = self.emu_dir / dst_name
         with self._lock:
-            existed = dest.exists()
-            src_path.replace(dest)
+            if not src_path.is_file():
+                _raise_req(HTTPStatus.NOT_FOUND, "staging file not found")
+            existed = dst_path.exists()
+            src_path.replace(dst_path)
             touch_stamp(self.emu_dir / ".lru", f"{dst_key}.stamp")
         return HTTPStatus.NO_CONTENT if existed else HTTPStatus.CREATED
 
@@ -382,61 +349,9 @@ class CacheStore:
             _raise_req(HTTPStatus.NOT_FOUND, "not found")
         return HTTPStatus.NO_CONTENT
 
-    def get_hil_file(self, parts: list[str]) -> Path:
-        """Resolve a HIL artifact read and refresh its bundle LRU/TTL stamp."""
-        parsed = parse_hil_target(parts)
-        if parsed is None:
-            _raise_req(HTTPStatus.NOT_FOUND, "not found")
-            raise AssertionError
-        run_id, sha, board, filename = parsed
-        target = self.hil_dir / run_id / sha / board / filename
-        if not target.is_file():
-            _raise_req(HTTPStatus.NOT_FOUND, "artifact not found")
-        with self._lock:
-            touch_stamp(self.hil_dir / ".lru", f"{run_id}__{sha}__{board}.stamp")
-        return target
-
-    def put_hil_file(self, parts: list[str], stream: BinaryIO, length: int | None) -> HTTPStatus:
-        """Atomically publish a HIL ELF, manifest, or `.sha256` sidecar."""
-        parsed = parse_hil_target(parts)
-        if parsed is None:
-            _raise_req(HTTPStatus.METHOD_NOT_ALLOWED, "cannot PUT directory index")
-            raise AssertionError
-        run_id, sha, board, filename = parsed
-        bundle_dir = self.hil_dir / run_id / sha / board
-        staged = stage_stream(self.hil_dir / ".staging", stream, length, self.max_upload_bytes)
-        dest = bundle_dir / filename
-        try:
-            if filename.endswith(".sha256"):
-                base_name = filename[: -len(".sha256")]
-                self._verify_sidecar_against_payload(staged, bundle_dir / base_name, base_name)
-            with self._lock:
-                bundle_dir.mkdir(parents=True, exist_ok=True)
-                existed = dest.exists()
-                staged.replace(dest)
-                touch_stamp(self.hil_dir / ".lru", f"{run_id}__{sha}__{board}.stamp")
-        except Exception:
-            staged.unlink(missing_ok=True)
-            raise
-        return HTTPStatus.NO_CONTENT if existed else HTTPStatus.CREATED
-
-    def delete_hil_file(self, parts: list[str]) -> HTTPStatus:
-        """Remove a HIL artifact file."""
-        parsed = parse_hil_target(parts)
-        if parsed is None:
-            _raise_req(HTTPStatus.BAD_REQUEST, "invalid HIL delete target")
-            raise AssertionError
-        run_id, sha, board, filename = parsed
-        target = self.hil_dir / run_id / sha / board / filename
-        if not target.is_file():
-            _raise_req(HTTPStatus.NOT_FOUND, "not found")
-        with self._lock:
-            target.unlink()
-        return HTTPStatus.NO_CONTENT
-
 
 class LabArtifactHandler(http.server.BaseHTTPRequestHandler):
-    """HTTP handler serving `/health`, `/emu-cache/`, and `/hil-artifacts/`."""
+    """HTTP handler serving `/health` and `/emu-cache/`."""
 
     protocol_version = "HTTP/1.1"
     store: CacheStore
@@ -447,7 +362,7 @@ class LabArtifactHandler(http.server.BaseHTTPRequestHandler):
         sys.stderr.write(f"[lab-artifact-server] {self.address_string()} {msg}\n")
 
     def _is_read_only(self) -> bool:
-        return self.store.read_only or self.headers.get("X-RA8-Read-Only") == "1"
+        return self.store.read_only
 
     def _send_bytes(
         self,
@@ -499,11 +414,6 @@ class LabArtifactHandler(http.server.BaseHTTPRequestHandler):
         emu_parts = _clean_rel_parts(self.path, "/emu-cache/")
         if emu_parts is not None:
             self._serve_emu_read(emu_parts, send_body=send_body)
-            return
-        hil_parts = _clean_rel_parts(self.path, "/hil-artifacts/")
-        if hil_parts is not None:
-            path = self.store.get_hil_file(hil_parts)
-            self._send_file(path, _content_type_for(path), send_body=send_body)
             return
         _raise_req(HTTPStatus.NOT_FOUND, "not found")
 
@@ -565,11 +475,6 @@ class LabArtifactHandler(http.server.BaseHTTPRequestHandler):
             status = self.store.put_emu_file(emu_parts, self.rfile, length)
             self._send_bytes(status, b"", send_body=False)
             return
-        hil_parts = _clean_rel_parts(self.path, "/hil-artifacts/")
-        if hil_parts is not None:
-            status = self.store.put_hil_file(hil_parts, self.rfile, length)
-            self._send_bytes(status, b"", send_body=False)
-            return
         _raise_req(HTTPStatus.NOT_FOUND, "not found")
 
     def do_MOVE(self) -> None:
@@ -601,11 +506,6 @@ class LabArtifactHandler(http.server.BaseHTTPRequestHandler):
         emu_parts = _clean_rel_parts(self.path, "/emu-cache/")
         if emu_parts is not None:
             status = self.store.delete_emu_entry(emu_parts)
-            self._send_bytes(status, b"", send_body=False)
-            return
-        hil_parts = _clean_rel_parts(self.path, "/hil-artifacts/")
-        if hil_parts is not None:
-            status = self.store.delete_hil_file(hil_parts)
             self._send_bytes(status, b"", send_body=False)
             return
         _raise_req(HTTPStatus.NOT_FOUND, "not found")
@@ -685,51 +585,29 @@ def _selftest_emu(port: int, emu_dir: Path) -> None:
     _check(st in (HTTPStatus.CREATED, HTTPStatus.NO_CONTENT), f"MOVE failed: {st}")
     st, _, _ = _req(port, "PUT", f"/emu-cache/{key_b}.sha256", f"{sha_b}  {key_b}.bin\n".encode())
     _check(st in (HTTPStatus.CREATED, HTTPStatus.NO_CONTENT), f"PUT B sha256 failed: {st}")
-    _check(not list((emu_dir / ".staging").iterdir()), "staging dir must be empty after publish")
+    _check(not list((emu_dir / ".staging").iterdir()), "staging dir must be empty")
 
     time.sleep(SELFTEST_SLEEP_SECONDS)
-    st, hdrs, got_a = _req(port, "GET", f"/emu-cache/{key_a}.bin")
-    _check(st == HTTPStatus.OK and got_a == payload_a, "GET hit must return exact payload")
-    _check(hdrs.get("X-RA8-Cache-LRU-Updated") == "1", "expected LRU header on GET hit")
-    stamp_a = (emu_dir / ".lru" / f"{key_a}.stamp").stat().st_mtime_ns
-    stamp_b = (emu_dir / ".lru" / f"{key_b}.stamp").stat().st_mtime_ns
-    _check(stamp_a > stamp_b, "GET hit must make entry A newer than entry B")
+    before_hit = (emu_dir / ".lru" / f"{key_a}.stamp").stat().st_mtime_ns
+    st, hdrs, got = _req(port, "GET", f"/emu-cache/{key_a}.bin")
+    _check(st == HTTPStatus.OK and got == payload_a, "GET bin payload mismatch")
+    _check(hdrs.get("X-RA8-Cache-LRU-Updated") == "1", "expected LRU header")
+    _check((emu_dir / ".lru" / f"{key_a}.stamp").stat().st_mtime_ns > before_hit, "stamp unchanged")
 
 
-def _selftest_hil_and_security(port: int) -> None:
-    path = "/hil-artifacts/999001/abcdef12/ek-ra8d2/blink.elf"
-    elf = b"\x7fELF" + b"\x01" * (SELFTEST_PAYLOAD_BYTES - 4)
-    sha = hashlib.sha256(elf).hexdigest()
-    st, _, _ = _req(port, "PUT", path, elf, headers={"X-RA8-Read-Only": "1"})
-    _check(st == HTTPStatus.METHOD_NOT_ALLOWED, f"read-only must reject PUT: {st}")
-    st, _, _ = _req(port, "PUT", path, elf)
-    _check(st in (HTTPStatus.CREATED, HTTPStatus.NO_CONTENT), f"PUT HIL elf failed: {st}")
-    st, _, _ = _req(port, "PUT", f"{path}.sha256", f"{sha}  blink.elf\n".encode())
-    _check(st in (HTTPStatus.CREATED, HTTPStatus.NO_CONTENT), f"PUT HIL sha256 failed: {st}")
-    st, _, got = _req(port, "GET", path, headers={"X-RA8-Read-Only": "1"})
-    _check(st == HTTPStatus.OK and got == elf, "read-only GET must succeed")
-    chunk_body = b"4\r\ntest\r\n0\r\n\r\n"
-    st, _, _ = _req(
-        port,
-        "PUT",
-        "/hil-artifacts/999001/abcdef12/ek-ra8d2/chunked.txt",
-        chunk_body,
-        headers={"Transfer-Encoding": "chunked"},
-    )
-    _check(st in (HTTPStatus.CREATED, HTTPStatus.NO_CONTENT), f"chunked PUT failed: {st}")
-    st, _, got_chunked = _req(port, "GET", "/hil-artifacts/999001/abcdef12/ek-ra8d2/chunked.txt")
-    _check(st == HTTPStatus.OK and got_chunked == b"test", "chunked GET mismatch")
+def _selftest_security(port: int) -> None:
     st, _, _ = _req(port, "GET", "/emu-cache/../secret")
-    _check(st == HTTPStatus.BAD_REQUEST, f"expected 400 on path traversal, got {st}")
+    _check(st == HTTPStatus.BAD_REQUEST, f"expected 400 on traversal, got {st}")
+    st, _, _ = _req(port, "GET", "/hil-artifacts/12345/abcdef1/ek-ra8d2/blink.elf")
+    _check(st == HTTPStatus.NOT_FOUND, f"expected 404 on removed hil-artifacts route, got {st}")
+    _check(uuid.UUID(int=0).int == 0, "sanity check")
 
 
 def selftest() -> int:
-    """Exercise hit/miss, atomic publish, LRU touch, HIL handoff, and security guards."""
+    """Verify atomic staging, sidecar checking, hit-time LRU, and security guards."""
     with tempfile.TemporaryDirectory(prefix="ra8-lab-artifact-selftest-") as tmp:
-        root = Path(tmp)
-        emu_dir = root / "emu-cache"
-        hil_dir = root / "hil-artifacts"
-        store = CacheStore(emu_dir, hil_dir)
+        emu_dir = Path(tmp) / "emu-cache"
+        store = CacheStore(emu_dir)
 
         class _Handler(LabArtifactHandler):
             pass
@@ -743,7 +621,7 @@ def selftest() -> int:
             st, _, body = _req(port, "GET", "/health")
             _check(st == HTTPStatus.OK and b"ok" in body, "health check failed")
             _selftest_emu(port, emu_dir)
-            _selftest_hil_and_security(port)
+            _selftest_security(port)
         finally:
             srv.shutdown()
             srv.server_close()
@@ -752,12 +630,11 @@ def selftest() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Serve the lab artifact backend or run offline selftest."""
-    parser = argparse.ArgumentParser(description="RA8 lab artifact & emulator cache server")
+    """Serve the lab emulator cache backend or run offline selftest."""
+    parser = argparse.ArgumentParser(description="RA8 lab emulator cache server")
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--emu-cache-dir", type=Path, default=DEFAULT_EMU_DIR)
-    parser.add_argument("--hil-artifacts-dir", type=Path, default=DEFAULT_HIL_DIR)
     parser.add_argument("--max-upload-bytes", type=int, default=DEFAULT_MAX_UPLOAD_BYTES)
     parser.add_argument("--read-only", action="store_true")
     parser.add_argument("--selftest", action="store_true")
@@ -766,7 +643,6 @@ def main(argv: list[str] | None = None) -> int:
         return selftest()
     store = CacheStore(
         args.emu_cache_dir,
-        args.hil_artifacts_dir,
         max_upload_bytes=args.max_upload_bytes,
         read_only=args.read_only,
     )

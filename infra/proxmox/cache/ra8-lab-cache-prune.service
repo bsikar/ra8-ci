@@ -1,14 +1,13 @@
 [Unit]
-Description=Prune RA8 Lab Emulator LRU Cache and Expired HIL Artifacts
-After=ra8-lab-artifact-server.service
+Description=Prune RA8 Lab Emulator LRU Cache
 
 [Service]
 Type=oneshot
 User=www-data
 Group=www-data
-ExecStart=/usr/bin/python3 -I /usr/local/libexec/ra8-lab-cache-prune.py --emu-cache-dir /var/lib/ra8-lab/emu-cache --hil-artifacts-dir /var/lib/ra8-lab/hil-artifacts --emu-quota-bytes 4294967296 --hil-ttl-seconds 86400 --hil-quota-bytes 2147483648 --json
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/ra8-lab-cache-prune.py --emu-cache-dir /var/lib/ra8-lab/emu-cache --emu-quota-bytes 4294967296 --json
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/ra8-lab/emu-cache /var/lib/ra8-lab/hil-artifacts
+ReadWritePaths=/var/lib/ra8-lab/emu-cache
