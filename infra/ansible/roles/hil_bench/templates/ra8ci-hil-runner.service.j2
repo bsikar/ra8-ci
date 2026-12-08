@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+[Unit]
+Description=RA8 local GitHub Actions HIL runner
+After=network-online.target tailscaled.service ra8-tailscale-route-guard.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ hil_bench_runner_user }}
+Group={{ hil_bench_custodian_group }}
+WorkingDirectory={{ hil_bench_runner_root }}
+EnvironmentFile=/etc/ra8ci/hil-runner/hil-runner.env
+ExecStart={{ hil_bench_runner_root }}/run.sh
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target

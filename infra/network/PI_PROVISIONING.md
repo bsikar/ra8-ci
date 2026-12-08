@@ -73,3 +73,29 @@ Before first boot, the boot (FAT) partition should carry:
 With those in place the Pi comes up headless with a serial console, an enabled
 sshd, a real login account, and (on first boot) its network -- which is the
 outcome the gotchas above are here to guarantee.
+
+
+## 6. Ubuntu 24.04 ("noble") arm64 and Zero-Touch Bench Reprovisioning (`hil_bench`)
+
+Live bench hosts running **Ubuntu 24.04 LTS (`noble`, arm64)** differ in a few
+boot and network details from the Debian trixie notes above:
+
+- Enable UART0 in `/boot/firmware/config.txt` with `dtoverlay=uart0` instead of
+  only `enable_uart=1`.
+- NetworkManager + Netplan manage `wlan0` and the board-facing wired `eth0`
+  interface. Set `hil_bench_eth_disable_nm_ipv4: true` so NetworkManager does
+  not hold a persistent IPv4 address (such as `10.42.0.1/24` shared mode) on
+  `eth0`, allowing `ra8-hil-privileged net-prepare` to attach and remove the
+  isolated bench test address per test transaction cleanly.
+- Join the tailnet (`tailscaled`) before converging `hil_bench` so the route
+  guard can keep local bench subnets ahead of rule `5270`.
+- Stage non-apt vendor packages (SEGGER `JLink` arm64 `.deb`, `box64` +
+  Renesas Flash Programmer `rfp-cli`, `ra8_emulator`, and WaveForms `.deb` for
+  `ad2_tools`), plus out-of-tree secret/cert inputs (`/etc/ra8ci/tapo.env`,
+  board-agent mTLS certs/keys, neutral signing key, and `hil_bench_runner_*`
+  credentials).
+- Converge everything with `just infra::apply star` — the `hil_bench` role now
+  provisions `/usr/local/bin/benchci`, `/etc/udev/rules.d/99-uhubctl.rules`,
+  multi-board `ra8ci-board-agent*` units with `/etc/ra8ci/deployment.yml`,
+  `/usr/local/libexec/ra8-hil-board-power-cycle` + sudoers for automated POR
+  recovery, and the local `ra8ci-hil-runner.service`.

@@ -728,11 +728,60 @@
       tags: [tailscale-route-guard]
   tags: [tailscale-route-guard]
 
+- name: Install udev rule for uhubctl USB hub power switching
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/udev/rules.d/99-uhubctl.rules
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      SUBSYSTEM=="usb", ATTR{idVendor}=="{{ hil_bench_uhubctl_usb_vendor }}", MODE="0666"
+  notify: Reload udev for the RA8 probe
+
+- name: Disable persistent NetworkManager IPv4 on board-facing NIC when requested
+  when:
+    - not ansible_check_mode
+    - hil_bench_eth_disable_nm_ipv4 | bool
+    - hil_bench_eth_iface | length > 0
+  become: true
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      con="$(nmcli -t -f NAME,DEVICE con show --active | awk -F: -v dev="{{ hil_bench_eth_iface }}" '$2 == dev {print $1; exit}')"
+      if [ -n "$con" ]; then
+        method="$(nmcli -g ipv4.method con show "$con" 2>/dev/null || true)"
+        if [ "$method" != "disabled" ]; then
+          nmcli con modify "$con" ipv4.method disabled ipv6.method disabled
+          nmcli con up "$con"
+          exit 0
+        fi
+      fi
+  register: hil_bench_nm_disable
+  changed_when: hil_bench_nm_disable.rc == 0 and false
+
+- name: Install verified host ra8_emulator binary when provided
+  when: hil_bench_emulator_binary_src | length > 0
+  become: true
+  ansible.builtin.copy:
+    src: "{{ hil_bench_emulator_binary_src }}"
+    dest: /usr/local/bin/ra8_emulator
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Make the custodian the only account that can open the RA8 probe
   when: hil_bench_custodian_enabled | bool
   ansible.builtin.include_tasks:
     file: custodian.yml
   tags: [custodian]
+
+- name: Provision local GitHub Actions HIL runner when enabled
+  when: hil_bench_runner_enabled | bool
+  ansible.builtin.include_tasks:
+    file: hil_runner.yml
+  tags: [hil_runner]
 
 - name: Read the EK-RA8D2's J-Link device name from the rig contract
   # As the login user: the contract lives in its checkout, which the custodian
