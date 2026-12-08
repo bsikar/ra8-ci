@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+---
+# Provision the local self-hosted GitHub Actions HIL runner so workflows run
+# directly on the bench host as User={{ hil_bench_runner_user }} Group={{ hil_bench_custodian_group }}.
+
+- name: HIL Runner -- ensure /etc/ra8ci/hil-runner exists
+  become: true
+  ansible.builtin.file:
+    path: /etc/ra8ci/hil-runner
+    state: directory
+    owner: root
+    group: "{{ hil_bench_custodian_group }}"
+    mode: "0750"
+
+- name: HIL Runner -- install server CA and task catalog
+  when: item.src | length > 0
+  become: true
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: "{{ hil_bench_runner_user }}"
+    group: "{{ hil_bench_runner_user }}"
+    mode: "0644"
+  loop:
+    - src: "{{ hil_bench_runner_ca_src }}"
+      dest: /etc/ra8ci/hil-runner/server-ca.crt
+    - src: "{{ hil_bench_runner_catalog_src }}"
+      dest: /etc/ra8ci/hil-runner/tasks.json
+  notify: Restart ra8ci hil runner
+
+- name: HIL Runner -- install client mTLS certificate and key
+  when: item.src | length > 0
+  become: true
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: "{{ hil_bench_runner_user }}"
+    group: "{{ hil_bench_runner_user }}"
+    mode: "0600"
+  no_log: true
+  loop:
+    - src: "{{ hil_bench_runner_cert_src }}"
+      dest: /etc/ra8ci/hil-runner/client.crt
+    - src: "{{ hil_bench_runner_key_src }}"
+      dest: /etc/ra8ci/hil-runner/client.key
+  notify: Restart ra8ci hil runner
+
+- name: HIL Runner -- install hil-runner environment file
+  become: true
+  ansible.builtin.template:
+    src: hil-runner.env.j2
+    dest: /etc/ra8ci/hil-runner/hil-runner.env
+    owner: "{{ hil_bench_runner_user }}"
+    group: "{{ hil_bench_runner_user }}"
+    mode: "0600"
+  notify: Restart ra8ci hil runner
+
+- name: HIL Runner -- ensure runner root directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ hil_bench_runner_root }}"
+    state: directory
+    owner: "{{ hil_bench_runner_user }}"
+    group: "{{ hil_bench_runner_user }}"
+    mode: "0755"
+
+- name: HIL Runner -- check whether runner registration already exists
+  ansible.builtin.stat:
+    path: "{{ hil_bench_runner_root }}/.runner"
+  register: hil_bench_runner_reg_stat
+  changed_when: false
+  check_mode: false
+
+- name: HIL Runner -- download and register actions-runner arm64 package
+  when:
+    - not hil_bench_runner_reg_stat.stat.exists
+    - hil_bench_runner_sha256 | length > 0
+  block:
+    - name: HIL Runner -- download sha256-verified actions-runner tarball
+      ansible.builtin.get_url:
+        url: "https://github.com/actions/runner/releases/download/v{{ hil_bench_runner_version }}/actions-runner-linux-arm64-{{ hil_bench_runner_version }}.tar.gz"
+        dest: "/tmp/actions-runner-linux-arm64-{{ hil_bench_runner_version }}.tar.gz"
+        checksum: "sha256:{{ hil_bench_runner_sha256 }}"
+        mode: "0644"
+
+    - name: HIL Runner -- extract actions-runner into runner root
+      become: true
+      become_user: "{{ hil_bench_runner_user }}"
+      ansible.builtin.unarchive:
+        src: "/tmp/actions-runner-linux-arm64-{{ hil_bench_runner_version }}.tar.gz"
+        dest: "{{ hil_bench_runner_root }}"
+        remote_src: true
+
+    - name: HIL Runner -- register unattended self-hosted runner
+      when:
+        - not ansible_check_mode
+        - hil_bench_runner_url | length > 0
+        - hil_bench_runner_name | length > 0
+        - hil_bench_runner_registration_token | length > 0
+      become: true
+      become_user: "{{ hil_bench_runner_user }}"
+      ansible.builtin.command:
+        argv:
+          - "{{ hil_bench_runner_root }}/config.sh"
+          - --unattended
+          - --url
+          - "{{ hil_bench_runner_url }}"
+          - --token
+          - "{{ hil_bench_runner_registration_token }}"
+          - --name
+          - "{{ hil_bench_runner_name }}"
+          - --labels
+          - "{{ hil_bench_runner_labels }}"
+          - --disableupdate
+          - --replace
+      no_log: true
+      changed_when: true
+
+- name: HIL Runner -- install systemd unit
+  become: true
+  ansible.builtin.template:
+    src: ra8ci-hil-runner.service.j2
+    dest: /etc/systemd/system/ra8ci-hil-runner.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart ra8ci hil runner
+
+- name: HIL Runner -- apply pending runner service changes
+  ansible.builtin.meta: flush_handlers
+
+- name: HIL Runner -- enable and start ra8ci-hil-runner.service
+  when: not ansible_check_mode
+  become: true
+  ansible.builtin.systemd_service:
+    name: ra8ci-hil-runner.service
+    enabled: true
+    state: started
+    daemon_reload: true

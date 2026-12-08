@@ -1,0 +1,48 @@
+#!/bin/bash -p
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+# Root-owned, zero-argument Tapo board-plug power-on-reset helper.
+# NEVER references or switches the Raspberry Pi host plug or auxiliary relay.
+set -euo pipefail
+
+tapo_env="{{ hil_bench_tapo_env_path }}"
+kasa_bin="{{ hil_bench_python_venv }}/bin/kasa"
+jlink_serial="{{ hil_bench_custodian_jlink_serial }}"
+
+if [ "$#" -ne 0 ]; then
+  printf 'ra8-hil-board-power-cycle: takes no arguments\n' >&2
+  exit 2
+fi
+
+if [ ! -f "$tapo_env" ] || [ ! -x "$kasa_bin" ]; then
+  printf 'ra8-hil-board-power-cycle: missing tapo.env or kasa binary\n' >&2
+  exit 1
+fi
+
+set -a
+# shellcheck disable=SC1090
+source "$tapo_env"
+set +a
+
+: "${TAPO_USER:?TAPO_USER missing in tapo.env}"
+: "${TAPO_PASS:?TAPO_PASS missing in tapo.env}"
+: "${TAPO_BOARD_IP:?TAPO_BOARD_IP missing in tapo.env}"
+
+"$kasa_bin" --host "$TAPO_BOARD_IP" --username "$TAPO_USER" --password "$TAPO_PASS" off >/dev/null
+sleep 5
+"$kasa_bin" --host "$TAPO_BOARD_IP" --username "$TAPO_USER" --password "$TAPO_PASS" on >/dev/null
+
+# Wait up to 15s for the board's J-Link OB USB device to re-enumerate cleanly.
+for _ in $(seq 1 30); do
+  for serial_file in /sys/bus/usb/devices/*/serial; do
+    [ -r "$serial_file" ] || continue
+    if [ "$(tr -d '[:space:]' <"$serial_file")" = "$jlink_serial" ]; then
+      sleep 1
+      exit 0
+    fi
+  done
+  sleep 0.5
+done
+
+printf 'ra8-hil-board-power-cycle: J-Link serial %s did not re-enumerate within 15s\n' "$jlink_serial" >&2
+exit 1

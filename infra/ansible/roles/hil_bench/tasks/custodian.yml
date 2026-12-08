@@ -102,6 +102,51 @@
     content: "{{ hil_bench_custodian_user }} ALL=(root) NOPASSWD: /usr/local/libexec/ra8-hil-privileged\n"
     validate: /usr/sbin/visudo -cf %s
 
+- name: Custodian -- grant fixed sudoers access to the privileged helper for the local HIL operator
+  when: hil_bench_neutral_operator_user != hil_bench_custodian_user
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/ra8-hil-operator
+    owner: root
+    group: root
+    mode: "0440"
+    content: "{{ hil_bench_neutral_operator_user }} ALL=(root) NOPASSWD: /usr/local/libexec/ra8-hil-privileged\n"
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Custodian -- install zero-arg board-only Tapo POR helper
+  become: true
+  ansible.builtin.template:
+    src: ra8-hil-board-power-cycle.j2
+    dest: /usr/local/libexec/ra8-hil-board-power-cycle
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Custodian -- grant fixed sudoers access to board-only Tapo POR helper
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/ra8-hil-board-power
+    owner: root
+    group: root
+    mode: "0440"
+    content: |
+      {{ hil_bench_custodian_user }} ALL=(root) NOPASSWD: /usr/local/libexec/ra8-hil-board-power-cycle
+      {% if hil_bench_neutral_operator_user != hil_bench_custodian_user %}
+      {{ hil_bench_neutral_operator_user }} ALL=(root) NOPASSWD: /usr/local/libexec/ra8-hil-board-power-cycle
+      {% endif %}
+    validate: /usr/sbin/visudo -cf %s
+
+- name: Custodian -- install Tapo environment credentials when provided
+  when: hil_bench_tapo_env_src | length > 0
+  become: true
+  ansible.builtin.copy:
+    src: "{{ hil_bench_tapo_env_src }}"
+    dest: "{{ hil_bench_tapo_env_path }}"
+    owner: "{{ hil_bench_custodian_user }}"
+    group: "{{ hil_bench_custodian_group }}"
+    mode: "0600"
+  no_log: true
+
 - name: Custodian -- only the probe group may open the RA8 J-Link, VCOM, and boot nodes
   become: true
   ansible.builtin.template:
@@ -211,6 +256,23 @@
         group: root
         mode: "0755"
       notify: Restart ra8ci board agent
+
+    - name: Custodian -- symlink benchci to ra8ci
+      become: true
+      ansible.builtin.file:
+        src: /usr/local/bin/ra8ci
+        dest: /usr/local/bin/benchci
+        state: link
+
+    - name: Custodian -- install deployment.yml when enabled
+      when: hil_bench_deployment_enabled | bool
+      become: true
+      ansible.builtin.template:
+        src: deployment.yml.j2
+        dest: /etc/ra8ci/deployment.yml
+        owner: root
+        group: root
+        mode: "0644"
 
     - name: Custodian -- verify the installed ra8ci binary digest on the bench
       when:
@@ -400,3 +462,60 @@
         enabled: true
         state: started
         daemon_reload: true
+
+    - name: Custodian -- configure secondary board-agent directories and credentials
+      when: item.id != hil_bench_board_id
+      become: true
+      ansible.builtin.file:
+        path: "{{ dir_item }}"
+        state: directory
+        owner: root
+        group: "{{ hil_bench_custodian_group }}"
+        mode: "0750"
+      loop: "{{ hil_bench_board_agents }}"
+      vars:
+        dir_item: "/etc/ra8ci/board-agent-{{ item.id }}"
+
+    - name: Custodian -- create secondary board-agent state directories
+      when: item.id != hil_bench_board_id
+      become: true
+      ansible.builtin.file:
+        path: "/var/lib/{{ hil_bench_custodian_user }}/state-{{ item.id }}"
+        state: directory
+        owner: "{{ hil_bench_custodian_user }}"
+        group: "{{ hil_bench_custodian_group }}"
+        mode: "0700"
+      loop: "{{ hil_bench_board_agents }}"
+
+    - name: Custodian -- install secondary board-agent env files
+      when: item.id != hil_bench_board_id
+      become: true
+      ansible.builtin.template:
+        src: board-agent.env.j2
+        dest: "/etc/ra8ci/board-agent-{{ item.id }}/board-agent.env"
+        owner: root
+        group: "{{ hil_bench_custodian_group }}"
+        mode: "0640"
+      vars:
+        _agent_board_id: "{{ item.id }}"
+        _agent_env_dir: "/etc/ra8ci/board-agent-{{ item.id }}"
+        _agent_state_dir: "/var/lib/{{ hil_bench_custodian_user }}/state-{{ item.id }}"
+      loop: "{{ hil_bench_board_agents }}"
+      notify: Restart ra8ci secondary board agents
+
+    - name: Custodian -- install secondary board-agent systemd units
+      when: item.id != hil_bench_board_id
+      become: true
+      ansible.builtin.template:
+        src: ra8ci-board-agent.service.j2
+        dest: "/etc/systemd/system/ra8ci-board-agent-{{ item.id }}.service"
+        owner: root
+        group: root
+        mode: "0644"
+      vars:
+        _agent_board_id: "{{ item.id }}"
+        _agent_probe_serial: "{{ item.probe_serial }}"
+        _agent_env_dir: "/etc/ra8ci/board-agent-{{ item.id }}"
+        _agent_state_dir: "/var/lib/{{ hil_bench_custodian_user }}/state-{{ item.id }}"
+      loop: "{{ hil_bench_board_agents }}"
+      notify: Restart ra8ci secondary board agents

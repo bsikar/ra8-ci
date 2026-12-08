@@ -573,13 +573,14 @@ rust_version="$(df_pin RUST_VERSION || true)"
 rust_version="${rust_version:-1.89.0}"
 sudo rm -rf /usr/local/rustup /usr/local/cargo
 sudo env RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo bash -c \
-  "curl --proto '=https' --proto-redir '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain '${rust_version}' --component rust-docs"
+  "curl --proto '=https' --proto-redir '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain '${rust_version}' --component rust-docs --target thumbv8m.main-none-eabihf"
 sudo chmod -R a+rX /usr/local/rustup /usr/local/cargo
 sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/cargo" /usr/local/bin/cargo
 sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/rustc" /usr/local/bin/rustc
 sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/rustdoc" /usr/local/bin/rustdoc
 /usr/local/bin/cargo --version | grep -q "^cargo ${rust_version} "
 "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/rustdoc" --version >/dev/null
+test -d "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/lib/rustlib/thumbv8m.main-none-eabihf"
 /usr/bin/ld.lld --version | head -n 1
 
 # Build ra8-ci:latest through THE blessed builder, never a raw `podman build`.

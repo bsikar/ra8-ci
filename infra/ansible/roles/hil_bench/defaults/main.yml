@@ -38,6 +38,8 @@ hil_bench_apt_packages:
   # stand on. Without it the PHC check cannot run, so it is a hard dependency
   # of this role, not a convenience.
   - ethtool
+  - uhubctl
+  - jq
 
 # Pinned Arm GNU Toolchain (must match .devcontainer/Dockerfile exactly so the
 # bench builds byte-identical firmware to CI). Installed to the /opt path the
@@ -168,3 +170,36 @@ hil_bench_maintenance_holder_target: ""
 # ahead of Tailscale rule 5270.
 hil_bench_tailscale_protected_cidrs: []
 hil_bench_tailscale_accept_routes: true
+
+# udev rule vendor ID for uhubctl USB hub power switching.
+hil_bench_uhubctl_usb_vendor: "0bda"
+
+# Optional board-only Tapo smart plug POR helper and deployment metadata.
+hil_bench_tapo_env_path: /etc/ra8ci/tapo.env
+hil_bench_tapo_env_src: ""
+hil_bench_board_agents: []
+hil_bench_board_repositories: []
+hil_bench_deployment_enabled: false
+hil_bench_eth_disable_nm_ipv4: false
+
+# Optional host emulator binary installation (/usr/local/bin/ra8_emulator).
+hil_bench_emulator_binary_src: ""
+hil_bench_emulator_binary_sha256: ""
+
+# Optional local GitHub Actions HIL runner (ra8ci-hil-runner.service).
+hil_bench_runner_enabled: false
+hil_bench_runner_user: "{{ ansible_user | default('star') }}"
+hil_bench_runner_root: "/home/{{ hil_bench_runner_user }}/ra8ci-hil-runner"
+hil_bench_runner_version: "2.338.2"
+hil_bench_runner_sha256: ""
+hil_bench_runner_url: ""
+hil_bench_runner_name: ""
+hil_bench_runner_labels: "ra8ci-hil"
+hil_bench_runner_registration_token: ""
+hil_bench_runner_server_url: ""
+hil_bench_runner_lease_class: "human"
+hil_bench_runner_cert_src: ""
+hil_bench_runner_key_src: ""
+hil_bench_runner_ca_src: ""
+hil_bench_runner_catalog_src: ""
+hil_bench_runner_catalog_sha256: ""

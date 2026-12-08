@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+---
+board_repositories:
+{% if hil_bench_board_repositories | length > 0 %}
+{% for repo in hil_bench_board_repositories %}
+  - {{ repo }}
+{% endfor %}
+{% elif hil_bench_repo_url | length > 0 %}
+  - {{ hil_bench_repo_url }}
+{% endif %}
+targets:
+{% if hil_bench_board_agents | length > 0 %}
+{% for agent in hil_bench_board_agents %}
+  {{ agent.id }}:
+    probe_serial: "{{ agent.probe_serial }}"
+{% endfor %}
+{% else %}
+  {{ hil_bench_board_id }}:
+    probe_serial: "{{ hil_bench_custodian_jlink_serial }}"
+{% endif %}
