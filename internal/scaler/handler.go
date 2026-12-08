@@ -44,6 +44,9 @@ type Options struct {
 	// means store.DefaultUnclaimedLease; the reaper needs every
 	// reservation to carry a deadline, so there is no "no deadline".
 	UnclaimedLease time.Duration
+	// OnUnclaimedExpired is invoked non-blocking after a cancellation expires
+	// an unclaimed reservation so the controller can wake its reaper promptly.
+	OnUnclaimedExpired func()
 }
 
 // unclaimedLease is the configured lease or the default, never zero.
@@ -123,6 +126,7 @@ type Ledger interface {
 	ResolveRunnerVMOperation(context.Context, string, string, int64, string, store.RunnerVMResolution) (store.RunnerVM, error)
 	MarkRunnerVMRegistered(context.Context, string, string, int64, int64, string) (store.RunnerVM, error)
 	MarkRunnerVMClaimed(context.Context, string, string) (store.RunnerVM, error)
+	ExpireUnclaimedRunnerVM(context.Context, string, string) (store.RunnerVM, bool, error)
 	MarkRunnerVMDraining(context.Context, string, string, int64) (store.RunnerVM, error)
 	ListUnresolvedRunnerVMs(context.Context, int64, int) ([]store.RunnerVM, error)
 	ListExpiredUnclaimedRunnerVMs(context.Context, int64, time.Time, int) ([]store.RunnerVM, error)

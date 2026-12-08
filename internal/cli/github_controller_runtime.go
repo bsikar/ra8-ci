@@ -457,7 +457,14 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 		lifecycleMu   sync.Mutex
 		activeSession *github.Session
 		activeHandler *scaler.Handler
+		reapWake      = make(chan struct{}, 1)
 	)
+	wakeReaper := func() {
+		select {
+		case reapWake <- struct{}{}:
+		default:
+		}
+	}
 	controllerSession, err := github.OpenControllerWithHandlerFactory(ctx, sessionCfg, inbox, policy,
 		20*time.Minute, func(session *github.Session) (github.Handler, error) {
 			runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(sessionCfg.ScaleSetID), ctrlCfg.instanceNames, ctrlCfg.runnerNames, session)
@@ -474,20 +481,21 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 				catalogDigest:   taskCatalog.Digest(),
 			}
 			handler, err := scaler.NewHandler(scaler.Options{
-				Actor:             ctrlCfg.Actor,
-				ScaleSetID:        int64(sessionCfg.ScaleSetID),
-				Provider:          ctrlCfg.Provider,
-				InstanceIDs:       ctrlCfg.topology.InstanceIDs,
-				InstanceNames:     ctrlCfg.instanceNames,
-				RunnerNames:       ctrlCfg.runnerNames,
-				Location:          ctrlCfg.topology.Location,
-				Scope:             ctrlCfg.topology.Scope,
-				Storage:           ctrlCfg.topology.Storage,
-				TemplateID:        ctrlCfg.topology.TemplateID,
-				TemplateName:      ctrlCfg.topology.TemplateName,
-				TemplateDigest:    stack.templateDigest,
-				CleanupApprovalID: ctrlCfg.CleanupApprovalID,
-				UnclaimedLease:    time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,
+				Actor:              ctrlCfg.Actor,
+				ScaleSetID:         int64(sessionCfg.ScaleSetID),
+				Provider:           ctrlCfg.Provider,
+				InstanceIDs:        ctrlCfg.topology.InstanceIDs,
+				InstanceNames:      ctrlCfg.instanceNames,
+				RunnerNames:        ctrlCfg.runnerNames,
+				Location:           ctrlCfg.topology.Location,
+				Scope:              ctrlCfg.topology.Scope,
+				Storage:            ctrlCfg.topology.Storage,
+				TemplateID:         ctrlCfg.topology.TemplateID,
+				TemplateName:       ctrlCfg.topology.TemplateName,
+				TemplateDigest:     stack.templateDigest,
+				CleanupApprovalID:  ctrlCfg.CleanupApprovalID,
+				UnclaimedLease:     time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,
+				OnUnclaimedExpired: wakeReaper,
 			}, st, stack.provisioner, metadata, bootstrapper, runnerObserver, policy)
 			if err != nil {
 				return nil, err
@@ -548,7 +556,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 		_ = json.NewEncoder(out).Encode(payload)
 	}
 	encodeEvent(listening)
-	runErr := runControllerWithReap(ctx, controllerSession, &lifecycleMu, reapInterval, defaultReapPassTimeout, reapFn, func(report scaler.UnclaimedReport, reapErr error) {
+	runErr := runControllerWithReap(ctx, controllerSession, &lifecycleMu, reapInterval, defaultReapPassTimeout, reapWake, reapFn, func(report scaler.UnclaimedReport, reapErr error) {
 		if reapErr != nil && ctx.Err() != nil && isOnlyContextCanceled(reapErr) {
 			return
 		}
@@ -657,6 +665,7 @@ func runControllerWithReap(
 	mu *sync.Mutex,
 	interval time.Duration,
 	passTimeout time.Duration,
+	wake <-chan struct{},
 	reap func(context.Context) (scaler.UnclaimedReport, error),
 	onReport func(scaler.UnclaimedReport, error),
 ) error {
@@ -673,7 +682,7 @@ func runControllerWithReap(
 		reapWG.Add(1)
 		go func() {
 			defer reapWG.Done()
-			runPeriodicUnclaimedReap(reapCtx, mu, interval, passTimeout, reap, onReport)
+			runPeriodicUnclaimedReap(reapCtx, mu, interval, passTimeout, wake, reap, onReport)
 		}()
 	}
 	runErr := runner.Run(ctx)
@@ -684,11 +693,42 @@ func runControllerWithReap(
 	return runErr
 }
 
+func runOneUnclaimedReapPass(
+	ctx context.Context,
+	mu *sync.Mutex,
+	passTimeout time.Duration,
+	reap func(context.Context) (scaler.UnclaimedReport, error),
+	onReport func(scaler.UnclaimedReport, error),
+) {
+	if ctx.Err() != nil {
+		return
+	}
+	mu.Lock()
+	if ctx.Err() != nil {
+		mu.Unlock()
+		return
+	}
+	passCtx := ctx
+	var cancel context.CancelFunc
+	if passTimeout > 0 {
+		passCtx, cancel = context.WithTimeout(ctx, passTimeout)
+	}
+	report, err := reap(passCtx)
+	if cancel != nil {
+		cancel()
+	}
+	mu.Unlock()
+	if onReport != nil {
+		onReport(report, err)
+	}
+}
+
 func runPeriodicUnclaimedReap(
 	ctx context.Context,
 	mu *sync.Mutex,
 	interval time.Duration,
 	passTimeout time.Duration,
+	wake <-chan struct{},
 	reap func(context.Context) (scaler.UnclaimedReport, error),
 	onReport func(scaler.UnclaimedReport, error),
 ) {
@@ -705,27 +745,13 @@ func runPeriodicUnclaimedReap(
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if ctx.Err() != nil {
-				return
+			runOneUnclaimedReapPass(ctx, mu, passTimeout, reap, onReport)
+		case _, ok := <-wake:
+			if !ok {
+				wake = nil
+				continue
 			}
-			mu.Lock()
-			if ctx.Err() != nil {
-				mu.Unlock()
-				return
-			}
-			passCtx := ctx
-			var cancel context.CancelFunc
-			if passTimeout > 0 {
-				passCtx, cancel = context.WithTimeout(ctx, passTimeout)
-			}
-			report, err := reap(passCtx)
-			if cancel != nil {
-				cancel()
-			}
-			mu.Unlock()
-			if onReport != nil {
-				onReport(report, err)
-			}
+			runOneUnclaimedReapPass(ctx, mu, passTimeout, reap, onReport)
 		}
 	}
 }
