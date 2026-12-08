@@ -287,7 +287,7 @@ func TestRunControllerWithReapPeriodicTicksAndSerialization(t *testing.T) {
 		}, nil
 	}
 
-	runErr := runControllerWithReap(ctx, ctrl, &mu, 10*time.Millisecond, time.Second, reapFn, func(report scaler.UnclaimedReport, reapErr error) {
+	runErr := runControllerWithReap(ctx, ctrl, &mu, 10*time.Millisecond, time.Second, nil, reapFn, func(report scaler.UnclaimedReport, reapErr error) {
 		if payload, ok := formatReapUnclaimedEvent(7, report, reapErr); ok {
 			outMu.Lock()
 			_ = json.NewEncoder(&out).Encode(payload)
@@ -353,7 +353,7 @@ func TestRunControllerWithReapErrorsDoNotWedge(t *testing.T) {
 		}
 	}
 
-	runErr := runControllerWithReap(ctx, ctrl, &mu, 8*time.Millisecond, time.Second, reapFn, func(report scaler.UnclaimedReport, reapErr error) {
+	runErr := runControllerWithReap(ctx, ctrl, &mu, 8*time.Millisecond, time.Second, nil, reapFn, func(report scaler.UnclaimedReport, reapErr error) {
 		payload, ok := formatReapUnclaimedEvent(7, report, reapErr)
 		if !ok {
 			return
@@ -400,7 +400,7 @@ func TestRunControllerWithReapDisabledZeroInterval(t *testing.T) {
 		t.Fatalf("NewController() error = %v", err)
 	}
 
-	runErr := runControllerWithReap(ctx, ctrl, &mu, 0, time.Second, func(context.Context) (scaler.UnclaimedReport, error) {
+	runErr := runControllerWithReap(ctx, ctrl, &mu, 0, time.Second, nil, func(context.Context) (scaler.UnclaimedReport, error) {
 		reapCalls.Add(1)
 		return scaler.UnclaimedReport{}, nil
 	}, nil)
@@ -419,7 +419,7 @@ func TestRunPeriodicUnclaimedReapEdgeCases(t *testing.T) {
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var calls atomic.Int32
-	runPeriodicUnclaimedReap(canceledCtx, &mu, 5*time.Millisecond, time.Second, func(context.Context) (scaler.UnclaimedReport, error) {
+	runPeriodicUnclaimedReap(canceledCtx, &mu, 5*time.Millisecond, time.Second, nil, func(context.Context) (scaler.UnclaimedReport, error) {
 		calls.Add(1)
 		return scaler.UnclaimedReport{}, nil
 	}, nil)
@@ -428,17 +428,17 @@ func TestRunPeriodicUnclaimedReapEdgeCases(t *testing.T) {
 	}
 
 	// Invalid/nil arguments return cleanly without panicking.
-	runPeriodicUnclaimedReap(nil, &mu, time.Millisecond, time.Second, func(context.Context) (scaler.UnclaimedReport, error) { return scaler.UnclaimedReport{}, nil }, nil)
-	runPeriodicUnclaimedReap(context.Background(), nil, time.Millisecond, time.Second, func(context.Context) (scaler.UnclaimedReport, error) { return scaler.UnclaimedReport{}, nil }, nil)
-	runPeriodicUnclaimedReap(context.Background(), &mu, 0, time.Second, func(context.Context) (scaler.UnclaimedReport, error) { return scaler.UnclaimedReport{}, nil }, nil)
-	runPeriodicUnclaimedReap(context.Background(), &mu, time.Millisecond, time.Second, nil, nil)
+	runPeriodicUnclaimedReap(nil, &mu, time.Millisecond, time.Second, nil, func(context.Context) (scaler.UnclaimedReport, error) { return scaler.UnclaimedReport{}, nil }, nil)
+	runPeriodicUnclaimedReap(context.Background(), nil, time.Millisecond, time.Second, nil, func(context.Context) (scaler.UnclaimedReport, error) { return scaler.UnclaimedReport{}, nil }, nil)
+	runPeriodicUnclaimedReap(context.Background(), &mu, 0, time.Second, nil, func(context.Context) (scaler.UnclaimedReport, error) { return scaler.UnclaimedReport{}, nil }, nil)
+	runPeriodicUnclaimedReap(context.Background(), &mu, time.Millisecond, time.Second, nil, nil, nil)
 
 	// Pass timeout cancels a hung reap pass cleanly.
 	passCtx, passCancel := context.WithCancel(context.Background())
 	defer passCancel()
 	var gotErr error
 	var doneOnce sync.Once
-	runPeriodicUnclaimedReap(passCtx, &mu, 5*time.Millisecond, 15*time.Millisecond, func(rCtx context.Context) (scaler.UnclaimedReport, error) {
+	runPeriodicUnclaimedReap(passCtx, &mu, 5*time.Millisecond, 15*time.Millisecond, nil, func(rCtx context.Context) (scaler.UnclaimedReport, error) {
 		<-rCtx.Done()
 		return scaler.UnclaimedReport{}, rCtx.Err()
 	}, func(_ scaler.UnclaimedReport, err error) {
@@ -482,5 +482,44 @@ func TestNewControllerUnclaimedReaperRejectsNilDeps(t *testing.T) {
 	}
 	if _, err := newControllerUnclaimedReaper("actor", &github.Session{}, &scaler.Handler{}, nil); err == nil {
 		t.Fatal("expected error for nil store")
+	}
+}
+
+func TestRunControllerWithReapWakesImmediatelyOnSignal(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	var (
+		mu       sync.Mutex
+		reapCnt  atomic.Int32
+		reapWake = make(chan struct{}, 1)
+	)
+	client := &testListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(pollCtx context.Context, _ int, _ int) (*scaleset.RunnerScaleSetMessage, error) {
+			<-pollCtx.Done()
+			return nil, pollCtx.Err()
+		},
+	}
+	ctrl, err := github.NewController(client, testInbox{}, &testLifecycleHandler{}, testAdmission{}, 7, 2, time.Second)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+
+	reapWake <- struct{}{}
+	runErr := runControllerWithReap(ctx, ctrl, &mu, time.Hour, time.Second, reapWake, func(context.Context) (scaler.UnclaimedReport, error) {
+		reapCnt.Add(1)
+		cancel()
+		return scaler.UnclaimedReport{Scanned: 1, Reaped: 1}, nil
+	}, nil)
+	if !isOnlyContextCanceled(runErr) {
+		t.Fatalf("runControllerWithReap() error = %v, want context canceled", runErr)
+	}
+	if reapCnt.Load() != 1 {
+		t.Fatalf("reapCnt = %d, want 1 via wake signal before 1h ticker", reapCnt.Load())
 	}
 }

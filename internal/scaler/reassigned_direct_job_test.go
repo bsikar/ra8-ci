@@ -195,6 +195,20 @@ func (l *multiVMDirectLedger) ListUnresolvedRunnerVMs(context.Context, int64, in
 	return nil, nil
 }
 
+func (l *multiVMDirectLedger) ExpireUnclaimedRunnerVM(_ context.Context, _ string, reservationID string) (store.RunnerVM, bool, error) {
+	for _, vm := range l.vms {
+		if vm.ID != reservationID {
+			continue
+		}
+		if !store.UnclaimedReservation(*vm) {
+			return *vm, false, nil
+		}
+		vm.UnclaimedDeadline = time.Now().UTC().Add(-time.Second)
+		return *vm, true, nil
+	}
+	return store.RunnerVM{}, false, store.ErrNotFound
+}
+
 func (l *multiVMDirectLedger) ListExpiredUnclaimedRunnerVMs(context.Context, int64, time.Time, int) ([]store.RunnerVM, error) {
 	return nil, nil
 }

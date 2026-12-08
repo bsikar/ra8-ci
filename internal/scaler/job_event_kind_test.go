@@ -185,6 +185,17 @@ func (l *crossJobLedger) MarkRunnerVMClaimed(_ context.Context, _ string, _ stri
 	return l.vm, nil
 }
 
+func (l *crossJobLedger) ExpireUnclaimedRunnerVM(_ context.Context, _ string, id string) (store.RunnerVM, bool, error) {
+	if l.vm.ID != id {
+		return store.RunnerVM{}, false, store.ErrNotFound
+	}
+	if !store.UnclaimedReservation(l.vm) {
+		return l.vm, false, nil
+	}
+	l.vm.UnclaimedDeadline = time.Now().UTC().Add(-time.Second)
+	return l.vm, true, nil
+}
+
 func (l *crossJobLedger) MarkRunnerVMDraining(_ context.Context, _ string, _ string, generation int64) (store.RunnerVM, error) {
 	l.vm.State = "draining"
 	l.vm.CleanupRequested = true
@@ -377,5 +388,107 @@ func TestCrossJobJITDispatchResolvesByExternalRunnerAndRejectsForeignRepoOrRunne
 	}
 	if !prov.stopped || !prov.destroyed || ledger.vm.State != "released" {
 		t.Fatalf("cross-job completed drain state: stopped=%v destroyed=%v state=%q", prov.stopped, prov.destroyed, ledger.vm.State)
+	}
+}
+
+type actionsIDMetadata struct {
+	actionsJobID int64
+	err          error
+}
+
+func (m actionsIDMetadata) Resolve(_ context.Context, job github.Job) (Metadata, error) {
+	if m.err != nil {
+		return Metadata{}, m.err
+	}
+	return Metadata{
+		JobID:           job.JobID,
+		WorkflowRunID:   job.WorkflowRunID,
+		WorkflowAttempt: 1,
+		Repository:      job.Owner + "/" + job.Repository,
+		CommitSHA:       strings.Repeat("a", 40),
+		ActionsJobID:    m.actionsJobID,
+	}, nil
+}
+
+func TestHandlerCompletedRunnerlessCancelExpiresDirectUnclaimedVMAndWakesReaper(t *testing.T) {
+	ledger := &crossJobLedger{
+		vm: store.RunnerVM{
+			ID:                "0195a3f1-7b4d-7000-8000-000000000777",
+			State:             "running",
+			UnclaimedDeadline: time.Now().UTC().Add(30 * time.Minute),
+			RunnerVMInput: store.RunnerVMInput{
+				ScaleSetID: 7,
+				JobID:      "actions:147510001",
+				Repository: "example/firmware",
+			},
+		},
+	}
+	woke := 0
+	h := &Handler{
+		config: Options{
+			Actor:              "controller",
+			ScaleSetID:         7,
+			OnUnclaimedExpired: func() { woke++ },
+		},
+		ledger:   ledger,
+		metadata: actionsIDMetadata{actionsJobID: 147510001},
+	}
+
+	cancel := github.Job{
+		Kind:          ghscaleset.MessageTypeJobCompleted,
+		JobID:         "2dba2a19-de5c-5032-81e9-0e8ea7ba09ba",
+		Result:        "canceled",
+		WorkflowRunID: 48078521489,
+		Owner:         "example",
+		Repository:    "firmware",
+		WorkflowRef:   "example/firmware/.github/workflows/ci.yml@refs/heads/dev",
+		FinishTime:    time.Now().UTC(),
+	}
+	if err := h.completed(context.Background(), cancel); err != nil {
+		t.Fatalf("completed(runnerless cancel) error = %v", err)
+	}
+	if woke != 1 {
+		t.Fatalf("OnUnclaimedExpired calls = %d, want 1", woke)
+	}
+	if !store.UnclaimedExpired(ledger.vm, time.Now().UTC()) {
+		t.Fatalf("vm UnclaimedDeadline = %s, want expired", ledger.vm.UnclaimedDeadline)
+	}
+
+	// Claimed reservation must not be expired or wake reaper.
+	now := time.Now().UTC()
+	ledger.vm.ClaimedAt = &now
+	if err := h.completed(context.Background(), cancel); err != nil {
+		t.Fatalf("completed(claimed cancel) error = %v", err)
+	}
+	if woke != 1 {
+		t.Fatalf("OnUnclaimedExpired calls after claimed = %d, want 1", woke)
+	}
+}
+
+func TestHandlerCompletedRunnerlessCancelIgnoresUnindexedMetadataLookup(t *testing.T) {
+	woke := 0
+	h := &Handler{
+		config: Options{
+			Actor:              "controller",
+			ScaleSetID:         7,
+			OnUnclaimedExpired: func() { woke++ },
+		},
+		ledger:   &stubLedger{},
+		metadata: actionsIDMetadata{err: context.DeadlineExceeded},
+	}
+	cancel := github.Job{
+		Kind:          ghscaleset.MessageTypeJobCompleted,
+		JobID:         "2dba2a19-de5c-5032-81e9-0e8ea7ba09ba",
+		Result:        "canceled",
+		WorkflowRunID: 48078521489,
+		Owner:         "example",
+		Repository:    "firmware",
+		WorkflowRef:   "example/firmware/.github/workflows/ci.yml@refs/heads/dev",
+	}
+	if err := h.completed(context.Background(), cancel); err != nil {
+		t.Fatalf("completed(runnerless cancel with unindexed job) error = %v, want nil", err)
+	}
+	if woke != 0 {
+		t.Fatalf("OnUnclaimedExpired calls = %d, want 0", woke)
 	}
 }

@@ -777,6 +777,55 @@ func (s *Store) MarkRunnerVMDraining(ctx context.Context, actor, reservationID s
 // Idempotent by design. The forge redelivers, and the second delivery must
 // not move the claim timestamp, so the write is fenced on claimed_at IS NULL
 // and a row already claimed is returned unchanged.
+// ExpireUnclaimedRunnerVM shortens an unclaimed reservation's deadline so
+// the unclaimed reaper revokes its registration and destroys the guest on its
+// next pass instead of waiting out the full lease after cancellation.
+func (s *Store) ExpireUnclaimedRunnerVM(ctx context.Context, actor, reservationID string) (RunnerVM, bool, error) {
+	if s == nil || s.pool == nil || actor == "" || len(actor) > 256 || !ValidID(reservationID) {
+		return RunnerVM{}, false, ErrInvalid
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return RunnerVM{}, false, fmt.Errorf("%w: begin unclaimed expire: %v", ErrUnavailable, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	vm, err := scanRunnerVM(tx.QueryRow(ctx, `SELECT `+runnerVMColumns+`
+		FROM runner_vms WHERE id=$1 FOR UPDATE`, reservationID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RunnerVM{}, false, ErrNotFound
+	}
+	if err != nil {
+		return RunnerVM{}, false, fmt.Errorf("%w: lock unclaimed expire: %v", ErrUnavailable, err)
+	}
+	if !UnclaimedReservation(vm) {
+		return vm, false, nil
+	}
+	var newDeadline time.Time
+	err = tx.QueryRow(ctx, `UPDATE runner_vms
+		SET unclaimed_deadline = LEAST(unclaimed_deadline, created_at + interval '1 microsecond'),
+			updated_at = clock_timestamp()
+		WHERE id=$1 AND claimed_at IS NULL AND state <> 'released'
+		RETURNING unclaimed_deadline`, vm.ID).Scan(&newDeadline)
+	if err != nil {
+		return RunnerVM{}, false, fmt.Errorf("%w: expire unclaimed deadline: %v", ErrConflict, err)
+	}
+	if err := appendAudit(ctx, tx, actor, "runner_vm.unclaimed_expired", "runner_vm", vm.ID,
+		"ok", vm.State, vm.State, "", map[string]any{
+			"previous_unclaimed_deadline": vm.UnclaimedDeadline.UTC().Format(time.RFC3339Nano),
+			"unclaimed_deadline":          newDeadline.UTC().Format(time.RFC3339Nano),
+		}); err != nil {
+		return RunnerVM{}, false, fmt.Errorf("%w: audit unclaimed expire: %v", ErrUnavailable, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return RunnerVM{}, false, fmt.Errorf("%w: commit unclaimed expire: %v", ErrUnavailable, err)
+	}
+	updated, err := s.GetRunnerVM(ctx, vm.ID)
+	if err != nil {
+		return RunnerVM{}, false, err
+	}
+	return updated, true, nil
+}
+
 func (s *Store) MarkRunnerVMClaimed(ctx context.Context, actor, reservationID string) (RunnerVM, error) {
 	if s == nil || s.pool == nil || actor == "" || len(actor) > 256 || !ValidID(reservationID) {
 		return RunnerVM{}, ErrInvalid

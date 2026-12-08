@@ -356,3 +356,172 @@ func TestMetadataCacheBounded512(t *testing.T) {
 		t.Fatalf("lookupCachedMetadata(513) = %+v, %v", got, ok)
 	}
 }
+
+func TestResolveRetriesMissingWorkflowJobBeforeSucceeding(t *testing.T) {
+	const sha = "6867872491a11150b69b96d310b4ea173fba232e"
+	var runCalls, jobCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/repos/example/firmware/actions/runs/42":
+			runCalls.Add(1)
+			fmt.Fprintf(w, `{"id":42,"run_attempt":1,"head_sha":%q,"head_branch":"main",
+				"path":".github/workflows/verify.yml","event":"push",
+				"repository":{"id":19,"full_name":"example/firmware"}}`, sha)
+		case "/repos/example/firmware/actions/runs/42/attempts/1/jobs":
+			if jobCalls.Add(1) < 3 {
+				fmt.Fprint(w, `{"total_count":0,"jobs":[]}`)
+				return
+			}
+			fmt.Fprintf(w, `{"total_count":1,"jobs":[{"id":24,"run_id":42,"name":"verify","head_sha":%q,"head_branch":"main"}]}`, sha)
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer server.Close()
+
+	apiURL, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var delays []time.Duration
+	resolver := MetadataResolver{
+		config: MetadataConfig{Owner: "example", Repository: "firmware"},
+		apiURL: apiURL,
+		client: server.Client(),
+		tokens: &appInstallation{token: "fixture", tokenTill: time.Now().Add(time.Hour)},
+		sleep: func(_ context.Context, d time.Duration) error {
+			delays = append(delays, d)
+			return nil
+		},
+	}
+
+	meta, err := resolver.Resolve(context.Background(), Job{
+		Owner:         "example",
+		Repository:    "firmware",
+		WorkflowRunID: 42,
+		JobID:         "job-1",
+		WorkflowRef:   "example/firmware/.github/workflows/verify.yml@refs/heads/main",
+		DisplayName:   "verify",
+		EventName:     "push",
+	})
+	if err != nil {
+		t.Fatalf("Resolve() error = %v", err)
+	}
+	if meta.ActionsJobID != 24 || meta.CommitSHA != sha {
+		t.Fatalf("Resolve() = %+v, unexpected metadata", meta)
+	}
+	if got := jobCalls.Load(); got != 3 {
+		t.Fatalf("jobCalls = %d, want 3", got)
+	}
+	if got := runCalls.Load(); got != 3 {
+		t.Fatalf("runCalls = %d, want 3", got)
+	}
+	if len(delays) != 2 || delays[0] != 250*time.Millisecond || delays[1] != 500*time.Millisecond {
+		t.Fatalf("delays = %v, want [250ms 500ms]", delays)
+	}
+}
+
+func TestResolveFailsClosedAfterMissingWorkflowJobRetriesExhausted(t *testing.T) {
+	const sha = "6867872491a11150b69b96d310b4ea173fba232e"
+	var jobCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/repos/example/firmware/actions/runs/42":
+			fmt.Fprintf(w, `{"id":42,"run_attempt":1,"head_sha":%q,"head_branch":"main",
+				"path":".github/workflows/verify.yml","event":"push",
+				"repository":{"id":19,"full_name":"example/firmware"}}`, sha)
+		case "/repos/example/firmware/actions/runs/42/attempts/1/jobs":
+			jobCalls.Add(1)
+			fmt.Fprint(w, `{"total_count":0,"jobs":[]}`)
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer server.Close()
+
+	apiURL, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var delays []time.Duration
+	resolver := MetadataResolver{
+		config: MetadataConfig{Owner: "example", Repository: "firmware"},
+		apiURL: apiURL,
+		client: server.Client(),
+		tokens: &appInstallation{token: "fixture", tokenTill: time.Now().Add(time.Hour)},
+		sleep: func(_ context.Context, d time.Duration) error {
+			delays = append(delays, d)
+			return nil
+		},
+	}
+
+	_, err = resolver.Resolve(context.Background(), Job{
+		Owner:         "example",
+		Repository:    "firmware",
+		WorkflowRunID: 42,
+		JobID:         "job-1",
+		WorkflowRef:   "example/firmware/.github/workflows/verify.yml@refs/heads/main",
+		DisplayName:   "verify",
+		EventName:     "push",
+	})
+	if err == nil || err.Error() != "GitHub workflow attempt does not contain the scale-set job" {
+		t.Fatalf("Resolve() error = %v, want missing job error", err)
+	}
+	if got := jobCalls.Load(); got != maxMetadataJobLookupAttempts {
+		t.Fatalf("jobCalls = %d, want %d", got, maxMetadataJobLookupAttempts)
+	}
+	if len(delays) != maxMetadataJobLookupAttempts-1 || delays[0] != 250*time.Millisecond || delays[1] != 500*time.Millisecond || delays[2] != time.Second {
+		t.Fatalf("delays = %v, want [250ms 500ms 1s]", delays)
+	}
+}
+
+func TestResolveStopsMissingJobRetryOnContextCancel(t *testing.T) {
+	const sha = "6867872491a11150b69b96d310b4ea173fba232e"
+	var jobCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/repos/example/firmware/actions/runs/42":
+			fmt.Fprintf(w, `{"id":42,"run_attempt":1,"head_sha":%q,"head_branch":"main",
+				"path":".github/workflows/verify.yml","event":"push",
+				"repository":{"id":19,"full_name":"example/firmware"}}`, sha)
+		case "/repos/example/firmware/actions/runs/42/attempts/1/jobs":
+			jobCalls.Add(1)
+			fmt.Fprint(w, `{"total_count":0,"jobs":[]}`)
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer server.Close()
+
+	apiURL, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	resolver := MetadataResolver{
+		config: MetadataConfig{Owner: "example", Repository: "firmware"},
+		apiURL: apiURL,
+		client: server.Client(),
+		tokens: &appInstallation{token: "fixture", tokenTill: time.Now().Add(time.Hour)},
+		sleep: func(sleepCtx context.Context, _ time.Duration) error {
+			cancel()
+			return sleepCtx.Err()
+		},
+	}
+
+	_, err = resolver.Resolve(ctx, Job{
+		Owner:         "example",
+		Repository:    "firmware",
+		WorkflowRunID: 42,
+		JobID:         "job-1",
+		WorkflowRef:   "example/firmware/.github/workflows/verify.yml@refs/heads/main",
+		DisplayName:   "verify",
+		EventName:     "push",
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Resolve() error = %v, want context.Canceled", err)
+	}
+	if got := jobCalls.Load(); got != 1 {
+		t.Fatalf("jobCalls = %d, want 1", got)
+	}
+}

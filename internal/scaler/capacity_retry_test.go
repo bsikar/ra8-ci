@@ -27,6 +27,10 @@ func (l *stubLedger) GetRunnerVMByExternalRunner(context.Context, int64, int64, 
 	return store.RunnerVM{}, store.ErrNotFound
 }
 
+func (l *stubLedger) ExpireUnclaimedRunnerVM(_ context.Context, _ string, _ string) (store.RunnerVM, bool, error) {
+	return store.RunnerVM{}, false, nil
+}
+
 func (l *stubLedger) ReserveRunnerVM(ctx context.Context, actor string, in store.RunnerVMInput, lease time.Duration) (store.RunnerVM, bool, error) {
 	return l.reserveFn(ctx, actor, in, lease)
 }

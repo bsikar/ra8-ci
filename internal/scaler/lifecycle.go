@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/bsikar/benchci/internal/github"
@@ -173,11 +174,11 @@ func (h *Handler) started(ctx context.Context, job github.Job) error {
 }
 
 func (h *Handler) completed(ctx context.Context, job github.Job) error {
-	// GitHub can cancel an assignment before it has a runner or times.
-	// That notification does not authorize a drain. Any unclaimed guest
-	// is still fenced by the reservation's lease and reaper.
+	// GitHub can cancel an assignment before a runner picks it up. Expire any
+	// matching unclaimed reservation right away and wake the unclaimed reaper
+	// instead of letting a 30-minute lease sit idle in the scale set.
 	if runnerlessCancellation(job) {
-		return nil
+		return h.expireCanceledUnclaimed(ctx, job)
 	}
 	if !provesJobCompleted(job) || job.Result == "" || job.FinishTime.IsZero() || job.FinishTime.After(time.Now().Add(time.Minute)) {
 		return errors.New("completed event lacks terminal result or finish time")
@@ -433,4 +434,50 @@ func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op sto
 	return h.ledger.ResolveRunnerVMOperation(ctx, h.config.Actor, vm.ID, op.Generation, op.ID,
 		store.RunnerVMResolution{Outcome: "succeeded", EvidenceID: evidenceID, Source: source,
 			ObservedAt: time.Now(), PostStateVerified: true})
+}
+
+func (h *Handler) expireCanceledUnclaimed(ctx context.Context, job github.Job) error {
+	if h == nil || h.ledger == nil {
+		return nil
+	}
+	vm, found, err := h.lookupCanceledUnclaimedVM(ctx, job)
+	if err != nil {
+		return err
+	}
+	if !found || !store.UnclaimedReservation(vm) {
+		return nil
+	}
+	_, expired, err := h.ledger.ExpireUnclaimedRunnerVM(ctx, h.config.Actor, vm.ID)
+	if err != nil {
+		return err
+	}
+	if expired && h.config.OnUnclaimedExpired != nil {
+		h.config.OnUnclaimedExpired()
+	}
+	return nil
+}
+
+func (h *Handler) lookupCanceledUnclaimedVM(ctx context.Context, job github.Job) (store.RunnerVM, bool, error) {
+	vm, _, err := h.lookupRunnerVMForEvent(ctx, job)
+	if err == nil {
+		return vm, true, nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return store.RunnerVM{}, false, err
+	}
+	if job.RunnerRequestID != 0 || h.metadata == nil {
+		return store.RunnerVM{}, false, nil
+	}
+	meta, resolveErr := h.metadata.Resolve(ctx, job)
+	if resolveErr != nil || meta.ActionsJobID <= 0 {
+		return store.RunnerVM{}, false, nil
+	}
+	vm, err = h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, "actions:"+strconv.FormatInt(meta.ActionsJobID, 10))
+	if errors.Is(err, store.ErrNotFound) {
+		return store.RunnerVM{}, false, nil
+	}
+	if err != nil {
+		return store.RunnerVM{}, false, err
+	}
+	return vm, true, nil
 }
