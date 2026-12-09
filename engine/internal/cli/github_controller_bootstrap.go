@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brighton Sikarskie
+// FILE-SIZE-OK: Linux and Windows guest SSH bootstrap and HIL reverse-tunnel lifecycle
 
 package cli
 
@@ -12,12 +13,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf16"
 
@@ -264,26 +268,11 @@ func (b *sshGuestBootstrapper) startLinuxJITRunner(ctx context.Context, vm store
 	envPayload = append(envPayload, '\n')
 	defer clear(envPayload)
 
-	if hilUploadEnabled {
-		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, bytes.NewReader(hilCACert),
-			"sudo -n /bin/sh -c 'install -d -m 0755 /etc/ra8-ci && install -m 0644 /dev/stdin /etc/ra8-ci/hil-upload-ca.crt'"); err != nil {
-			return github.RunnerIdentity{}, "", fmt.Errorf("install HIL upload CA on instance %s: %w: %s", vm.InstanceID, err, out)
-		}
-		tokCmd := fmt.Sprintf("sudo -n /bin/bash -c 'umask 077 && install -d -m 0700 -o %s -g %s /run/ra8-ci-hil && cat > /run/ra8-ci-hil/upload.token && chown %s:%s /run/ra8-ci-hil/upload.token && chmod 0600 /run/ra8-ci-hil/upload.token'",
-			serviceUser, serviceUser, serviceUser, serviceUser)
-		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, strings.NewReader(hilUploadToken+"\n"), tokCmd); err != nil {
-			return github.RunnerIdentity{}, "", fmt.Errorf("deliver HIL upload token to instance %s: %w: %s", vm.InstanceID, err, out)
-		}
-		envPayload = append(envPayload,
-			"RA8_CI_HIL_ARTIFACTS_URL="+strings.TrimRight(b.cfg.HILArtifactUpload.ServerURL, "/")+"\n"+
-				"RA8_CI_HIL_ARTIFACTS_CACERT=/etc/ra8-ci/hil-upload-ca.crt\n"+
-				"RA8_CI_HIL_ARTIFACTS_TOKEN_FILE=/run/ra8-ci-hil/upload.token\n"+
-				"RA8_CI_HIL_ARTIFACTS_REPO="+vm.Repository+"\n"...)
-	} else {
-		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, nil, "sudo -n /bin/rm -rf /run/ra8-ci-hil"); err != nil {
-			return github.RunnerIdentity{}, "", fmt.Errorf("scrub HIL upload directory on instance %s: %w: %s", vm.InstanceID, err, out)
-		}
+	hilEnv, err := b.configureLinuxHILUpload(ctx, vm, serviceUser, userHost, port, identityFile, knownHosts, hilUploadEnabled, hilUploadToken, hilCACert)
+	if err != nil {
+		return github.RunnerIdentity{}, "", err
 	}
+	envPayload = append(envPayload, hilEnv...)
 
 	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, bytes.NewReader(envPayload),
 		"sudo -n /bin/bash -c 'umask 077 && mkdir -p /run/ra8-ci-jit && chmod 0700 /run/ra8-ci-jit && cat > /run/ra8-ci-jit/jit.env && chmod 0600 /run/ra8-ci-jit/jit.env'"); err != nil {
@@ -486,17 +475,16 @@ func guestPowerShellRun(ctx context.Context, userHost string, port int, keyFile,
 	return guestSSHStdout(ctx, userHost, port, keyFile, knownHosts, stdin, buildPowerShellRemoteCommand(script))
 }
 
-func guestSCPFile(ctx context.Context, userHost string, port int, keyFile, knownHosts, localPath, remotePath string) error {
-	args := []string{
-		"-i", keyFile,
-		"-P", strconv.Itoa(port),
-		"-o", "BatchMode=yes",
-		"-o", "ConnectTimeout=15",
-		"-o", "UserKnownHostsFile=" + knownHosts,
-		"-o", "StrictHostKeyChecking=accept-new",
-		localPath,
-		userHost + ":" + remotePath,
+func sshBaseArgs(portFlag, keyFile string, port, timeoutSec int, knownHosts string) []string {
+	return []string{
+		"-i", keyFile, portFlag, strconv.Itoa(port),
+		"-o", "BatchMode=yes", "-o", "ConnectTimeout=" + strconv.Itoa(timeoutSec),
+		"-o", "UserKnownHostsFile=" + knownHosts, "-o", "StrictHostKeyChecking=accept-new",
 	}
+}
+
+func guestSCPFile(ctx context.Context, userHost string, port int, keyFile, knownHosts, localPath, remotePath string) error {
+	args := append(sshBaseArgs("-P", keyFile, port, 15, knownHosts), localPath, userHost+":"+remotePath)
 	out, err := exec.CommandContext(ctx, "scp", args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
@@ -589,16 +577,7 @@ func waitGuestSSHReady(ctx context.Context, userHost string, port int, keyFile, 
 }
 
 func guestSSHCommand(ctx context.Context, userHost string, port int, keyFile, knownHosts string, stdin io.Reader, remoteCmd string) *exec.Cmd {
-	args := []string{
-		"-i", keyFile,
-		"-p", strconv.Itoa(port),
-		"-o", "BatchMode=yes",
-		"-o", "ConnectTimeout=10",
-		"-o", "UserKnownHostsFile=" + knownHosts,
-		"-o", "StrictHostKeyChecking=accept-new",
-		userHost,
-		remoteCmd,
-	}
+	args := append(sshBaseArgs("-p", keyFile, port, 10, knownHosts), userHost, remoteCmd)
 	cmd := exec.CommandContext(ctx, "ssh", args...)
 	cmd.Stdin = stdin
 	return cmd
@@ -927,4 +906,246 @@ func buildHILUploadSpecForVM(cfg *controllerHILArtifactUploadCfg, vm store.Runne
 		return "", nil, false, fmt.Errorf("read HIL upload CA bundle: %w", err)
 	}
 	return token, caPEM, true, nil
+}
+
+func (b *sshGuestBootstrapper) configureLinuxHILUpload(ctx context.Context, vm store.RunnerVM,
+	serviceUser, userHost string, port int, identityFile, knownHosts string,
+	hilUploadEnabled bool, hilUploadToken string, hilCACert []byte) (string, error) {
+	if !hilUploadEnabled {
+		if hilUploadNeedsTunnel(b.cfg.Provider) {
+			cleanupStaleHILTunnels(b.cfg.RuntimeDirectory, vm.InstanceID, "")
+		}
+		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, nil, "sudo -n /bin/rm -rf /run/ra8-ci-hil"); err != nil {
+			return "", fmt.Errorf("scrub HIL upload directory on instance %s: %w: %s", vm.InstanceID, err, out)
+		}
+		return "", nil
+	}
+	if hilUploadNeedsTunnel(b.cfg.Provider) {
+		if err := b.ensureHILReverseTunnel(ctx, vm, userHost, port, identityFile, knownHosts); err != nil {
+			return "", err
+		}
+	}
+	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, bytes.NewReader(hilCACert),
+		"sudo -n /bin/sh -c 'install -d -m 0755 /etc/ra8-ci && install -m 0644 /dev/stdin /etc/ra8-ci/hil-upload-ca.crt'"); err != nil {
+		return "", fmt.Errorf("install HIL upload CA on instance %s: %w: %s", vm.InstanceID, err, out)
+	}
+	tokCmd := fmt.Sprintf("sudo -n /bin/bash -c 'umask 077 && install -d -m 0700 -o %s -g %s /run/ra8-ci-hil && cat > /run/ra8-ci-hil/upload.token && chown %s:%s /run/ra8-ci-hil/upload.token && chmod 0600 /run/ra8-ci-hil/upload.token'",
+		serviceUser, serviceUser, serviceUser, serviceUser)
+	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, strings.NewReader(hilUploadToken+"\n"), tokCmd); err != nil {
+		return "", fmt.Errorf("deliver HIL upload token to instance %s: %w: %s", vm.InstanceID, err, out)
+	}
+	return "RA8_CI_HIL_ARTIFACTS_URL=" + strings.TrimRight(b.cfg.HILArtifactUpload.ServerURL, "/") + "\n" +
+		"RA8_CI_HIL_ARTIFACTS_CACERT=/etc/ra8-ci/hil-upload-ca.crt\n" +
+		"RA8_CI_HIL_ARTIFACTS_TOKEN_FILE=/run/ra8-ci-hil/upload.token\n" +
+		"RA8_CI_HIL_ARTIFACTS_REPO=" + vm.Repository + "\n", nil
+}
+
+func hilUploadNeedsTunnel(provider string) bool {
+	return provider != "" && provider != "proxmox" && provider != "container"
+}
+
+func parseHILServerHostPort(rawURL string) (string, string, error) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return "", "", fmt.Errorf("invalid HIL upload server URL %q", rawURL)
+	}
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+	if p, err := strconv.Atoi(port); err != nil || p < 1 || p > 65535 {
+		return "", "", fmt.Errorf("invalid HIL upload server port in %q", rawURL)
+	}
+	return u.Hostname(), port, nil
+}
+
+func linuxHILTunnelGuestCmd(host string) string {
+	var addrCmd string
+	if ip := net.ParseIP(host); ip != nil && ip.To4() != nil && !ip.IsLoopback() {
+		addrCmd = fmt.Sprintf(`if ! ip -4 -o addr show dev lo | grep -qF " %s/"; then ip addr add %s/32 dev lo; fi && `, host, host)
+	}
+	return `sudo -n /bin/sh -c '` + addrCmd +
+		`install -d -m 0755 /etc/ssh/sshd_config.d && printf "GatewayPorts clientspecified\n" > /etc/ssh/sshd_config.d/60-ra8-hil-tunnel.conf && /usr/sbin/sshd -t && (systemctl reload ssh || systemctl reload sshd)'`
+}
+
+func buildHILTunnelSSHArgs(userHost string, port int, identityFile, knownHosts, hilHost, hilPort string) []string {
+	fwd := net.JoinHostPort(hilHost, hilPort)
+	return append(append([]string{"-N"}, sshBaseArgs("-p", identityFile, port, 10, knownHosts)...),
+		"-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30",
+		"-o", "ServerAliveCountMax=3", "-R", fwd+":"+fwd, userHost)
+}
+
+func (b *sshGuestBootstrapper) ensureHILReverseTunnel(ctx context.Context, vm store.RunnerVM, userHost string, port int, identityFile, knownHosts string) error {
+	hilHost, hilPort, err := parseHILServerHostPort(b.cfg.HILArtifactUpload.ServerURL)
+	if err != nil {
+		return err
+	}
+	runGuest := func(c context.Context, cmd string) (string, error) {
+		return guestSSHRun(c, userHost, port, identityFile, knownHosts, nil, cmd)
+	}
+	if out, err := runGuest(ctx, linuxHILTunnelGuestCmd(hilHost)); err != nil {
+		return fmt.Errorf("configure guest HIL tunnel network on %s: %w: %s", vm.InstanceID, err, strings.TrimSpace(out))
+	}
+	return setupHILTunnel(ctx, b.cfg.RuntimeDirectory, b.keys, vm, userHost, port, knownHosts, hilHost, hilPort, "ssh", runGuest)
+}
+
+func setupHILTunnel(ctx context.Context, runtimeDir string, keys *provision.SSHAccessStore, vm store.RunnerVM,
+	userHost string, port int, knownHosts, hilHost, hilPort, sshBin string,
+	runGuest func(context.Context, string) (string, error)) error {
+	if strings.TrimSpace(runtimeDir) == "" || keys == nil {
+		return errors.New("HIL reverse tunnel requires runtime directory and SSH key store")
+	}
+	cleanupStaleHILTunnels(runtimeDir, vm.InstanceID, vm.ID)
+	tunnelDir := filepath.Join(runtimeDir, "tunnels", vm.ID)
+	if err := os.MkdirAll(tunnelDir, 0o700); err != nil {
+		return err
+	}
+	_ = os.Chmod(filepath.Dir(tunnelDir), 0o700)
+	_ = os.Chmod(tunnelDir, 0o700)
+	keyPath := filepath.Join(tunnelDir, "id_ed25519")
+	khPath := filepath.Join(tunnelDir, "known_hosts")
+	khBytes, khErr := os.ReadFile(knownHosts)
+	if khErr != nil && !errors.Is(khErr, os.ErrNotExist) {
+		_ = os.RemoveAll(tunnelDir)
+		return khErr
+	}
+	if err := keys.WriteOpenSSHIdentity(vm.ID, keyPath); err != nil {
+		_ = os.RemoveAll(tunnelDir)
+		return err
+	}
+	if err := os.WriteFile(khPath, khBytes, 0o600); err != nil {
+		_ = os.RemoveAll(tunnelDir)
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(tunnelDir, "instance_id"), []byte(vm.InstanceID+"\n"), 0o600); err != nil {
+		_ = os.RemoveAll(tunnelDir)
+		return err
+	}
+	done, started, err := startHILTunnelProcess(tunnelDir, sshBin, buildHILTunnelSSHArgs(userHost, port, keyPath, khPath, hilHost, hilPort))
+	if err != nil {
+		_ = os.RemoveAll(tunnelDir)
+		return fmt.Errorf("start HIL reverse tunnel for %s: %w", vm.InstanceID, err)
+	}
+	defer close(started)
+	probeCtx, cancelProbe := context.WithTimeout(ctx, 10*time.Second)
+	defer cancelProbe()
+	probeDone := make(chan error, 1)
+	go func() {
+		filter := "grep -q ."
+		if net.ParseIP(hilHost) != nil {
+			filter = fmt.Sprintf(`grep -qF "%s"`, net.JoinHostPort(hilHost, hilPort))
+		}
+		cmd := fmt.Sprintf(`for i in $(seq 1 20); do ss -Htnl "sport = :%s" 2>/dev/null | %s && exit 0; sleep 0.25; done; exit 1`, hilPort, filter)
+		_, err := runGuest(probeCtx, cmd)
+		probeDone <- err
+	}()
+	select {
+	case waitErr := <-done:
+		cancelProbe()
+		logOut, _ := os.ReadFile(filepath.Join(tunnelDir, "tunnel.log"))
+		_ = os.RemoveAll(tunnelDir)
+		return fmt.Errorf("HIL reverse tunnel exited for %s: %w: %s", vm.InstanceID, waitErr, strings.TrimSpace(string(logOut)))
+	case probeErr := <-probeDone:
+		if probeErr != nil {
+			stopHILTunnelDir(tunnelDir)
+			return fmt.Errorf("HIL reverse tunnel did not bind %s:%s on %s: %w", hilHost, hilPort, vm.InstanceID, probeErr)
+		}
+		return nil
+	}
+}
+
+func startHILTunnelProcess(tunnelDir, sshBin string, args []string) (<-chan error, chan struct{}, error) {
+	logFile, err := os.OpenFile(filepath.Join(tunnelDir, "tunnel.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return nil, nil, err
+	}
+	cmd := exec.Command(sshBin, args...)
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		_ = logFile.Close()
+		return nil, nil, err
+	}
+	pid := cmd.Process.Pid
+	if err := os.WriteFile(filepath.Join(tunnelDir, "tunnel.pid"), []byte(strconv.Itoa(pid)+"\n"), 0o600); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = logFile.Close()
+		return nil, nil, err
+	}
+	done, started := make(chan error, 1), make(chan struct{})
+	go func() {
+		err := cmd.Wait()
+		done <- err
+		_ = logFile.Close()
+		<-started
+		if raw, rErr := os.ReadFile(filepath.Join(tunnelDir, "tunnel.pid")); rErr == nil && strings.TrimSpace(string(raw)) == strconv.Itoa(pid) {
+			_ = os.RemoveAll(tunnelDir)
+		}
+	}()
+	return done, started, nil
+}
+
+func cleanupStaleHILTunnels(runtimeDir, instanceID, currentResID string) {
+	if strings.TrimSpace(runtimeDir) == "" {
+		return
+	}
+	entries, err := os.ReadDir(filepath.Join(runtimeDir, "tunnels"))
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		dir := filepath.Join(runtimeDir, "tunnels", e.Name())
+		inst, _ := os.ReadFile(filepath.Join(dir, "instance_id"))
+		if e.Name() == currentResID || (instanceID != "" && strings.TrimSpace(string(inst)) == instanceID) || !hilTunnelPIDAlive(dir) {
+			stopHILTunnelDir(dir)
+		}
+	}
+}
+
+func hilTunnelPIDAlive(dir string) bool {
+	_, ok := hilTunnelPID(dir)
+	return ok
+}
+
+func hilTunnelPID(dir string) (int, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, "tunnel.pid"))
+	if err != nil {
+		return 0, false
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || pid <= 1 {
+		return 0, false
+	}
+	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) && syscall.Kill(pid, 0) == nil {
+			return pid, true
+		}
+		return 0, false
+	}
+	if !bytes.Contains(cmdline, []byte(dir)) {
+		return 0, false
+	}
+	if stat, sErr := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); sErr == nil && bytes.Contains(stat, []byte(") Z ")) {
+		return 0, false
+	}
+	return pid, true
+}
+
+func stopHILTunnelDir(dir string) {
+	if pid, ok := hilTunnelPID(dir); ok {
+		_ = syscall.Kill(pid, syscall.SIGTERM)
+		deadline := time.Now().Add(500 * time.Millisecond)
+		for time.Now().Before(deadline) && hilTunnelPIDAlive(dir) {
+			time.Sleep(25 * time.Millisecond)
+		}
+		if hilTunnelPIDAlive(dir) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+	_ = os.RemoveAll(dir)
 }

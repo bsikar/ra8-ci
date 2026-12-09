@@ -10,7 +10,7 @@ their own bridge. This tool owns exactly one nftables table and nothing else:
   port on the host's LAN address;
 * the controller may also reach the plane subnet for SSH bootstrap and the
   state store, and nothing else may;
-* the plane subnet reaches the internet for DNS, NTP, HTTP and HTTPS only, never a
+* the plane subnet reaches the internet for DNS, NTP, SSH, HTTP and HTTPS only, never a
   private range, the Proxmox API, host SSH or storage;
 * the host itself refuses everything arriving from the plane bridge.
 
@@ -190,7 +190,7 @@ table inet {TABLE} {{
         iifname "{bridge}" oifname "{bridge}" accept
 {egress_rules}        iifname "{bridge}" ip daddr {{ {private} }} drop
         iifname "{bridge}" oifname "{lan_if}" udp dport {{ 53, 123 }} accept
-        iifname "{bridge}" oifname "{lan_if}" tcp dport {{ 53, 80, 443 }} accept
+        iifname "{bridge}" oifname "{lan_if}" tcp dport {{ 22, 53, 80, 443 }} accept
         iifname "{bridge}" drop
         oifname "{bridge}" {to_api} accept
         oifname "{bridge}" {from_controller} accept
@@ -251,6 +251,7 @@ def selftest() -> int:
             'ip daddr 192.0.2.20 tcp dport 32200 accept'
         ),
         "udp dport { 53, 123 } accept",
+        'iifname "vmbr3999" oifname "vmbr1" tcp dport { 22, 53, 80, 443 } accept',
         "masquerade",
         (
             'iifname "vmbr3998" oifname "vmbr3999" '
@@ -258,6 +259,12 @@ def selftest() -> int:
         ),
     ]
     failures += [f"missing rule: {item}" for item in expect if item not in rules]
+    private_drop = f'iifname "vmbr3999" ip daddr {{ {", ".join(PRIVATE_RANGES)} }} drop'
+    public_tcp = 'iifname "vmbr3999" oifname "vmbr1" tcp dport { 22, 53, 80, 443 } accept'
+    if private_drop not in rules or public_tcp not in rules:
+        failures.append("missing private drop or public TCP allow rule")
+    elif rules.index(private_drop) > rules.index(public_tcp):
+        failures.append("public TCP rule must follow PRIVATE_RANGES drop rule")
     if Path(NFT).exists() and os.geteuid() == 0:
         check = nft(["-c", "-f", "-"], rules)
         if check.returncode != 0:
