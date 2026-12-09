@@ -188,7 +188,7 @@ func NewMetadataResolver(config MetadataConfig) (*MetadataResolver, error) {
 func (r *MetadataResolver) Resolve(ctx context.Context, job Job) (JobMetadata, error) {
 	if r == nil || ctx == nil || job.Owner != r.config.Owner || job.Repository != r.config.Repository ||
 		job.WorkflowRunID <= 0 || job.JobID == "" || len(job.JobID) > 256 || job.DisplayName == "" || job.EventName == "" {
-		return JobMetadata{}, errors.New("invalid or foreign scale-set job metadata request")
+		return JobMetadata{}, rejectJob(errors.New("invalid or foreign scale-set job metadata request"))
 	}
 	workflowPath, branch, ok := parseWorkflowRef(job.WorkflowRef, job.Owner, job.Repository)
 	var prNumber int64
@@ -196,7 +196,7 @@ func (r *MetadataResolver) Resolve(ctx context.Context, job Job) (JobMetadata, e
 		workflowPath, prNumber, ok = parsePullRequestWorkflowRef(job.WorkflowRef, job.Owner, job.Repository)
 	}
 	if !ok {
-		return JobMetadata{}, errors.New("scale-set workflow reference is not an exact branch or PR merge ref")
+		return JobMetadata{}, rejectJob(errors.New("scale-set workflow reference is not an exact branch or PR merge ref"))
 	}
 	if cached, hit := r.lookupCachedMetadata(job); hit {
 		return cached, nil
@@ -225,7 +225,7 @@ func (r *MetadataResolver) Resolve(ctx context.Context, job Job) (JobMetadata, e
 			}
 		}
 	}
-	return JobMetadata{}, errors.New("GitHub workflow attempt does not contain the scale-set job")
+	return JobMetadata{}, rejectJob(errors.New("GitHub workflow attempt does not contain the scale-set job"))
 }
 
 func (r *MetadataResolver) resolveWorkflowRunAndJob(ctx context.Context, token string, job Job, workflowPath, branch string, prNumber int64) (workflowRunResponse, int64, string, error) {
@@ -239,7 +239,11 @@ func (r *MetadataResolver) resolveWorkflowRunAndJob(ctx context.Context, token s
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return workflowRunResponse{}, 0, "", fmt.Errorf("GitHub workflow metadata returned HTTP %d", response.StatusCode)
+		metaErr := fmt.Errorf("GitHub workflow metadata returned HTTP %d", response.StatusCode)
+		if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone {
+			return workflowRunResponse{}, 0, "", rejectJob(metaErr)
+		}
+		return workflowRunResponse{}, 0, "", metaErr
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxMetadataResponse+1))
 	if err != nil || len(body) > maxMetadataResponse {
@@ -259,7 +263,7 @@ func (r *MetadataResolver) resolveWorkflowRunAndJob(ctx context.Context, token s
 	if run.ID != job.WorkflowRunID || run.RunAttempt < 1 || run.Repository.FullName != job.Owner+"/"+job.Repository ||
 		run.Event != job.EventName || !matchedBranch || path.Clean(strings.SplitN(run.Path, "@", 2)[0]) != workflowPath ||
 		!validCommitSHA(run.HeadSHA) {
-		return workflowRunResponse{}, 0, "", errors.New("GitHub workflow metadata does not match the scale-set job")
+		return workflowRunResponse{}, 0, "", rejectJob(errors.New("GitHub workflow metadata does not match the scale-set job"))
 	}
 	actionsJobID, err := r.findWorkflowJob(ctx, token, job, run)
 	if err != nil {
@@ -337,7 +341,7 @@ func (r *MetadataResolver) ResolvePullRequestBaseBranch(ctx context.Context, job
 		return "", err
 	}
 	if meta.BaseBranch == "" {
-		return "", errors.New("pull_request metadata did not resolve a base branch")
+		return "", rejectJob(errors.New("pull_request metadata did not resolve a base branch"))
 	}
 	return meta.BaseBranch, nil
 }

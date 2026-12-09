@@ -7,9 +7,11 @@ package scaler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"regexp"
 	"strconv"
 	"time"
@@ -204,34 +206,67 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 			continue
 		}
 		if err := h.admission.Allow(ctx, job); err != nil {
+			if errors.Is(err, github.ErrJobRejected) {
+				logRejectedScalerJob(job, err)
+				continue
+			}
 			return err
 		}
 		canonical, err := h.canonicalDirectJob(ctx, job)
 		if err != nil {
+			if errors.Is(err, github.ErrJobRejected) {
+				logRejectedScalerJob(job, err)
+				continue
+			}
 			return fmt.Errorf("correlate assigned job %s: %w", job.JobID, err)
 		}
 		if err := h.assigned(ctx, canonical); err != nil {
+			if errors.Is(err, github.ErrJobRejected) {
+				logRejectedScalerJob(job, err)
+				continue
+			}
 			return fmt.Errorf("assigned job %s: %w", job.JobID, err)
 		}
 	}
 	for _, job := range message.Started {
+		canonical := job
 		if err := h.admission.Allow(ctx, job); err != nil {
-			return err
-		}
-		canonical, err := h.canonicalDirectJob(ctx, job)
-		if err != nil {
-			return fmt.Errorf("correlate started job %s: %w", job.JobID, err)
+			if !errors.Is(err, github.ErrJobRejected) {
+				return err
+			}
+			_, _, lookupErr := h.lookupRunnerVMForEvent(ctx, job)
+			if errors.Is(lookupErr, store.ErrNotFound) {
+				logRejectedScalerJob(job, err)
+				continue
+			}
+			if lookupErr != nil {
+				return lookupErr
+			}
+		} else {
+			var err error
+			canonical, err = h.canonicalDirectJob(ctx, job)
+			if err != nil {
+				if errors.Is(err, github.ErrJobRejected) {
+					logRejectedScalerJob(job, err)
+					continue
+				}
+				return fmt.Errorf("correlate started job %s: %w", job.JobID, err)
+			}
 		}
 		if err := h.started(ctx, canonical); err != nil {
 			return fmt.Errorf("started job %s: %w", job.JobID, err)
 		}
 	}
 	for _, job := range message.Completed {
-		if err := h.admission.Allow(ctx, job); err != nil {
+		if err := h.admission.Allow(ctx, job); err != nil && !errors.Is(err, github.ErrJobRejected) {
 			return err
 		}
 		canonical, err := h.canonicalDirectJob(ctx, job)
 		if err != nil {
+			if errors.Is(err, github.ErrJobRejected) {
+				logRejectedScalerJob(job, err)
+				continue
+			}
 			return fmt.Errorf("correlate completed job %s: %w", job.JobID, err)
 		}
 		if err := h.completed(ctx, canonical); err != nil {
@@ -457,4 +492,16 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 		return store.RunnerVM{}, capErr
 	}
 	return store.RunnerVM{}, errors.New("no approved disposable instance is free")
+}
+
+func logRejectedScalerJob(job github.Job, err error) {
+	if line, mErr := json.Marshal(map[string]any{
+		"status":       "job_rejected",
+		"kind":         job.Kind,
+		"job_id":       job.JobID,
+		"workflow_ref": job.WorkflowRef,
+		"error":        err.Error(),
+	}); mErr == nil {
+		_, _ = os.Stderr.Write(append(line, '\n'))
+	}
 }
