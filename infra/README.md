@@ -21,6 +21,15 @@ git-ignored `infra/ansible/private/` or OpenBao; there is no runner pool to join
 - **Control plane & lab (`ra8ci-service/`, `proxmox/plane/`, `terraform/`)** --
   provisions and tracks `VM 9100`, `CT 9102` SeaweedFS state storage, the
   `vmbr20` firewall, and disposable Proxmox runner VMs from templates `9001` and `9012`.
+- **Cloud runners (`azure/`)** --
+  provisions Azure runner VNets/NSGs/images/budgets, reaps orphan resources,
+  and switches active scale-set providers via `azure/switch_provider.sh`.
+  Controller configs use explicit provider suffixes
+  (`/etc/ra8-ci/controller-<scale-set>-<provider>.json`, supporting
+  `-proxmox.json`, `-azure.json`, `-azure-students.json`, and `-gcp.json`),
+  with `RA8_CI_CONTROLLER_CONFIG_FILE` in
+  `/etc/ra8-ci/controller-<scale-set>.env` and `fallback_config_file` always
+  pointing directly at explicit provider-suffixed files.
 - **Dev box (`dev_box`)** -- configures the shared verification host and the
   `ra8-firmware`-scoped native HIL listener (`dev-hil`).
 - **Vault cluster (`k3s_node`, `openbao`)** -- configures single-node k3s and
@@ -38,6 +47,8 @@ fleet.yml    THE declaration: one block per machine -- its ADDRESS (an IP or a
              the ~/.ssh fragment `just infra::ssh_config` installs.
 ansible/     configures machines (dev_box, k3s_node, openbao, hil_bench,
              c6_toolchain, ad2_tools) and the ra8ci control VM (ra8ci-service/)
+azure/       Azure runner provisioning, image builds, orphan reaper, example
+             controller configs, and switch_provider.sh
 bench/       neutral-profile fixtures and forced-SSH custodian helpers
 network/     the FortiGate-managed trusted, DMZ, WiFi-IoT, and Star-IoT zones
 proxmox/     ra8ci plane bridge firewall, state store, and lock hardening
