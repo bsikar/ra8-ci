@@ -66,7 +66,8 @@ func (c *Client) Stop(ctx context.Context, action scaleset.Action, identity scal
 		obs := c.toScalesetVM(identity, region, vm)
 		return scaleset.Result{VM: &obs, ProviderTaskID: taskID, AlreadySatisfied: true}, nil
 	}
-	if _, err := c.compute.PowerOffVM(ctx, region.ResourceGroup, identity.Name, false); err != nil {
+	// Ephemeral runner disks are immediately destroyed; skip graceful ACPI shutdown wait.
+	if _, err := c.compute.PowerOffVM(ctx, region.ResourceGroup, identity.Name, true); err != nil {
 		return scaleset.Result{}, &scaleset.UnknownOutcomeError{
 			OperationID:    action.ID,
 			ProviderTaskID: taskID,
@@ -290,7 +291,8 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 			return scaleset.Result{}, err
 		}
 		if resolveVMStatus(vm) == "running" {
-			if _, stopErr := c.compute.PowerOffVM(ctx, region.ResourceGroup, identity.Name, false); stopErr != nil {
+			// Ephemeral runner disks are immediately destroyed; skip graceful ACPI shutdown wait.
+			if _, stopErr := c.compute.PowerOffVM(ctx, region.ResourceGroup, identity.Name, true); stopErr != nil {
 				return scaleset.Result{}, classifyAzureError(stopErr)
 			}
 			obs, getErr := c.Get(ctx, identity)
