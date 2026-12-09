@@ -6,7 +6,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/catalog"
@@ -37,6 +37,7 @@ type controllerStack struct {
 	provisioner     *labNetworkProvisioner
 	templateDigest  string
 	prepareGuestSSH func(context.Context, string, labsupply.RunnerProfile) (labsupply.GuestSSHTarget, error)
+	checkBudget     func(context.Context) (labsupply.BudgetSnapshot, error)
 	closeGather     func()
 }
 
@@ -391,6 +392,7 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 		provisioner:     provisioner,
 		templateDigest:  tpl.ConfigDigest,
 		prepareGuestSSH: rt.PrepareGuestSSH,
+		checkBudget:     rt.CheckBudget,
 		closeGather:     closeGather,
 	}, nil
 }
@@ -545,13 +547,41 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 		}
 	}
 	repoSlug := sessionCfg.Owner + "/" + ctrlCfg.Policy.Repository
-	var hilAllowedRefs []string
-	if ctrlCfg.HILArtifactUpload != nil {
-		hilAllowedRefs = ctrlCfg.HILArtifactUpload.AllowedWorkflowRefs
-	}
 	inbox, err := github.NewStoreInboxForRepository(st, repoSlug, sessionCfg.ScaleSetID)
 	if err != nil {
 		return err
+	}
+	deps := listenRuntimeDeps{
+		sessionCfg:       sessionCfg,
+		st:               st,
+		metadata:         metadata,
+		inbox:            inbox,
+		manifest:         manifest,
+		taskCatalog:      taskCatalog,
+		maxConcurrentVMs: maxConcurrentVMs,
+		reapInterval:     reapInterval,
+	}
+	return runControllerWithFailover(ctx, ctrlPath, ctrlCfg, sessionCfg.ScaleSetID, out, defaultFailoverDeps(deps))
+}
+
+func runSingleControllerSession(
+	ctx context.Context,
+	deps listenRuntimeDeps,
+	ctrlCfg controllerConfig,
+	monitor *controllerMonitor,
+	encodeEvent func(any),
+) error {
+	sessionCfg := deps.sessionCfg
+	st := deps.st
+	repoSlug := sessionCfg.Owner + "/" + ctrlCfg.Policy.Repository
+	policy, err := ctrlCfg.Policy.newPolicy(sessionCfg.Owner)
+	if err != nil {
+		return err
+	}
+	policy.SetPullRequestBaseResolver(deps.metadata.ResolvePullRequestBaseBranch)
+	var hilAllowedRefs []string
+	if ctrlCfg.HILArtifactUpload != nil {
+		hilAllowedRefs = ctrlCfg.HILArtifactUpload.AllowedWorkflowRefs
 	}
 	stack, err := openControllerStack(ctx, sessionCfg, st, ctrlCfg)
 	if err != nil {
@@ -571,7 +601,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 		default:
 		}
 	}
-	controllerSession, err := github.OpenControllerWithHandlerFactory(ctx, sessionCfg, inbox, policy,
+	controllerSession, err := github.OpenControllerWithHandlerFactory(ctx, sessionCfg, deps.inbox, policy,
 		20*time.Minute, func(session *github.Session) (github.Handler, error) {
 			runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(sessionCfg.ScaleSetID), ctrlCfg.instanceNames, ctrlCfg.runnerNames, session)
 			if err != nil {
@@ -583,8 +613,8 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 				store:           st,
 				session:         session,
 				prepareGuestSSH: stack.prepareGuestSSH,
-				catalogManifest: manifest,
-				catalogDigest:   taskCatalog.Digest(),
+				catalogManifest: deps.manifest,
+				catalogDigest:   deps.taskCatalog.Digest(),
 			}
 			handler, err := scaler.NewHandler(scaler.Options{
 				Actor:                  ctrlCfg.Actor,
@@ -605,7 +635,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 				PostBootIdleTimeout:    time.Duration(ctrlCfg.PostBootIdleTimeoutSeconds) * time.Second,
 				HILAllowedWorkflowRefs: hilAllowedRefs,
 				OnUnclaimedExpired:     wakeReaper,
-			}, st, stack.provisioner, metadata, bootstrapper, runnerObserver, policy)
+			}, st, stack.provisioner, deps.metadata, bootstrapper, runnerObserver, policy)
 			if err != nil {
 				return nil, err
 			}
@@ -617,7 +647,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	var reapFn func(context.Context) (scaler.UnclaimedReport, error)
-	if reapInterval > 0 {
+	if deps.reapInterval > 0 || monitor != nil {
 		reaper, err := newControllerUnclaimedReaper(ctrlCfg.Actor, activeSession, activeHandler, st)
 		if err != nil {
 			closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -627,13 +657,20 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 		}
 		reapFn = reaper.Reap
 	}
-	if maxConcurrentVMs > 0 {
-		globalCap := maxConcurrentVMs
-		provider := ctrlCfg.Provider
-		location := ctrlCfg.topology.Location
+	var draining, switched atomic.Bool
+	provider := ctrlCfg.Provider
+	location := ctrlCfg.topology.Location
+	if deps.maxConcurrentVMs > 0 || monitor != nil {
+		globalCap := deps.maxConcurrentVMs
 		scaleSetID := int64(sessionCfg.ScaleSetID)
 		maxRunners := sessionCfg.MaxRunners
 		controllerSession.SetCapacityFunc(func(callCtx context.Context) (int, error) {
+			if draining.Load() {
+				return 0, nil
+			}
+			if globalCap <= 0 {
+				return maxRunners, nil
+			}
 			totalActive, err := st.CountActiveRunnerVMs(callCtx, provider, location)
 			if err != nil {
 				return 0, err
@@ -647,38 +684,54 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	}
 	listening := map[string]any{
 		"status":       "listening",
+		"provider":     ctrlCfg.Provider,
 		"owner":        sessionCfg.Owner,
 		"repository":   ctrlCfg.Policy.Repository,
 		"scale_set_id": sessionCfg.ScaleSetID,
 		"max_runners":  sessionCfg.MaxRunners,
 	}
-	if maxConcurrentVMs > 0 {
-		listening["max_concurrent_vms"] = maxConcurrentVMs
+	if deps.maxConcurrentVMs > 0 {
+		listening["max_concurrent_vms"] = deps.maxConcurrentVMs
 	}
-	if reapInterval > 0 {
-		listening["reap_interval"] = reapInterval.String()
-	}
-	var outMu sync.Mutex
-	encodeEvent := func(payload any) {
-		outMu.Lock()
-		defer outMu.Unlock()
-		_ = json.NewEncoder(out).Encode(payload)
+	if deps.reapInterval > 0 {
+		listening["reap_interval"] = deps.reapInterval.String()
 	}
 	encodeEvent(listening)
-	runErr := runControllerWithReap(ctx, controllerSession, &lifecycleMu, reapInterval, defaultReapPassTimeout, reapWake, reapFn, func(report scaler.UnclaimedReport, reapErr error) {
+
+	sessionCtx, cancelSession := context.WithCancel(ctx)
+	defer cancelSession()
+	var monitorWG sync.WaitGroup
+	if monitor != nil && monitor.interval > 0 && monitor.check != nil {
+		monitorWG.Add(1)
+		go func() {
+			defer monitorWG.Done()
+			runMonitorLoop(sessionCtx, cancelSession, monitor, &draining, &switched, func(c context.Context) (int, error) {
+				return st.CountActiveRunnerVMs(c, provider, location)
+			})
+		}()
+	}
+
+	reapReporter := func(report scaler.UnclaimedReport, reapErr error) {
 		if reapErr != nil && ctx.Err() != nil && isOnlyContextCanceled(reapErr) {
 			return
 		}
 		if payload, ok := formatReapUnclaimedEvent(sessionCfg.ScaleSetID, report, reapErr); ok {
 			encodeEvent(payload)
 		}
-	})
-	if runErr != nil && ctx.Err() != nil && isOnlyContextCanceled(runErr) {
-		encodeEvent(map[string]any{
-			"status":       "stopped",
-			"scale_set_id": sessionCfg.ScaleSetID,
-		})
-		return nil
+	}
+	runErr := runControllerWithReap(sessionCtx, controllerSession, &lifecycleMu, deps.reapInterval, defaultReapPassTimeout, reapWake, reapFn, reapReporter)
+	cancelSession()
+	monitorWG.Wait()
+
+	if (switched.Load() || isFailoverTriggerError(runErr)) && ctx.Err() == nil {
+		if reapFn != nil {
+			drainCtx, drainCancel := context.WithTimeout(context.Background(), 30*time.Second)
+			runOneUnclaimedReapPass(drainCtx, &lifecycleMu, 30*time.Second, reapFn, reapReporter)
+			drainCancel()
+		}
+		if switched.Load() {
+			return errControllerSwitch
+		}
 	}
 	return runErr
 }

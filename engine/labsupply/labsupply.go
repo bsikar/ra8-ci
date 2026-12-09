@@ -9,6 +9,7 @@ package labsupply
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -16,6 +17,32 @@ import (
 
 	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
+
+// ErrBudgetExhausted indicates a provider reached a configured spend or budget cap.
+var ErrBudgetExhausted = errors.New("provider budget exhausted")
+
+// ErrQuotaExhausted indicates a provider exhausted capacity/quota across all configured regions.
+var ErrQuotaExhausted = errors.New("provider quota exhausted")
+
+// BudgetSnapshot captures real-time provider spend and limit evaluation.
+type BudgetSnapshot struct {
+	Provider          string    `json:"provider"`
+	BudgetName        string    `json:"budget_name,omitempty"`
+	BudgetLimitUSD    float64   `json:"budget_limit_usd"`
+	AzureReportedUSD  float64   `json:"azure_reported_usd"`
+	LocalTrackedUSD   float64   `json:"local_tracked_usd"`
+	EffectiveSpendUSD float64   `json:"effective_spend_usd"`
+	DailySpendUSD     float64   `json:"daily_spend_usd"`
+	DailyLimitUSD     float64   `json:"daily_limit_usd,omitempty"`
+	MaxSpendUSD       float64   `json:"max_spend_usd,omitempty"`
+	MaxBudgetPercent  float64   `json:"max_budget_percent,omitempty"`
+	DollarsRemaining  float64   `json:"dollars_remaining"`
+	PercentUsed       float64   `json:"percent_used"`
+	PercentRemaining  float64   `json:"percent_remaining"`
+	LimitReached      bool      `json:"limit_reached"`
+	LimitReason       string    `json:"limit_reason,omitempty"`
+	CheckedAt         time.Time `json:"checked_at"`
+}
 
 // Driver implements one scale-set infrastructure provider behind the
 // provider-agnostic supply seam.
@@ -180,6 +207,7 @@ type Runtime struct {
 	PrepareGuestSSH              func(ctx context.Context, instanceID string, profile RunnerProfile) (GuestSSHTarget, error)
 	SetReservationSSHPublicKey   func(reservationID string, sshPublicKey string) error
 	ProviderRuntime              any
+	CheckBudget                  func(ctx context.Context) (BudgetSnapshot, error)
 	BuildTerraformVariables      func(in TerraformVariablesInput) (map[string]any, error)
 	VerifyTerraformStateResource func(attributes map[string]json.RawMessage, in TerraformStateVerifyInput) error
 }

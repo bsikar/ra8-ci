@@ -25,14 +25,16 @@ import (
 
 // Re-export engine scaleset sentinels for package callers/tests.
 var (
-	ErrInvalid        = scaleset.ErrInvalid
-	ErrDenied         = scaleset.ErrDenied
-	ErrNotFound       = scaleset.ErrNotFound
-	ErrConflict       = scaleset.ErrConflict
-	ErrUnavailable    = scaleset.ErrUnavailable
-	ErrSettling       = scaleset.ErrSettling
-	ErrUnknownOutcome = scaleset.ErrUnknownOutcome
-	ErrProtocol       = scaleset.ErrProtocol
+	ErrInvalid         = scaleset.ErrInvalid
+	ErrDenied          = scaleset.ErrDenied
+	ErrNotFound        = scaleset.ErrNotFound
+	ErrConflict        = scaleset.ErrConflict
+	ErrUnavailable     = scaleset.ErrUnavailable
+	ErrSettling        = scaleset.ErrSettling
+	ErrUnknownOutcome  = scaleset.ErrUnknownOutcome
+	ErrProtocol        = scaleset.ErrProtocol
+	ErrBudgetExhausted = labsupply.ErrBudgetExhausted
+	ErrQuotaExhausted  = labsupply.ErrQuotaExhausted
 )
 
 var (
@@ -94,6 +96,7 @@ type Client struct {
 	sshKeys     *reservationSSHKeyStore
 	now         func() time.Time
 	passwordGen func() (string, error)
+	budget      *budgetTracker
 
 	mu             sync.Mutex
 	regionCooldown map[string]time.Time
@@ -113,7 +116,7 @@ func New(cfg ProviderConfig, topology labsupply.ResolvedTopology, compute Comput
 	if sshKeys == nil {
 		sshKeys = newReservationSSHKeyStore()
 	}
-	return &Client{
+	c := &Client{
 		cfg:            cfg,
 		topology:       topology,
 		compute:        compute,
@@ -123,7 +126,32 @@ func New(cfg ProviderConfig, topology labsupply.ResolvedTopology, compute Comput
 		passwordGen:    generateEphemeralWindowsPassword,
 		regionCooldown: make(map[string]time.Time),
 		vmRegion:       make(map[string]string),
-	}, nil
+	}
+	if cfg.Budget != nil {
+		c.setBudgetTracker(newBudgetTracker(cfg, nil, nil))
+	}
+	return c, nil
+}
+
+func (c *Client) setBudgetTracker(t *budgetTracker) {
+	c.budget = t
+	if t != nil {
+		t.now = func() time.Time { return c.now() }
+	}
+}
+
+// CheckBudget evaluates current Azure and local spend against configured caps.
+func (c *Client) CheckBudget(ctx context.Context) (labsupply.BudgetSnapshot, error) {
+	if c == nil {
+		return labsupply.BudgetSnapshot{}, fmt.Errorf("%w: nil azure client", ErrInvalid)
+	}
+	if c.budget == nil {
+		return labsupply.BudgetSnapshot{
+			Provider:  providerName,
+			CheckedAt: c.now().UTC(),
+		}, nil
+	}
+	return c.budget.CheckBudget(ctx)
 }
 
 func ptr[T any](v T) *T { return &v }
