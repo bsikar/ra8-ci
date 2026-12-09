@@ -21,7 +21,7 @@
 # gate after that point failed on missing files:
 #
 #     shell-init: error retrieving current directory: getcwd: cannot access ...
-#     bash: scripts/checks/check_nsc_cmse.sh: No such file or directory
+#     bash: scripts/checks/check_nsc_cmse.sh: No such file or directory  # PATHREF-OK: historical failure log
 #       emulator-matrix     FAIL
 #       emulator-io-fabric  FAIL
 #       eil-integration     FAIL

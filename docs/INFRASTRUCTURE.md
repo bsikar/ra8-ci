@@ -57,7 +57,7 @@ total vCPU commitment on the physical host -- not any single guest's setting.
 The hypervisor and guest definitions are deployment-specific. Consult the
 private operator inventory for addresses, accounts, bridges, and storage.
 
-**Partially codified.** The `ra8ci` control plane (`VM 9100`), SeaweedFS state
+**Partially codified.** The `ra8ci-plane` control plane (`VM 9100`), SeaweedFS state
 store (`CT 9102`), `vmbr20` plane firewall, and disposable lab runner
 infrastructure (Linux template `9001` and Windows Server 2025 template `9012`)
 are codified under `infra/proxmox/plane/`, `infra/terraform/`, and
@@ -116,17 +116,17 @@ receives only the narrow privileged `ip`, `uhubctl`, and USB-authorisation
 operations required by the existing HIL scripts.
 
 Authoritative board lease ownership and neutral hardware custody live with
-`ra8ci` (`ra8-ci-board-agent.service` on `star`, and forced-SSH
+`ra8-ci` (`ra8-ci-board-agent.service` on `star`, and forced-SSH
 custodian helpers under `infra/bench/`). Verify deployment readiness and live
 board state without touching firmware:
 
 ```sh
 just infra::check star
-ra8ci board status --board ek-ra8d2
+ra8-ci board status --board ek-ra8d2
 ```
 
 Provisioning must preserve exclusive bench custody: run `just infra::check star`
-first, confirm `ra8ci board status` reports `ready` with no active holder, and
+first, confirm `ra8-ci board status` reports `ready` with no active holder, and
 drive mutations through `just infra::apply star` (which acquires the fleet
 mutation lock).
 
@@ -191,7 +191,7 @@ just infra::apply <host>
 | 1 | the Proxmox host | -- | **manual, not codified** (section 5) |
 | 2 | VM 300 + CT 107 | -- | **manual, not codified** (section 5) |
 | 3 | k3s + helm + vault | `just infra::apply k3s-pve k3s-node` | then init + unseal by hand |
-| 4 | the `ra8ci` plane | `infra/proxmox/plane/`, `infra/terraform/`, `infra/ansible/ra8ci-service/` | `vmbr20`, `CT 9102`, `VM 9100`, lab templates |
+| 4 | the `ra8ci-plane` control plane | `infra/proxmox/plane/`, `infra/terraform/`, `infra/ansible/ra8ci-service/` | `vmbr20`, `CT 9102`, `VM 9100`, lab templates |
 | 5 | the dev box | `just infra::apply dev` | slow: gcc-14 source build |
 | 6 | the HIL bench | `just infra::apply star` | needs the board attached |
 
@@ -216,7 +216,7 @@ pinned versions are present and cost a handful of version probes.
 
 Being honest about this is the point of the section.
 
-- **The Proxmox utility-guest topology.** While the `ra8ci` control plane
+- **The Proxmox utility-guest topology.** While the `ra8ci-plane` control plane
   (`VM 9100`, `CT 9102`, `vmbr20`) and disposable runner templates (`9001` /
   `9012`) are codified, `VM 300` (`k3s-pve`) and `CT 107` (`dev`) guest
   definitions still exist only as live config.

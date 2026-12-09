@@ -3,8 +3,7 @@
 //!
 //! Build graph for the `check_host_build_entrypoints` host tool (RA8FW-335). One
 //! executable, plus the test step `scripts/checks/check_zig.py --test` runs:
-//! the detector behaviour the CI gate depends on and the exit-status contract
-//! `scripts/builders/check_host_build_entrypoints.sh` passes through.
+//! the detector behaviour the CI gate depends on and its exit-status contract.
 
 const std = @import("std");
 

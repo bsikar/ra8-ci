@@ -222,8 +222,6 @@ def _git_ls_files(root: Path) -> list[str]:
 
 HISTORICAL_DATA_FILES = frozenset(
     {
-        ".github/emulator-matrix-baseline.txt",
-        ".github/font-coverage-declaration.txt",
         ".github/suppression-review-ledger.tsv",
     }
 )

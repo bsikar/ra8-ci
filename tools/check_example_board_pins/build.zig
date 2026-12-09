@@ -5,8 +5,7 @@
 //! executable, plus the test step `scripts/checks/check_zig.py --test` runs:
 //! the encoding matcher, Python's line and whitespace semantics and the
 //! build-output predicate in the internal module, and the enumeration, the
-//! selftest and the exit-status contract
-//! `scripts/builders/check_example_board_pins.sh` passes through.
+//! selftest and the exit-status contract.
 
 const std = @import("std");
 

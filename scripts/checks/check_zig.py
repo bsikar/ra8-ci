@@ -17,7 +17,7 @@ through :mod:`lint_targets`, matching every other provider.
   target. Each root must also resolve its default target through
   ``ra8_build.hostDefaultTargetQuery`` or declare an exemption in
   ``.zig-host-target.json``, so a new root cannot silently reintroduce the
-  arm64 macOS link failure of RA8FW-330 (see ``docs/MACOS_HOST_BUILDS.md``).
+  arm64 macOS SDK stub link failure.
 - **List files** (``--list-files``): reports every tracked first-party ``*.zig``
   path for the lint-coverage matrix.
 

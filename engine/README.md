@@ -52,7 +52,7 @@ The controller service is Linux-only; unit checks vet cleanly across `linux`, `w
 
 ## Configuration
 
-Environment variables use the `RA8_CI_*` prefix (accepting `RA8_CI_*` as a deprecated alias):
+Environment variables use the `RA8_CI_*` prefix:
 
 - `RA8_CI_CATALOG_FILE` & `RA8_CI_CATALOG_SHA256`: absolute path and canonical JSON SHA-256 digest of the task manifest.
 - `RA8_CI_CHECKOUT`: absolute path of the Git checkout to run or submit tasks against.

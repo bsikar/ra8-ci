@@ -24,8 +24,7 @@ task carries:
 The catalog is pinned by the SHA-256 of its canonical JSON (sorted object
 keys, no whitespace). The worker loads it through two environment variables:
 `RA8_CI_CATALOG_FILE` (an absolute path) and `RA8_CI_CATALOG_SHA256` (the
-pinned digest). The `RA8_CI_` names are primary; the pre-rename `RA8_CI_`
-spellings are accepted as aliases everywhere.
+pinned digest).
 
 Steps dispatch through reviewed doors only:
 

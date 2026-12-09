@@ -13,25 +13,10 @@
 # registry here would recreate the drift the single-definition rule exists to
 # prevent.
 #
-# Split out of checks.sh, which had reached 1046 lines against the 1000-line
-# cap that _pcc_size_caps enforces. The seam is the responsibility line that
-# was already there: checks.sh owns the AGGREGATE pre-commit-checks gate and
-# the _pcc_* suites it dispatches, and this file owns every gate that is
-# registered and invoked on its own. Nothing about the architecture changes;
-# gate bodies are looked up by name at call time, so the file a body lives in
-# is invisible to ci.sh and to the workflow.
+# Gate bodies are looked up by name at call time, so the file a body lives in
+# is invisible to ci.sh.
 #
-# The suites stayed in checks.sh deliberately rather than moving here: two
-# checkers, python_lock_policy_uv_cache.py and hil_cache_repair_rules.py, read
-# scripts/ci/gates/checks.sh by path and parse _pcc_python_authority and  # PATHREF-OK: historical/cross-repo reference
-# _pcc_repository_structure out of its text. Moving those would have broken
-# both.
-#
-# Gates in this file: shebangs, tier-imports,
-# entry-points, pinout-freshness, font-coverage, bench-lock, annotations,
-# tests-readme, disambig-readmes,
-# arch-caps, arch-compiles, measured-counts,
-# hil-eil-parity
+# Gates in this file: shebangs
 
 # --- shebangs -------------------------------------------------------------
 # Every first-party shell path has an explicit typed authority: portable Bash

@@ -237,7 +237,7 @@ def scan_file(path: Path) -> list[tuple[int, str, str]]:
     seen: set[tuple[int, str]] = set()
     # Two citation-bearing regions: C/C++ comments, and the string reason of an
     # RA8_MCDC_DEACTIVATED(...) annotation. The reason is a string literal that
-    # find_comment_spans skips, but docs/ANNOTATIONS.md promises this gate scans
+    # find_comment_spans skips, ensuring this gate scans
     # it -- a deactivation reason anchored to a line number is DO-178C evidence
     # that rots silently. Both regions share one exemption cascade, so a
     # CITES-OK on the line excuses either; dedup keeps a reason that happens to
@@ -334,8 +334,7 @@ def _selftest_mcdc_reason_cases(tmp: Path, failures: list[str]) -> None:
     Extracted from :func:`selftest` so that function stays under the NASA Rule 4
     line cap; the assertions are unchanged. The macro's reason is a string
     literal, outside comment spans, so this proves a file:line inside one fires
-    and that a symbol-only or CITES-OK reason stays quiet -- the enforcement
-    docs/ANNOTATIONS.md promises.
+    and that a symbol-only or CITES-OK reason stays quiet.
 
     Args:
         tmp: A writable temporary directory for the fixture files.

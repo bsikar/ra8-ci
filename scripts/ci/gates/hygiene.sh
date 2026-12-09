@@ -13,9 +13,9 @@
 # registry here would recreate the drift the single-definition rule exists to
 # prevent.
 #
-# Gates in this file: ci-parity, ascii, copyright, markdown-references,
-# no-ai-attribution, no-ai-attribution-commits, inclusive-terminology,
-# inclusive-terminology-commits, format
+# Gates in this file: ci-parity, zig-override-members, copyright,
+# toolchain-parity, no-ai-attribution, no-ai-attribution-commits,
+# inclusive-terminology, script-references, fleet-declaration
 
 # --- ci-parity ------------------------------------------------------------
 # The backstop for the whole scheme: workflow-as-driver still drifts if
