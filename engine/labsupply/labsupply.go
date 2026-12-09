@@ -173,10 +173,13 @@ type Runtime struct {
 	CAFile                       string
 	TokenFile                    string
 	OperationTimeout             time.Duration
+	DirectProvision              bool
 	Terraform                    TerraformLayout
 	Network                      NetworkLifecycle
 	InstanceAllowed              func(instanceID string) bool
 	PrepareGuestSSH              func(ctx context.Context, instanceID string, profile RunnerProfile) (GuestSSHTarget, error)
+	SetReservationSSHPublicKey   func(reservationID string, sshPublicKey string) error
+	ProviderRuntime              any
 	BuildTerraformVariables      func(in TerraformVariablesInput) (map[string]any, error)
 	VerifyTerraformStateResource func(attributes map[string]json.RawMessage, in TerraformStateVerifyInput) error
 }
