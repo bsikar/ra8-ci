@@ -11,8 +11,8 @@
     "template_name": "ra8ci-linux-ubuntu2404",
     "user_name": "ra8ci",
     "guest_os": "linux",
-    "max_concurrent_vms": 8,
-    "max_total_vcpus": 32,
+    "max_concurrent_vms": 4,
+    "max_total_vcpus": 16,
     "name_prefix": "ra8-az-",
     "scale_set": "ra8-ci-linux",
     "cores": 4,
@@ -60,53 +60,9 @@
         "public_ip_sku": "Standard"
       },
       {
-        "location": "northcentralus",
-        "resource_group": "rg-ra8ci-runners-northcentralus",
-        "subnet_id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-ra8ci-runners-northcentralus/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-northcentralus/subnets/snet-runners",
-        "vm_size": "Standard_D4alds_v7",
-        "max_vcpus": 4,
-        "vcpus_per_vm": 4,
-        "ephemeral_os_placement": "NvmeDisk",
-        "public_ip": true,
-        "public_ip_sku": "Standard"
-      },
-      {
-        "location": "southcentralus",
-        "resource_group": "rg-ra8ci-runners-southcentralus",
-        "subnet_id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-ra8ci-runners-southcentralus/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-southcentralus/subnets/snet-runners",
-        "vm_size": "Standard_D4alds_v7",
-        "max_vcpus": 4,
-        "vcpus_per_vm": 4,
-        "ephemeral_os_placement": "NvmeDisk",
-        "public_ip": true,
-        "public_ip_sku": "Standard"
-      },
-      {
         "location": "eastus",
         "resource_group": "rg-ra8ci-runners-eastus",
         "subnet_id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-ra8ci-runners-eastus/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-eastus/subnets/snet-runners",
-        "vm_size": "Standard_D4alds_v7",
-        "max_vcpus": 4,
-        "vcpus_per_vm": 4,
-        "ephemeral_os_placement": "NvmeDisk",
-        "public_ip": true,
-        "public_ip_sku": "Standard"
-      },
-      {
-        "location": "westus",
-        "resource_group": "rg-ra8ci-runners-westus",
-        "subnet_id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-ra8ci-runners-westus/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-westus/subnets/snet-runners",
-        "vm_size": "Standard_D4alds_v7",
-        "max_vcpus": 4,
-        "vcpus_per_vm": 4,
-        "ephemeral_os_placement": "NvmeDisk",
-        "public_ip": true,
-        "public_ip_sku": "Standard"
-      },
-      {
-        "location": "westcentralus",
-        "resource_group": "rg-ra8ci-runners-westcentralus",
-        "subnet_id": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-ra8ci-runners-westcentralus/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-westcentralus/subnets/snet-runners",
         "vm_size": "Standard_D4alds_v7",
         "max_vcpus": 4,
         "vcpus_per_vm": 4,
@@ -119,12 +75,17 @@
       "az-us-01",
       "az-us-02",
       "az-us-03",
-      "az-us-04",
-      "az-us-05",
-      "az-us-06",
-      "az-us-07",
-      "az-us-08"
-    ]
+      "az-us-04"
+    ],
+    "budget": {
+      "budget_name": "ra8ci-free-trial-200",
+      "budget_limit_usd": 200.0,
+      "max_spend_usd": 180.0,
+      "max_budget_percent": 90.0,
+      "daily_spend_limit_usd": 25.0,
+      "poll_interval_seconds": 300,
+      "local_ledger_file": "/var/lib/ra8-ci/azure-budget-ledger.json"
+    }
   },
   "cleanup_approval_id": "00000000-0000-4000-8000-000000000001",
   "openbao_address": "",
@@ -205,5 +166,6 @@
     "allowed_workflow_refs": [
       "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
     ]
-  }
+  },
+  "fallback_config_file": "/etc/ra8-ci/controller-ra8-firmware-proxmox.json"
 }
