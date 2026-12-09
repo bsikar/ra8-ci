@@ -35,6 +35,7 @@ func (h *Handler) UnclaimedReaper(revoker UnclaimedRevoker) (*UnclaimedReaper, e
 		return nil, errors.New("unclaimed reaper needs a wired handler")
 	}
 	return NewUnclaimedReaper(UnclaimedReaperConfig{
+		Repository: h.config.Repository,
 		ScaleSetID: h.config.ScaleSetID,
 		BatchSize:  h.unclaimedReapBatch(),
 	}, h.ledger, revoker)
@@ -75,6 +76,11 @@ func (h *Handler) ExpiredUnclaimed(ctx context.Context, now time.Time) ([]store.
 	}
 	if now.IsZero() {
 		return nil, errors.New("unclaimed queue needs a clock")
+	}
+	if h.config.Repository != "" {
+		if scoped, ok := h.ledger.(RepoExpiredUnclaimedLister); ok {
+			return scoped.ListExpiredUnclaimedRunnerVMsForRepo(ctx, h.config.Repository, h.config.ScaleSetID, now.UTC(), h.unclaimedReapBatch())
+		}
 	}
 	return h.ledger.ListExpiredUnclaimedRunnerVMs(ctx, h.config.ScaleSetID, now.UTC(), h.unclaimedReapBatch())
 }

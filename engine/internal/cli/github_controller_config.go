@@ -82,27 +82,28 @@ type controllerRunnerPackageCfg struct {
 }
 
 type controllerConfig struct {
-	Actor                 string                          `json:"actor"`
-	RepositoryRoot        string                          `json:"repository_root"`
-	RuntimeDirectory      string                          `json:"runtime_directory"`
-	Provider              string                          `json:"provider"`
-	ProviderConfig        json.RawMessage                 `json:"provider_config"`
-	CleanupApprovalID     string                          `json:"cleanup_approval_id"`
-	OpenBaoAddress        string                          `json:"openbao_address"`
-	OpenBaoKVMount        string                          `json:"openbao_kv_mount"`
-	OpenBaoSecretPath     string                          `json:"openbao_secret_path"`
-	TerraformBinaryPath   string                          `json:"terraform_binary_path"`
-	TerraformVersion      string                          `json:"terraform_version"`
-	WrapperHome           string                          `json:"wrapper_home"`
-	UnclaimedLeaseSeconds int                             `json:"unclaimed_lease_seconds"`
-	StateBackend          controllerStateBackendCfg       `json:"state_backend"`
-	Policy                controllerPolicyCfg             `json:"policy"`
-	RunnerPackage         controllerRunnerPackageCfg      `json:"runner_package"`
-	HILArtifactUpload     *controllerHILArtifactUploadCfg `json:"hil_artifact_upload,omitempty"`
-	driver                labsupply.Driver
-	topology              labsupply.ResolvedTopology
-	instanceNames         map[string]string
-	runnerNames           map[string]string
+	Actor                      string                          `json:"actor"`
+	RepositoryRoot             string                          `json:"repository_root"`
+	RuntimeDirectory           string                          `json:"runtime_directory"`
+	Provider                   string                          `json:"provider"`
+	ProviderConfig             json.RawMessage                 `json:"provider_config"`
+	CleanupApprovalID          string                          `json:"cleanup_approval_id"`
+	OpenBaoAddress             string                          `json:"openbao_address"`
+	OpenBaoKVMount             string                          `json:"openbao_kv_mount"`
+	OpenBaoSecretPath          string                          `json:"openbao_secret_path"`
+	TerraformBinaryPath        string                          `json:"terraform_binary_path"`
+	TerraformVersion           string                          `json:"terraform_version"`
+	WrapperHome                string                          `json:"wrapper_home"`
+	UnclaimedLeaseSeconds      int                             `json:"unclaimed_lease_seconds"`
+	PostBootIdleTimeoutSeconds int                             `json:"post_boot_idle_timeout_seconds,omitempty"`
+	StateBackend               controllerStateBackendCfg       `json:"state_backend"`
+	Policy                     controllerPolicyCfg             `json:"policy"`
+	RunnerPackage              controllerRunnerPackageCfg      `json:"runner_package"`
+	HILArtifactUpload          *controllerHILArtifactUploadCfg `json:"hil_artifact_upload,omitempty"`
+	driver                     labsupply.Driver
+	topology                   labsupply.ResolvedTopology
+	instanceNames              map[string]string
+	runnerNames                map[string]string
 }
 
 func loadControllerConfig(path string) (controllerConfig, error) {
@@ -155,6 +156,12 @@ func validateControllerConfig(cfg *controllerConfig) error {
 	lease := time.Duration(cfg.UnclaimedLeaseSeconds) * time.Second
 	if !store.ValidUnclaimedLease(lease) {
 		return errors.New("controller unclaimed_lease_seconds is outside supported bounds")
+	}
+	if cfg.PostBootIdleTimeoutSeconds != 0 {
+		idleTimeout := time.Duration(cfg.PostBootIdleTimeoutSeconds) * time.Second
+		if !store.ValidPostBootIdleTimeout(idleTimeout) {
+			return errors.New("controller post_boot_idle_timeout_seconds is outside supported bounds")
+		}
 	}
 	if cfg.OpenBaoAddress != "" && !strings.HasPrefix(cfg.OpenBaoAddress, "http://") && !strings.HasPrefix(cfg.OpenBaoAddress, "https://") {
 		return errors.New("controller openbao_address must use http or https")

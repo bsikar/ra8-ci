@@ -24,13 +24,29 @@ const (
 	// unused. A credential outliving this is an operator decision, not a
 	// default.
 	MaxUnclaimedLease = 24 * time.Hour
-	// DefaultUnclaimedLease is what a caller that has no opinion gets.
+	// DefaultUnclaimedLease is what a caller that has no opinion gets for
+	// provisioning (clone/boot/bootstrap).
 	DefaultUnclaimedLease = 30 * time.Minute
+
+	// MinPostBootIdleTimeout bounds the shortest post-boot online-idle deadline.
+	MinPostBootIdleTimeout = 15 * time.Second
+	// MaxPostBootIdleTimeout bounds the longest post-boot online-idle deadline.
+	MaxPostBootIdleTimeout = 24 * time.Hour
+	// DefaultPostBootIdleTimeout tightens an online-idle VM's deadline once
+	// bootstrapped/registered so cloud VMs do not sit idle for the full
+	// provisioning lease when a job is cancelled or a webhook is dropped.
+	DefaultPostBootIdleTimeout = 2 * time.Minute
 )
 
 // ValidUnclaimedLease reports whether a lease duration is inside the bounds.
 func ValidUnclaimedLease(lease time.Duration) bool {
 	return lease >= MinUnclaimedLease && lease <= MaxUnclaimedLease
+}
+
+// ValidPostBootIdleTimeout reports whether a post-boot online-idle timeout is
+// inside the bounds.
+func ValidPostBootIdleTimeout(timeout time.Duration) bool {
+	return timeout >= MinPostBootIdleTimeout && timeout <= MaxPostBootIdleTimeout
 }
 
 // unclaimedCandidate is the reaper's candidate set, written once. The Go

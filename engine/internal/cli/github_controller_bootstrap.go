@@ -885,9 +885,24 @@ systemctl daemon-reload
 `
 }
 
+func linuxHILScrubCommand() string {
+	return "sudo -n /bin/rm -rf /run/ra8-ci-hil /etc/ra8-ci/hil-upload-ca.crt"
+}
+
+func linuxHILCredentialsEnv(serverURL, repo string) string {
+	return "RA8_CI_HIL_ARTIFACTS_URL=" + strings.TrimRight(serverURL, "/") + "\n" +
+		"RA8_CI_HIL_ARTIFACTS_CA_FILE=/etc/ra8-ci/hil-upload-ca.crt\n" +
+		"RA8_CI_HIL_ARTIFACTS_TOKEN_FILE=/run/ra8-ci-hil/upload.token\n" +
+		"RA8_CI_HIL_ARTIFACTS_REPO=" + repo + "\n"
+}
+
 func buildHILUploadSpecForVM(cfg *controllerHILArtifactUploadCfg, vm store.RunnerVM, now time.Time) (string, []byte, bool, error) {
-	if cfg == nil || len(cfg.uploadKey) < hilstore.MinKeyBytes || !slices.Contains(cfg.AllowedWorkflowRefs, vm.WorkflowRef) {
+	if cfg == nil || len(cfg.uploadKey) < hilstore.MinKeyBytes || strings.TrimSpace(vm.WorkflowRef) == "" ||
+		!slices.Contains(cfg.AllowedWorkflowRefs, vm.WorkflowRef) {
 		return "", nil, false, nil
+	}
+	if strings.TrimSpace(vm.Repository) == "" || !strings.HasPrefix(vm.WorkflowRef, vm.Repository+"/") {
+		return "", nil, false, errors.New("runner reservation repository does not match HIL-authorized workflow_ref")
 	}
 	if vm.WorkflowRunID <= 0 || !digestHexPattern.MatchString(strings.ToLower(vm.CommitSHA)) || strings.TrimSpace(vm.Repository) == "" {
 		return "", nil, false, errors.New("runner reservation lacks run or commit metadata required for HIL upload")

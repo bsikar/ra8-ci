@@ -77,8 +77,15 @@ type ExpiredUnclaimedLister interface {
 	GetRunnerVM(context.Context, string) (store.RunnerVM, error)
 }
 
+// RepoExpiredUnclaimedLister is an optional extension of ExpiredUnclaimedLister
+// that isolates expired reservation queries by repository + scale_set_id.
+type RepoExpiredUnclaimedLister interface {
+	ListExpiredUnclaimedRunnerVMsForRepo(context.Context, string, int64, time.Time, int) ([]store.RunnerVM, error)
+}
+
 // UnclaimedReaperConfig is what a pass needs beyond its two collaborators.
 type UnclaimedReaperConfig struct {
+	Repository string
 	ScaleSetID int64
 	BatchSize  int
 	// Now is injectable so a test does not have to wait out a deadline.
@@ -156,7 +163,19 @@ func (r *UnclaimedReaper) Reap(ctx context.Context) (UnclaimedReport, error) {
 		return report, errors.New("invalid unclaimed reaper")
 	}
 	now := r.config.now()
-	expired, err := r.queue.ListExpiredUnclaimedRunnerVMs(ctx, r.config.ScaleSetID, now, r.config.batch())
+	var (
+		expired []store.RunnerVM
+		err     error
+	)
+	if r.config.Repository != "" {
+		if scoped, ok := r.queue.(RepoExpiredUnclaimedLister); ok {
+			expired, err = scoped.ListExpiredUnclaimedRunnerVMsForRepo(ctx, r.config.Repository, r.config.ScaleSetID, now, r.config.batch())
+		} else {
+			expired, err = r.queue.ListExpiredUnclaimedRunnerVMs(ctx, r.config.ScaleSetID, now, r.config.batch())
+		}
+	} else {
+		expired, err = r.queue.ListExpiredUnclaimedRunnerVMs(ctx, r.config.ScaleSetID, now, r.config.batch())
+	}
 	if err != nil {
 		return report, fmt.Errorf("list expired unclaimed reservations: %w", err)
 	}
@@ -168,6 +187,10 @@ func (r *UnclaimedReaper) Reap(ctx context.Context) (UnclaimedReport, error) {
 		// answer this pass cannot read.
 		if err := checkReservationScaleSet(r.config.ScaleSetID, unclaimedQueueRead, candidate); err != nil {
 			return report, fmt.Errorf("%w: %w", ErrUnclaimedIncomplete, err)
+		}
+		if r.config.Repository != "" && candidate.Repository != r.config.Repository {
+			return report, fmt.Errorf("%w: %s reservation %s belongs to repository %q, want %q",
+				ErrUnclaimedIncomplete, unclaimedQueueRead, candidate.ID, candidate.Repository, r.config.Repository)
 		}
 		report.Scanned++
 		vm, err := r.queue.GetRunnerVM(ctx, candidate.ID)
@@ -185,6 +208,10 @@ func (r *UnclaimedReaper) Reap(ctx context.Context) (UnclaimedReport, error) {
 		}
 		if err := checkReservationScaleSet(r.config.ScaleSetID, unclaimedRereadRead, vm); err != nil {
 			return report, fmt.Errorf("%w: %w", ErrUnclaimedIncomplete, err)
+		}
+		if r.config.Repository != "" && vm.Repository != r.config.Repository {
+			return report, fmt.Errorf("%w: %s reservation %s belongs to repository %q, want %q",
+				ErrUnclaimedIncomplete, unclaimedRereadRead, vm.ID, vm.Repository, r.config.Repository)
 		}
 		if !store.UnclaimedReservation(vm) {
 			report.Claimed++

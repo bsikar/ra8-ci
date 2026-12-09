@@ -871,53 +871,92 @@ func (s *Store) MarkRunnerVMClaimed(ctx context.Context, actor, reservationID st
 // the same predicate UnclaimedExpired states in Go, so the queue and the
 // guard a caller re-runs under its own lock cannot drift apart.
 func (s *Store) ListExpiredUnclaimedRunnerVMs(ctx context.Context, scaleSetID int64, now time.Time, limit int) ([]RunnerVM, error) {
+	return s.listExpiredUnclaimedRunnerVMs(ctx, "", scaleSetID, now, limit)
+}
+
+// ListExpiredUnclaimedRunnerVMsForRepo scopes the unclaimed-runner reaper's
+// work queue by repository + scale_set_id.
+func (s *Store) ListExpiredUnclaimedRunnerVMsForRepo(ctx context.Context, repository string, scaleSetID int64, now time.Time, limit int) ([]RunnerVM, error) {
+	if repository == "" || len(repository) > 512 {
+		return nil, ErrInvalid
+	}
+	return s.listExpiredUnclaimedRunnerVMs(ctx, repository, scaleSetID, now, limit)
+}
+
+func (s *Store) listExpiredUnclaimedRunnerVMs(ctx context.Context, repository string, scaleSetID int64, now time.Time, limit int) ([]RunnerVM, error) {
 	if s == nil || s.pool == nil || scaleSetID <= 0 || now.IsZero() || limit < 1 || limit > 1000 {
 		return nil, ErrInvalid
 	}
-	query := `SELECT ` + runnerVMColumns + ` FROM runner_vms
-		WHERE scale_set_id=$1 AND ` + fmt.Sprintf(unclaimedCandidate, 2) + `
-		ORDER BY unclaimed_deadline,id LIMIT $3`
-	rows, err := s.pool.Query(ctx, query, scaleSetID, now.UTC(), limit)
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if repository == "" {
+		query := `SELECT ` + runnerVMColumns + ` FROM runner_vms
+			WHERE scale_set_id=$1 AND ` + fmt.Sprintf(unclaimedCandidate, 2) + `
+			ORDER BY unclaimed_deadline,id LIMIT $3`
+		rows, err = s.pool.Query(ctx, query, scaleSetID, now.UTC(), limit)
+	} else {
+		query := `SELECT ` + runnerVMColumns + ` FROM runner_vms
+			WHERE repository=$1 AND scale_set_id=$2 AND ` + fmt.Sprintf(unclaimedCandidate, 3) + `
+			ORDER BY unclaimed_deadline,id LIMIT $4`
+		rows, err = s.pool.Query(ctx, query, repository, scaleSetID, now.UTC(), limit)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: list expired unclaimed VMs: %v", ErrUnavailable, err)
 	}
 	defer rows.Close()
-	var result []RunnerVM
-	for rows.Next() {
-		vm, err := scanRunnerVM(rows)
-		if err != nil {
-			return nil, fmt.Errorf("%w: expired unclaimed VM scan: %v", ErrUnavailable, err)
-		}
-		result = append(result, vm)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: expired unclaimed VM rows: %v", ErrUnavailable, err)
-	}
-	return result, nil
+	return scanRunnerVMs(rows, "expired unclaimed VM")
 }
 
 // ListUnresolvedRunnerVMs is the restart queue. Every row needs explicit
 // provider reconciliation before a new mutation can be issued.
 func (s *Store) ListUnresolvedRunnerVMs(ctx context.Context, scaleSetID int64, limit int) ([]RunnerVM, error) {
+	return s.listUnresolvedRunnerVMs(ctx, "", scaleSetID, limit)
+}
+
+// ListUnresolvedRunnerVMsForRepo scopes the unresolved restart queue by
+// repository + scale_set_id.
+func (s *Store) ListUnresolvedRunnerVMsForRepo(ctx context.Context, repository string, scaleSetID int64, limit int) ([]RunnerVM, error) {
+	if repository == "" || len(repository) > 512 {
+		return nil, ErrInvalid
+	}
+	return s.listUnresolvedRunnerVMs(ctx, repository, scaleSetID, limit)
+}
+
+func (s *Store) listUnresolvedRunnerVMs(ctx context.Context, repository string, scaleSetID int64, limit int) ([]RunnerVM, error) {
 	if s == nil || s.pool == nil || scaleSetID <= 0 || limit < 1 || limit > 1000 {
 		return nil, ErrInvalid
 	}
-	rows, err := s.pool.Query(ctx, `SELECT `+runnerVMColumns+` FROM runner_vms
-		WHERE scale_set_id=$1 AND unknown_outcome=true ORDER BY updated_at,id LIMIT $2`, scaleSetID, limit)
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if repository == "" {
+		rows, err = s.pool.Query(ctx, `SELECT `+runnerVMColumns+` FROM runner_vms
+			WHERE scale_set_id=$1 AND unknown_outcome=true ORDER BY updated_at,id LIMIT $2`, scaleSetID, limit)
+	} else {
+		rows, err = s.pool.Query(ctx, `SELECT `+runnerVMColumns+` FROM runner_vms
+			WHERE repository=$1 AND scale_set_id=$2 AND unknown_outcome=true ORDER BY updated_at,id LIMIT $3`, repository, scaleSetID, limit)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: list unresolved VMs: %v", ErrUnavailable, err)
 	}
 	defer rows.Close()
+	return scanRunnerVMs(rows, "unresolved VM")
+}
+
+func scanRunnerVMs(rows pgx.Rows, label string) ([]RunnerVM, error) {
 	var result []RunnerVM
 	for rows.Next() {
 		vm, err := scanRunnerVM(rows)
 		if err != nil {
-			return nil, fmt.Errorf("%w: unresolved VM scan: %v", ErrUnavailable, err)
+			return nil, fmt.Errorf("%w: %s scan: %v", ErrUnavailable, label, err)
 		}
 		result = append(result, vm)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: unresolved VM rows: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %s rows: %v", ErrUnavailable, label, err)
 	}
 	return result, nil
 }

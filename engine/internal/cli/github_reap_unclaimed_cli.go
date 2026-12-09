@@ -90,21 +90,28 @@ func buildReapGuestDestroyer(ctx context.Context, config github.SessionConfig, s
 	if err != nil {
 		return nil, nil, err
 	}
+	var hilAllowedRefs []string
+	if ctrlCfg.HILArtifactUpload != nil {
+		hilAllowedRefs = ctrlCfg.HILArtifactUpload.AllowedWorkflowRefs
+	}
 	handler, err := scaler.NewHandler(scaler.Options{
-		Actor:             ctrlCfg.Actor,
-		ScaleSetID:        int64(config.ScaleSetID),
-		Provider:          ctrlCfg.Provider,
-		InstanceIDs:       ctrlCfg.topology.InstanceIDs,
-		InstanceNames:     ctrlCfg.instanceNames,
-		RunnerNames:       ctrlCfg.runnerNames,
-		Location:          ctrlCfg.topology.Location,
-		Scope:             ctrlCfg.topology.Scope,
-		Storage:           ctrlCfg.topology.Storage,
-		TemplateID:        ctrlCfg.topology.TemplateID,
-		TemplateName:      ctrlCfg.topology.TemplateName,
-		TemplateDigest:    stack.templateDigest,
-		CleanupApprovalID: ctrlCfg.CleanupApprovalID,
-		UnclaimedLease:    time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,
+		Actor:                  ctrlCfg.Actor,
+		Repository:             config.Owner + "/" + ctrlCfg.Policy.Repository,
+		ScaleSetID:             int64(config.ScaleSetID),
+		Provider:               ctrlCfg.Provider,
+		InstanceIDs:            ctrlCfg.topology.InstanceIDs,
+		InstanceNames:          ctrlCfg.instanceNames,
+		RunnerNames:            ctrlCfg.runnerNames,
+		Location:               ctrlCfg.topology.Location,
+		Scope:                  ctrlCfg.topology.Scope,
+		Storage:                ctrlCfg.topology.Storage,
+		TemplateID:             ctrlCfg.topology.TemplateID,
+		TemplateName:           ctrlCfg.topology.TemplateName,
+		TemplateDigest:         stack.templateDigest,
+		CleanupApprovalID:      ctrlCfg.CleanupApprovalID,
+		UnclaimedLease:         time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,
+		PostBootIdleTimeout:    time.Duration(ctrlCfg.PostBootIdleTimeoutSeconds) * time.Second,
+		HILAllowedWorkflowRefs: hilAllowedRefs,
 	}, st, stack.provisioner, metadata, refusingUnclaimedBootstrapper{}, runnerObserver, policy)
 	if err != nil {
 		stack.Close()
@@ -177,7 +184,12 @@ func githubReapUnclaimed(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	reapRepo := ""
+	if ctrlCfg != nil {
+		reapRepo = config.Owner + "/" + ctrlCfg.Policy.Repository
+	}
 	reaper, err := scaler.NewUnclaimedReaper(scaler.UnclaimedReaperConfig{
+		Repository: reapRepo,
 		ScaleSetID: int64(config.ScaleSetID),
 		BatchSize:  50,
 	}, st, revocation)
