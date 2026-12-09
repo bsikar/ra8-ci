@@ -91,6 +91,11 @@ type fakeAzureBackend struct {
 	nics                  map[string]armnetwork.Interface
 	pips                  map[string]armnetwork.PublicIPAddress
 	subnets               map[string]bool
+	nsgRules              map[string]armnetwork.SecurityRule
+	getRuleErrByRG        map[string]error
+	putRuleErrByRG        map[string]error
+	getRuleCalls          []string
+	putRuleCalls          []string
 	galleryVersions       map[string]armcompute.GalleryImageVersion
 	createVMErrByRG       map[string]error
 	powerOffCount         int
@@ -136,6 +141,9 @@ func newFakeAzureBackend() *fakeAzureBackend {
 				},
 			},
 		},
+		nsgRules:        defaultTestNSGRules("198.51.100.10/32"),
+		getRuleErrByRG:  make(map[string]error),
+		putRuleErrByRG:  make(map[string]error),
 		createVMErrByRG: make(map[string]error),
 	}
 }
@@ -455,6 +463,61 @@ func (f *fakeAzureBackend) DeletePublicIP(_ context.Context, rg, name string) er
 	f.deletePIPCount++
 	delete(f.pips, resKey(rg, name))
 	return nil
+}
+
+func defaultTestNSGRules(sshCIDR string) map[string]armnetwork.SecurityRule {
+	out := make(map[string]armnetwork.SecurityRule)
+	for _, region := range []string{"centralus", "eastus2"} {
+		rg := "rg-ra8ci-runners-" + region
+		nsg := "nsg-ra8ci-runners-" + region
+		out[rg+"/"+nsg+"/AllowLabSSH"] = buildAllowLabSSHRule(sshCIDR)
+		out[rg+"/"+nsg+"/DenyInternetInbound"] = armnetwork.SecurityRule{
+			Name: ptr("DenyInternetInbound"),
+			Properties: &armnetwork.SecurityRulePropertiesFormat{
+				Access:                   ptr(armnetwork.SecurityRuleAccessDeny),
+				Direction:                ptr(armnetwork.SecurityRuleDirectionInbound),
+				Priority:                 ptr(int32(4000)),
+				Protocol:                 ptr(armnetwork.SecurityRuleProtocolAsterisk),
+				SourcePortRange:          ptr("*"),
+				DestinationPortRange:     ptr("*"),
+				SourceAddressPrefix:      ptr("Internet"),
+				DestinationAddressPrefix: ptr("*"),
+			},
+		}
+	}
+	return out
+}
+
+func (f *fakeAzureBackend) GetSecurityRule(_ context.Context, rg, nsgName, ruleName string) (armnetwork.SecurityRule, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.getRuleCalls = append(f.getRuleCalls, rg+"/"+nsgName+"/"+ruleName)
+	if err := f.getRuleErrByRG[rg]; err != nil {
+		return armnetwork.SecurityRule{}, err
+	}
+	rule, ok := f.nsgRules[rg+"/"+nsgName+"/"+ruleName]
+	if !ok {
+		return armnetwork.SecurityRule{}, notFoundRespError("ResourceNotFound")
+	}
+	return rule, nil
+}
+
+func (f *fakeAzureBackend) CreateOrUpdateSecurityRule(_ context.Context, rg, nsgName, ruleName string, params armnetwork.SecurityRule) (armnetwork.SecurityRule, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.putRuleCalls = append(f.putRuleCalls, rg+"/"+nsgName+"/"+ruleName)
+	if err := f.putRuleErrByRG[rg]; err != nil {
+		return armnetwork.SecurityRule{}, err
+	}
+	id := fmt.Sprintf("/subscriptions/%s/resourceGroups/%s/providers/Microsoft.Network/networkSecurityGroups/%s/securityRules/%s",
+		testSubID, rg, nsgName, ruleName)
+	params.ID = &id
+	params.Name = &ruleName
+	if f.nsgRules == nil {
+		f.nsgRules = make(map[string]armnetwork.SecurityRule)
+	}
+	f.nsgRules[rg+"/"+nsgName+"/"+ruleName] = params
+	return params, nil
 }
 
 func TestResolveConfigValidationAndTopology(t *testing.T) {
