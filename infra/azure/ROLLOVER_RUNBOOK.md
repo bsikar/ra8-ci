@@ -2,59 +2,70 @@
 
 Procedure for migrating `ra8-ci` cloud runners from the expiring `$200` Free
 Account subscription to the `$100` Azure for Students subscription before
-`2027-01-08` (or immediately if the `$200` credit approaches exhaustion).
+`2027-01-08` (or automatically via `fallback_config_file` when budget caps hit).
 
 ## Subscription Inventory
 
 | Role | Subscription ID | Offer | Notes |
 |---|---|---|---|
 | Current (`$200` Free Account) | `00000000-0000-0000-0000-000000000001` | `FreeTrial_2014-09-01` | `spendingLimit: On`, expires `2027-01-08` |
-| Target (`$100` Students) | `00000000-0000-0000-0000-000000000002` | `AzureForStudents_2018-01-01` | Target rollover subscription |
+| Target (`$100` Students) | `00000000-0000-0000-0000-000000000002` | `AzureForStudents_2018-01-01` | `spendingLimit: On`, promotion ends `2027-12-09` |
 
-Do **not** remove `spendingLimit: On` or convert `00000000-0000-0000-0000-000000000001`
-to Pay-As-You-Go; let it remain capped and drain cleanly.
+Do **not** remove `spendingLimit: On` or convert either subscription to
+Pay-As-You-Go; let each remain capped and fail over cleanly.
+
+## Students Offer Constraints (Verified)
+
+1. **Subscription-level region policy (`sys.regionrestriction`)**: Azure for
+   Students restricts all deployments on `00000000-0000-0000-0000-000000000002`
+   to `northcentralus`, `canadacentral`, `swedencentral`, `denmarkeast`, and
+   `norwayeast`. Attempting `eastus` or other US regions fails with
+   `RequestDisallowedByAzure`.
+2. **Quota & SKU availability inside policy-allowed regions**:
+   - `Standard_D4alds_v7` / `Standard_D4ads_v7` have `0` vCPU quota on Students.
+   - `canadacentral` and `norwayeast` have `0` unrestricted 2-4 vCPU SKUs with quota.
+   - **`denmarkeast`**: `Standard_F4s_v2` (4 vCPU, 8 GiB, `64 GiB` `CacheDisk` ephemeral OS) and `Standard_DS3_v2` / `Standard_B4ms` are unrestricted (`4` vCPUs/region).
+   - **`northcentralus`** (only policy-allowed US region) and **`swedencentral`**: `Standard_B4als_v2` (4 vCPU, 8 GiB, `EphemeralOSDiskSupported=False`, requires `32 GiB` managed OS disk with `DeleteOption=Delete`, `standardBasv2Family` cap `10`, regional `cores` cap `6`).
+3. **Concurrent capacity**: `3 regions * 4 vCPUs = 12 vCPUs` (`3` concurrent 4-vCPU runners max).
 
 ## Step 1: Pre-Flight Verification on Target Subscription
 
-1. Check regional compute quotas and SKU availability on `00000000-0000-0000-0000-000000000002`
-   before switching traffic:
-   ```sh
-   az account set --subscription 00000000-0000-0000-0000-000000000002
-   for r in centralus eastus2 westus2 northcentralus southcentralus eastus westus westcentralus; do
-     echo "=== $r ==="
-     az vm list-usage --location "$r" \
-       --query "[?name.value=='cores' || name.value=='StandardDaldsv7Family' || name.value=='StandardDadsv7Family'].{name:name.value,current:currentValue,limit:limit}" \
-       -o table
-   done
-   ```
-2. Verify `Standard_D4alds_v7` and `Standard_D4ads_v7` show zero restrictions in
-   each region you include in `regions[]`.
+Use an isolated `AZURE_CONFIG_DIR` when operating on `00000000-0000-0000-0000-000000000002`
+so the default `00000000-0000-0000-0000-000000000001` CLI context is unaffected:
+
+```sh
+cp -a ~/.azure /tmp/az-students-cfg
+chmod -R go-rwx /tmp/az-students-cfg
+export AZURE_CONFIG_DIR=/tmp/az-students-cfg
+az account set --subscription 00000000-0000-0000-0000-000000000002
+
+az policy assignment show --name sys.regionrestriction \
+  --query "parameters.listOfAllowedLocations.value" -o json
+
+for r in northcentralus denmarkeast swedencentral; do
+  echo "=== $r ==="
+  az vm list-usage --location "$r" \
+    --query "[?limit>'0' && (name.value=='cores' || name.value=='standardFSv2Family' || name.value=='standardBasv2Family')].{name:name.value,current:currentValue,limit:limit}" \
+    -o table
+done
+```
 
 ## Step 2: Provision RGs, VNets, NSGs, RBAC, and $100 Budget
 
-Run [`bootstrap_regions.sh`](bootstrap_regions.sh) against the target
-subscription with `--budget-amount 100` and a separate backup/rollover SP file
-until cutover:
+[`bootstrap_regions.sh`](bootstrap_regions.sh) has already been executed against
+`00000000-0000-0000-0000-000000000002` for `northcentralus,denmarkeast,swedencentral`
+(`--image-region northcentralus --skip-sp --budget-name ra8ci-students-100 --budget-amount 100 --budget-end 2027-12-31`):
 
-```sh
-infra/azure/bootstrap_regions.sh \
-  --subscription-id 00000000-0000-0000-0000-000000000002 \
-  --sp-file /home/bsikar/.config/ra8-ci/azure-sp-students.json \
-  --budget-name ra8ci-students-100 \
-  --budget-amount 100 \
-  --budget-end 2027-12-31
-```
+- Resource groups: `rg-ra8ci-images` (`northcentralus`), `rg-ra8ci-runners-northcentralus` (`10.241.0.0/24`), `rg-ra8ci-runners-denmarkeast` (`10.241.1.0/24`), `rg-ra8ci-runners-swedencentral` (`10.241.2.0/24`), with `0` NAT Gateways and `AllowLabSSH` + `DenyInternetInbound` NSGs.
+- Existing shared-tenant SP `ra8-ci-azure-runner` (`00000000-0000-0000-0000-000000000004`, object ID `00000000-0000-0000-0000-000000000005`) has RG-scoped `Virtual Machine Contributor` + `Network Contributor` on all three runner RGs, `Reader` on `rg-ra8ci-images`, and subscription-scoped `Cost Management Reader` on `00000000-0000-0000-0000-000000000002`.
+- Passing `--skip-sp` avoids rotating the live Free Trial SP secret in `/home/bsikar/.config/ra8-ci/azure-sp.json`. To re-run from scratch with a new credential file, pass `--sp-file /home/bsikar/.config/ra8-ci/azure-sp-students.json`.
 
 ### Budget Alert Verification (CLI + 1-Click Portal Fallback)
 
-`bootstrap_regions.sh` provisions `Microsoft.Consumption/budgets` at
-`api-version=2023-11-01` with `25%`, `50%`, `75%`, and `90%` actual-cost alerts
-notifying subscription `Owner` roles (`contactRoles: ["Owner"]`).
-
-Note: `az consumption budget create` (preview CLI) rejects requests without the
-`2019-05-01-preview` filter schema (`ERROR: (400) Invalid budget configuration`).
-If an offer-specific billing API rejects programmatic budget creation during
-rollover:
+`bootstrap_regions.sh` provisions `Microsoft.Consumption/budgets/ra8ci-students-100`
+at `api-version=2023-11-01` (`$100` Monthly, `25%`, `50%`, `75%`, `90%` actual-cost
+alerts notifying `Owner`). If an offer-specific billing API rejects programmatic
+budget updates:
 
 1. Open **Azure Portal -> Cost Management + Billing -> Budgets -> + Add** on
    subscription `00000000-0000-0000-0000-000000000002`.
@@ -64,14 +75,26 @@ rollover:
 
 ## Step 3: Build/Replicate Compute Gallery Images in Target Subscription
 
-Compute Gallery image version IDs are subscription-scoped. Either:
+Same-tenant cross-subscription Compute Gallery references are authorized by ARM,
+but `00000000-0000-0000-0000-000000000001`'s `ra8ci-linux-ubuntu2404/versions/0.1.0`
+is replicated to `Central US`, `East US 2`, `West US 2`, and `East US`, so referencing
+it from `northcentralus` or `denmarkeast` fails with `InvalidParameter` (replica not
+present in region), and will break when `59e2e966` expires on `2027-01-08`.
 
-- Re-run `infra/azure/images/build_linux_image.sh` (and `build_windows_image.sh`)
-  with `az account set --subscription 00000000-0000-0000-0000-000000000002` to
-  populate `rg-ra8ci-images` / `ra8ci_gallery` directly inside the target
-  subscription (recommended so zero cross-subscription dependency remains once
-  the `$200` Free Account expires), **or**
-- Grant `ra8-ci-azure-runner` `Reader` on the source gallery until expiration.
+Before cutover, populate `00000000-0000-0000-0000-000000000002`'s own gallery in
+`rg-ra8ci-images` (`northcentralus`) and replicate to `denmarkeast` and `swedencentral`:
+
+```sh
+export AZURE_CONFIG_DIR=/tmp/az-students-cfg
+az account set --subscription 00000000-0000-0000-0000-000000000002
+AZURE_IMAGE_REGION=northcentralus \
+AZURE_REPLICA_REGIONS="northcentralus=1=Standard_LRS denmarkeast=1=Standard_LRS swedencentral=1=Standard_LRS" \
+AZURE_BUILD_VM_SIZE=Standard_B4als_v2 \
+  infra/azure/images/build_linux_image.sh
+```
+
+(Or temporarily add `North Central US` / `Denmark East` / `Sweden Central`
+replicas on `59e2e966`'s `ra8ci_gallery` as a short-term bridge prior to `2027-01-08`.)
 
 ## Step 4: Cut Over Controller Configs and Reaper
 
@@ -81,18 +104,25 @@ Compute Gallery image version IDs are subscription-scoped. Either:
      --sp-file /home/bsikar/.config/ra8-ci/azure-sp.json \
      --max-age-minutes 0 --unattached-age-minutes 0 --dry-run
    ```
-2. Update controller configs (`/etc/ra8-ci/controller-*.json`) on `ra8ci-plane`:
-   - `provider_config.subscription_id` -> `00000000-0000-0000-0000-000000000002`
-   - `provider_config.gallery_image_id` -> new Compute Gallery image ID under `ceeab7b7-...`
-   - `provider_config.regions[*].subnet_id` -> new `/subscriptions/ceeab7b7-.../subnets/snet-runners` IDs
-3. Atomically swap credentials (preserving mode `0600`):
+2. Stage the Students controller config from
+   [`configs/controller-azure-students-linux.example.json`](configs/controller-azure-students-linux.example.json)
+   into `/etc/ra8-ci/controller-ra8-firmware-azure.json` (preserving mode `0600`).
+   It includes:
+   - `provider_config.budget` (`budget_name: "ra8ci-students-100"`,
+     `budget_limit_usd: 100.0`, `max_spend_usd: 90.0`, `max_budget_percent: 90.0`,
+     `daily_spend_limit_usd: 15.0`)
+   - `fallback_config_file: "/etc/ra8-ci/controller-ra8-firmware-proxmox.json"`
+3. Check budget readiness before activating:
    ```sh
-   install -m 0600 /home/bsikar/.config/ra8-ci/azure-sp.json /home/bsikar/.config/ra8-ci/azure-sp.freetrial.bak
-   install -m 0600 /home/bsikar/.config/ra8-ci/azure-sp-students.json /home/bsikar/.config/ra8-ci/azure-sp.json
+   ra8-ci github budget-status --config /etc/ra8-ci/controller-ra8-firmware-azure.json
    ```
-4. Restart the `ra8-ci-controller@*` systemd services and `ra8ci-azure-reap.timer`,
-   then verify one real CI job provisions and destroys cleanly in the new
-   subscription.
+4. If keeping the shared SP (`00000000-0000-0000-0000-000000000004`), update
+   `"subscription_id"` in `/home/bsikar/.config/ra8-ci/azure-sp.json` to
+   `00000000-0000-0000-0000-000000000002` (after backing up to
+   `azure-sp.freetrial.bak`, mode `0600`); if using a separate SP JSON, swap
+   atomically with `install -m 0600`.
+5. Activate via [`switch_provider.sh`](switch_provider.sh) (`--provider azure`)
+   and verify `ra8ci-azure-reap.timer` targets `00000000-0000-0000-0000-000000000002`.
 
 ## Step 5: Decommission Old Free Account Resources
 
@@ -100,5 +130,5 @@ Once `00000000-0000-0000-0000-000000000001` has zero active jobs:
 
 1. Run `reap_orphans.py --sp-file /home/bsikar/.config/ra8-ci/azure-sp.freetrial.bak --max-age-minutes 0 --unattached-age-minutes 0 --apply`
    to verify `0` leftover VMs/NICs/disks/PIPs.
-2. Optionally delete `rg-ra8ci-images` and `rg-ra8ci-runners-*` on `59e2e966-...`
-   and remove `/home/bsikar/.config/ra8-ci/azure-sp.freetrial.bak`.
+2. Delete `rg-ra8ci-images` and `rg-ra8ci-runners-*` on `59e2e966-...` if
+   no longer needed and remove `/home/bsikar/.config/ra8-ci/azure-sp.freetrial.bak`.
