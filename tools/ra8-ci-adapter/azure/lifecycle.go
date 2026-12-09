@@ -252,6 +252,16 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 		return scaleset.Result{}, fmt.Errorf("%w: reservation %s missing valid SSH public key", ErrInvalid, spec.Target.ReservationID)
 	}
 
+	if c.budget != nil {
+		snap, budgetErr := c.CheckBudget(ctx)
+		if budgetErr != nil {
+			return scaleset.Result{}, classifyAzureError(budgetErr)
+		}
+		if snap.LimitReached {
+			return scaleset.Result{}, fmt.Errorf("%w (%w): %s", ErrBudgetExhausted, ErrUnavailable, snap.LimitReason)
+		}
+	}
+
 	regionUsage, totalVMs, totalVCPUs, err := c.measureClusterUsage(ctx)
 	if err != nil {
 		return scaleset.Result{}, err
@@ -276,6 +286,17 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 		candidates = append(candidates, r)
 	}
 	if len(candidates) == 0 {
+		allCooldown := len(c.cfg.Regions) > 0
+		for _, r := range c.cfg.Regions {
+			if !c.inCooldown(r.Location, now) {
+				allCooldown = false
+				break
+			}
+		}
+		if allCooldown {
+			return scaleset.Result{}, fmt.Errorf("%w (%w): all Azure regions are in quota/allocation cooldown",
+				ErrUnavailable, ErrQuotaExhausted)
+		}
 		return scaleset.Result{}, fmt.Errorf("%w: no Azure region has available vCPU quota (active=%d, max_total=%d)",
 			ErrUnavailable, totalVCPUs, c.cfg.MaxTotalVCPUs)
 	}
@@ -286,6 +307,7 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 		created, createErr := c.provisionInRegion(ctx, region, spec.Target, profile, sshPubKey, tags)
 		if createErr == nil {
 			c.setVMRegion(spec.Target.Name, region.Location)
+			_ = c.budget.RecordVMStart(spec.Target.Name, spec.Target.ReservationID, region.Location, region.VMSize, now)
 			if _, stopErr := c.compute.PowerOffVM(ctx, region.ResourceGroup, spec.Target.Name, false); stopErr != nil {
 				return scaleset.Result{}, &scaleset.UnknownOutcomeError{
 					OperationID:    action.ID,
@@ -313,7 +335,7 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 		}
 	}
 
-	return scaleset.Result{}, fmt.Errorf("%w: all eligible Azure regions failed quota/allocation: %v", ErrUnavailable, lastQuotaErr)
+	return scaleset.Result{}, fmt.Errorf("%w (%w): all eligible Azure regions failed quota/allocation: %v", ErrUnavailable, ErrQuotaExhausted, lastQuotaErr)
 }
 
 func (c *Client) measureClusterUsage(ctx context.Context) (map[string]int, int, int, error) {

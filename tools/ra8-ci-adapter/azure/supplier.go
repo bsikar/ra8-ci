@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
@@ -26,13 +27,18 @@ func init() {
 type ClientFactory func(cfg ProviderConfig, cred azcore.TokenCredential) (ComputeAPI, NetworkAPI, error)
 
 // Driver registers the "azure" provider behind labsupply.Driver.
+// BudgetAPIFactory optionally overrides Azure Consumption Budget queries in tests.
+type BudgetAPIFactory func(cfg ProviderConfig, cred azcore.TokenCredential) BudgetAPI
+
 type Driver struct {
-	NewClients ClientFactory
+	NewClients   ClientFactory
+	NewBudgetAPI BudgetAPIFactory
 }
 
 type runtimeState struct {
 	credential azcore.TokenCredential
 	sshKeys    *reservationSSHKeyStore
+	budget     *budgetTracker
 
 	mu     sync.RWMutex
 	client *Client
@@ -69,9 +75,16 @@ func (d Driver) Gather(_ context.Context, _ labsupply.GatherInput, topology labs
 			return labsupply.Runtime{}, nil, err
 		}
 	}
+	var budgetAPI BudgetAPI
+	if d.NewBudgetAPI != nil {
+		budgetAPI = d.NewBudgetAPI(*cfg, cred)
+	} else if cred != nil {
+		budgetAPI = newARMBudgetClient(cred)
+	}
 	state := &runtimeState{
 		credential: cred,
 		sshKeys:    newReservationSSHKeyStore(),
+		budget:     newBudgetTracker(*cfg, budgetAPI, nil),
 	}
 	allowed := make(map[string]bool, len(topology.InstanceIDs))
 	for _, id := range topology.InstanceIDs {
@@ -83,6 +96,12 @@ func (d Driver) Gather(_ context.Context, _ labsupply.GatherInput, topology labs
 		OperationTimeout:           cfg.operationTimeout(),
 		ProviderRuntime:            state,
 		SetReservationSSHPublicKey: state.sshKeys.Set,
+		CheckBudget: func(ctx context.Context) (labsupply.BudgetSnapshot, error) {
+			if state.budget == nil {
+				return labsupply.BudgetSnapshot{Provider: providerName, CheckedAt: time.Now().UTC()}, nil
+			}
+			return state.budget.CheckBudget(ctx)
+		},
 		InstanceAllowed: func(instanceID string) bool {
 			return allowed[instanceID]
 		},
@@ -139,6 +158,9 @@ func (d Driver) NewController(_ context.Context, rt labsupply.Runtime, topology 
 	client, err := New(*cfg, topology, compute, network, state.sshKeys)
 	if err != nil {
 		return nil, err
+	}
+	if state.budget != nil {
+		client.setBudgetTracker(state.budget)
 	}
 	state.setClient(client)
 	return client, nil

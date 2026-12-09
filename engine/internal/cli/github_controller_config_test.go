@@ -133,3 +133,50 @@ func TestResolveControllerTopologyUsesDriverRegistry(t *testing.T) {
 		t.Fatal("controller config with unknown field was accepted")
 	}
 }
+
+func TestFallbackConfigFileValidation(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	validFB := writeValidTestControllerConfig(t, dir, "fb-valid", "fake-test", "ra8-firmware", "")
+	primary := writeValidTestControllerConfig(t, dir, "primary", "fake-budget", "ra8-firmware", validFB)
+	loaded, err := loadControllerConfig(primary)
+	if err != nil {
+		t.Fatalf("valid fallback_config_file rejected: %v", err)
+	}
+	if loaded.FallbackConfigFile != validFB {
+		t.Fatalf("FallbackConfigFile = %q, want %q", loaded.FallbackConfigFile, validFB)
+	}
+
+	// Relative fallback path rejected.
+	relPrimary := writeValidTestControllerConfig(t, dir, "rel", "fake-budget", "ra8-firmware", "relative.json")
+	if _, err := loadControllerConfig(relPrimary); err == nil {
+		t.Fatal("relative fallback_config_file was accepted")
+	}
+
+	// World-readable fallback file rejected.
+	if err := os.Chmod(validFB, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadControllerConfig(primary); err == nil {
+		t.Fatal("world-readable fallback_config_file was accepted")
+	}
+	if err := os.Chmod(validFB, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Chained fallback_config_file rejected.
+	chainedFB := writeValidTestControllerConfig(t, dir, "fb-chained", "fake-test", "ra8-firmware", validFB)
+	chainedPrimary := writeValidTestControllerConfig(t, dir, "primary-chained", "fake-budget", "ra8-firmware", chainedFB)
+	if _, err := loadControllerConfig(chainedPrimary); err == nil {
+		t.Fatal("chained fallback_config_file was accepted")
+	}
+
+	// Repository mismatch rejected.
+	otherRepoFB := writeValidTestControllerConfig(t, dir, "fb-other-repo", "fake-test", "other-repo", "")
+	mismatchPrimary := writeValidTestControllerConfig(t, dir, "primary-mismatch", "fake-budget", "ra8-firmware", otherRepoFB)
+	if _, err := loadControllerConfig(mismatchPrimary); err == nil {
+		t.Fatal("mismatched repository fallback_config_file was accepted")
+	}
+}

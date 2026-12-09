@@ -22,7 +22,16 @@ import (
 // typed and paired with what it runs.
 type githubSubcommand struct {
 	Name string
-	Run  func(ctx context.Context, in io.Reader, out io.Writer) error
+	Run  func(ctx context.Context, args []string, in io.Reader, out io.Writer) error
+}
+
+func noArgGithubSubcommand(fn func(ctx context.Context, in io.Reader, out io.Writer) error) func(context.Context, []string, io.Reader, io.Writer) error {
+	return func(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
+		if len(args) != 0 {
+			return errors.New(githubUsage())
+		}
+		return fn(ctx, in, out)
+	}
 }
 
 // githubSubcommands is the whole of what `ra8ci github` dispatches, in the
@@ -45,33 +54,34 @@ type githubSubcommand struct {
 // drifted.
 func githubSubcommands() []githubSubcommand {
 	return []githubSubcommand{
-		{"ensure-scale-set", func(ctx context.Context, _ io.Reader, out io.Writer) error {
+		{"ensure-scale-set", noArgGithubSubcommand(func(ctx context.Context, _ io.Reader, out io.Writer) error {
 			return githubEnsureScaleSet(ctx, out)
-		}},
-		{"delete-scale-set", func(ctx context.Context, _ io.Reader, out io.Writer) error {
+		})},
+		{"delete-scale-set", noArgGithubSubcommand(func(ctx context.Context, _ io.Reader, out io.Writer) error {
 			return githubDeleteScaleSet(ctx, out)
-		}},
-		{"listen", func(ctx context.Context, _ io.Reader, out io.Writer) error {
+		})},
+		{"listen", noArgGithubSubcommand(func(ctx context.Context, _ io.Reader, out io.Writer) error {
 			return githubListenController(ctx, out)
-		}},
-		{"check", func(ctx context.Context, _ io.Reader, _ io.Writer) error {
+		})},
+		{"budget-status", githubBudgetStatusCommand},
+		{"check", noArgGithubSubcommand(func(ctx context.Context, _ io.Reader, _ io.Writer) error {
 			return githubSessionCheck(ctx)
-		}},
-		{"reap-unclaimed", func(ctx context.Context, _ io.Reader, out io.Writer) error {
+		})},
+		{"reap-unclaimed", noArgGithubSubcommand(func(ctx context.Context, _ io.Reader, out io.Writer) error {
 			return githubReapUnclaimed(ctx, out)
-		}},
-		{"shadow", func(_ context.Context, _ io.Reader, out io.Writer) error {
+		})},
+		{"shadow", noArgGithubSubcommand(func(_ context.Context, _ io.Reader, out io.Writer) error {
 			return githubShadowConfig(out)
-		}},
-		{"publish-check-run", githubPublishCheckRuns},
-		{"required-checks", func(_ context.Context, in io.Reader, out io.Writer) error {
+		})},
+		{"publish-check-run", noArgGithubSubcommand(githubPublishCheckRuns)},
+		{"required-checks", noArgGithubSubcommand(func(_ context.Context, in io.Reader, out io.Writer) error {
 			return githubRequiredChecks(in, out)
-		}},
-		{"gate", githubGate},
-		{"reconcile", githubReconcileCheckRuns},
-		{"reconcile-page", func(_ context.Context, in io.Reader, out io.Writer) error {
+		})},
+		{"gate", noArgGithubSubcommand(githubGate)},
+		{"reconcile", noArgGithubSubcommand(githubReconcileCheckRuns)},
+		{"reconcile-page", noArgGithubSubcommand(func(_ context.Context, in io.Reader, out io.Writer) error {
 			return githubReconcilePage(in, out)
-		}},
+		})},
 	}
 }
 
@@ -90,12 +100,12 @@ func githubUsage() string {
 // reconcile only read it; publish-check-run is the one that writes, and it
 // says so in its own documentation.
 func githubCommand(ctx context.Context, args []string) error {
-	if len(args) != 1 {
+	if len(args) < 1 {
 		return errors.New(githubUsage())
 	}
 	for _, subcommand := range githubSubcommands() {
 		if subcommand.Name == args[0] {
-			return subcommand.Run(ctx, os.Stdin, os.Stdout)
+			return subcommand.Run(ctx, args[1:], os.Stdin, os.Stdout)
 		}
 	}
 	return errors.New(githubUsage())
