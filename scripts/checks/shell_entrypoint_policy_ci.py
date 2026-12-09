@@ -83,4 +83,9 @@ CI_POLICY_ROWS: tuple[ShellPolicyRow, ...] = (
     ("scripts/ci/lib/parallelism.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/lib/snapshot.sh", "portable", "sourced-only", "bash", False, False),
     ("scripts/ci/lib/tool_env.sh", "portable", "dual-use", "bash", False, False),
+    ("infra/azure/bootstrap_regions.sh", "portable", "entry", "bash", True, False),
+    ("infra/azure/images/build_linux_image.sh", "portable", "entry", "bash", True, False),
+    ("infra/azure/images/build_windows_image.sh", "portable", "entry", "bash", True, False),
+    ("infra/azure/images/setup_linux_image.sh", "portable", "entry", "bash", True, False),
+    ("infra/azure/switch_provider.sh", "portable", "entry", "bash", True, False),
 )

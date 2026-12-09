@@ -7,7 +7,7 @@
     "subscription_id": "59e2e966-0863-4f91-a2a5-81a1879f6b06",
     "tenant_id": "bab29657-c662-459a-9003-c5ded48b58cf",
     "sp_credentials_file": "/etc/ra8-ci/azure-sp.json",
-    "gallery_image_id": "/subscriptions/59e2e966-0863-4f91-a2a5-81a1879f6b06/resourceGroups/rg-ra8ci-images/providers/Microsoft.Compute/galleries/ra8ci_gallery/images/ra8ci-linux-ubuntu2404",
+    "gallery_image_id": "/subscriptions/59e2e966-0863-4f91-a2a5-81a1879f6b06/resourceGroups/rg-ra8ci-images/providers/Microsoft.Compute/galleries/ra8ci_gallery/images/ra8ci-linux-ubuntu2404/versions/0.1.0",
     "template_name": "ra8ci-linux-ubuntu2404",
     "user_name": "ra8ci",
     "guest_os": "linux",

@@ -544,7 +544,12 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 			return err
 		}
 	}
-	inbox, err := github.NewStoreInbox(st, sessionCfg.ScaleSetID)
+	repoSlug := sessionCfg.Owner + "/" + ctrlCfg.Policy.Repository
+	var hilAllowedRefs []string
+	if ctrlCfg.HILArtifactUpload != nil {
+		hilAllowedRefs = ctrlCfg.HILArtifactUpload.AllowedWorkflowRefs
+	}
+	inbox, err := github.NewStoreInboxForRepository(st, repoSlug, sessionCfg.ScaleSetID)
 	if err != nil {
 		return err
 	}
@@ -582,21 +587,24 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 				catalogDigest:   taskCatalog.Digest(),
 			}
 			handler, err := scaler.NewHandler(scaler.Options{
-				Actor:              ctrlCfg.Actor,
-				ScaleSetID:         int64(sessionCfg.ScaleSetID),
-				Provider:           ctrlCfg.Provider,
-				InstanceIDs:        ctrlCfg.topology.InstanceIDs,
-				InstanceNames:      ctrlCfg.instanceNames,
-				RunnerNames:        ctrlCfg.runnerNames,
-				Location:           ctrlCfg.topology.Location,
-				Scope:              ctrlCfg.topology.Scope,
-				Storage:            ctrlCfg.topology.Storage,
-				TemplateID:         ctrlCfg.topology.TemplateID,
-				TemplateName:       ctrlCfg.topology.TemplateName,
-				TemplateDigest:     stack.templateDigest,
-				CleanupApprovalID:  ctrlCfg.CleanupApprovalID,
-				UnclaimedLease:     time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,
-				OnUnclaimedExpired: wakeReaper,
+				Actor:                  ctrlCfg.Actor,
+				ScaleSetID:             int64(sessionCfg.ScaleSetID),
+				Repository:             repoSlug,
+				Provider:               ctrlCfg.Provider,
+				InstanceIDs:            ctrlCfg.topology.InstanceIDs,
+				InstanceNames:          ctrlCfg.instanceNames,
+				RunnerNames:            ctrlCfg.runnerNames,
+				Location:               ctrlCfg.topology.Location,
+				Scope:                  ctrlCfg.topology.Scope,
+				Storage:                ctrlCfg.topology.Storage,
+				TemplateID:             ctrlCfg.topology.TemplateID,
+				TemplateName:           ctrlCfg.topology.TemplateName,
+				TemplateDigest:         stack.templateDigest,
+				CleanupApprovalID:      ctrlCfg.CleanupApprovalID,
+				UnclaimedLease:         time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,
+				PostBootIdleTimeout:    time.Duration(ctrlCfg.PostBootIdleTimeoutSeconds) * time.Second,
+				HILAllowedWorkflowRefs: hilAllowedRefs,
+				OnUnclaimedExpired:     wakeReaper,
 			}, st, stack.provisioner, metadata, bootstrapper, runnerObserver, policy)
 			if err != nil {
 				return nil, err
@@ -630,7 +638,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 			if err != nil {
 				return 0, err
 			}
-			myActive, err := st.CountActiveRunnerVMsForScaleSet(callCtx, scaleSetID)
+			myActive, err := st.CountActiveRunnerVMsForRepoScaleSet(callCtx, repoSlug, scaleSetID)
 			if err != nil {
 				return 0, err
 			}

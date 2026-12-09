@@ -821,9 +821,13 @@ DNS=1.1.1.1 1.0.0.1
 DNSCONF
 chmod 0644 /etc/systemd/resolved.conf.d/lab-dns.conf
 systemctl restart systemd-resolved
-if ! dpkg -s libicu72 ca-certificates git curl jq >/dev/null 2>&1; then
+if ! (dpkg -s libicu74 >/dev/null 2>&1 || dpkg -s libicu72 >/dev/null 2>&1) || ! dpkg -s ca-certificates git curl jq >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libicu72 ca-certificates git curl jq
+  icu_pkg="libicu72"
+  if apt-cache show libicu74 >/dev/null 2>&1; then
+    icu_pkg="libicu74"
+  fi
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${icu_pkg}" ca-certificates git curl jq
 fi
 # test-suites fixtures build with the pinned Rust toolchain (see RA8FW docs/TOOLCHAIN.md).
 # Install the official rustup distribution the same way the devcontainer does, with real
