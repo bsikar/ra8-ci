@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brighton Sikarskie
+
+package azure
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v6"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/v6"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
+)
+
+func openTestClient(t *testing.T, guestOS string, mutate func(*ProviderConfig)) (*Client, *fakeAzureBackend, func(time.Time)) {
+	t.Helper()
+	raw := baseTestConfigJSON(guestOS)
+	var cfg ProviderConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if mutate != nil {
+		mutate(&cfg)
+	}
+	mutRaw, _ := json.Marshal(cfg)
+	topo, err := (Driver{}).ResolveConfig(mutRaw)
+	if err != nil {
+		t.Fatalf("ResolveConfig: %v", err)
+	}
+	parsedCfg := topo.ProviderParsed.(*ProviderConfig)
+	backend := newFakeAzureBackend()
+	sshKeys := newReservationSSHKeyStore()
+	c, err := New(*parsedCfg, topo, backend, backend, sshKeys)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	now := time.Date(2026, 12, 9, 13, 0, 0, 0, time.UTC)
+	c.now = func() time.Time { return now }
+	return c, backend, func(next time.Time) { now = next }
+}
+
+func makeIdentity(c *Client, slot, resID, opID string) scaleset.Identity {
+	prof := c.topology.Profiles[slot]
+	return scaleset.Identity{
+		InstanceID:          slot,
+		Location:            c.topology.Location,
+		Scope:               c.topology.Scope,
+		Storage:             c.topology.Storage,
+		Name:                prof.Name,
+		ReservationID:       resID,
+		CreationOperationID: opID,
+		RunID:               "run-" + resID,
+	}
+}
+
+func TestLinuxEphemeralLifecycleAndSafeguards(t *testing.T) {
+	ctx := context.Background()
+	c, backend, _ := openTestClient(t, "linux", nil)
+
+	tpl, err := c.GetTemplate(ctx, c.topology.TemplateID)
+	if err != nil {
+		t.Fatalf("GetTemplate: %v", err)
+	}
+	if !digestPattern.MatchString(tpl.ConfigDigest) || !tpl.Template || tpl.Status != "stopped" {
+		t.Fatalf("unexpected template: %+v", tpl)
+	}
+
+	okNet, err := c.NetworkPresent(ctx, c.topology.Network)
+	if err != nil || !okNet {
+		t.Fatalf("NetworkPresent = (%t, %v), want (true, nil)", okNet, err)
+	}
+	delete(backend.subnets, "rg-ra8ci-runners-eastus2/vnet-ra8ci-eastus2/snet-runners")
+	okNet, err = c.NetworkPresent(ctx, c.topology.Network)
+	if err != nil || okNet {
+		t.Fatalf("NetworkPresent with missing subnet = (%t, %v), want (false, nil)", okNet, err)
+	}
+	backend.subnets["rg-ra8ci-runners-eastus2/vnet-ra8ci-eastus2/snet-runners"] = true
+
+	id := makeIdentity(c, "az-1", testResID1, testOpID1)
+	if err := c.ClearInheritedProtection(ctx, id); err != nil {
+		t.Fatalf("ClearInheritedProtection: %v", err)
+	}
+	if err := c.sshKeys.Set(id.ReservationID, testSSHPubKey); err != nil {
+		t.Fatal(err)
+	}
+
+	cloneRes, err := c.Clone(ctx, scaleset.Action{ID: testOpID1}, scaleset.CloneSpec{
+		Target:         id,
+		TemplateID:     tpl.ID,
+		TemplateName:   tpl.Name,
+		TemplateDigest: tpl.ConfigDigest,
+	})
+	if err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+	if cloneRes.ProviderTaskID == "" || cloneRes.VM == nil || cloneRes.VM.Status != "stopped" {
+		t.Fatalf("unexpected Clone result: %+v", cloneRes)
+	}
+
+	// Verify Azure safeguards on created VM, NIC, PIP.
+	vm := backend.vms[resKey("rg-ra8ci-runners-centralus", id.Name)]
+	if vm.Properties.Priority != nil {
+		t.Fatalf("VM Priority = %v, want nil (non-Spot)", *vm.Properties.Priority)
+	}
+	osDisk := vm.Properties.StorageProfile.OSDisk
+	if osDisk.DeleteOption == nil || *osDisk.DeleteOption != armcompute.DiskDeleteOptionTypesDelete {
+		t.Fatalf("OSDisk DeleteOption = %v, want Delete", osDisk.DeleteOption)
+	}
+	if osDisk.DiffDiskSettings == nil || *osDisk.DiffDiskSettings.Option != armcompute.DiffDiskOptionsLocal ||
+		*osDisk.DiffDiskSettings.Placement != armcompute.DiffDiskPlacementNvmeDisk {
+		t.Fatalf("unexpected DiffDiskSettings: %+v", osDisk.DiffDiskSettings)
+	}
+	if osDisk.Caching == nil || *osDisk.Caching != armcompute.CachingTypesReadOnly {
+		t.Fatalf("Ephemeral OSDisk Caching = %v, want ReadOnly", osDisk.Caching)
+	}
+	nicRef := vm.Properties.NetworkProfile.NetworkInterfaces[0]
+	if nicRef.Properties == nil || *nicRef.Properties.DeleteOption != armcompute.DeleteOptionsDelete {
+		t.Fatalf("NIC DeleteOption = %+v, want Delete", nicRef.Properties)
+	}
+	if vm.Properties.OSProfile.LinuxConfiguration == nil ||
+		!*vm.Properties.OSProfile.LinuxConfiguration.DisablePasswordAuthentication ||
+		*vm.Properties.OSProfile.LinuxConfiguration.SSH.PublicKeys[0].KeyData != testSSHPubKey {
+		t.Fatalf("SSH public key not injected into LinuxConfiguration: %+v", vm.Properties.OSProfile)
+	}
+	for _, k := range []string{tagManagedBy, tagScaleSet, tagReservationID, tagRunID, tagInstanceID, tagOperationID, tagCreatedAt, tagConfigDigest} {
+		if tagValue(vm.Tags, k) == "" {
+			t.Fatalf("missing required VM tag %q", k)
+		}
+	}
+	pip := backend.pips[resKey("rg-ra8ci-runners-centralus", id.Name+"-pip")]
+	if pip.Properties.DeleteOption == nil || *pip.Properties.DeleteOption != armnetwork.DeleteOptionsDelete {
+		t.Fatalf("PIP DeleteOption = %v, want Delete", pip.Properties.DeleteOption)
+	}
+
+	// Idempotent Clone replay returns AlreadySatisfied.
+	replayRes, err := c.Clone(ctx, scaleset.Action{ID: testOpID1}, scaleset.CloneSpec{
+		Target:         id,
+		TemplateID:     tpl.ID,
+		TemplateName:   tpl.Name,
+		TemplateDigest: tpl.ConfigDigest,
+	})
+	if err != nil || !replayRes.AlreadySatisfied {
+		t.Fatalf("Clone replay = (%+v, %v), want AlreadySatisfied", replayRes, err)
+	}
+
+	// OccupiedInstances reports az-1.
+	occ, err := c.OccupiedInstances(ctx)
+	if err != nil || len(occ) != 1 || occ[0] != "az-1" {
+		t.Fatalf("OccupiedInstances = (%v, %v), want [az-1]", occ, err)
+	}
+
+	// PrepareGuestSSH resolves the Public IP.
+	sshTarget, err := c.ResolveGuestSSH(ctx, "az-1", c.topology.Profiles["az-1"])
+	if err != nil || !strings.HasPrefix(sshTarget.Host, "20.55.10.") || sshTarget.Port != 22 || sshTarget.User != "ra8ci" {
+		t.Fatalf("ResolveGuestSSH = (%+v, %v)", sshTarget, err)
+	}
+
+	// Start -> Stop -> Destroy.
+	startRes, err := c.Start(ctx, scaleset.Action{ID: testOpID2}, id)
+	if err != nil || startRes.VM.Status != "running" {
+		t.Fatalf("Start = (%+v, %v)", startRes, err)
+	}
+	idle := scaleset.IdleProof{
+		InstanceID: "az-1", ReservationID: id.ReservationID, EvidenceID: testEvidenceID,
+		ObservedAt: c.now(), Drained: true, NoActiveJob: true,
+	}
+	stopRes, err := c.Stop(ctx, scaleset.Action{ID: testOpID3}, id, idle)
+	if err != nil || stopRes.VM.Status != "stopped" {
+		t.Fatalf("Stop = (%+v, %v)", stopRes, err)
+	}
+	destroyRes, err := c.Destroy(ctx, scaleset.Action{ID: testOpID3}, id, scaleset.DestroyProof{
+		IdleProof:            idle,
+		ApprovalID:           testApprovalID,
+		ExpectedConfigDigest: stopRes.VM.ConfigDigest,
+		RunnerDeregistered:   true,
+		StateReconciled:      true,
+	})
+	if err != nil || destroyRes.ProviderTaskID == "" {
+		t.Fatalf("Destroy = (%+v, %v)", destroyRes, err)
+	}
+	if len(backend.vms) != 0 || len(backend.nics) != 0 || len(backend.pips) != 0 || len(backend.disks) != 0 {
+		t.Fatalf("leftover resources after Destroy: vms=%d nics=%d pips=%d disks=%d",
+			len(backend.vms), len(backend.nics), len(backend.pips), len(backend.disks))
+	}
+}
+
+func TestWindowsCustomDataSSHInjectionAndManagedDiskDestroy(t *testing.T) {
+	ctx := context.Background()
+	c, backend, _ := openTestClient(t, "windows", func(cfg *ProviderConfig) {
+		cfg.NamePrefix = "ra8-az-win-long-"
+		cfg.Regions[0].EphemeralOSPlacement = "" // exercise non-ephemeral managed disk cleanup
+	})
+	tpl, err := c.GetTemplate(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := makeIdentity(c, "az-1", testResID1, testOpID1)
+	if err := c.sshKeys.Set(id.ReservationID, testSSHPubKey); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Clone(ctx, scaleset.Action{ID: testOpID1}, scaleset.CloneSpec{
+		Target: id, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
+	})
+	if err != nil {
+		t.Fatalf("Windows Clone error = %v", err)
+	}
+	vm := backend.vms[resKey("rg-ra8ci-runners-centralus", id.Name)]
+	if len(ptrStr(vm.Properties.OSProfile.ComputerName)) > 15 {
+		t.Fatalf("Windows ComputerName %q exceeds 15 chars", ptrStr(vm.Properties.OSProfile.ComputerName))
+	}
+	if ptrStr(vm.Properties.OSProfile.AdminPassword) == "" {
+		t.Fatal("Windows OSProfile missing AdminPassword")
+	}
+	decoded, err := base64.StdEncoding.DecodeString(ptrStr(vm.Properties.OSProfile.CustomData))
+	if err != nil || !strings.Contains(string(decoded), testSSHPubKey) || !strings.Contains(string(decoded), "administrators_authorized_keys") {
+		t.Fatalf("unexpected Windows CustomData: %q, err=%v", string(decoded), err)
+	}
+	if len(backend.disks) != 1 {
+		t.Fatalf("expected 1 managed disk for non-ephemeral test, got %d", len(backend.disks))
+	}
+
+	idle := scaleset.IdleProof{
+		InstanceID: "az-1", ReservationID: id.ReservationID, EvidenceID: testEvidenceID,
+		ObservedAt: c.now(), Drained: true, NoActiveJob: true,
+	}
+	if _, err := c.Destroy(ctx, scaleset.Action{ID: testOpID2}, id, scaleset.DestroyProof{
+		IdleProof: idle, ApprovalID: testApprovalID, ExpectedConfigDigest: res.VM.ConfigDigest,
+		RunnerDeregistered: true, StateReconciled: true,
+	}); err != nil {
+		t.Fatalf("Destroy error = %v", err)
+	}
+	if len(backend.disks) != 0 {
+		t.Fatalf("managed disk was not deleted on Destroy: %+v", backend.disks)
+	}
+}
+
+func TestMultiRegionQuotaFailoverAndCooldown(t *testing.T) {
+	ctx := context.Background()
+	c, backend, advanceNow := openTestClient(t, "linux", func(cfg *ProviderConfig) {
+		cfg.MaxTotalVCPUs = 8
+		cfg.MaxConcurrentVMs = 2
+	})
+	tpl, err := c.GetTemplate(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate QuotaExceeded in centralus; driver must clean up partial NIC/PIP,
+	// cool down centralus, and fail over to eastus2.
+	backend.createVMErrByRG["rg-ra8ci-runners-centralus"] = &azcore.ResponseError{
+		StatusCode: http.StatusForbidden,
+		ErrorCode:  "QuotaExceeded",
+	}
+
+	id1 := makeIdentity(c, "az-1", testResID1, testOpID1)
+	if err := c.sshKeys.Set(id1.ReservationID, testSSHPubKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Clone(ctx, scaleset.Action{ID: testOpID1}, scaleset.CloneSpec{
+		Target: id1, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
+	}); err != nil {
+		t.Fatalf("Clone failover error = %v", err)
+	}
+	if _, ok := backend.vms[resKey("rg-ra8ci-runners-eastus2", id1.Name)]; !ok {
+		t.Fatal("expected VM to fail over to eastus2")
+	}
+	// Verify no leaked NIC/PIP left behind in centralus.
+	for k := range backend.nics {
+		if strings.HasPrefix(k, "rg-ra8ci-runners-centralus/") {
+			t.Fatalf("leaked NIC in failed region: %s", k)
+		}
+	}
+	for k := range backend.pips {
+		if strings.HasPrefix(k, "rg-ra8ci-runners-centralus/") {
+			t.Fatalf("leaked PIP in failed region: %s", k)
+		}
+	}
+
+	// Second VM while centralus is still in cooldown and eastus2 is at 4/4 vCPUs -> ErrUnavailable.
+	res2 := "01945000-0000-7000-8000-000000000011"
+	op2 := "01945000-0000-7000-8000-000000000012"
+	id2 := makeIdentity(c, "az-2", res2, op2)
+	if err := c.sshKeys.Set(res2, testSSHPubKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Clone(ctx, scaleset.Action{ID: op2}, scaleset.CloneSpec{
+		Target: id2, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
+	}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("Clone with centralus in cooldown and eastus2 full = %v, want ErrUnavailable", err)
+	}
+
+	// Clear centralus quota error and advance clock past cooldown -> az-2 succeeds in centralus.
+	delete(backend.createVMErrByRG, "rg-ra8ci-runners-centralus")
+	advanceNow(c.now().Add(65 * time.Second))
+	if _, err := c.Clone(ctx, scaleset.Action{ID: op2}, scaleset.CloneSpec{
+		Target: id2, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
+	}); err != nil {
+		t.Fatalf("Clone after cooldown expired = %v", err)
+	}
+	if _, ok := backend.vms[resKey("rg-ra8ci-runners-centralus", id2.Name)]; !ok {
+		t.Fatal("expected az-2 to land in centralus after cooldown")
+	}
+}
+
+func TestReconcileAndReapOrphans(t *testing.T) {
+	ctx := context.Background()
+	c, backend, _ := openTestClient(t, "linux", nil)
+	tpl, _ := c.GetTemplate(ctx, "")
+	id := makeIdentity(c, "az-1", testResID1, testOpID1)
+	_ = c.sshKeys.Set(id.ReservationID, testSSHPubKey)
+	_, err := c.Clone(ctx, scaleset.Action{ID: testOpID1}, scaleset.CloneSpec{
+		Target: id, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Reconcile clone when VM exists.
+	recClone, err := c.Reconcile(ctx, testOpID1, id, "clone", "")
+	if err != nil || recClone.ProviderTaskID == "" || !recClone.AlreadySatisfied {
+		t.Fatalf("Reconcile(clone) = (%+v, %v)", recClone, err)
+	}
+	// Reconcile start while stopped returns ErrSettling.
+	if _, err := c.Reconcile(ctx, testOpID2, id, "start", "t-1"); !errors.Is(err, ErrSettling) {
+		t.Fatalf("Reconcile(start while stopped) = %v, want ErrSettling", err)
+	}
+
+	// Seed stale unattached NIC, PIP, Disk, and an unmanaged NIC (should NOT be deleted).
+	staleTime := c.now().Add(-2 * time.Hour).Format(time.RFC3339)
+	freshTime := c.now().Add(-10 * time.Minute).Format(time.RFC3339)
+	backend.nics[resKey("rg-ra8ci-runners-eastus2", "orphan-nic")] = armnetwork.Interface{
+		Name: ptr("orphan-nic"),
+		Tags: map[string]*string{tagManagedBy: ptr(tagManagedByVal), tagCreatedAt: ptr(staleTime)},
+	}
+	backend.nics[resKey("rg-ra8ci-runners-eastus2", "unmanaged-nic")] = armnetwork.Interface{
+		Name: ptr("unmanaged-nic"),
+		Tags: map[string]*string{tagCreatedAt: ptr(staleTime)},
+	}
+	backend.pips[resKey("rg-ra8ci-runners-eastus2", "orphan-pip")] = armnetwork.PublicIPAddress{
+		Name: ptr("orphan-pip"),
+		Tags: map[string]*string{tagManagedBy: ptr(tagManagedByVal), tagCreatedAt: ptr(staleTime)},
+	}
+	backend.disks[resKey("rg-ra8ci-runners-eastus2", "orphan-disk")] = armcompute.Disk{
+		Name: ptr("orphan-disk"),
+		Tags: map[string]*string{tagManagedBy: ptr(tagManagedByVal), tagCreatedAt: ptr(staleTime)},
+	}
+	backend.disks[resKey("rg-ra8ci-runners-eastus2", "fresh-disk")] = armcompute.Disk{
+		Name: ptr("fresh-disk"),
+		Tags: map[string]*string{tagManagedBy: ptr(tagManagedByVal), tagCreatedAt: ptr(freshTime)},
+	}
+
+	// Age the VM in centralus past 90m so ReapOrphans deletes it too.
+	vm := backend.vms[resKey("rg-ra8ci-runners-centralus", id.Name)]
+	vm.Tags[tagCreatedAt] = ptr(staleTime)
+	backend.vms[resKey("rg-ra8ci-runners-centralus", id.Name)] = vm
+
+	rep, err := c.ReapOrphans(ctx, 90*time.Minute)
+	if err != nil {
+		t.Fatalf("ReapOrphans error = %v", err)
+	}
+	if rep.VMsDeleted != 1 || rep.NICsDeleted != 1 || rep.PublicIPsDeleted != 1 || rep.DisksDeleted != 1 {
+		t.Fatalf("unexpected ReapReport: %+v", rep)
+	}
+	if _, ok := backend.nics[resKey("rg-ra8ci-runners-eastus2", "unmanaged-nic")]; !ok {
+		t.Fatal("ReapOrphans deleted unmanaged NIC")
+	}
+	if _, ok := backend.disks[resKey("rg-ra8ci-runners-eastus2", "fresh-disk")]; !ok {
+		t.Fatal("ReapOrphans deleted fresh disk")
+	}
+
+	// Reconcile destroy after VM is gone succeeds.
+	recDestroy, err := c.Reconcile(ctx, testOpID3, id, "destroy", "")
+	if err != nil || recDestroy.ProviderTaskID == "" || !recDestroy.AlreadySatisfied {
+		t.Fatalf("Reconcile(destroy) = (%+v, %v)", recDestroy, err)
+	}
+}

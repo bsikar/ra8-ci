@@ -103,15 +103,45 @@ func (o *labRunnerObserver) NetworkPresent(ctx context.Context, name string) (bo
 }
 
 type labNetworkProvisioner struct {
-	base     *provision.TerraformRunnerProvisioner
-	observer *labRunnerObserver
-	keys     *provision.SSHAccessStore
+	base            *provision.TerraformRunnerProvisioner
+	direct          scaleset.Controller
+	observer        *labRunnerObserver
+	keys            *provision.SSHAccessStore
+	instanceAllowed func(string) bool
+	setSSHPublicKey func(reservationID, sshPublicKey string) error
 }
 
 var _ scaler.Provisioner = (*labNetworkProvisioner)(nil)
 
+func (p *labNetworkProvisioner) allowInstance(instanceID string) error {
+	if p.instanceAllowed != nil && !p.instanceAllowed(instanceID) {
+		return scaleset.ErrInvalid
+	}
+	return nil
+}
+
+func (p *labNetworkProvisioner) cleanupAfterDestroy(ctx context.Context, identity scaleset.Identity) error {
+	if p.observer != nil && p.observer.network.Down != nil {
+		if downErr := p.observer.network.Down(context.WithoutCancel(ctx), identity.RunID, identity.InstanceID); downErr != nil {
+			return downErr
+		}
+	}
+	if p.keys != nil {
+		if keyErr := p.keys.Remove(identity.ReservationID); keyErr != nil {
+			return keyErr
+		}
+	}
+	return nil
+}
+
 func (p *labNetworkProvisioner) Get(ctx context.Context, identity scaleset.Identity) (scaleset.VM, error) {
 	p.observer.setActive(identity.InstanceID, identity.RunID)
+	if p.direct != nil {
+		if err := p.allowInstance(identity.InstanceID); err != nil {
+			return scaleset.VM{}, err
+		}
+		return p.direct.Get(ctx, identity)
+	}
 	return p.base.Get(ctx, identity)
 }
 
@@ -122,33 +152,71 @@ func (p *labNetworkProvisioner) Clone(ctx context.Context, action scaleset.Actio
 			return scaleset.Result{}, err
 		}
 	}
+	if p.direct != nil {
+		if err := p.allowInstance(spec.Target.InstanceID); err != nil {
+			return scaleset.Result{}, err
+		}
+		if p.keys == nil {
+			return scaleset.Result{}, errors.New("direct provisioner requires reservation SSH key store")
+		}
+		key, err := p.keys.Ensure(spec.Target.ReservationID)
+		if err != nil {
+			return scaleset.Result{}, fmt.Errorf("ensure reservation SSH key: %w", err)
+		}
+		if p.setSSHPublicKey != nil {
+			if err := p.setSSHPublicKey(spec.Target.ReservationID, key.PublicKey); err != nil {
+				return scaleset.Result{}, fmt.Errorf("set reservation SSH public key: %w", err)
+			}
+		}
+		return p.direct.Clone(ctx, action, spec)
+	}
 	return p.base.Clone(ctx, action, spec)
 }
 
 func (p *labNetworkProvisioner) Start(ctx context.Context, action scaleset.Action, identity scaleset.Identity) (scaleset.Result, error) {
 	p.observer.setActive(identity.InstanceID, identity.RunID)
+	if p.direct != nil {
+		if err := p.allowInstance(identity.InstanceID); err != nil {
+			return scaleset.Result{}, err
+		}
+		return p.direct.Start(ctx, action, identity)
+	}
 	return p.base.Start(ctx, action, identity)
 }
 
 func (p *labNetworkProvisioner) Stop(ctx context.Context, action scaleset.Action, identity scaleset.Identity, proof scaleset.IdleProof) (scaleset.Result, error) {
 	p.observer.setActive(identity.InstanceID, identity.RunID)
+	if p.direct != nil {
+		if err := p.allowInstance(identity.InstanceID); err != nil {
+			return scaleset.Result{}, err
+		}
+		return p.direct.Stop(ctx, action, identity, proof)
+	}
 	return p.base.Stop(ctx, action, identity, proof)
 }
 
 func (p *labNetworkProvisioner) Destroy(ctx context.Context, action scaleset.Action, identity scaleset.Identity, proof scaleset.DestroyProof) (scaleset.Result, error) {
 	p.observer.setActive(identity.InstanceID, identity.RunID)
+	if p.direct != nil {
+		if err := p.allowInstance(identity.InstanceID); err != nil {
+			return scaleset.Result{}, err
+		}
+		result, err := p.direct.Destroy(ctx, action, identity, proof)
+		if err != nil {
+			return result, err
+		}
+		if cleanupErr := p.cleanupAfterDestroy(ctx, identity); cleanupErr != nil {
+			return result, cleanupErr
+		}
+		return result, nil
+	}
 	result, err := p.base.Destroy(ctx, action, identity, proof)
 	if err != nil {
 		return result, err
 	}
 	if result.TerraformEvidence != nil && result.TerraformEvidence.Outcome == "succeeded" {
-		if p.observer.network.Down != nil {
-			if downErr := p.observer.network.Down(context.WithoutCancel(ctx), identity.RunID, identity.InstanceID); downErr != nil {
-				return result, downErr
-			}
-		}
-		if keyErr := p.keys.Remove(identity.ReservationID); keyErr != nil {
-			return result, keyErr
+		if cleanupErr := p.cleanupAfterDestroy(ctx, identity); cleanupErr != nil {
+			return result, cleanupErr
 		}
 	}
 	return result, nil
@@ -156,18 +224,28 @@ func (p *labNetworkProvisioner) Destroy(ctx context.Context, action scaleset.Act
 
 func (p *labNetworkProvisioner) Reconcile(ctx context.Context, operationID string, identity scaleset.Identity, kind, providerTaskID string) (scaleset.Result, error) {
 	p.observer.setActive(identity.InstanceID, identity.RunID)
+	if p.direct != nil {
+		if err := p.allowInstance(identity.InstanceID); err != nil {
+			return scaleset.Result{}, err
+		}
+		result, err := p.direct.Reconcile(ctx, operationID, identity, kind, providerTaskID)
+		if err != nil {
+			return result, err
+		}
+		if kind == "destroy" {
+			if cleanupErr := p.cleanupAfterDestroy(ctx, identity); cleanupErr != nil {
+				return result, cleanupErr
+			}
+		}
+		return result, nil
+	}
 	result, err := p.base.Reconcile(ctx, operationID, identity, kind, providerTaskID)
 	if err != nil {
 		return result, err
 	}
 	if kind == "destroy" && result.TerraformEvidence != nil && result.TerraformEvidence.Outcome == "succeeded" {
-		if p.observer.network.Down != nil {
-			if downErr := p.observer.network.Down(context.WithoutCancel(ctx), identity.RunID, identity.InstanceID); downErr != nil {
-				return result, downErr
-			}
-		}
-		if keyErr := p.keys.Remove(identity.ReservationID); keyErr != nil {
-			return result, keyErr
+		if cleanupErr := p.cleanupAfterDestroy(ctx, identity); cleanupErr != nil {
+			return result, cleanupErr
 		}
 	}
 	return result, nil
@@ -177,13 +255,9 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 	if err := ensurePrivateDirectory(cfg.RuntimeDirectory); err != nil {
 		return nil, fmt.Errorf("prepare controller runtime directory: %w", err)
 	}
-	stateDir := filepath.Join(cfg.RuntimeDirectory, "terraform-state")
-	pluginDir := filepath.Join(cfg.RuntimeDirectory, "provider-cache")
 	sshKeyDir := filepath.Join(cfg.RuntimeDirectory, "ssh-keys")
-	for _, dir := range []string{stateDir, pluginDir, sshKeyDir} {
-		if err := ensurePrivateDirectory(dir); err != nil {
-			return nil, fmt.Errorf("prepare controller directory %s: %w", dir, err)
-		}
+	if err := ensurePrivateDirectory(sshKeyDir); err != nil {
+		return nil, fmt.Errorf("prepare controller directory %s: %w", sshKeyDir, err)
 	}
 	if cfg.driver == nil {
 		return nil, errors.New("controller driver was not resolved from configuration")
@@ -202,12 +276,20 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 			closeGather()
 		}
 	}()
-	if rt.Network.Present == nil || rt.Network.Up == nil || rt.Network.Down == nil {
-		return nil, errors.New("provider did not supply a complete runner network lifecycle")
+	if rt.InstanceAllowed == nil || rt.PrepareGuestSSH == nil {
+		return nil, errors.New("provider did not supply required instance and SSH lifecycle hooks")
 	}
-	if rt.InstanceAllowed == nil || rt.PrepareGuestSSH == nil ||
-		rt.BuildTerraformVariables == nil || rt.VerifyTerraformStateResource == nil {
-		return nil, errors.New("provider did not supply required lifecycle hooks")
+	if rt.DirectProvision {
+		if rt.SetReservationSSHPublicKey == nil {
+			return nil, errors.New("direct-provision driver did not supply reservation SSH key handoff")
+		}
+	} else {
+		if rt.Network.Present == nil || rt.Network.Up == nil || rt.Network.Down == nil {
+			return nil, errors.New("provider did not supply a complete runner network lifecycle")
+		}
+		if rt.BuildTerraformVariables == nil || rt.VerifyTerraformStateResource == nil {
+			return nil, errors.New("provider did not supply required lifecycle hooks")
+		}
 	}
 	if rt.OperationTimeout == 0 {
 		rt.OperationTimeout = 10 * time.Minute
@@ -223,71 +305,90 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 	if !digestHexPattern.MatchString(tpl.ConfigDigest) {
 		return nil, errors.New("reviewed template returned an invalid config digest")
 	}
-	baoAddr, err := resolveOpenBaoAddress(cfg)
-	if err != nil {
-		return nil, err
-	}
-	tfSHA, ok := provision.PinnedOpenTofuBinarySHA256(goruntime.GOOS, goruntime.GOARCH)
-	if !ok {
-		return nil, fmt.Errorf("unsupported controller platform %s/%s for pinned OpenTofu", goruntime.GOOS, goruntime.GOARCH)
-	}
-	layout := rt.Terraform
-	tfRuntime, err := provision.OpenPinnedTerraformRuntime(ctx, provision.TerraformConfig{
-		BinaryPath:           cfg.TerraformBinaryPath,
-		BinarySHA256:         tfSHA,
-		Version:              cfg.TerraformVersion,
-		CommandWrapper:       layout.CommandWrapper,
-		WrapperHome:          cfg.WrapperHome,
-		EnvironmentDirectory: layout.EnvironmentDirectory,
-		StateDirectory:       stateDir,
-		PluginCacheDirectory: pluginDir,
-		ProviderCAFile:       rt.CAFile,
-		OperationTimeout:     20 * time.Minute,
-		Backend: provision.HTTPBackendConfig{
-			ServerURL:             cfg.StateBackend.ServerURL,
-			ClientCertificateFile: cfg.StateBackend.ClientCertificateFile,
-			ClientPrivateKeyFile:  cfg.StateBackend.ClientPrivateKeyFile,
-			ServerCABundleFile:    cfg.StateBackend.ServerCABundleFile,
-		},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("open pinned OpenTofu runtime: %w", err)
-	}
 	sshKeys, err := provision.NewSSHAccessStore(sshKeyDir)
 	if err != nil {
 		return nil, fmt.Errorf("open reservation SSH key store: %w", err)
 	}
-	profiles := buildRunnerProfiles(cfg)
 	observer := &labRunnerObserver{
 		inner:       client,
 		networkName: cfg.topology.Network,
 		network:     rt.Network,
 		active:      make(map[string]string),
 	}
-	tfProv, err := provision.NewTerraformRunnerProvisioner(tfRuntime, st, observer, sshKeys, provision.TerraformRunnerConfig{
-		Actor:                cfg.Actor,
-		ProviderEndpoint:     rt.Endpoint,
-		OpenBaoAddress:       baoAddr,
-		OpenBaoKVMount:       cfg.OpenBaoKVMount,
-		OpenBaoSecretPath:    cfg.OpenBaoSecretPath,
-		Profiles:             profiles,
-		ModuleDirectory:      layout.ModuleDirectory,
-		VMResourceType:       layout.VMResourceType,
-		VMResourceName:       layout.VMResourceName,
-		EndpointVariableName: layout.EndpointVariableName,
-		InstanceAllowed:      rt.InstanceAllowed,
-		BuildVariables:       rt.BuildTerraformVariables,
-		VerifyStateResource:  rt.VerifyTerraformStateResource,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("construct Terraform runner provisioner: %w", err)
+	var provisioner *labNetworkProvisioner
+	if rt.DirectProvision {
+		provisioner = &labNetworkProvisioner{
+			direct:          client,
+			observer:        observer,
+			keys:            sshKeys,
+			instanceAllowed: rt.InstanceAllowed,
+			setSSHPublicKey: rt.SetReservationSSHPublicKey,
+		}
+	} else {
+		stateDir := filepath.Join(cfg.RuntimeDirectory, "terraform-state")
+		pluginDir := filepath.Join(cfg.RuntimeDirectory, "provider-cache")
+		for _, dir := range []string{stateDir, pluginDir} {
+			if err := ensurePrivateDirectory(dir); err != nil {
+				return nil, fmt.Errorf("prepare controller directory %s: %w", dir, err)
+			}
+		}
+		baoAddr, err := resolveOpenBaoAddress(cfg)
+		if err != nil {
+			return nil, err
+		}
+		tfSHA, ok := provision.PinnedOpenTofuBinarySHA256(goruntime.GOOS, goruntime.GOARCH)
+		if !ok {
+			return nil, fmt.Errorf("unsupported controller platform %s/%s for pinned OpenTofu", goruntime.GOOS, goruntime.GOARCH)
+		}
+		layout := rt.Terraform
+		tfRuntime, err := provision.OpenPinnedTerraformRuntime(ctx, provision.TerraformConfig{
+			BinaryPath:           cfg.TerraformBinaryPath,
+			BinarySHA256:         tfSHA,
+			Version:              cfg.TerraformVersion,
+			CommandWrapper:       layout.CommandWrapper,
+			WrapperHome:          cfg.WrapperHome,
+			EnvironmentDirectory: layout.EnvironmentDirectory,
+			StateDirectory:       stateDir,
+			PluginCacheDirectory: pluginDir,
+			ProviderCAFile:       rt.CAFile,
+			OperationTimeout:     20 * time.Minute,
+			Backend: provision.HTTPBackendConfig{
+				ServerURL:             cfg.StateBackend.ServerURL,
+				ClientCertificateFile: cfg.StateBackend.ClientCertificateFile,
+				ClientPrivateKeyFile:  cfg.StateBackend.ClientPrivateKeyFile,
+				ServerCABundleFile:    cfg.StateBackend.ServerCABundleFile,
+			},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("open pinned OpenTofu runtime: %w", err)
+		}
+		profiles := buildRunnerProfiles(cfg)
+		tfProv, err := provision.NewTerraformRunnerProvisioner(tfRuntime, st, observer, sshKeys, provision.TerraformRunnerConfig{
+			Actor:                cfg.Actor,
+			ProviderEndpoint:     rt.Endpoint,
+			OpenBaoAddress:       baoAddr,
+			OpenBaoKVMount:       cfg.OpenBaoKVMount,
+			OpenBaoSecretPath:    cfg.OpenBaoSecretPath,
+			Profiles:             profiles,
+			ModuleDirectory:      layout.ModuleDirectory,
+			VMResourceType:       layout.VMResourceType,
+			VMResourceName:       layout.VMResourceName,
+			EndpointVariableName: layout.EndpointVariableName,
+			InstanceAllowed:      rt.InstanceAllowed,
+			BuildVariables:       rt.BuildTerraformVariables,
+			VerifyStateResource:  rt.VerifyTerraformStateResource,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("construct Terraform runner provisioner: %w", err)
+		}
+		provisioner = &labNetworkProvisioner{base: tfProv, observer: observer, keys: sshKeys}
 	}
 	keepGather = true
 	return &controllerStack{
 		client:          client,
 		sshKeys:         sshKeys,
 		observer:        observer,
-		provisioner:     &labNetworkProvisioner{base: tfProv, observer: observer, keys: sshKeys},
+		provisioner:     provisioner,
 		templateDigest:  tpl.ConfigDigest,
 		prepareGuestSSH: rt.PrepareGuestSSH,
 		closeGather:     closeGather,
