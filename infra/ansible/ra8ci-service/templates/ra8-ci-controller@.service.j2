@@ -1,7 +1,7 @@
 [Unit]
 Description=ra8-ci GitHub scale-set controller (%i)
-After=network-online.target ra8-ci.service postgresql@{{ ra8ci_postgres_major }}-{{ ra8-ci_pg_cluster }}.service
-Requires=ra8-ci.service postgresql@{{ ra8ci_postgres_major }}-{{ ra8-ci_pg_cluster }}.service
+After=network-online.target ra8-ci.service postgresql@{{ ra8ci_postgres_major }}-{{ ra8_ci_pg_cluster }}.service
+Requires=ra8-ci.service postgresql@{{ ra8ci_postgres_major }}-{{ ra8_ci_pg_cluster }}.service
 Wants=network-online.target
 RequiresMountsFor=/srv/ra8ci-data
 
