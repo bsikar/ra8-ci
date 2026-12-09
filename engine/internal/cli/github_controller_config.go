@@ -99,6 +99,8 @@ type controllerConfig struct {
 	StateBackend               controllerStateBackendCfg       `json:"state_backend"`
 	Policy                     controllerPolicyCfg             `json:"policy"`
 	RunnerPackage              controllerRunnerPackageCfg      `json:"runner_package"`
+	MaxRunners                 int                             `json:"max_runners,omitempty"`
+	MaxConcurrentVMs           int                             `json:"max_concurrent_vms,omitempty"`
 	HILArtifactUpload          *controllerHILArtifactUploadCfg `json:"hil_artifact_upload,omitempty"`
 	FallbackConfigFile         string                          `json:"fallback_config_file,omitempty"`
 	driver                     labsupply.Driver
@@ -165,6 +167,12 @@ func validateControllerConfigWithDepth(cfg *controllerConfig, depth int) error {
 	lease := time.Duration(cfg.UnclaimedLeaseSeconds) * time.Second
 	if !store.ValidUnclaimedLease(lease) {
 		return errors.New("controller unclaimed_lease_seconds is outside supported bounds")
+	}
+	if cfg.MaxRunners < 0 || cfg.MaxRunners > 1000 {
+		return errors.New("controller max_runners must be between 0 and 1000")
+	}
+	if cfg.MaxConcurrentVMs < 0 || cfg.MaxConcurrentVMs > 1000 {
+		return errors.New("controller max_concurrent_vms must be between 0 and 1000")
 	}
 	if cfg.PostBootIdleTimeoutSeconds != 0 {
 		idleTimeout := time.Duration(cfg.PostBootIdleTimeoutSeconds) * time.Second

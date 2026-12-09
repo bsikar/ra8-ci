@@ -93,9 +93,11 @@ type ProviderConfig struct {
 	UserName                string                      `json:"user_name"`
 	GuestOS                 string                      `json:"guest_os"`
 	MaxConcurrentVMs        int                         `json:"max_concurrent_vms,omitempty"`
-	MaxTotalVCPUs           int                         `json:"max_total_vcpus"`
+	MaxTotalVCPUs           int                         `json:"max_total_vcpus,omitempty"`
 	Regions                 []RegionConfig              `json:"regions"`
-	AllowedSlots            []string                    `json:"allowed_slots"`
+	AllowedSlots            []string                    `json:"allowed_slots,omitempty"`
+	AutoSlots               bool                        `json:"auto_slots,omitempty"`
+	SlotPrefix              string                      `json:"slot_prefix,omitempty"`
 	NamePrefix              string                      `json:"name_prefix,omitempty"`
 	ScaleSet                string                      `json:"scale_set,omitempty"`
 	Cores                   int                         `json:"cores,omitempty"`
@@ -316,6 +318,29 @@ func validateAndNormalizeConfig(cfg *ProviderConfig) error {
 	}
 	if cfg.OperationTimeoutSeconds < 30 || cfg.OperationTimeoutSeconds > 3600 {
 		return fmt.Errorf("%w: operation_timeout_seconds %d out of range", ErrInvalid, cfg.OperationTimeoutSeconds)
+	}
+	if cfg.MaxConcurrentVMs < 0 {
+		return fmt.Errorf("%w: max_concurrent_vms must be >= 0", ErrInvalid)
+	}
+	cfg.SlotPrefix = strings.TrimSpace(cfg.SlotPrefix)
+	autoDerive := (cfg.AutoSlots || cfg.SlotPrefix != "") && cfg.MaxConcurrentVMs > 0
+	if autoDerive && len(cfg.AllowedSlots) == 0 {
+		slots := make([]string, 0, cfg.MaxConcurrentVMs)
+		for i := 1; i <= cfg.MaxConcurrentVMs; i++ {
+			if cfg.GuestOS == "windows" && cfg.SlotPrefix == "" {
+				slots = append(slots, fmt.Sprintf("%02d", i))
+				continue
+			}
+			prefix := cfg.SlotPrefix
+			if prefix == "" {
+				prefix = "az-"
+			}
+			slots = append(slots, fmt.Sprintf("%s%d", prefix, i))
+		}
+		cfg.AllowedSlots = slots
+	}
+	if autoDerive && cfg.MaxTotalVCPUs == 0 {
+		cfg.MaxTotalVCPUs = cfg.MaxConcurrentVMs * cfg.Cores
 	}
 	if cfg.MaxTotalVCPUs <= 0 {
 		return fmt.Errorf("%w: max_total_vcpus must be > 0", ErrInvalid)

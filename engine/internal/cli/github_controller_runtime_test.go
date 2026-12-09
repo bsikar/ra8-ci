@@ -861,3 +861,31 @@ func TestOpenControllerStackTerraformModeStillRequiresTerraformHooks(t *testing.
 		t.Fatalf("openControllerStack(!DirectProvision) without Terraform hooks = %v, want required lifecycle hooks error", err)
 	}
 }
+
+func TestApplyControllerLimitsOverridesEnvDefaults(t *testing.T) {
+	baseSession := github.SessionConfig{MaxRunners: 14}
+	baseDeps := listenRuntimeDeps{maxConcurrentVMs: 14}
+	proxmoxFallback := controllerConfig{MaxRunners: 4, MaxConcurrentVMs: 4}
+
+	sess, deps, err := applyControllerLimits(baseSession, baseDeps, proxmoxFallback, func(key string) string {
+		if key == envAllowMultiRunner {
+			return "1"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatalf("applyControllerLimits: %v", err)
+	}
+	if sess.MaxRunners != 4 || deps.maxConcurrentVMs != 4 {
+		t.Fatalf("got (MaxRunners=%d, MaxConcurrentVMs=%d), want (4, 4)", sess.MaxRunners, deps.maxConcurrentVMs)
+	}
+
+	// Zero controller overrides preserve env defaults.
+	sess2, deps2, err := applyControllerLimits(baseSession, baseDeps, controllerConfig{}, func(string) string { return "1" })
+	if err != nil {
+		t.Fatalf("applyControllerLimits(zero): %v", err)
+	}
+	if sess2.MaxRunners != 14 || deps2.maxConcurrentVMs != 14 {
+		t.Fatalf("zero override got (%d, %d), want (14, 14)", sess2.MaxRunners, deps2.maxConcurrentVMs)
+	}
+}
