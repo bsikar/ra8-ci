@@ -338,10 +338,21 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 	return scaleset.Result{}, fmt.Errorf("%w (%w): all eligible Azure regions failed quota/allocation: %v", ErrUnavailable, ErrQuotaExhausted, lastQuotaErr)
 }
 
+func (c *Client) targetScaleSet() string {
+	if c.cfg.ScaleSet != "" {
+		return c.cfg.ScaleSet
+	}
+	return c.cfg.Labels["scale-set"]
+}
+
+// measureClusterUsage returns per-region cluster-wide ra8-ci vCPU usage (for
+// regional Azure quota enforcement) alongside VM and vCPU counts scoped to this
+// controller's scale set (for MaxConcurrentVMs and MaxTotalVCPUs).
 func (c *Client) measureClusterUsage(ctx context.Context) (map[string]int, int, int, error) {
 	regionVCPUs := make(map[string]int, len(c.cfg.Regions))
-	totalVMs := 0
-	totalVCPUs := 0
+	scaleSetVMs := 0
+	scaleSetVCPUs := 0
+	targetSS := c.targetScaleSet()
 	for _, r := range c.cfg.Regions {
 		vms, err := c.compute.ListVMs(ctx, r.ResourceGroup)
 		if err != nil {
@@ -351,23 +362,22 @@ func (c *Client) measureClusterUsage(ctx context.Context) (map[string]int, int, 
 			if !isManagedTag(vm.Tags) {
 				continue
 			}
-			totalVMs++
 			vcpus := r.VCPUsPerVM
 			if vm.Properties != nil && vm.Properties.HardwareProfile != nil && vm.Properties.HardwareProfile.VMSize != nil {
 				vcpus = inferVCPUs(string(*vm.Properties.HardwareProfile.VMSize), r.VCPUsPerVM)
 			}
 			regionVCPUs[r.Location] += vcpus
-			totalVCPUs += vcpus
+			if targetSS == "" || tagValue(vm.Tags, tagScaleSet) == targetSS {
+				scaleSetVMs++
+				scaleSetVCPUs += vcpus
+			}
 		}
 	}
-	return regionVCPUs, totalVMs, totalVCPUs, nil
+	return regionVCPUs, scaleSetVMs, scaleSetVCPUs, nil
 }
 
 func (c *Client) buildResourceTags(id scaleset.Identity, profile labsupply.RunnerProfile, region RegionConfig, now time.Time) map[string]*string {
-	scaleSet := c.cfg.ScaleSet
-	if scaleSet == "" {
-		scaleSet = c.cfg.Labels["scale-set"]
-	}
+	scaleSet := c.targetScaleSet()
 	if scaleSet == "" {
 		scaleSet = profile.RunnerName
 	}
