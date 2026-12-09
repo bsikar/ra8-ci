@@ -46,6 +46,11 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 					errs = append(errs, fmt.Sprintf("%s delete VM %s: %v", r.Location, ptrStr(vm.Name), delErr))
 					continue
 				}
+				vmSize := r.VMSize
+				if vm.Properties != nil && vm.Properties.HardwareProfile != nil && vm.Properties.HardwareProfile.VMSize != nil {
+					vmSize = string(*vm.Properties.HardwareProfile.VMSize)
+				}
+				_ = c.budget.RecordVMEnd(ptrStr(vm.Name), vmSize, tagCreatedAtTime(vm.Tags), now)
 				c.clearVMRegion(ptrStr(vm.Name))
 				report.VMsDeleted++
 				report.DeletedResources = append(report.DeletedResources, r.ResourceGroup+"/vm/"+ptrStr(vm.Name))
@@ -126,6 +131,19 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 		return report, fmt.Errorf("%w: orphan reap errors: %s", ErrUnavailable, strings.Join(errs, "; "))
 	}
 	return report, nil
+}
+
+func tagCreatedAtTime(tags map[string]*string) time.Time {
+	raw := strings.TrimSpace(tagValue(tags, tagCreatedAt))
+	if raw == "" {
+		return time.Time{}
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+		if ts, err := time.Parse(layout, raw); err == nil {
+			return ts.UTC()
+		}
+	}
+	return time.Time{}
 }
 
 func tagOlderThan(tags map[string]*string, now time.Time, maxAge time.Duration) bool {

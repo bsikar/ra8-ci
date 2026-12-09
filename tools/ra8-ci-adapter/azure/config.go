@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,13 +26,14 @@ import (
 )
 
 const (
-	providerName            = "azure"
-	defaultNamePrefix       = "ra8-az-"
-	defaultCores            = 4
-	defaultMemoryMB         = 16384
-	defaultSSHPort          = 22
-	defaultCooldownSeconds  = 120
-	defaultOpTimeoutSeconds = 600
+	providerName             = "azure"
+	defaultNamePrefix        = "ra8-az-"
+	defaultCores             = 4
+	defaultMemoryMB          = 16384
+	defaultSSHPort           = 22
+	defaultCooldownSeconds   = 120
+	defaultOpTimeoutSeconds  = 600
+	defaultBudgetPollSeconds = 300
 )
 
 var (
@@ -42,6 +44,7 @@ var (
 	vcpuCountFromSize   = regexp.MustCompile(`^[A-Za-z]+([0-9]+)`)
 	galleryImageRegexp  = regexp.MustCompile(`^/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/Microsoft\.Compute/galleries/([^/]+)/images/([^/]+)(?:/versions/([^/]+))?$`)
 	subnetIDRegexp      = regexp.MustCompile(`^/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/Microsoft\.Network/virtualNetworks/([^/]+)/subnets/([^/]+)$`)
+	budgetNameRegexp    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,63}$`)
 )
 
 var disallowedAzureAdminUsers = map[string]bool{
@@ -104,8 +107,21 @@ type ProviderConfig struct {
 	UseSpot                 bool                        `json:"use_spot,omitempty"`
 	Labels                  map[string]string           `json:"labels,omitempty"`
 	Instances               map[string]InstanceOverride `json:"instances,omitempty"`
+	Budget                  *BudgetConfig               `json:"budget,omitempty"`
 
 	parsedImage galleryImageRef
+}
+
+// BudgetConfig configures real-time Azure budget tracking and client-side spend caps.
+type BudgetConfig struct {
+	BudgetName          string             `json:"budget_name,omitempty"`
+	BudgetLimitUSD      float64            `json:"budget_limit_usd,omitempty"`
+	MaxSpendUSD         float64            `json:"max_spend_usd,omitempty"`
+	MaxBudgetPercent    float64            `json:"max_budget_percent,omitempty"`
+	DailySpendLimitUSD  float64            `json:"daily_spend_limit_usd,omitempty"`
+	PollIntervalSeconds int                `json:"poll_interval_seconds,omitempty"`
+	LocalLedgerFile     string             `json:"local_ledger_file,omitempty"`
+	SKUHourlyRatesUSD   map[string]float64 `json:"sku_hourly_rates_usd,omitempty"`
 }
 
 type galleryImageRef struct {
@@ -372,6 +388,54 @@ func validateAndNormalizeConfig(cfg *ProviderConfig) error {
 	}
 	if cfg.MaxConcurrentVMs == 0 {
 		cfg.MaxConcurrentVMs = len(cfg.AllowedSlots)
+	}
+	if err := validateBudgetConfig(cfg.Budget); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateBudgetConfig(b *BudgetConfig) error {
+	if b == nil {
+		return nil
+	}
+	b.BudgetName = strings.TrimSpace(b.BudgetName)
+	if b.BudgetName != "" && !budgetNameRegexp.MatchString(b.BudgetName) {
+		return fmt.Errorf("%w: budget.budget_name %q is invalid", ErrInvalid, b.BudgetName)
+	}
+	for name, v := range map[string]float64{
+		"budget.budget_limit_usd":      b.BudgetLimitUSD,
+		"budget.max_spend_usd":         b.MaxSpendUSD,
+		"budget.max_budget_percent":    b.MaxBudgetPercent,
+		"budget.daily_spend_limit_usd": b.DailySpendLimitUSD,
+	} {
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+			return fmt.Errorf("%w: %s must be a finite number >= 0", ErrInvalid, name)
+		}
+	}
+	if b.MaxBudgetPercent > 100 {
+		return fmt.Errorf("%w: budget.max_budget_percent %.2f must be <= 100", ErrInvalid, b.MaxBudgetPercent)
+	}
+	if b.MaxBudgetPercent > 0 && b.BudgetLimitUSD == 0 && b.BudgetName == "" {
+		return fmt.Errorf("%w: budget.max_budget_percent requires budget_limit_usd or budget_name", ErrInvalid)
+	}
+	if b.PollIntervalSeconds == 0 {
+		b.PollIntervalSeconds = defaultBudgetPollSeconds
+	}
+	if b.PollIntervalSeconds < 0 || b.PollIntervalSeconds > 86400 {
+		return fmt.Errorf("%w: budget.poll_interval_seconds %d out of range [1,86400]", ErrInvalid, b.PollIntervalSeconds)
+	}
+	b.LocalLedgerFile = strings.TrimSpace(b.LocalLedgerFile)
+	if b.LocalLedgerFile != "" && !filepath.IsAbs(b.LocalLedgerFile) {
+		return fmt.Errorf("%w: budget.local_ledger_file must be an absolute path", ErrInvalid)
+	}
+	for sku, rate := range b.SKUHourlyRatesUSD {
+		if strings.TrimSpace(sku) == "" {
+			return fmt.Errorf("%w: budget.sku_hourly_rates_usd contains empty SKU name", ErrInvalid)
+		}
+		if math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 {
+			return fmt.Errorf("%w: budget.sku_hourly_rates_usd[%q] must be finite and >= 0", ErrInvalid, sku)
+		}
 	}
 	return nil
 }

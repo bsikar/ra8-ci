@@ -100,6 +100,7 @@ type controllerConfig struct {
 	Policy                     controllerPolicyCfg             `json:"policy"`
 	RunnerPackage              controllerRunnerPackageCfg      `json:"runner_package"`
 	HILArtifactUpload          *controllerHILArtifactUploadCfg `json:"hil_artifact_upload,omitempty"`
+	FallbackConfigFile         string                          `json:"fallback_config_file,omitempty"`
 	driver                     labsupply.Driver
 	topology                   labsupply.ResolvedTopology
 	instanceNames              map[string]string
@@ -107,6 +108,10 @@ type controllerConfig struct {
 }
 
 func loadControllerConfig(path string) (controllerConfig, error) {
+	return loadControllerConfigWithDepth(path, 0)
+}
+
+func loadControllerConfigWithDepth(path string, depth int) (controllerConfig, error) {
 	if strings.TrimSpace(path) != path || path == "" || !filepath.IsAbs(path) {
 		return controllerConfig{}, errors.New("controller configuration path must be absolute")
 	}
@@ -135,13 +140,17 @@ func loadControllerConfig(path string) (controllerConfig, error) {
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return controllerConfig{}, errors.New("controller configuration contains trailing JSON data")
 	}
-	if err := validateControllerConfig(&cfg); err != nil {
+	if err := validateControllerConfigWithDepth(&cfg, depth); err != nil {
 		return controllerConfig{}, err
 	}
 	return cfg, nil
 }
 
 func validateControllerConfig(cfg *controllerConfig) error {
+	return validateControllerConfigWithDepth(cfg, 0)
+}
+
+func validateControllerConfigWithDepth(cfg *controllerConfig, depth int) error {
 	if strings.TrimSpace(cfg.Actor) == "" || len(cfg.Actor) > 256 ||
 		!filepath.IsAbs(cfg.RepositoryRoot) || !filepath.IsAbs(cfg.RuntimeDirectory) ||
 		!filepath.IsAbs(cfg.TerraformBinaryPath) || !filepath.IsAbs(cfg.WrapperHome) {
@@ -186,6 +195,33 @@ func validateControllerConfig(cfg *controllerConfig) error {
 	}
 	if err := validateHILArtifactUploadCfg(cfg.HILArtifactUpload); err != nil {
 		return err
+	}
+	if err := validateFallbackConfigFile(cfg, depth); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateFallbackConfigFile(cfg *controllerConfig, depth int) error {
+	if cfg.FallbackConfigFile == "" {
+		return nil
+	}
+	if depth > 0 {
+		return errors.New("controller fallback_config_file cannot itself declare a fallback_config_file")
+	}
+	if strings.TrimSpace(cfg.FallbackConfigFile) != cfg.FallbackConfigFile || !filepath.IsAbs(cfg.FallbackConfigFile) {
+		return errors.New("controller fallback_config_file must be a clean absolute path")
+	}
+	if err := privatefile.Check(cfg.FallbackConfigFile); err != nil {
+		return fmt.Errorf("controller fallback_config_file policy: %w", err)
+	}
+	fb, err := loadControllerConfigWithDepth(cfg.FallbackConfigFile, depth+1)
+	if err != nil {
+		return fmt.Errorf("load fallback_config_file %s: %w", cfg.FallbackConfigFile, err)
+	}
+	if fb.Policy.Repository != cfg.Policy.Repository {
+		return fmt.Errorf("fallback_config_file repository %q differs from primary repository %q",
+			fb.Policy.Repository, cfg.Policy.Repository)
 	}
 	return nil
 }
