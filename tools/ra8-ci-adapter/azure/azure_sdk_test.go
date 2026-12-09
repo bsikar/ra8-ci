@@ -227,6 +227,9 @@ func TestEdgeCasesErrorClassificationAndLeftoverCleanup(t *testing.T) {
 	if _, err := c.Reconcile(ctx, testOpID2, id, "stop", "t-stop"); !errors.Is(err, ErrSettling) {
 		t.Fatalf("Reconcile(stop while running) = %v, want ErrSettling", err)
 	}
+	if recStop, err := c.Reconcile(ctx, testOpID2, id, "stop", ""); err != nil || recStop.VM == nil || recStop.VM.Status != "stopped" {
+		t.Fatalf("Reconcile(interrupted stop without taskID) = (%+v, %v), want stopped", recStop, err)
+	}
 
 	// Simulate VM already deleted externally while NIC/PIP remain; Destroy cleans leftovers.
 	delete(backend.vms, resKey("rg-ra8ci-runners-centralus", id.Name))

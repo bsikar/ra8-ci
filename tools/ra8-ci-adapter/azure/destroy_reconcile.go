@@ -325,7 +325,18 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 		}
 		obs := c.toScalesetVM(identity, region, vm)
 		if obs.Status != "stopped" {
-			return scaleset.Result{}, fmt.Errorf("%w: VM %q status is %q during stop reconciliation", ErrSettling, identity.Name, obs.Status)
+			if providerTaskID != "" {
+				return scaleset.Result{}, fmt.Errorf("%w: VM %q status is %q during stop reconciliation", ErrSettling, identity.Name, obs.Status)
+			}
+			// Stop was interrupted before a provider task ID was recorded; complete power-off idempotently.
+			if _, stopErr := c.compute.PowerOffVM(ctx, region.ResourceGroup, identity.Name, true); stopErr != nil {
+				return scaleset.Result{}, classifyAzureError(stopErr)
+			}
+			if refreshed, getErr := c.Get(ctx, identity); getErr == nil {
+				obs = refreshed
+			} else {
+				obs.Status = "stopped"
+			}
 		}
 		return scaleset.Result{VM: &obs, ProviderTaskID: taskID, AlreadySatisfied: true}, nil
 	case "destroy":
