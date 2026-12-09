@@ -388,6 +388,13 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 	}
 	result, err := h.vms.Reconcile(ctx, op.ID, identity, op.Kind, op.ProviderTaskID)
 	if err != nil {
+		if op.ProviderKind == store.ProviderKindDirect && op.Kind == "clone" && op.ProviderTaskID == "" && errors.Is(err, scaleset.ErrNotFound) {
+			return h.resolveVerified(ctx, vm, op, scaleset.Result{
+				TerraformPreflightNoEffect: &scaleset.TerraformPreflightNoEffect{
+					ObservedAt: time.Now().UTC(),
+				},
+			})
+		}
 		return store.RunnerVM{}, err
 	}
 	return h.resolveVerified(ctx, vm, op, result)
