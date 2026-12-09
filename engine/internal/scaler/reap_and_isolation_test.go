@@ -1,0 +1,466 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brighton Sikarskie
+
+package scaler
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	ghscaleset "github.com/actions/scaleset"
+
+	"github.com/bsikar/ra8-ci/engine/internal/github"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
+)
+
+type trackingLedger struct {
+	multiVMDirectLedger
+	bootstrapEvidence []store.RunnerVMBootstrapEvidence
+	unresolvedCalls   []string
+	expiredRepoCalls  []string
+	expiredVMs        []store.RunnerVM
+}
+
+func (l *trackingLedger) RecordRunnerVMBootstrapEvidence(_ context.Context, _ string, ev store.RunnerVMBootstrapEvidence) error {
+	l.bootstrapEvidence = append(l.bootstrapEvidence, ev)
+	for _, vm := range l.vms {
+		if vm.ID == ev.ReservationID && vm.ClaimedAt == nil && ev.PostBootIdleTimeout > 0 {
+			tight := time.Now().UTC().Add(ev.PostBootIdleTimeout)
+			if tight.Before(vm.UnclaimedDeadline) {
+				vm.UnclaimedDeadline = tight
+			}
+		}
+	}
+	return nil
+}
+
+func (l *trackingLedger) GetRunnerVMByRepoJob(_ context.Context, repository string, scaleSetID int64, jobID string) (store.RunnerVM, error) {
+	for _, vm := range l.vms {
+		if vm.Repository == repository && vm.ScaleSetID == scaleSetID && vm.JobID == jobID {
+			return *vm, nil
+		}
+	}
+	return store.RunnerVM{}, store.ErrNotFound
+}
+
+func (l *trackingLedger) GetRunnerVMByRepoExternalRunner(_ context.Context, repository string, scaleSetID, externalRunnerID int64, externalRunnerName string) (store.RunnerVM, error) {
+	for i := len(l.vms) - 1; i >= 0; i-- {
+		vm := l.vms[i]
+		if vm.Repository == repository && vm.ScaleSetID == scaleSetID &&
+			vm.ExternalRunnerID == externalRunnerID && vm.ExternalRunnerName == externalRunnerName {
+			return *vm, nil
+		}
+	}
+	return store.RunnerVM{}, store.ErrNotFound
+}
+
+func (l *trackingLedger) ListUnresolvedRunnerVMsForRepo(_ context.Context, repository string, scaleSetID int64, _ int) ([]store.RunnerVM, error) {
+	l.unresolvedCalls = append(l.unresolvedCalls, repository)
+	var out []store.RunnerVM
+	for _, vm := range l.vms {
+		if vm.Repository == repository && vm.ScaleSetID == scaleSetID && vm.UnknownOutcome {
+			out = append(out, *vm)
+		}
+	}
+	return out, nil
+}
+
+func (l *trackingLedger) ListExpiredUnclaimedRunnerVMsForRepo(_ context.Context, repository string, scaleSetID int64, now time.Time, _ int) ([]store.RunnerVM, error) {
+	l.expiredRepoCalls = append(l.expiredRepoCalls, repository)
+	var out []store.RunnerVM
+	for _, vm := range l.expiredVMs {
+		if vm.Repository == repository && vm.ScaleSetID == scaleSetID && store.UnclaimedExpired(*vmToPtr(vm), now) {
+			out = append(out, vm)
+		}
+	}
+	return out, nil
+}
+
+func vmToPtr(vm store.RunnerVM) *store.RunnerVM { return &vm }
+
+var _ RepoScopedLedger = (*trackingLedger)(nil)
+var _ RepoExpiredUnclaimedLister = (*trackingLedger)(nil)
+
+func newTrackingTestHandler(t *testing.T, ledger *trackingLedger, repo string, hilRefs []string, woke *int) (*Handler, *stubRunnerAdmin, *lifecycleStubProvider) {
+	t.Helper()
+	admin := &stubRunnerAdmin{exists: make(map[int]github.RunnerIdentity)}
+	obs, err := NewGitHubRunnerObserver(3,
+		map[string]string{"9020": "ra8-lab-ci-9020", "9025": "ra8-lab-ci-9025"},
+		map[string]string{"9020": "runner-9020", "9025": "runner-9025"},
+		admin,
+	)
+	if err != nil {
+		t.Fatalf("NewGitHubRunnerObserver() error = %v", err)
+	}
+	approvalID, err := store.NewID()
+	if err != nil {
+		t.Fatalf("NewID() error = %v", err)
+	}
+	prov := &lifecycleStubProvider{statuses: make(map[string]string)}
+	h, err := NewHandler(Options{
+		Actor:                  "controller",
+		Repository:             repo,
+		ScaleSetID:             3,
+		Provider:               "proxmox",
+		InstanceIDs:            []string{"9020", "9025"},
+		InstanceNames:          map[string]string{"9020": "ra8-lab-ci-9020", "9025": "ra8-lab-ci-9025"},
+		RunnerNames:            map[string]string{"9020": "runner-9020", "9025": "runner-9025"},
+		Location:               "pve1",
+		Scope:                  "ra8-tf-lab",
+		Storage:                "ra8-tf-lab",
+		TemplateID:             "9001",
+		TemplateName:           "ra8-lab-debian-template",
+		TemplateDigest:         strings.Repeat("b", 40),
+		CleanupApprovalID:      approvalID,
+		HILAllowedWorkflowRefs: hilRefs,
+		OnUnclaimedExpired: func() {
+			if woke != nil {
+				*woke++
+			}
+		},
+	}, ledger, prov, directMetadataResolver{"eil-fpb-ra8e1": 148187275720, "build-cross": 148187275999}, &mintingStubBootstrapper{ledger: &ledger.multiVMDirectLedger, admin: admin}, obs, allowAllAdmission{})
+	if err != nil {
+		t.Fatalf("NewHandler() error = %v", err)
+	}
+	return h, admin, prov
+}
+
+func TestHandlerCompletedStolenCloningVMExpiresImmediatelyAndWakesReaper(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	t.Run("runner-bound cancellation with no stealing VM in ledger", func(t *testing.T) {
+		ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+		woke := 0
+		h, _, prov := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", nil, &woke)
+
+		cloningVM := &store.RunnerVM{
+			ID:                "0195a3f1-7b4d-7000-8000-000000001001",
+			State:             "stopped",
+			Generation:        2,
+			UnclaimedDeadline: now.Add(30 * time.Minute),
+			RunnerVMInput: store.RunnerVMInput{
+				ScaleSetID:      3,
+				JobID:           "actions:148187275720",
+				WorkflowRunID:   48187275720,
+				WorkflowAttempt: 1,
+				Repository:      "bsikar/ra8-firmware",
+				WorkflowRef:     "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+				CommitSHA:       strings.Repeat("a", 40),
+				Provider:        "proxmox",
+				InstanceID:      "9020",
+				Location:        "pve1",
+				Scope:           "ra8-tf-lab",
+				Storage:         "ra8-tf-lab",
+				Name:            "ra8-lab-ci-9020",
+				TemplateID:      "9001",
+				TemplateName:    "ra8-lab-debian-template",
+				TemplateDigest:  strings.Repeat("b", 40),
+			},
+		}
+		ledger.vms = append(ledger.vms, cloningVM)
+		prov.statuses[cloningVM.ID] = "stopped"
+
+		stolenCancel := github.Job{
+			Kind:          ghscaleset.MessageTypeJobCompleted,
+			JobID:         "3a5b7c9d-1111-4000-8000-000000000001",
+			WorkflowRunID: 48187275720,
+			Owner:         "bsikar",
+			Repository:    "ra8-firmware",
+			WorkflowRef:   "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+			DisplayName:   "eil-fpb-ra8e1",
+			EventName:     "push",
+			RunnerID:      9999,
+			RunnerName:    "runner-stealer",
+			StartTime:     now.Add(-5 * time.Second),
+			FinishTime:    now,
+			Result:        "canceled",
+		}
+		if err := h.Process(ctx, github.Message{ScaleSetID: 3, Completed: []github.Job{stolenCancel}}); err != nil {
+			t.Fatalf("Process(stolen cancel) error = %v", err)
+		}
+		if woke != 1 {
+			t.Fatalf("OnUnclaimedExpired calls = %d, want 1", woke)
+		}
+		if !store.UnclaimedExpired(*cloningVM, time.Now().UTC()) {
+			t.Fatalf("cloningVM UnclaimedDeadline = %s, want expired", cloningVM.UnclaimedDeadline)
+		}
+
+		// Replayed JobAssigned after immediate expiration must not start/boot the expired VM.
+		if err := h.assigned(ctx, github.Job{
+			Kind:          ghscaleset.MessageTypeJobAssigned,
+			JobID:         cloningVM.JobID,
+			WorkflowRunID: 48187275720,
+			Owner:         "bsikar",
+			Repository:    "ra8-firmware",
+			WorkflowRef:   "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+			DisplayName:   "eil-fpb-ra8e1",
+			EventName:     "push",
+		}); err != nil {
+			t.Fatalf("replayed assigned() on expired VM error = %v", err)
+		}
+		if cloningVM.State != "stopped" {
+			t.Fatalf("replayed assigned() mutated expired VM state to %q, want stopped", cloningVM.State)
+		}
+	})
+
+	t.Run("stealing runner in ledger drains stealer AND expires cloning VM", func(t *testing.T) {
+		ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+		woke := 0
+		h, admin, prov := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", nil, &woke)
+
+		cloningVM := &store.RunnerVM{
+			ID:                "0195a3f1-7b4d-7000-8000-000000001002",
+			State:             "stopped",
+			Generation:        2,
+			UnclaimedDeadline: now.Add(30 * time.Minute),
+			RunnerVMInput: store.RunnerVMInput{
+				ScaleSetID: 3, JobID: "actions:148187275720", WorkflowRunID: 48187275720,
+				Repository: "bsikar/ra8-firmware", WorkflowRef: "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+				CommitSHA: strings.Repeat("a", 40), Provider: "proxmox", InstanceID: "9020",
+				Location: "pve1", Scope: "ra8-tf-lab", Storage: "ra8-tf-lab", Name: "ra8-lab-ci-9020",
+				TemplateID: "9001", TemplateName: "ra8-lab-debian-template", TemplateDigest: strings.Repeat("b", 40),
+			},
+		}
+		stealerVM := &store.RunnerVM{
+			ID:                 "0195a3f1-7b4d-7000-8000-000000001003",
+			State:              "registered",
+			Generation:         4,
+			ExternalRunnerID:   7586,
+			ExternalRunnerName: "runner-9025",
+			UnclaimedDeadline:  now.Add(2 * time.Minute),
+			ClaimedAt:          &now,
+			RunnerVMInput: store.RunnerVMInput{
+				ScaleSetID: 3, JobID: "actions:999000", WorkflowRunID: 48187275700,
+				Repository: "bsikar/ra8-firmware", WorkflowRef: "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+				CommitSHA: strings.Repeat("a", 40), Provider: "proxmox", InstanceID: "9025",
+				Location: "pve1", Scope: "ra8-tf-lab", Storage: "ra8-tf-lab", Name: "ra8-lab-ci-9025",
+				TemplateID: "9001", TemplateName: "ra8-lab-debian-template", TemplateDigest: strings.Repeat("b", 40),
+			},
+		}
+		ledger.vms = append(ledger.vms, cloningVM, stealerVM)
+		prov.statuses[cloningVM.ID] = "stopped"
+		prov.statuses[stealerVM.ID] = "running"
+		admin.exists[7586] = github.RunnerIdentity{ID: 7586, Name: "runner-9025"}
+
+		stolenCancel := github.Job{
+			Kind:          ghscaleset.MessageTypeJobCompleted,
+			JobID:         "3a5b7c9d-1111-4000-8000-000000000002",
+			WorkflowRunID: 48187275720,
+			Owner:         "bsikar",
+			Repository:    "ra8-firmware",
+			WorkflowRef:   "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+			DisplayName:   "eil-fpb-ra8e1",
+			EventName:     "push",
+			RunnerID:      7586,
+			RunnerName:    "runner-9025",
+			StartTime:     now.Add(-2 * time.Second),
+			FinishTime:    now,
+			Result:        "canceled",
+		}
+		if err := h.Process(ctx, github.Message{ScaleSetID: 3, Completed: []github.Job{stolenCancel}}); err != nil {
+			t.Fatalf("Process(stolen cancel with stealer) error = %v", err)
+		}
+		if woke != 1 {
+			t.Fatalf("OnUnclaimedExpired calls = %d, want 1", woke)
+		}
+		if !store.UnclaimedExpired(*cloningVM, time.Now().UTC()) {
+			t.Fatalf("cloningVM UnclaimedDeadline = %s, want expired", cloningVM.UnclaimedDeadline)
+		}
+		if stealerVM.State != "released" {
+			t.Fatalf("stealerVM state = %q, want released", stealerVM.State)
+		}
+	})
+}
+
+func TestHandlerBootstrapTightensPostBootIdleTimeout(t *testing.T) {
+	ctx := context.Background()
+	ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+	h, _, _ := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", nil, nil)
+
+	if got := h.config.postBootIdleTimeout(); store.DefaultPostBootIdleTimeout != 2*time.Minute || got != 2*time.Minute {
+		t.Fatalf("default postBootIdleTimeout = %s, want 2m", got)
+	}
+
+	job := github.Job{
+		Kind:            ghscaleset.MessageTypeJobAssigned,
+		JobID:           "job-boot-idle",
+		RunnerRequestID: 44,
+		WorkflowRunID:   5001,
+		Owner:           "bsikar",
+		Repository:      "ra8-firmware",
+		WorkflowRef:     "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+		DisplayName:     "test-suites",
+		EventName:       "push",
+	}
+	if err := h.Process(ctx, github.Message{ScaleSetID: 3, Assigned: []github.Job{job}}); err != nil {
+		t.Fatalf("Process(assigned) error = %v", err)
+	}
+	if len(ledger.bootstrapEvidence) != 1 {
+		t.Fatalf("bootstrapEvidence len = %d, want 1", len(ledger.bootstrapEvidence))
+	}
+	if got := ledger.bootstrapEvidence[0].PostBootIdleTimeout; got != 2*time.Minute {
+		t.Fatalf("PostBootIdleTimeout = %s, want 2m", got)
+	}
+	if len(ledger.vms) != 1 {
+		t.Fatalf("vms len = %d, want 1", len(ledger.vms))
+	}
+	remaining := time.Until(ledger.vms[0].UnclaimedDeadline)
+	if remaining > 2*time.Minute+time.Second || remaining <= 0 {
+		t.Fatalf("post-boot remaining UnclaimedDeadline = %s, want <= 2m", remaining)
+	}
+
+	// Invalid post-boot idle timeout is rejected by NewHandler.
+	badOpts := h.config
+	badOpts.PostBootIdleTimeout = 5 * time.Second
+	if _, err := NewHandler(badOpts, ledger, h.vms, h.metadata, h.bootstrap, h.runners, h.admission); err == nil {
+		t.Fatal("NewHandler accepted PostBootIdleTimeout below MinPostBootIdleTimeout")
+	}
+}
+
+func TestHandlerIsolatesDevRunnerFromMainHILJobs(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	mainRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
+	devRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"
+
+	ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+	woke := 0
+	h, _, _ := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", []string{mainRef}, &woke)
+
+	devVM := &store.RunnerVM{
+		ID:                 "0195a3f1-7b4d-7000-8000-000000002001",
+		State:              "running",
+		Generation:         3,
+		ExternalRunnerID:   7586,
+		ExternalRunnerName: "runner-9025",
+		UnclaimedDeadline:  now.Add(2 * time.Minute),
+		RunnerVMInput: store.RunnerVMInput{
+			ScaleSetID: 3, JobID: "actions:148187275001", WorkflowRunID: 48187275001,
+			Repository: "bsikar/ra8-firmware", WorkflowRef: devRef,
+			CommitSHA: strings.Repeat("a", 40), Provider: "proxmox", InstanceID: "9025",
+			Location: "pve1", Scope: "ra8-tf-lab", Storage: "ra8-tf-lab", Name: "ra8-lab-ci-9025",
+			TemplateID: "9001", TemplateName: "ra8-lab-debian-template", TemplateDigest: strings.Repeat("b", 40),
+		},
+	}
+	ledger.vms = append(ledger.vms, devVM)
+
+	mainCrossClaim := github.Job{
+		Kind:          ghscaleset.MessageTypeJobStarted,
+		JobID:         "main-build-cross-1",
+		WorkflowRunID: 48226704809,
+		Owner:         "bsikar",
+		Repository:    "ra8-firmware",
+		WorkflowRef:   mainRef,
+		DisplayName:   "build-cross",
+		EventName:     "push",
+		RunnerID:      7586,
+		RunnerName:    "runner-9025",
+	}
+
+	err := h.started(ctx, mainCrossClaim)
+	if !errors.Is(err, github.ErrJobRejected) {
+		t.Fatalf("started(dev runner claiming main build-cross) = %v, want errors.Is(_, github.ErrJobRejected)", err)
+	}
+	if devVM.ClaimedAt != nil {
+		t.Fatal("devVM must not be claimed by main job")
+	}
+	if !store.UnclaimedExpired(*devVM, time.Now().UTC()) || woke != 1 {
+		t.Fatalf("devVM should be expired immediately after cross-claim attempt: deadline=%s woke=%d", devVM.UnclaimedDeadline, woke)
+	}
+
+	// Handler.Process must reject without crashing the controller loop.
+	if err := h.Process(ctx, github.Message{ScaleSetID: 3, Started: []github.Job{mainCrossClaim}}); err != nil {
+		t.Fatalf("Process(cross-branch started) error = %v, want nil (logged job_rejected)", err)
+	}
+}
+
+func TestHandlerAndReaperScopeScaleSetByRepository(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+	h, _, _ := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", nil, nil)
+
+	fwUnresolved := &store.RunnerVM{
+		ID: "0195a3f1-7b4d-7000-8000-000000003001", State: "cloning", UnknownOutcome: true,
+		RunnerVMInput: store.RunnerVMInput{
+			ScaleSetID: 3, JobID: "shared-job-1", WorkflowRunID: 100,
+			Repository: "bsikar/ra8-firmware", WorkflowRef: "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main",
+			CommitSHA: strings.Repeat("a", 40), Provider: "proxmox", InstanceID: "9020",
+			Location: "pve1", Scope: "ra8-tf-lab", Storage: "ra8-tf-lab", Name: "ra8-lab-ci-9020",
+			TemplateID: "9001", TemplateName: "ra8-lab-debian-template", TemplateDigest: strings.Repeat("b", 40),
+		},
+	}
+	emuUnresolved := &store.RunnerVM{
+		ID: "0195a3f1-7b4d-7000-8000-000000003002", State: "cloning", UnknownOutcome: true,
+		RunnerVMInput: store.RunnerVMInput{
+			ScaleSetID: 3, JobID: "shared-job-1", WorkflowRunID: 200,
+			Repository: "bsikar/ra8-emulator", WorkflowRef: "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/main",
+			CommitSHA: strings.Repeat("c", 40), Provider: "proxmox", InstanceID: "9025",
+			Location: "pve1", Scope: "ra8-tf-lab", Storage: "ra8-tf-lab", Name: "ra8-lab-ci-9025",
+			TemplateID: "9001", TemplateName: "ra8-lab-debian-template", TemplateDigest: strings.Repeat("b", 40),
+		},
+	}
+	// Mark fw as having no CurrentOperationID so Reconcile no-ops cleanly; we assert which repo was queried.
+	fwUnresolved.UnknownOutcome = false
+	ledger.vms = append(ledger.vms, fwUnresolved, emuUnresolved)
+
+	if err := h.Reconcile(ctx, github.Statistics{}); err != nil {
+		t.Fatalf("Reconcile() error = %v", err)
+	}
+	if len(ledger.unresolvedCalls) != 1 || ledger.unresolvedCalls[0] != "bsikar/ra8-firmware" {
+		t.Fatalf("ListUnresolvedRunnerVMsForRepo calls = %v, want [bsikar/ra8-firmware]", ledger.unresolvedCalls)
+	}
+
+	// Foreign repository job on the same scale_set_id is rejected without reserving a VM.
+	before := len(ledger.vms)
+	foreignMsg := github.Message{
+		ScaleSetID: 3,
+		Assigned: []github.Job{{
+			Kind:            ghscaleset.MessageTypeJobAssigned,
+			JobID:           "emu-job",
+			RunnerRequestID: 10,
+			WorkflowRunID:   300,
+			Owner:           "bsikar",
+			Repository:      "ra8-emulator",
+			WorkflowRef:     "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/main",
+			DisplayName:     "suites",
+			EventName:       "push",
+		}},
+	}
+	if err := h.Process(ctx, foreignMsg); err != nil {
+		t.Fatalf("Process(foreign repo) error = %v", err)
+	}
+	if len(ledger.vms) != before {
+		t.Fatalf("foreign repo reserved %d VMs, want 0", len(ledger.vms)-before)
+	}
+
+	// Reaper queries only bsikar/ra8-firmware and skips bsikar/ra8-emulator.
+	fwExpired := *fwUnresolved
+	fwExpired.ID = "0195a3f1-7b4d-7000-8000-000000003003"
+	fwExpired.State = "reserved"
+	fwExpired.UnclaimedDeadline = now.Add(-time.Minute)
+	emuExpired := *emuUnresolved
+	emuExpired.ID = "0195a3f1-7b4d-7000-8000-000000003004"
+	emuExpired.State = "reserved"
+	emuExpired.UnknownOutcome = false
+	emuExpired.UnclaimedDeadline = now.Add(-time.Minute)
+	ledger.expiredVMs = []store.RunnerVM{fwExpired, emuExpired}
+	ledger.vms = append(ledger.vms, &fwExpired, &emuExpired)
+
+	revoker := &recordingUnclaimedRevoker{}
+	report, err := h.ReapUnclaimed(ctx, revoker)
+	if err != nil {
+		t.Fatalf("ReapUnclaimed() error = %v", err)
+	}
+	if report.Scanned != 1 || report.Reaped != 1 {
+		t.Fatalf("unexpected reap report: %+v", report)
+	}
+	if len(ledger.expiredRepoCalls) != 1 || ledger.expiredRepoCalls[0] != "bsikar/ra8-firmware" {
+		t.Fatalf("ListExpiredUnclaimedRunnerVMsForRepo calls = %v, want [bsikar/ra8-firmware]", ledger.expiredRepoCalls)
+	}
+}
