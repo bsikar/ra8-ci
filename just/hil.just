@@ -82,12 +82,11 @@ c6 app="" wait="":
     [ -n "{{ app }}" ] && args+=(--only "{{ app }}")
     /bin/bash -p scripts/hil/all.sh "${args[@]}"
 
-# Build and flash an app to the Pi-attached board over SSH.
+# Flash an app to the Pi-attached board over SSH.
 flash app wait="":
     #!/bin/bash -p
     set -euo pipefail
     [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    "{{ just_executable() }}" apps::build "{{ app }}"
     /bin/bash -p scripts/hil/flash.sh "{{ app }}"
 
 # Power-cycle the target, then retry programming it.
@@ -95,7 +94,6 @@ flash_retry app wait="":
     #!/bin/bash -p
     set -euo pipefail
     [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    "{{ just_executable() }}" apps::build "{{ app }}"
     /bin/bash -p scripts/hil/flash_retry.sh "{{ app }}"
 
 # Recovery flash for a target that ordinary programming cannot reach.
@@ -103,7 +101,6 @@ recover app wait="":
     #!/bin/bash -p
     set -euo pipefail
     [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    "{{ just_executable() }}" apps::build "{{ app }}"
     /bin/bash -p scripts/hil/recover.sh "{{ app }}"
 
 # Reset TrustZone/DLM/RoT state and flash a clean image under one bench hold.
@@ -111,7 +108,6 @@ reflash app wait="":
     #!/bin/bash -p
     set -euo pipefail
     [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    "{{ just_executable() }}" apps::build "{{ app }}"
     /bin/bash -p scripts/hil/reflash.sh "{{ app }}"
 
 # Run one app's HIL verifier against a board attached to this macOS host.
@@ -127,7 +123,7 @@ run_local app uart="" wait="":
 verify_capture manifest capture:
     #!/bin/bash -p
     set -euo pipefail
-    ra8ci hil verify-capture --manifest {{ quote(manifest) }} --capture {{ quote(capture) }}
+    ra8-ci hil verify-capture --manifest {{ quote(manifest) }} --capture {{ quote(capture) }}
 
 # Mass-erase target MRAM.
 erase wait="":

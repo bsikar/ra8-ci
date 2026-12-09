@@ -278,7 +278,7 @@ def _selftest_nested_just() -> tuple[int, str | None]:
             "invoking executable stays quiet",
         ),
         (
-            "    bash scripts/ci/devcontainer_run.sh -- just quality::local::check\n",
+            "    bash scripts/ci/devcontainer_run.sh -- just quality::local::lint-go\n",
             False,
             "container-owned lookup stays quiet",
         ),

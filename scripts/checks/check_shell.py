@@ -119,7 +119,7 @@ EXCLUDE_FRAGMENTS = (
 # a runaway EXCLUDE_FRAGMENTS) and reporting "clean" would be a lie -- the old
 # `no shell scripts to scan` branch exited 0 on exactly that. Measured
 # 2026-07-28: 122 first-party shell scripts. Same trip-wire as check_ruff.py.
-SCRIPT_FLOOR = 95
+SCRIPT_FLOOR = 75
 
 
 def _shellcheck_args() -> list[str]:
@@ -127,8 +127,8 @@ def _shellcheck_args() -> list[str]:
     return [
         # -x follows `# shellcheck source=<path>` directives instead of only
         # guessing the target from the sourcing script's own directory. Without
-        # it, a helper sourced across directories (`. "$SCRIPT_DIR/../builders/
-        # select_host_compiler.sh"`) is unresolvable, and every variable that
+        # it, a helper sourced across directories (`$SCRIPT_DIR/../<dir>/`) is
+        # unresolvable, and every variable that
         # helper exports is then reported as referenced-but-never-assigned --
         # findings about the analysis, not about the code. Measured: -x adds
         # zero new findings over this gate's file set and removes those.

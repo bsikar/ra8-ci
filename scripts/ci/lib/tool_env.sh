@@ -188,18 +188,17 @@ if [ -z "${_RA8_TOOL_ENV_SH:-}" ]; then
     printf '%s\n' "${count}"
   }
 
-  # Persistent PINNED-TOOL cache. The docs gate builds with a
-  # version-pinned doxygen that scripts/builders/provision_doxygen.sh downloads +  # PATHREF-OK: historical/cross-repo reference
-  # sha256-verifies on first use. Every suite run builds in a fresh mktemp
+  # Persistent PINNED-TOOL cache. Every suite run builds in a fresh mktemp
   # snapshot whose build/tools/ is destroyed on exit, so without a persistent
-  # location that download repeats every run and FAILS outright with no network.
-  # This is to pinned tools what the ccache mount is to compiled objects: one host
-  # directory, reused across runs and shared across agents at zero cost.
+  # location any provisioned download repeats every run and FAILS with no
+  # network. This is to pinned tools what the ccache mount is to compiled
+  # objects: one host directory, reused across runs and shared across agents at
+  # zero cost.
   ra8_tools_cache_host_dir() {
     printf '%s\n' "${RA8_TOOLS_CACHE_DIR:-/var/cache/ra8-tools}"
   }
 
-  # Point provision_doxygen.sh (and any future pinned-tool provisioner) at that
+  # Point any pinned-tool provisioner at that
   # persistent directory by exporting RA8_TOOLS_CACHE, for the paths that run a
   # gate DIRECTLY on the host (single-gate and native-suite modes). The container
   # path sets RA8_TOOLS_CACHE via `-e` against the /toolcache mount instead, so

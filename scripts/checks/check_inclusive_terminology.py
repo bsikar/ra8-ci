@@ -86,7 +86,7 @@ SCAN_BASENAMES: frozenset[str] = frozenset({"justfile", "Justfile", "Dockerfile"
 # nothing -- the exact failure the gate-honesty epic exists to prevent.
 # Measured 2026-08-02: 3415 first-party files in the derived scope. Same
 # trip-wire as check_ruff.py.
-FILE_FLOOR = 400
+FILE_FLOOR = 250
 
 # Prose patterns: word-boundary matches that catch the legacy vocabulary
 # wherever it appears as a standalone word -- prose comments ("master

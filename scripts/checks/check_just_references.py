@@ -32,21 +32,20 @@ from typing import NoReturn
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SELF = Path(__file__).resolve()
 
-# ra8ci exposes 46 public recipes across the root Justfile, the infra module, and
-# the infra::lab submodule (counted live via `just --summary` on 2026-11-30). The
-# floor guards catastrophic collapse (a parse failure or a wrong-cwd just run),
-# not recipe count; recalibrate it when the surface legitimately changes.
+# ra8-ci exposes 112 public recipes across the root justfile and its modules
+# (counted live via `just --summary`). The floor guards catastrophic collapse
+# (a parse failure or a wrong-cwd just run), not recipe count; recalibrate it
+# when the surface legitimately changes.
 MIN_PUBLIC_RECIPES = 40
-# The root dump reaches two modules today: infra and infra::lab.
-MIN_MODULES = 2
+# The root dump reaches 9 modules (hil, infra, infra::lab, quality, and submodules, workspace).
+MIN_MODULES = 6
 MIN_ALIASES = 0
-# ra8ci's automation + authored-doc tree is 390 scoped files (counted live on
-# 2026-11-30); the floor guards against the scan silently matching nothing.
-MIN_SCOPED_FILES = 350
-# 373 literal just-command references are in scope today (counted live on
-# 2026-11-30); the floor guards against reference extraction silently matching
-# nothing.
-MIN_LITERAL_REFERENCES = 335
+# ra8-ci's automation + authored-doc tree is 303 scoped files (counted live);
+# the floor guards against the scan silently matching nothing.
+MIN_SCOPED_FILES = 250
+# ~317 literal just-command references are in scope; the floor guards against
+# reference extraction silently matching nothing.
+MIN_LITERAL_REFERENCES = 280
 
 AUTHORED_DOC_SUFFIXES = {".md", ".mdx", ".rst"}
 AUTOMATION_SUFFIXES = {".just", ".py", ".sh", ".yaml", ".yml"}

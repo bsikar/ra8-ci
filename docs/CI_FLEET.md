@@ -124,7 +124,7 @@ a duplicate would look authoritative and do nothing.
 - **Vault initialisation and unsealing.** Manual by design: both produce
   secrets, and a playbook that handles a root token can log one. See
   `scripts/secrets/openbao_unseal.sh` and [`docs/INFRASTRUCTURE.md`](INFRASTRUCTURE.md).
-- **The Proxmox utility-guest topology.** The `ra8ci` control plane (`VM 9100`,
+- **The Proxmox utility-guest topology.** The `ra8ci-plane` control plane (`VM 9100`,
   `CT 9102`, `vmbr20`) and lab runner templates (`9001` / `9012`) are codified
   under `infra/terraform/`, `infra/proxmox/plane/`, and
   `infra/ansible/ra8ci-service/`, while `VM 300` and `CT 107` remain live

@@ -46,8 +46,6 @@
         content: |
           HOME={{ item.wrapper_home | default('/var/lib/ra8-ci/controller-home') }}
           RA8_CI_DATABASE_URL={{ ra8ci_service_dsn }}
-          RA8_CI_CATALOG_FILE={{ item.catalog_file | default('/etc/ra8-ci/tasks.json') }}
-          RA8_CI_CATALOG_SHA256={{ item.catalog_sha256 | default(ra8ci_catalog_sha256 | default('')) }}
           RA8_CI_CONTROLLER_CONFIG_FILE=/etc/ra8-ci/controller-{{ item.name }}.json
           RA8_CI_TERRAFORM_STATE_KEY_FILE=/etc/ra8-ci/terraform-state.key
           RA8_CI_CATALOG_FILE={{ item.catalog_file | default('/etc/ra8-ci/tasks.json') }}

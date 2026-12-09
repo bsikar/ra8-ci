@@ -5,7 +5,7 @@ Control plane, CI dispatch, test orchestration, and fleet infrastructure for the
 ## Overview
 
 `ra8-ci` provides:
-- **Control plane**: Standalone Go control-plane service, agent daemon, and task execution engine supplied by ra8-ci.
+- **Control plane**: Standalone Go control-plane service, agent daemon, and task execution engine in `engine/`.
 - **Fleet infrastructure**: Private fleet declarations, Ansible automation, and Proxmox lab orchestration.
 - **Verification gates**: Hermetic and live-tree repository quality gates.
 
@@ -28,28 +28,25 @@ Fleet commands default to `~/.config/ra8ci/fleet.yml`. Repository checks
 default to the non-routable sample in `infra/fleet.yml`; set `RA8_FLEET_FILE`
 when running them against your private inventory.
 
-### Build and check the integration
+### Build and check the engine
 
-Keep a local clone of ra8-ci alongside this repository, or set
-`RA8_CI_SOURCE_DIR` to its absolute path for the check recipes.
+Build the in-repo control plane and Proxmox controller directly:
 
 ```bash
-just engine-build /path/to/ra8-ci ./ra8-ci
-just adapter-build /path/to/ra8-ci ./ra8-ci-controller
-RA8_CI_SOURCE_DIR=/path/to/ra8-ci just check
-RA8_CI_SOURCE_DIR=/path/to/ra8-ci just check-integration
+just engine-build ./ra8-ci
+just adapter-build ./ra8-ci-controller
+just check
+just check-integration
 ```
 
-These recipes use the ra8-ci commit pinned in the justfile from a clean
-temporary worktree. Use the controller build for the GitHub listener and
-reaper that manage Proxmox workers. The integration supplies the external task catalog and
-lab scripts. Set `RA8_CI_CATALOG_FILE` and `RA8_CI_CATALOG_SHA256` to the
+Use the controller build for the GitHub listener and reaper that manage
+Proxmox workers. Set `RA8_CI_CATALOG_FILE` and `RA8_CI_CATALOG_SHA256` to the
 reviewed catalog path and canonical digest on the server and workers. Set
 `RA8_CI_REPOSITORY` to `owner/repository` for verified local results.
 
-`just check` runs the pinned engine's Go checks and this repository's
-script and infrastructure checks. `just check-integration` runs the
-tagged engine tests with a temporary loopback PostgreSQL container.
+`just check` runs the engine's Go checks, Proxmox adapter tests, and Python
+script and infrastructure checks. `just check-integration` runs the tagged
+engine tests with a temporary loopback PostgreSQL container.
 
 ## License
 

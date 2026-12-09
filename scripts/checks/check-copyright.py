@@ -128,7 +128,7 @@ _BASENAME_STYLE = {
 
 _GENERATED = ("font_fixture.h", "fixture_ahem.h", "epub_fixture.h")
 
-FILE_FLOOR = 400
+FILE_FLOOR = 250
 
 
 # ---------------------------------------------------------------------------

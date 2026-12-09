@@ -54,8 +54,7 @@ THIRD_PARTY_RE = re.compile(r"\b(?:libs|apps/shared_libs)/third_party/")
 #: The annotation macro whose reason string is DO-178C 6.4.4.3 deactivation
 #: evidence. Its argument is a string LITERAL, so find_comment_spans -- which
 #: deliberately skips string literals -- never reaches it; find_mcdc_reason_spans
-#: does, so the in-tree line-citation ban covers a deactivation reason as
-#: docs/ANNOTATIONS.md says it does.
+#: does, so the in-tree line-citation ban covers a deactivation reason.
 MCDC_REASON_MACRO = "RA8_MCDC_DEACTIVATED"
 
 
@@ -195,7 +194,7 @@ def find_mcdc_reason_spans(text: str) -> list[tuple[int, int]]:
     evidence -- and its reason is a string literal (often several adjacent
     literals across lines). :func:`find_comment_spans` deliberately skips string
     literals, so without this the in-tree line-citation ban would never reach a
-    deactivation reason, though ``docs/ANNOTATIONS.md`` promises it does. This
+    deactivation reason. This
     returns the ``(start, end)`` offsets of the text BETWEEN the macro's outer
     parentheses so the caller can scan it for a rot-prone ``file.ext:line`` token
     exactly as it scans a comment.

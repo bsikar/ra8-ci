@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 #
-# Root justfile for ra8ci.
+# Root justfile for ra8-ci.
 
 mod infra 'just/infra.just'
 mod quality 'just/ci.just'
@@ -10,26 +10,25 @@ mod workspace 'just/ws.just'
 
 # Show help menu
 default:
-    @echo "ra8ci - Control plane for CI, the lab, and the board"
+    @echo "ra8-ci - Control plane for CI, the lab, and the board"
     @echo ""
     @echo "COMMANDS:"
-    @echo "  just infra                              Fleet infrastructure and Ansible management (run for its menu)"
-    @echo "  just quality                            Quality & CI suite overview"
-    @echo "  just hil                                HIL bench operations"
-    @echo "  just workspace                          Agent workspaces & CI status"
-    @echo "  just infra::list                        List declared fleet hosts in infra/fleet.yml"
-    @echo "  just check                              Run every repository check (Go and Python)"
-    @echo "  just check-go                           Go: gofmt clean, vet for linux/windows/darwin, then tests"
-    @echo "  just check-adapter                      Test the Proxmox adapter against the pinned source"
-    @echo "  just check-scripts                      Run every Python check with its selftest, then scan the tree"
-    @echo "  just ci                                 Run the full CI gate suite (the pinned-container entry)"
-    @echo "  just engine-build <checkout> <output>   Build the pinned hosted engine"
-    @echo "  just adapter-build <checkout> <output>  Build the pinned Proxmox controller"
-    @echo "  just check-integration                  Run the store integration tests (needs podman)"
-    @echo "  just setup-python                       Create .venv from uv.lock"
-    @echo "  just setup-ansible                      Install pinned Ansible Galaxy collections"
-    @echo "  just catalog-regen                      Regenerate catalog/tasks.json + digest, validate, print review checklist"
-    @echo "  just staleness                          Report pinned vs latest upstream tool versions"
+    @echo "  just infra                    Fleet infrastructure and Ansible management (run for its menu)"
+    @echo "  just quality                  Quality & CI suite overview"
+    @echo "  just hil                      HIL bench operations"
+    @echo "  just workspace                Agent workspaces & CI status"
+    @echo "  just infra::list              List declared fleet hosts in infra/fleet.yml"
+    @echo "  just check                    Run every repository check (Go and Python)"
+    @echo "  just check-go                 Go: gofmt clean, vet for linux/windows/darwin, then tests"
+    @echo "  just check-adapter            Test the Proxmox adapter against local engine/"
+    @echo "  just check-scripts            Run every Python check with its selftest, then scan the tree"
+    @echo "  just ci                       Run the full CI gate suite (the pinned-container entry)"
+    @echo "  just engine-build <output>    Build the unified ra8-ci engine binary"
+    @echo "  just adapter-build <output>   Build the ra8-ci controller with its Proxmox adapter"
+    @echo "  just check-integration        Run the store integration tests (needs podman)"
+    @echo "  just setup-python             Create .venv from uv.lock"
+    @echo "  just setup-ansible            Install pinned Ansible Galaxy collections"
+    @echo "  just staleness                Report pinned vs latest upstream tool versions"
     @echo ""
     @echo "Run 'just --list' for the machine-readable recipe list."
 
@@ -157,4 +156,4 @@ check-integration:
     port="$(podman port "$name" 5432/tcp | head -n1)"
     port="${port##*:}"
     export RA8_CI_TEST_PG_DSN="postgres://postgres:itest@127.0.0.1:${port}/ra8ci_test?sslmode=disable"
-    "{{ just_executable() }}" _with-engine "${RA8_CI_SOURCE_DIR:-../ra8-ci}" go test -count=1 -tags integration ./...
+    GOWORK=off go -C engine test -count=1 -tags integration ./...

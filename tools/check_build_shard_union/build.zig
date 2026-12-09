@@ -4,8 +4,7 @@
 //! Build graph for the `check_build_shard_union` host tool (RA8FW-335). One
 //! executable, plus the test step `scripts/checks/check_zig.py --test` runs:
 //! the union rules and manifest parsing in the internal module, and the read
-//! modes, the tree walk and the exit-status contract
-//! `scripts/builders/check_build_shard_union.sh` passes through.
+//! modes, the tree walk and the exit-status contract.
 
 const std = @import("std");
 

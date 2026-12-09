@@ -8,7 +8,7 @@
 #
 # SOURCED, NEVER EXECUTED. Sourced by scripts/ci.sh the same way as
 # parallelism.sh / tool_env.sh / arm_toolchain.sh, and used by the gate bodies
-# in scripts/ci/gates/ (hygiene.sh's commit-message gates, manual.sh).
+# in scripts/ci/gates/ (hygiene.sh's commit-message gates).
 #
 # It lives here rather than in scripts/ci.sh because ci.sh is the GATE REGISTRY
 # and had grown two lines past the 1000-line cap that scripts/checks/
@@ -34,7 +34,7 @@ if [ -z "${_RA8_HISTORY_SH:-}" ]; then
   # still mean something for these gates:
   #
   #   * the CHECKER SCRIPTS come from the snapshot (cwd), so the suite gates the
-  #     committed HEAD's version of scripts/git/commit-msg and friends rather  # PATHREF-OK: historical/cross-repo reference
+  #     committed HEAD's version of the commit-message gate rather
   #     than whatever is dirty in the working tree;
   #   * the HISTORY comes from the host repo, because commit messages are git
   #     metadata that `git archive` cannot carry and no snapshot can synthesise.

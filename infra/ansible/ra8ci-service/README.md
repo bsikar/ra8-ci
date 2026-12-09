@@ -1,6 +1,6 @@
 # Protected control VM convergence
 
-`site.yml` installs the verified `ra8ci` binary and colocated PostgreSQL on a
+`site.yml` installs the verified `ra8-ci` binary and colocated PostgreSQL on a
 reviewed Debian/Ubuntu VM. It is not a CI runner playbook. It has no GitHub
 runner registration, checkout, repository shell execution, Proxmox host SSH,
 Tailscale, or automatic VM lifecycle operation. Run only against an exact
@@ -36,13 +36,9 @@ The playbook requires these out-of-band inputs:
   credentials. The listener must bind the approved management address, and
   host/firewall policy must limit 8443 (or the chosen port) to
   authorized mTLS clients.
-- The server and migration command use `/usr/local/bin/ra8-ci`. The playbook
-  installs `/usr/local/bin/ra8-ci` as a compatibility symlink on the control
-  plane.
-- Manage the API with `ra8-ci.service`. Converging an existing VM stops
-  the old unit before starting ra8-ci and preserves `ra8-ci.service` as an
-  alias for existing callers.
-- Build the standalone release with `just engine-build /path/to/ra8-ci /absolute/path/to/ra8ci`.
+- The server and migration command use `/usr/local/bin/ra8-ci`.
+- Manage the API with `ra8-ci.service`.
+- Build the standalone release with `just engine-build /absolute/path/to/ra8-ci`.
   Supply that executable as `ra8ci_binary_src` and verify its build revision
   separately with `go version -m`. Run Ansible on a controller that can execute
   the server artifact. The preflight runs its read-only `tasks --digest` command
@@ -52,9 +48,9 @@ The playbook requires these out-of-band inputs:
   path to the reviewed task manifest and `ra8ci_catalog_sha256` as the SHA-256 of
   its canonical JSON. Use the same catalog and pin on runner controllers and
   agents. The playbook installs the manifest at `/etc/ra8-ci/tasks.json`.
-  The service environment sets the canonical `RA8_CI_*` catalog and deployment
-  names alongside their `RA8_CI_*` aliases for older binaries. A legacy binary
-  with an embedded catalog can omit both catalog values.
+  The service environment sets the `RA8_CI_*` catalog and deployment
+  variables. A legacy binary with an embedded catalog can omit both catalog
+  values.
 - `ra8ci_deployment_src` is the controller-local path to the private deployment
   YAML. Set it before upgrading a service that uses board leasing. List each
   existing board ID and its repository in `board_repositories`. An omitted

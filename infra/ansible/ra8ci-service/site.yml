@@ -114,8 +114,6 @@
       environment:
         RA8_CI_CATALOG_FILE: "{{ ra8ci_catalog_src | default('') }}"
         RA8_CI_CATALOG_SHA256: "{{ ra8ci_catalog_sha256 | default('') }}"
-        RA8_CI_CATALOG_FILE: "{{ ra8ci_catalog_src | default('') }}"
-        RA8_CI_CATALOG_SHA256: "{{ ra8ci_catalog_sha256 | default('') }}"
       register: ra8ci_catalog_preflight
       failed_when: >-
         ra8ci_catalog_preflight.rc != 0 or
@@ -632,16 +630,6 @@
           - ra8ci_installed_binary.stat.checksum == ra8ci_binary_sha256
       when: not ansible_check_mode
 
-    - name: Preserve the existing control-plane command name
-      ansible.builtin.file:
-        src: /usr/local/bin/ra8-ci
-        dest: /usr/local/bin/ra8-ci
-        state: link
-        force: true
-        follow: false
-        owner: root
-        group: root
-
     - name: Apply forward-only migrations under the owner identity
       ansible.builtin.command:
         argv: [/usr/local/bin/ra8-ci, db, migrate]
@@ -886,7 +874,7 @@
         mode: '0640'
       notify: Restart ra8-ci server
 
-    - name: Converge the ra8-ci service unit and compatibility alias
+    - name: Converge the ra8-ci service unit
       ansible.builtin.import_tasks: server-unit.yml
 
     - name: Converge the ra8-ci GitHub controller template unit (disabled by default)
@@ -916,6 +904,4 @@
       ansible.builtin.systemd:
         name: ra8-ci.service
         state: restarted
-      when:
-        - not ansible_check_mode
-        - not (ra8_ci_unit_cutover_started | default(false))
+      when: not ansible_check_mode
