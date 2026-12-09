@@ -110,6 +110,7 @@ func (c *Client) Destroy(ctx context.Context, action scaleset.Action, identity s
 			if cleanErr := c.cleanupLeftoversAcrossRegions(ctx, identity); cleanErr != nil {
 				return scaleset.Result{}, cleanErr
 			}
+			_ = c.budget.FinalizeIfTracked(identity.Name, c.now())
 			c.clearVMRegion(identity.Name)
 			c.sshKeys.Delete(identity.ReservationID)
 			return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
@@ -135,6 +136,11 @@ func (c *Client) Destroy(ctx context.Context, action scaleset.Action, identity s
 			Cause:          classifyAzureError(err),
 		}
 	}
+	vmSize := region.VMSize
+	if vm.Properties != nil && vm.Properties.HardwareProfile != nil && vm.Properties.HardwareProfile.VMSize != nil {
+		vmSize = string(*vm.Properties.HardwareProfile.VMSize)
+	}
+	_ = c.budget.RecordVMEnd(identity.Name, vmSize, tagCreatedAtTime(vm.Tags), c.now())
 	c.clearVMRegion(identity.Name)
 	c.sshKeys.Delete(identity.ReservationID)
 	return scaleset.Result{ProviderTaskID: taskID}, nil

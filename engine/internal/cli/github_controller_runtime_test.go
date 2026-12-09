@@ -668,6 +668,9 @@ func TestOpenControllerStackDirectProvision(t *testing.T) {
 				sshPubKeys[resID] = pubKey
 				return nil
 			},
+			CheckBudget: func(context.Context) (labsupply.BudgetSnapshot, error) {
+				return labsupply.BudgetSnapshot{Provider: "azure", BudgetLimitUSD: 200}, nil
+			},
 			Network: labsupply.NetworkLifecycle{
 				Present: func(context.Context, string, string) (bool, error) { return true, nil },
 				Up:      func(context.Context, string, string) error { netUpCalled = true; return nil },
@@ -702,6 +705,12 @@ func TestOpenControllerStackDirectProvision(t *testing.T) {
 	}
 	defer stack.Close()
 
+	if stack.checkBudget == nil {
+		t.Fatal("stack.checkBudget was not wired from Runtime.CheckBudget")
+	}
+	if snap, bErr := stack.checkBudget(context.Background()); bErr != nil || snap.BudgetLimitUSD != 200 {
+		t.Fatalf("stack.checkBudget = (%+v, %v), want BudgetLimitUSD=200", snap, bErr)
+	}
 	if stack.templateDigest != strings.Repeat("b", 40) {
 		t.Fatalf("templateDigest = %q, want 40-char digest", stack.templateDigest)
 	}
