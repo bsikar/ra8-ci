@@ -576,3 +576,45 @@ func TestSPCredentialsLoaderAndDriverGather(t *testing.T) {
 		t.Fatalf("GetTemplate error = %v", err)
 	}
 }
+
+func TestResolveConfigAutoDerivesSlotsAndTotalVCPUs(t *testing.T) {
+	var linuxCfg ProviderConfig
+	if err := json.Unmarshal(baseTestConfigJSON("linux"), &linuxCfg); err != nil {
+		t.Fatal(err)
+	}
+	linuxCfg.AllowedSlots = nil
+	linuxCfg.MaxTotalVCPUs = 0
+	linuxCfg.MaxConcurrentVMs = 3
+	linuxCfg.SlotPrefix = "az-fw-"
+	rawLinux, _ := json.Marshal(linuxCfg)
+	topoLinux, err := (Driver{}).ResolveConfig(rawLinux)
+	if err != nil {
+		t.Fatalf("ResolveConfig(linux auto-slots): %v", err)
+	}
+	if len(topoLinux.InstanceIDs) != 3 || topoLinux.InstanceIDs[0] != "az-fw-1" || topoLinux.InstanceIDs[2] != "az-fw-3" {
+		t.Fatalf("unexpected auto-derived linux slots: %v", topoLinux.InstanceIDs)
+	}
+	if parsed := topoLinux.ProviderParsed.(*ProviderConfig); parsed.MaxTotalVCPUs != 12 {
+		t.Fatalf("MaxTotalVCPUs = %d, want 12", parsed.MaxTotalVCPUs)
+	}
+
+	var winCfg ProviderConfig
+	if err := json.Unmarshal(baseTestConfigJSON("windows"), &winCfg); err != nil {
+		t.Fatal(err)
+	}
+	winCfg.AllowedSlots = nil
+	winCfg.MaxTotalVCPUs = 0
+	winCfg.AutoSlots = true
+	winCfg.MaxConcurrentVMs = 3
+	rawWin, _ := json.Marshal(winCfg)
+	topoWin, err := (Driver{}).ResolveConfig(rawWin)
+	if err != nil {
+		t.Fatalf("ResolveConfig(windows auto-slots): %v", err)
+	}
+	if len(topoWin.InstanceIDs) != 3 || topoWin.InstanceIDs[0] != "01" || topoWin.InstanceIDs[2] != "03" {
+		t.Fatalf("unexpected auto-derived windows slots: %v", topoWin.InstanceIDs)
+	}
+	if parsed := topoWin.ProviderParsed.(*ProviderConfig); parsed.MaxTotalVCPUs != 12 {
+		t.Fatalf("windows MaxTotalVCPUs = %d, want 12", parsed.MaxTotalVCPUs)
+	}
+}

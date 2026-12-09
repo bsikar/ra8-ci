@@ -564,6 +564,19 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	return runControllerWithFailover(ctx, ctrlPath, ctrlCfg, sessionCfg.ScaleSetID, out, defaultFailoverDeps(deps))
 }
 
+func applyControllerLimits(sessionCfg github.SessionConfig, deps listenRuntimeDeps, ctrlCfg controllerConfig, lookup func(string) string) (github.SessionConfig, listenRuntimeDeps, error) {
+	if ctrlCfg.MaxRunners > 0 {
+		sessionCfg.MaxRunners = ctrlCfg.MaxRunners
+		if err := validateReapSessionConfig(sessionCfg, lookup); err != nil {
+			return sessionCfg, deps, err
+		}
+	}
+	if ctrlCfg.MaxConcurrentVMs > 0 {
+		deps.maxConcurrentVMs = ctrlCfg.MaxConcurrentVMs
+	}
+	return sessionCfg, deps, nil
+}
+
 func runSingleControllerSession(
 	ctx context.Context,
 	deps listenRuntimeDeps,
@@ -571,8 +584,16 @@ func runSingleControllerSession(
 	monitor *controllerMonitor,
 	encodeEvent func(any),
 ) error {
-	sessionCfg := deps.sessionCfg
+	sessionCfg, deps, err := applyControllerLimits(deps.sessionCfg, deps, ctrlCfg, envnames.GetVariable)
+	if err != nil {
+		return err
+	}
 	st := deps.st
+	if deps.maxConcurrentVMs > 0 {
+		if err := st.SetMaxActiveRunnerVMs(deps.maxConcurrentVMs); err != nil {
+			return err
+		}
+	}
 	repoSlug := sessionCfg.Owner + "/" + ctrlCfg.Policy.Repository
 	policy, err := ctrlCfg.Policy.newPolicy(sessionCfg.Owner)
 	if err != nil {
