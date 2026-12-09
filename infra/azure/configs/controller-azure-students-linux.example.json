@@ -1,0 +1,164 @@
+{
+  "actor": "ra8-ci-controller",
+  "repository_root": "/srv/ra8ci-data/ra8ci",
+  "runtime_directory": "/var/lib/ra8-ci/controller-ra8-firmware-students",
+  "provider": "azure",
+  "fallback_config_file": "/etc/ra8-ci/controller-ra8-firmware-proxmox.json",
+  "provider_config": {
+    "subscription_id": "ceeab7b7-6a90-40a8-ad39-46b1d8951b47",
+    "tenant_id": "bab29657-c662-459a-9003-c5ded48b58cf",
+    "sp_credentials_file": "/etc/ra8-ci/azure-sp.json",
+    "gallery_image_id": "/subscriptions/ceeab7b7-6a90-40a8-ad39-46b1d8951b47/resourceGroups/rg-ra8ci-images/providers/Microsoft.Compute/galleries/ra8ci_gallery/images/ra8ci-linux-ubuntu2404/versions/0.1.0",
+    "template_name": "ra8ci-linux-ubuntu2404",
+    "user_name": "ra8ci",
+    "guest_os": "linux",
+    "max_concurrent_vms": 3,
+    "max_total_vcpus": 12,
+    "name_prefix": "ra8-az-stu-",
+    "scale_set": "ra8-ci-linux",
+    "cores": 4,
+    "memory_mb": 8192,
+    "ssh_port": 22,
+    "cooldown_seconds": 120,
+    "operation_timeout_seconds": 600,
+    "use_spot": false,
+    "labels": {
+      "managed-by": "ra8-ci",
+      "provider": "azure",
+      "subscription": "students"
+    },
+    "budget": {
+      "budget_name": "ra8ci-students-100",
+      "budget_limit_usd": 100.0,
+      "max_spend_usd": 90.0,
+      "max_budget_percent": 90.0,
+      "daily_spend_limit_usd": 15.0,
+      "poll_interval_seconds": 300,
+      "local_ledger_file": "/var/lib/ra8-ci/azure-students-budget-ledger.json",
+      "sku_hourly_rates_usd": {
+        "Standard_F4s_v2": 0.194,
+        "Standard_B4als_v2": 0.133
+      }
+    },
+    "regions": [
+      {
+        "location": "denmarkeast",
+        "resource_group": "rg-ra8ci-runners-denmarkeast",
+        "subnet_id": "/subscriptions/ceeab7b7-6a90-40a8-ad39-46b1d8951b47/resourceGroups/rg-ra8ci-runners-denmarkeast/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-denmarkeast/subnets/snet-runners",
+        "vm_size": "Standard_F4s_v2",
+        "max_vcpus": 4,
+        "vcpus_per_vm": 4,
+        "ephemeral_os_placement": "CacheDisk",
+        "public_ip": true,
+        "public_ip_sku": "Standard"
+      },
+      {
+        "location": "northcentralus",
+        "resource_group": "rg-ra8ci-runners-northcentralus",
+        "subnet_id": "/subscriptions/ceeab7b7-6a90-40a8-ad39-46b1d8951b47/resourceGroups/rg-ra8ci-runners-northcentralus/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-northcentralus/subnets/snet-runners",
+        "vm_size": "Standard_B4als_v2",
+        "max_vcpus": 4,
+        "vcpus_per_vm": 4,
+        "os_disk_size_gb": 32,
+        "public_ip": true,
+        "public_ip_sku": "Standard"
+      },
+      {
+        "location": "swedencentral",
+        "resource_group": "rg-ra8ci-runners-swedencentral",
+        "subnet_id": "/subscriptions/ceeab7b7-6a90-40a8-ad39-46b1d8951b47/resourceGroups/rg-ra8ci-runners-swedencentral/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-swedencentral/subnets/snet-runners",
+        "vm_size": "Standard_B4als_v2",
+        "max_vcpus": 4,
+        "vcpus_per_vm": 4,
+        "os_disk_size_gb": 32,
+        "public_ip": true,
+        "public_ip_sku": "Standard"
+      }
+    ],
+    "allowed_slots": [
+      "az-stu-01",
+      "az-stu-02",
+      "az-stu-03"
+    ]
+  },
+  "cleanup_approval_id": "00000000-0000-4000-8000-000000000001",
+  "openbao_address": "",
+  "openbao_kv_mount": "secret",
+  "openbao_secret_path": "ra8-ci/azure-runner",
+  "terraform_binary_path": "/usr/local/bin/tofu",
+  "terraform_version": "1.9.0",
+  "wrapper_home": "/var/lib/ra8-ci/controller-home",
+  "unclaimed_lease_seconds": 900,
+  "post_boot_idle_timeout_seconds": 120,
+  "state_backend": {
+    "server_url": "https://ra8ci-plane.lab.internal:8443",
+    "client_certificate_file": "/etc/ra8-ci/state-client.crt",
+    "client_private_key_file": "/etc/ra8-ci/state-client.key",
+    "server_ca_bundle_file": "/etc/ra8-ci/ca.crt"
+  },
+  "policy": {
+    "repository": "ra8-firmware",
+    "labels": [
+      "ra8-ci-linux"
+    ],
+    "workflow_rules": [
+      {
+        "workflow_ref": "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+        "events": [
+          "pull_request",
+          "push",
+          "workflow_dispatch"
+        ],
+        "job_names": [
+          "regen-drift",
+          "host-builds",
+          "build-examples-pr",
+          "test-suites",
+          "test-suites (1)",
+          "test-suites (2)",
+          "test-suites (3)",
+          "test-suites (4)",
+          "eil-ek-ra8d2",
+          "eil-fpb-ra8e1",
+          "eil-fpb-ra4t1"
+        ]
+      },
+      {
+        "workflow_ref": "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main",
+        "events": [
+          "push",
+          "workflow_dispatch"
+        ],
+        "job_names": [
+          "build-cross",
+          "test-suites",
+          "test-suites (1)",
+          "test-suites (2)",
+          "test-suites (3)",
+          "test-suites (4)",
+          "eil-ek-ra8d2",
+          "eil-fpb-ra8e1",
+          "eil-fpb-ra4t1",
+          "hil-ek-ra8d2",
+          "hil-fpb-ra8e1",
+          "hil-fpb-ra4t1"
+        ]
+      }
+    ]
+  },
+  "runner_package": {
+    "archive_path": "/srv/ra8ci-data/packages/actions-runner-linux-x64.tar.gz",
+    "archive_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "agent_binary_path": "/usr/local/bin/ra8-ci",
+    "agent_binary_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "listener_version": "2.323.0"
+  },
+  "hil_artifact_upload": {
+    "server_url": "https://ra8ci-plane.lab.internal:8445",
+    "server_ca_bundle_file": "/etc/ra8-ci/ca.crt",
+    "upload_key_file": "/etc/ra8-ci/hil-upload.key",
+    "allowed_workflow_refs": [
+      "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
+    ]
+  }
+}
