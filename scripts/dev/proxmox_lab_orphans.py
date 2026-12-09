@@ -27,8 +27,8 @@ RUNNER_VMID_MAX = 9039
 PROTECTED_VMIDS = frozenset({9000, 9001, 9011, 9012, 9021})
 EXPECTED_POOL = "ra8-tf-lab"
 MARKER_RE = re.compile(
-    r"RA8CI_RESERVATION=([0-9a-f-]{36});"
-    r"RA8CI_OPERATION=([0-9a-f-]{36});"
+    r"RA8_CI_RESERVATION=([0-9a-f-]{36});"
+    r"RA8_CI_OPERATION=([0-9a-f-]{36});"
     r"RA8_LAB_RUN=([0-9a-f]{16})"
 )
 SSH_FLAGS = ("-o", "BatchMode=yes", "-o", "RequestTTY=no")
@@ -130,7 +130,7 @@ def _orphan_destroy_script(candidate: dict[str, Any]) -> str:
     """Build the fail-closed Proxmox host teardown bash script for one candidate."""
     vmid = int(candidate["vmid"])
     name = shlex.quote(candidate["name"])
-    marker_res = shlex.quote(f"RA8CI_RESERVATION={candidate['reservation_id']}")
+    marker_res = shlex.quote(f"RA8_CI_RESERVATION={candidate['reservation_id']}")
     marker_run = shlex.quote(f"RA8_LAB_RUN={candidate['run_id']}")
     table = f"ra8_lab_ci_{candidate['run_id']}"
     return (
@@ -230,7 +230,7 @@ def _assert_selftest_rejects() -> None:
     res_id = "019a0000-0000-7000-8000-000000000001"
     op_id = "019a0000-0000-7000-8000-000000000002"
     desc = urllib.parse.quote(
-        f"RA8CI_RESERVATION={res_id};RA8CI_OPERATION={op_id};RA8_LAB_RUN=0123456789abcdef"
+        f"RA8_CI_RESERVATION={res_id};RA8_CI_OPERATION={op_id};RA8_LAB_RUN=0123456789abcdef"
     )
     base_res: dict[str, Any] = {
         "vmid": 9020,
@@ -273,7 +273,7 @@ def _run_selftest() -> None:
     res_id = "019a0000-0000-7000-8000-000000000001"
     op_id = "019a0000-0000-7000-8000-000000000002"
     desc = urllib.parse.quote(
-        f"RA8CI_RESERVATION={res_id};RA8CI_OPERATION={op_id};RA8_LAB_RUN=deadbeef00112233"
+        f"RA8_CI_RESERVATION={res_id};RA8_CI_OPERATION={op_id};RA8_LAB_RUN=deadbeef00112233"
     )
     res = {
         "vmid": 9020,
@@ -295,7 +295,7 @@ def _run_selftest() -> None:
     _require(not _matches_target(parsed, "9022"), "mismatched target")
     _assert_selftest_rejects()
     script = _orphan_destroy_script(parsed)
-    _require(f"RA8CI_RESERVATION={res_id}" in script, "guard reservation")
+    _require(f"RA8_CI_RESERVATION={res_id}" in script, "guard reservation")
     _require("nft delete table ip ra8_lab_ci_deadbeef00112233" in script, "guard nft")
     print("proxmox_lab_orphans.py --selftest: PASS")
 

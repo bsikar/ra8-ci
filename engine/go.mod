@@ -1,4 +1,4 @@
-module github.com/bsikar/benchci
+module github.com/bsikar/ra8-ci/engine
 
 go 1.27.1
 

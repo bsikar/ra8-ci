@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/labsupply"
-	"github.com/bsikar/benchci/privatefile"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
 )
 
 func gatherProxmoxRuntime(ctx context.Context, in labsupply.GatherInput, topology labsupply.ResolvedTopology) (labsupply.Runtime, func(), error) {

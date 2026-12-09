@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
 )
 
 // shadow_correspondence.go says the task-to-job correspondence is operator
@@ -28,10 +28,10 @@ import (
 const (
 	// EnvShadowCorrespondenceFile names the JSON file declaring which
 	// Actions job covers which catalog task.
-	EnvShadowCorrespondenceFile = "RA8CI_GITHUB_SHADOW_CORRESPONDENCE_FILE"
+	EnvShadowCorrespondenceFile = "RA8_CI_GITHUB_SHADOW_CORRESPONDENCE_FILE"
 	// EnvCheckRunMode names the mode a check-run publisher runs in. Absent
 	// means shadow.
-	EnvCheckRunMode = "RA8CI_GITHUB_CHECK_RUN_MODE"
+	EnvCheckRunMode = "RA8_CI_GITHUB_CHECK_RUN_MODE"
 
 	// maxCorrespondenceFileBytes bounds the declaration this reads. A
 	// correspondence covering every catalog task is a few kilobytes, so

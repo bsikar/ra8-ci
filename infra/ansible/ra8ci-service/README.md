@@ -31,29 +31,29 @@ The playbook requires these out-of-band inputs:
   controller-supplied reviewed artifacts/settings. The binary is hashed both
   before and after transfer. `ra8ci_agent_trusted_commit` must be the exact
   lowercase 40-character commit SHA of the approved task checkout. The server
-  uses `RA8CI_AGENT_TRUSTED_COMMIT` to match the submitted run's source revision.
+  uses `RA8_CI_AGENT_TRUSTED_COMMIT` to match the submitted run's source revision.
   One server configuration permits one such revision. Guests receive their own
   credentials. The listener must bind the approved management address, and
   host/firewall policy must limit 8443 (or the chosen port) to
   authorized mTLS clients.
-- The server and migration command use `/usr/local/bin/benchci`. The playbook
-  installs `/usr/local/bin/ra8ci` as a compatibility symlink on the control
+- The server and migration command use `/usr/local/bin/ra8-ci`. The playbook
+  installs `/usr/local/bin/ra8-ci` as a compatibility symlink on the control
   plane.
-- Manage the API with `benchci.service`. Converging an existing VM stops
-  the old unit before starting BenchCI and preserves `ra8ci.service` as an
+- Manage the API with `ra8-ci.service`. Converging an existing VM stops
+  the old unit before starting ra8-ci and preserves `ra8-ci.service` as an
   alias for existing callers.
-- Build the standalone release with `just engine-build /path/to/benchci /absolute/path/to/ra8ci`.
+- Build the standalone release with `just engine-build /path/to/ra8-ci /absolute/path/to/ra8ci`.
   Supply that executable as `ra8ci_binary_src` and verify its build revision
   separately with `go version -m`. Run Ansible on a controller that can execute
   the server artifact. The preflight runs its read-only `tasks --digest` command
   with the reviewed catalog inputs and requires the reported digest to match
   the configured pin before making changes to the VM.
-- For a standalone BenchCI binary, provide `ra8ci_catalog_src` as the absolute
+- For a standalone ra8-ci binary, provide `ra8ci_catalog_src` as the absolute
   path to the reviewed task manifest and `ra8ci_catalog_sha256` as the SHA-256 of
   its canonical JSON. Use the same catalog and pin on runner controllers and
-  agents. The playbook installs the manifest at `/etc/ra8ci/tasks.json`.
-  The service environment sets the canonical `BENCHCI_*` catalog and deployment
-  names alongside their `RA8CI_*` aliases for older binaries. A legacy binary
+  agents. The playbook installs the manifest at `/etc/ra8-ci/tasks.json`.
+  The service environment sets the canonical `RA8_CI_*` catalog and deployment
+  names alongside their `RA8_CI_*` aliases for older binaries. A legacy binary
   with an embedded catalog can omit both catalog values.
 - `ra8ci_deployment_src` is the controller-local path to the private deployment
   YAML. Set it before upgrading a service that uses board leasing. List each
@@ -63,7 +63,7 @@ The playbook requires these out-of-band inputs:
   1 and a non-empty `agents` array of `{ "key_id", "public_key_base64" }`
   entries. Each public key is a 32-byte Ed25519 key from a trusted board agent;
   provision it from the board-agent trust process, never from runner jobs. This
-  playbook installs it at `/etc/ra8ci/board-agent-keys.json`
+  playbook installs it at `/etc/ra8-ci/board-agent-keys.json`
   (`0640 root:ra8ci_service`), and the server refuses to start if the allowlist
   is absent, writable by group/others, malformed, or contains duplicate/invalid
   keys. Rotation should overlap old and new public keys until outstanding board
@@ -74,20 +74,20 @@ The playbook requires these out-of-band inputs:
   it to encrypt Terraform state before PostgreSQL writes; retain this key
   in protected storage while any encrypted state depends on it.
 
-The PostgreSQL cluster is named `benchci` and uses the mounted dedicated disk.
+The PostgreSQL cluster is named `ra8-ci` and uses the mounted dedicated disk.
 On an existing installation the playbook stops the API and uses
 `pg_renamecluster` to rename the dedicated cluster and its paths. The SQL
 database remains `ra8ci` on the same Unix socket. Use the canonical cluster
 name for systemd and `pg_ctlcluster` administration.
 PostgreSQL listens only on its Unix socket and peer-authenticates three
-distinct database identities: `benchci_migrate` owns the schema,
-`benchci_service` serves requests without DDL or history mutation, and
-`benchci_operator` is the separate identity for reviewed principal and
+distinct database identities: `ra8_ci_migrate` owns the schema,
+`ra8_ci_service` serves requests without DDL or history mutation, and
+`ra8_ci_operator` is the separate identity for reviewed principal and
 fixture maintenance. The corresponding `ra8ci_*` Unix accounts can peer
 authenticate as the canonical database roles. Existing `ra8ci_*` database
 logins remain available for their respective Unix accounts and inherit the
 canonical privileges. Migrations using the former login create objects as
-`benchci_migrate`. Neither
+`ra8_ci_migrate`. Neither
 the server nor any guest receives a migration or operator connection string.
 `api_principals`, `api_grants`, `agents`, `board_fixture_profiles`, and
 `schema_migrations` are runtime read-only. `audit`, `board_events`, `run_events`,

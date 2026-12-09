@@ -1,8 +1,8 @@
-module github.com/bsikar/ra8-ci/tools/benchci-adapter
+module github.com/bsikar/ra8-ci/tools/ra8-ci-adapter
 
 go 1.27.1
 
-require github.com/bsikar/benchci v0.0.0-20261208033922-837ea33284a3
+require github.com/bsikar/ra8-ci/engine v0.0.0
 
 require (
 	github.com/actions/scaleset v0.4.0 // indirect
@@ -20,3 +20,5 @@ require (
 	golang.org/x/text v0.35.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
+
+replace github.com/bsikar/ra8-ci/engine => ../../engine

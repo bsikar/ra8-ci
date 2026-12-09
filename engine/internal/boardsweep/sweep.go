@@ -24,8 +24,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bsikar/benchci/internal/board"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/board"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 // defaultBatch is one pass's ceiling when the caller names none.

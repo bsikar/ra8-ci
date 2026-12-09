@@ -1,55 +1,32 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brighton Sikarskie
 
-// Package envnames resolves configuration environment names. The engine reads
-// its BENCHCI_* names first and accepts the pre-rename RA8CI_* spellings as
-// deprecated aliases so the deployed RA8 integration keeps running through the
-// cutover. A prefix set to an empty string counts as unconfigured, so an
-// explicitly emptied primary name falls back to the alias the way an unset one
-// does.
+// Package envnames resolves configuration environment names under the RA8_CI_*
+// prefix.
 package envnames
 
-import (
-	"os"
-	"strings"
-)
+import "os"
 
-// Lookup reads name (the un-prefixed setting, for example CATALOG_FILE) and
-// returns its value, reading BENCHCI_<name> first and RA8CI_<name> as the
-// deprecated alias. set reports whether either prefix named the setting.
+// Lookup reads name (the un-prefixed setting, for example CATALOG_FILE) under
+// RA8_CI_<name>.
 func Lookup(name string) (value string, set bool) {
-	primary, primarySet := os.LookupEnv("BENCHCI_" + name)
-	if primary != "" {
-		return primary, true
-	}
-	alias, aliasSet := os.LookupEnv("RA8CI_" + name)
-	if alias != "" {
-		return alias, true
-	}
-	if primarySet {
-		return "", true
-	}
-	return "", aliasSet
+	return os.LookupEnv("RA8_CI_" + name)
 }
 
-// Get is Lookup with an empty string when neither prefix named the setting.
+// Get is Lookup with an empty string when unset.
 func Get(name string) string {
 	value, _ := Lookup(name)
 	return value
 }
 
-// Defined reports whether either prefix names the setting.
+// Defined reports whether RA8_CI_<name> is set in the process environment.
 func Defined(name string) bool {
 	_, set := Lookup(name)
 	return set
 }
 
-// LookupVariable reads an existing full environment variable name. A legacy
-// BenchCI name honors the canonical prefix. Other names use the OS unchanged.
+// LookupVariable reads a full environment variable name from the OS.
 func LookupVariable(name string) (string, bool) {
-	if setting, ok := strings.CutPrefix(name, "RA8CI_"); ok {
-		return Lookup(setting)
-	}
 	return os.LookupEnv(name)
 }
 

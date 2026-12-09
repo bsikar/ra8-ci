@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
-	"github.com/bsikar/benchci/internal/spool"
+	"github.com/bsikar/ra8-ci/engine/internal/spool"
 )
 
 // maxFilableSteps is local_runs' step bound, and maxFilableStepKeyBytes is

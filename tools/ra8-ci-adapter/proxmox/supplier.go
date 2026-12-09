@@ -13,11 +13,11 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/bsikar/benchci/labsupply"
-	"github.com/bsikar/benchci/scaleset"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
-// Driver implements benchci/labsupply.Driver for config-driven Proxmox VE
+// Driver implements ra8-ci/labsupply.Driver for config-driven Proxmox VE
 // ephemeral runners.
 type Driver struct{}
 
@@ -148,7 +148,7 @@ func verifyProxmoxTerraformStateResource(attributes map[string]json.RawMessage, 
 	if len(vmRaw) == 0 {
 		vmRaw = attributes["vmid"]
 	}
-	wantDesc := fmt.Sprintf("RA8CI_RESERVATION=%s;RA8CI_OPERATION=%s;RA8_LAB_RUN=%s",
+	wantDesc := fmt.Sprintf("RA8_CI_RESERVATION=%s;RA8_CI_OPERATION=%s;RA8_LAB_RUN=%s",
 		in.ReservationID, in.CreationOperationID, in.RunID)
 	if json.Unmarshal(vmRaw, &vmid) != nil ||
 		json.Unmarshal(attributes["name"], &name) != nil ||

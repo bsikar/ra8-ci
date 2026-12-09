@@ -10,8 +10,8 @@ import (
 	"io"
 	"time"
 
-	"github.com/bsikar/benchci/internal/envnames"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -21,16 +21,16 @@ func runDBPrune(ctx context.Context, args []string, out io.Writer) error {
 	case 0:
 	case 1:
 		if args[0] != "--dry-run" {
-			return errors.New("usage: benchci db migrate | ra8ci db prune [--dry-run]")
+			return errors.New("usage: ra8-ci db migrate | ra8-ci db prune [--dry-run]")
 		}
 		dryRun = true
 	default:
-		return errors.New("usage: benchci db migrate | ra8ci db prune [--dry-run]")
+		return errors.New("usage: ra8-ci db migrate | ra8-ci db prune [--dry-run]")
 	}
 
 	dsn := envnames.Get("MIGRATION_DATABASE_URL")
 	if dsn == "" {
-		return errors.New("RA8CI_MIGRATION_DATABASE_URL is required")
+		return errors.New("RA8_CI_MIGRATION_DATABASE_URL is required")
 	}
 
 	pool, err := pgxpool.New(ctx, dsn)

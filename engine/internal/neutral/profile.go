@@ -16,7 +16,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/bsikar/benchci/privatefile"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
 )
 
 const (

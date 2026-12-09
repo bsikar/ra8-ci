@@ -197,19 +197,19 @@
 - name: Custodian -- configure and supervise the persistent board-agent service
   when: hil_bench_board_agent_enabled | bool
   block:
-    - name: Custodian -- ensure /etc/ra8ci directory exists
+    - name: Custodian -- ensure /etc/ra8-ci directory exists
       become: true
       ansible.builtin.file:
-        path: /etc/ra8ci
+        path: /etc/ra8-ci
         state: directory
         owner: root
         group: root
         mode: "0755"
 
-    - name: Custodian -- create /etc/ra8ci/board-agent restricted to the probe group
+    - name: Custodian -- create /etc/ra8-ci/board-agent restricted to the probe group
       become: true
       ansible.builtin.file:
-        path: /etc/ra8ci/board-agent
+        path: /etc/ra8-ci/board-agent
         state: directory
         owner: root
         group: "{{ hil_bench_custodian_group }}"
@@ -251,17 +251,17 @@
       become: true
       ansible.builtin.copy:
         src: "{{ hil_bench_ra8ci_binary_src }}"
-        dest: /usr/local/bin/ra8ci
+        dest: /usr/local/bin/ra8-ci
         owner: root
         group: root
         mode: "0755"
       notify: Restart ra8ci board agent
 
-    - name: Custodian -- symlink benchci to ra8ci
+    - name: Custodian -- symlink ra8-ci to ra8ci
       become: true
       ansible.builtin.file:
-        src: /usr/local/bin/ra8ci
-        dest: /usr/local/bin/benchci
+        src: /usr/local/bin/ra8-ci
+        dest: /usr/local/bin/ra8-ci
         state: link
 
     - name: Custodian -- install deployment.yml when enabled
@@ -269,7 +269,7 @@
       become: true
       ansible.builtin.template:
         src: deployment.yml.j2
-        dest: /etc/ra8ci/deployment.yml
+        dest: /etc/ra8-ci/deployment.yml
         owner: root
         group: root
         mode: "0644"
@@ -280,7 +280,7 @@
         - hil_bench_ra8ci_binary_src | length > 0
       become: true
       ansible.builtin.stat:
-        path: /usr/local/bin/ra8ci
+        path: /usr/local/bin/ra8-ci
         checksum_algorithm: sha256
         follow: false
       register: hil_bench_ra8ci_installed_stat
@@ -295,7 +295,7 @@
       become: true
       ansible.builtin.copy:
         src: "{{ hil_bench_server_ca_src }}"
-        dest: /etc/ra8ci/board-agent/server-ca.crt
+        dest: /etc/ra8-ci/board-agent/server-ca.crt
         owner: root
         group: root
         mode: "0644"
@@ -306,7 +306,7 @@
       become: true
       ansible.builtin.copy:
         src: "{{ hil_bench_board_agent_cert_src }}"
-        dest: /etc/ra8ci/board-agent/board-agent.crt
+        dest: /etc/ra8-ci/board-agent/board-agent.crt
         owner: root
         group: "{{ hil_bench_custodian_group }}"
         mode: "0640"
@@ -317,7 +317,7 @@
       become: true
       ansible.builtin.copy:
         src: "{{ hil_bench_board_agent_key_src }}"
-        dest: /etc/ra8ci/board-agent/board-agent.key
+        dest: /etc/ra8-ci/board-agent/board-agent.key
         owner: "{{ hil_bench_custodian_user }}"
         group: "{{ hil_bench_custodian_group }}"
         mode: "0600"
@@ -331,10 +331,10 @@
         path: "{{ item }}"
         follow: false
       loop:
-        - /usr/local/bin/ra8ci
-        - /etc/ra8ci/board-agent/server-ca.crt
-        - /etc/ra8ci/board-agent/board-agent.crt
-        - /etc/ra8ci/board-agent/board-agent.key
+        - /usr/local/bin/ra8-ci
+        - /etc/ra8-ci/board-agent/server-ca.crt
+        - /etc/ra8-ci/board-agent/board-agent.crt
+        - /etc/ra8-ci/board-agent/board-agent.key
       register: hil_bench_board_agent_files
       changed_when: false
       failed_when: >-
@@ -346,7 +346,7 @@
       become: true
       ansible.builtin.copy:
         src: "{{ role_path }}/../../../bench/custodian_preflight.py"
-        dest: /usr/local/libexec/ra8ci-custodian-preflight.py
+        dest: /usr/local/libexec/ra8-ci-custodian-preflight.py
         owner: root
         group: root
         mode: "0755"
@@ -356,7 +356,7 @@
       become: true
       ansible.builtin.copy:
         src: "{{ role_path }}/../../../bench/post_run_check.py"
-        dest: /usr/local/libexec/ra8ci-post-run-check.py
+        dest: /usr/local/libexec/ra8-ci-post-run-check.py
         owner: root
         group: root
         mode: "0755"
@@ -365,7 +365,7 @@
       become: true
       ansible.builtin.copy:
         src: "{{ hil_bench_neutral_profile_src }}"
-        dest: /etc/ra8ci/ek-ra8d2-neutral-profile.json
+        dest: /etc/ra8-ci/ek-ra8d2-neutral-profile.json
         owner: root
         group: root
         mode: "0644"
@@ -376,7 +376,7 @@
       become: true
       ansible.builtin.copy:
         src: "{{ hil_bench_neutral_signing_key_src }}"
-        dest: /etc/ra8ci/neutral-signing.key
+        dest: /etc/ra8-ci/neutral-signing.key
         owner: root
         group: root
         mode: "0400"
@@ -416,13 +416,13 @@
             [
               '/usr/bin/python3',
               '-I',
-              '/usr/local/libexec/ra8ci-custodian-preflight.py',
+              '/usr/local/libexec/ra8-ci-custodian-preflight.py',
               'check',
               '--jlink-serial', hil_bench_custodian_jlink_serial | string,
               '--probe-group', hil_bench_custodian_group,
               '--custodian-user', hil_bench_custodian_user,
               '--state-file', '/var/lib/' ~ hil_bench_custodian_user ~ '/state/board.state',
-              '--key-file', '/etc/ra8ci/board-agent/board-agent.key',
+              '--key-file', '/etc/ra8-ci/board-agent/board-agent.key',
             ] + (
               hil_bench_custodian_renesas_boot_pids
               | map('regex_replace', '^', '--boot-pid=')
@@ -435,17 +435,17 @@
       become: true
       ansible.builtin.template:
         src: board-agent.env.j2
-        dest: /etc/ra8ci/board-agent/board-agent.env
+        dest: /etc/ra8-ci/board-agent/board-agent.env
         owner: root
         group: "{{ hil_bench_custodian_group }}"
         mode: "0640"
       notify: Restart ra8ci board agent
 
-    - name: Custodian -- install hardened ra8ci-board-agent systemd unit
+    - name: Custodian -- install hardened ra8-ci-board-agent systemd unit
       become: true
       ansible.builtin.template:
-        src: ra8ci-board-agent.service.j2
-        dest: /etc/systemd/system/ra8ci-board-agent.service
+        src: ra8-ci-board-agent.service.j2
+        dest: /etc/systemd/system/ra8-ci-board-agent.service
         owner: root
         group: root
         mode: "0644"
@@ -454,11 +454,11 @@
     - name: Custodian -- apply pending board-agent unit changes
       ansible.builtin.meta: flush_handlers
 
-    - name: Custodian -- enable and start ra8ci-board-agent.service
+    - name: Custodian -- enable and start ra8-ci-board-agent.service
       when: not ansible_check_mode
       become: true
       ansible.builtin.systemd_service:
-        name: ra8ci-board-agent.service
+        name: ra8-ci-board-agent.service
         enabled: true
         state: started
         daemon_reload: true
@@ -474,7 +474,7 @@
         mode: "0750"
       loop: "{{ hil_bench_board_agents }}"
       vars:
-        dir_item: "/etc/ra8ci/board-agent-{{ item.id }}"
+        dir_item: "/etc/ra8-ci/board-agent-{{ item.id }}"
 
     - name: Custodian -- create secondary board-agent state directories
       when: item.id != hil_bench_board_id
@@ -492,13 +492,13 @@
       become: true
       ansible.builtin.template:
         src: board-agent.env.j2
-        dest: "/etc/ra8ci/board-agent-{{ item.id }}/board-agent.env"
+        dest: "/etc/ra8-ci/board-agent-{{ item.id }}/board-agent.env"
         owner: root
         group: "{{ hil_bench_custodian_group }}"
         mode: "0640"
       vars:
         _agent_board_id: "{{ item.id }}"
-        _agent_env_dir: "/etc/ra8ci/board-agent-{{ item.id }}"
+        _agent_env_dir: "/etc/ra8-ci/board-agent-{{ item.id }}"
         _agent_state_dir: "/var/lib/{{ hil_bench_custodian_user }}/state-{{ item.id }}"
       loop: "{{ hil_bench_board_agents }}"
       notify: Restart ra8ci secondary board agents
@@ -507,15 +507,15 @@
       when: item.id != hil_bench_board_id
       become: true
       ansible.builtin.template:
-        src: ra8ci-board-agent.service.j2
-        dest: "/etc/systemd/system/ra8ci-board-agent-{{ item.id }}.service"
+        src: ra8-ci-board-agent.service.j2
+        dest: "/etc/systemd/system/ra8-ci-board-agent-{{ item.id }}.service"
         owner: root
         group: root
         mode: "0644"
       vars:
         _agent_board_id: "{{ item.id }}"
         _agent_probe_serial: "{{ item.probe_serial }}"
-        _agent_env_dir: "/etc/ra8ci/board-agent-{{ item.id }}"
+        _agent_env_dir: "/etc/ra8-ci/board-agent-{{ item.id }}"
         _agent_state_dir: "/var/lib/{{ hil_bench_custodian_user }}/state-{{ item.id }}"
       loop: "{{ hil_bench_board_agents }}"
       notify: Restart ra8ci secondary board agents

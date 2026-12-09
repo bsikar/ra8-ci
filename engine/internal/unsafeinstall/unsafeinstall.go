@@ -55,7 +55,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 		return 1
 	}
 	if len(args) != 0 {
-		fmt.Fprintln(stderr, "usage: benchci no-unsafe-python-install [--selftest]")
+		fmt.Fprintln(stderr, "usage: ra8-ci no-unsafe-python-install [--selftest]")
 		return 2
 	}
 	paths, err := scopedFiles(ctx, root)

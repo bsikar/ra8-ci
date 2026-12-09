@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Brighton Sikarskie
 
 // Package containerdriver provides a built-in local container labsupply.Driver
-// backed by Podman or Docker CLI executables, allowing standalone BenchCI
+// backed by Podman or Docker CLI executables, allowing standalone ra8-ci
 // controllers to provision ephemeral runner containers without an external
 // infrastructure provider binary.
 package containerdriver
@@ -20,8 +20,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bsikar/benchci/labsupply"
-	"github.com/bsikar/benchci/scaleset"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
 const providerName = "container"
@@ -124,7 +124,7 @@ func (d Driver) ResolveConfig(raw json.RawMessage) (labsupply.ResolvedTopology, 
 		cfg.TemplateName = sanitizeVMName(cfg.Image)
 	}
 	if cfg.NamePrefix == "" {
-		cfg.NamePrefix = "benchci-"
+		cfg.NamePrefix = "ra8-ci-"
 	}
 	if cfg.UserName == "" {
 		cfg.UserName = "runner"
@@ -291,8 +291,8 @@ func (c *Controller) OccupiedInstances(ctx context.Context) ([]string, error) {
 		ctx,
 		c.binary,
 		"ps", "-a",
-		"--filter", "label=benchci.managed_by=containerdriver",
-		"--format", `{{.Label "benchci.instance"}}`,
+		"--filter", "label=ra8-ci.managed_by=containerdriver",
+		"--format", `{{.Label "ra8-ci.instance"}}`,
 	)
 	if err != nil || code != 0 {
 		return nil, fmt.Errorf("%w: list containers failed (%d): %s", scaleset.ErrUnavailable, code, strings.TrimSpace(stderr))
@@ -357,18 +357,18 @@ func (c *Controller) Get(ctx context.Context, id scaleset.Identity) (scaleset.VM
 	labels := copyLabels(rec.Config.Labels)
 	return scaleset.VM{
 		Identity: scaleset.Identity{
-			InstanceID:          firstNonEmpty(labels["benchci.instance"], id.InstanceID),
+			InstanceID:          firstNonEmpty(labels["ra8-ci.instance"], id.InstanceID),
 			Location:            c.cfg.Location,
 			Scope:               c.cfg.Scope,
 			Storage:             c.cfg.Storage,
 			Name:                name,
 			Labels:              labels,
-			ReservationID:       labels["benchci.reservation"],
-			CreationOperationID: labels["benchci.operation"],
-			RunID:               labels["benchci.run"],
+			ReservationID:       labels["ra8-ci.reservation"],
+			CreationOperationID: labels["ra8-ci.operation"],
+			RunID:               labels["ra8-ci.run"],
 		},
 		Status:       status,
-		ConfigDigest: labels["benchci.config_digest"],
+		ConfigDigest: labels["ra8-ci.config_digest"],
 	}, nil
 }
 
@@ -397,12 +397,12 @@ func (c *Controller) Clone(ctx context.Context, _ scaleset.Action, spec scaleset
 		"--network", c.cfg.Network,
 		"--cpus", strconv.Itoa(c.cfg.CPUs),
 		"--memory", fmt.Sprintf("%dm", c.cfg.MemoryMB),
-		"--label", "benchci.managed_by=containerdriver",
-		"--label", "benchci.instance=" + spec.Target.InstanceID,
-		"--label", "benchci.reservation=" + spec.Target.ReservationID,
-		"--label", "benchci.operation=" + spec.Target.CreationOperationID,
-		"--label", "benchci.run=" + spec.Target.RunID,
-		"--label", "benchci.config_digest=" + digest,
+		"--label", "ra8-ci.managed_by=containerdriver",
+		"--label", "ra8-ci.instance=" + spec.Target.InstanceID,
+		"--label", "ra8-ci.reservation=" + spec.Target.ReservationID,
+		"--label", "ra8-ci.operation=" + spec.Target.CreationOperationID,
+		"--label", "ra8-ci.run=" + spec.Target.RunID,
+		"--label", "ra8-ci.config_digest=" + digest,
 	}
 	for k, v := range c.cfg.Labels {
 		args = append(args, "--label", k+"="+v)

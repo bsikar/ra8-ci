@@ -3,8 +3,8 @@ package server
 import (
 	"fmt"
 
-	"github.com/bsikar/benchci/internal/spool"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/spool"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 // noLocalChildExit is the exit code the executor carries for work no child

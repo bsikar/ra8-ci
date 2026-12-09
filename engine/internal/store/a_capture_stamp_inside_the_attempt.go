@@ -6,7 +6,7 @@ package store
 import (
 	"fmt"
 
-	"github.com/bsikar/benchci/internal/protocol"
+	"github.com/bsikar/ra8-ci/engine/internal/protocol"
 )
 
 // checkCaptureStampSitsInTheAttempt holds an artifact's capture time to the

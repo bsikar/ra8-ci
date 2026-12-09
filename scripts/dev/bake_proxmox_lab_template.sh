@@ -553,13 +553,13 @@ export ZIG_GLOBAL_CACHE_DIR=${zig_global_cache}
 export RA8_LAB_CACHE_URL=http://${gateway}:8080
 EOF
 sudo chmod 0644 /etc/profile.d/ra8-lab-cache.sh
-sudo mkdir -p /etc/systemd/system/ra8ci-jit-runner.service.d
-cat <<EOF | sudo tee /etc/systemd/system/ra8ci-jit-runner.service.d/10-lab-cache.conf >/dev/null
+sudo mkdir -p /etc/systemd/system/ra8-ci-jit-runner.service.d
+cat <<EOF | sudo tee /etc/systemd/system/ra8-ci-jit-runner.service.d/10-lab-cache.conf >/dev/null
 [Service]
 Environment=ZIG_GLOBAL_CACHE_DIR=${zig_global_cache}
 Environment=RA8_LAB_CACHE_URL=http://${gateway}:8080
 EOF
-sudo chmod 0644 /etc/systemd/system/ra8ci-jit-runner.service.d/10-lab-cache.conf
+sudo chmod 0644 /etc/systemd/system/ra8-ci-jit-runner.service.d/10-lab-cache.conf
 
 # Pinned uv binary (single source of truth: scripts/dev/uv_release.json)
 uv_bin="$(sudo /usr/bin/python3 -B -I -S ~/ra8-bake/scripts/dev/bootstrap_uv.py \
@@ -568,7 +568,7 @@ uv_bin="$(sudo /usr/bin/python3 -B -I -S ~/ra8-bake/scripts/dev/bootstrap_uv.py 
 sudo ln -sfn "$uv_bin" /usr/local/bin/uv
 /usr/local/bin/uv --version
 
-# Pinned Rust toolchain + rust-docs (matches benchci bootstrap guard so runners skip download)
+# Pinned Rust toolchain + rust-docs (matches ra8-ci bootstrap guard so runners skip download)
 rust_version="$(df_pin RUST_VERSION || true)"
 rust_version="${rust_version:-1.89.0}"
 sudo rm -rf /usr/local/rustup /usr/local/cargo

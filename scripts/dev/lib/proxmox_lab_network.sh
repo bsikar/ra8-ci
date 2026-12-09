@@ -175,7 +175,7 @@ else
 fi
 
 plane_hil_upload_rule=""
-plane_env="/etc/ra8ci/plane-network.env"
+plane_env="/etc/ra8-ci/plane-network.env"
 if [[ -f "$plane_env" && ! -L "$plane_env" && "$(stat -c %u "$plane_env")" == 0 && "$(stat -c %a "$plane_env")" == 600 ]]; then
   plane_bridge="$(awk -F= '$1=="PLANE_BRIDGE"{print $2; exit}' "$plane_env" | tr -d '"' | tr -d '[:space:]')"
   plane_ip="$(awk -F= '$1=="PLANE_IP"{print $2; exit}' "$plane_env" | tr -d '"' | tr -d '[:space:]')"

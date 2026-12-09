@@ -10,7 +10,7 @@ import (
 
 	"github.com/actions/scaleset"
 	"github.com/actions/scaleset/listener"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 // ReplayInbox exposes the durable unprocessed message queue. Pending must

@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
 )
 
 const initDefaultTasksJSON = `{
@@ -59,9 +59,9 @@ board_repositories: {}
 `
 
 const initDefaultControllerJSON = `{
-  "actor": "benchci-controller",
+  "actor": "ra8-ci-controller",
   "repository_root": "/abs/path/to/repo",
-  "runtime_directory": "/var/lib/benchci/controller",
+  "runtime_directory": "/var/lib/ra8-ci/controller",
   "provider": "container",
   "provider_config": {
     "runtime": "podman",
@@ -73,20 +73,20 @@ const initDefaultControllerJSON = `{
   },
   "cleanup_approval_id": "00000000-0000-4000-8000-000000000001",
   "openbao_kv_mount": "secret",
-  "openbao_secret_path": "benchci/runner",
+  "openbao_secret_path": "ra8-ci/runner",
   "terraform_binary_path": "/usr/local/bin/tofu",
   "terraform_version": "1.9.0",
-  "wrapper_home": "/var/lib/benchci/wrapper",
+  "wrapper_home": "/var/lib/ra8-ci/wrapper",
   "unclaimed_lease_seconds": 600,
   "state_backend": {
     "server_url": "https://127.0.0.1:9000",
-    "client_certificate_file": "/etc/benchci/state-client.crt",
-    "client_private_key_file": "/etc/benchci/state-client.key",
-    "server_ca_bundle_file": "/etc/benchci/state-ca.crt"
+    "client_certificate_file": "/etc/ra8-ci/state-client.crt",
+    "client_private_key_file": "/etc/ra8-ci/state-client.key",
+    "server_ca_bundle_file": "/etc/ra8-ci/state-ca.crt"
   },
   "policy": {
     "repository": "example-repo",
-    "labels": ["benchci-linux"],
+    "labels": ["ra8-ci-linux"],
     "workflow_rules": [
       {
         "workflow_ref": "example-org/example-repo/.github/workflows/ci.yml@refs/heads/main",
@@ -96,9 +96,9 @@ const initDefaultControllerJSON = `{
     ]
   },
   "runner_package": {
-    "archive_path": "/opt/benchci/actions-runner.tar.gz",
+    "archive_path": "/opt/ra8-ci/actions-runner.tar.gz",
     "archive_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-    "agent_binary_path": "/usr/local/bin/benchci",
+    "agent_binary_path": "/usr/local/bin/ra8-ci",
     "agent_binary_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
     "listener_version": "2.322.0"
   }
@@ -109,7 +109,7 @@ func initCommand(_ context.Context, args []string, stdout, stderr io.Writer) int
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dir := fs.String("dir", "", "Target repository root (defaults to current directory or Git top-level)")
-	force := fs.Bool("force", false, "Overwrite existing .benchci scaffold files")
+	force := fs.Bool("force", false, "Overwrite existing .ra8-ci scaffold files")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -120,20 +120,20 @@ func initCommand(_ context.Context, args []string, stdout, stderr io.Writer) int
 	if targetRoot == "" {
 		cwd, err := os.Getwd()
 		if err != nil {
-			fmt.Fprintln(stderr, "benchci:", err)
+			fmt.Fprintln(stderr, "ra8-ci:", err)
 			return 1
 		}
 		targetRoot = cwd
 	}
 	absRoot, err := filepath.Abs(targetRoot)
 	if err != nil {
-		fmt.Fprintln(stderr, "benchci:", err)
+		fmt.Fprintln(stderr, "ra8-ci:", err)
 		return 1
 	}
-	benchciDir := filepath.Join(absRoot, ".benchci")
+	ciDir := filepath.Join(absRoot, ".ra8-ci")
 	digest, err := catalog.CanonicalDigest([]byte(initDefaultTasksJSON))
 	if err != nil {
-		fmt.Fprintln(stderr, "benchci: internal default catalog invalid:", err)
+		fmt.Fprintln(stderr, "ra8-ci: internal default catalog invalid:", err)
 		return 1
 	}
 	files := []struct {
@@ -148,29 +148,29 @@ func initCommand(_ context.Context, args []string, stdout, stderr io.Writer) int
 	}
 	if !*force {
 		for _, f := range files {
-			p := filepath.Join(benchciDir, f.name)
+			p := filepath.Join(ciDir, f.name)
 			if _, err := os.Stat(p); err == nil {
-				fmt.Fprintf(stderr, "benchci: %s already exists (pass --force to overwrite)\n", p)
+				fmt.Fprintf(stderr, "ra8-ci: %s already exists (pass --force to overwrite)\n", p)
 				return 1
 			}
 		}
 	}
-	if err := os.MkdirAll(benchciDir, 0755); err != nil {
-		fmt.Fprintln(stderr, "benchci:", err)
+	if err := os.MkdirAll(ciDir, 0755); err != nil {
+		fmt.Fprintln(stderr, "ra8-ci:", err)
 		return 1
 	}
 	for _, f := range files {
-		p := filepath.Join(benchciDir, f.name)
+		p := filepath.Join(ciDir, f.name)
 		if err := os.WriteFile(p, []byte(f.content), f.mode); err != nil {
-			fmt.Fprintln(stderr, "benchci:", err)
+			fmt.Fprintln(stderr, "ra8-ci:", err)
 			return 1
 		}
 	}
-	fmt.Fprintf(stdout, "Initialized BenchCI workspace in %s\n", benchciDir)
+	fmt.Fprintf(stdout, "Initialized ra8-ci workspace in %s\n", ciDir)
 	fmt.Fprintf(stdout, "Catalog digest: %s\n", digest)
 	fmt.Fprintln(stdout, "Next steps:")
-	fmt.Fprintln(stdout, "  benchci doctor")
-	fmt.Fprintln(stdout, "  benchci tasks")
-	fmt.Fprintln(stdout, "  benchci smoke")
+	fmt.Fprintln(stdout, "  ra8-ci doctor")
+	fmt.Fprintln(stdout, "  ra8-ci tasks")
+	fmt.Fprintln(stdout, "  ra8-ci smoke")
 	return 0
 }

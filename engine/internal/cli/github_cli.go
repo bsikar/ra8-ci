@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/internal/catalog"
-	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/github"
 )
 
 // githubSubcommand is one thing `ra8ci github` does, named the way it is
@@ -82,7 +82,7 @@ func githubUsage() string {
 	for _, subcommand := range subcommands {
 		named = append(named, subcommand.Name)
 	}
-	return "usage: benchci github " + strings.Join(named, "|")
+	return "usage: ra8-ci github " + strings.Join(named, "|")
 }
 
 // githubCommand dispatches the GitHub subcommands. check, shadow,

@@ -15,7 +15,7 @@ their own bridge. This tool owns exactly one nftables table and nothing else:
 * the host itself refuses everything arriving from the plane bridge.
 
 Site addresses are never in the repository. They come from a root-owned
-0600 environment file on the host (default /etc/ra8ci/plane-network.env).
+0600 environment file on the host (default /etc/ra8-ci/plane-network.env).
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ import tempfile
 from pathlib import Path
 
 TABLE = "ra8ci_plane"
-DEFAULT_ENV = Path("/etc/ra8ci/plane-network.env")
+DEFAULT_ENV = Path("/etc/ra8-ci/plane-network.env")
 NFT = "/usr/sbin/nft"
 PRIVATE_RANGES = (
     "10.0.0.0/8",

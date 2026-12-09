@@ -21,9 +21,9 @@ func TestInitAndDoctorFlow(t *testing.T) {
 		t.Fatalf("git init: %v: %s", err, out)
 	}
 	for _, k := range []string{
-		"BENCHCI_CATALOG_FILE", "RA8CI_CATALOG_FILE",
-		"BENCHCI_CATALOG_SHA256", "RA8CI_CATALOG_SHA256",
-		"BENCHCI_CHECKOUT", "BENCHCI_FIRMWARE_ROOT", "RA8CI_FIRMWARE_ROOT",
+		"RA8_CI_CATALOG_FILE", "RA8_CI_CATALOG_FILE",
+		"RA8_CI_CATALOG_SHA256", "RA8_CI_CATALOG_SHA256",
+		"RA8_CI_CHECKOUT", "RA8_CI_FIRMWARE_ROOT", "RA8_CI_FIRMWARE_ROOT",
 	} {
 		if prev, had := os.LookupEnv(k); had {
 			t.Cleanup(func() { os.Setenv(k, prev) })
@@ -40,7 +40,7 @@ func TestInitAndDoctorFlow(t *testing.T) {
 		t.Fatalf("doctor before init rc = %d, want 1", rc)
 	}
 
-	// Init creates .benchci/{tasks.json,sha256.txt,deployment.yaml,controller.example.json}.
+	// Init creates .ra8-ci/{tasks.json,sha256.txt,deployment.yaml,controller.example.json}.
 	var iOut, iErr bytes.Buffer
 	if rc := initCommand(context.Background(), nil, &iOut, &iErr); rc != 0 {
 		t.Fatalf("init rc = %d, stderr=%s", rc, iErr.String())
@@ -86,5 +86,5 @@ func TestInitAndDoctorFlow(t *testing.T) {
 	if !repWarn.OK {
 		t.Fatalf("missing optional tools made doctor fail: %+v", repWarn)
 	}
-	_ = filepath.Join(root, ".benchci", "tasks.json")
+	_ = filepath.Join(root, ".ra8-ci", "tasks.json")
 }

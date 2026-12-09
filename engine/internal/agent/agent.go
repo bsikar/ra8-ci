@@ -26,12 +26,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bsikar/benchci/internal/catalog"
-	"github.com/bsikar/benchci/internal/executor"
-	"github.com/bsikar/benchci/internal/protocol"
-	"github.com/bsikar/benchci/internal/source"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/executor"
+	"github.com/bsikar/ra8-ci/engine/internal/protocol"
+	"github.com/bsikar/ra8-ci/engine/internal/source"
 
-	"github.com/bsikar/benchci/mtls"
+	"github.com/bsikar/ra8-ci/engine/mtls"
 )
 
 const (

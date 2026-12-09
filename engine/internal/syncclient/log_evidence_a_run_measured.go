@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bsikar/benchci/internal/executor"
-	"github.com/bsikar/benchci/internal/spool"
+	"github.com/bsikar/ra8-ci/engine/internal/executor"
+	"github.com/bsikar/ra8-ci/engine/internal/spool"
 )
 
 // ErrUnmeasuredLogEvidence is the refusal of a local record whose per-step log

@@ -28,7 +28,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 		// supply: printing first is what turned a missing stderr into a crash
 		// instead of the exit status this gate promises.
 		if stderr != nil {
-			fmt.Fprintln(stderr, "benchci assert-casts: invalid input")
+			fmt.Fprintln(stderr, "ra8-ci assert-casts: invalid input")
 		}
 		return 2
 	}
@@ -39,24 +39,24 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 		var err error
 		args, err = discover(root)
 		if err != nil {
-			fmt.Fprintln(stderr, "benchci assert-casts: discovery failed:", err)
+			fmt.Fprintln(stderr, "ra8-ci assert-casts: discovery failed:", err)
 			return 2
 		}
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: benchci assert-casts <file> [...] or benchci assert-casts --all")
+		fmt.Fprintln(stderr, "usage: ra8-ci assert-casts <file> [...] or ra8-ci assert-casts --all")
 		return 1
 	}
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "-") {
-			fmt.Fprintln(stderr, "benchci assert-casts: unknown or incompatible arguments")
+			fmt.Fprintln(stderr, "ra8-ci assert-casts: unknown or incompatible arguments")
 			return 2
 		}
 	}
 	count := 0
 	for _, name := range args {
 		if err := ctx.Err(); err != nil {
-			fmt.Fprintln(stderr, "benchci assert-casts: cancelled:", err)
+			fmt.Fprintln(stderr, "ra8-ci assert-casts: cancelled:", err)
 			return 2
 		}
 		path := name
@@ -65,7 +65,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 		}
 		content, err := os.ReadFile(path)
 		if err != nil {
-			fmt.Fprintf(stderr, "benchci assert-casts: cannot read %s: %v\n", name, err)
+			fmt.Fprintf(stderr, "ra8-ci assert-casts: cannot read %s: %v\n", name, err)
 			return 2
 		}
 		for _, finding := range scan(decodeASCIIReplace(content), name) {
@@ -197,9 +197,9 @@ func selfTest(out, errOut io.Writer) int {
 		fmt.Fprintf(out, "  [%s] %s\n", label, tc.name)
 	}
 	if fail > 0 {
-		fmt.Fprintf(errOut, "benchci assert-casts --selftest: %d failure(s)\n", fail)
+		fmt.Fprintf(errOut, "ra8-ci assert-casts --selftest: %d failure(s)\n", fail)
 		return 1
 	}
-	fmt.Fprintln(out, "benchci assert-casts --selftest: all cases pass (both directions).")
+	fmt.Fprintln(out, "ra8-ci assert-casts --selftest: all cases pass (both directions).")
 	return 0
 }

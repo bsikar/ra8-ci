@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/benchci/internal/hilstore"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/hilstore"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 func writeTempHILKey(t *testing.T, mode os.FileMode) (string, []byte) {
@@ -39,24 +39,24 @@ func TestLoadHILArtifactServerConfig(t *testing.T) {
 			"HIL_ARTIFACT_DIR", "HIL_UPLOAD_LISTEN_ADDR", "HIL_UPLOAD_KEY_FILE",
 			"HIL_UPLOAD_ALLOWED_WORKFLOW_REFS", "HIL_ARTIFACT_MAX_BYTES", "HIL_ARTIFACT_TTL",
 		} {
-			t.Setenv("BENCHCI_"+k, "")
-			t.Setenv("RA8CI_"+k, "")
+			t.Setenv("RA8_CI_"+k, "")
+			t.Setenv("RA8_CI_"+k, "")
 		}
 	}
 
 	clearAll()
-	t.Setenv("RA8CI_HIL_UPLOAD_LISTEN_ADDR", "127.0.0.1:8445")
+	t.Setenv("RA8_CI_HIL_UPLOAD_LISTEN_ADDR", "127.0.0.1:8445")
 	if _, _, _, _, err := loadHILArtifactServerConfig(); err == nil {
 		t.Fatal("listen addr without artifact dir / key should fail closed")
 	}
 
 	clearAll()
-	t.Setenv("RA8CI_HIL_ARTIFACT_DIR", dir)
-	t.Setenv("BENCHCI_HIL_UPLOAD_LISTEN_ADDR", "10.250.20.10:8445")
-	t.Setenv("RA8CI_HIL_UPLOAD_KEY_FILE", keyPath)
-	t.Setenv("RA8CI_HIL_UPLOAD_ALLOWED_WORKFLOW_REFS", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main")
-	t.Setenv("RA8CI_HIL_ARTIFACT_MAX_BYTES", "1048576")
-	t.Setenv("RA8CI_HIL_ARTIFACT_TTL", "12h")
+	t.Setenv("RA8_CI_HIL_ARTIFACT_DIR", dir)
+	t.Setenv("RA8_CI_HIL_UPLOAD_LISTEN_ADDR", "10.250.20.10:8445")
+	t.Setenv("RA8_CI_HIL_UPLOAD_KEY_FILE", keyPath)
+	t.Setenv("RA8_CI_HIL_UPLOAD_ALLOWED_WORKFLOW_REFS", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main")
+	t.Setenv("RA8_CI_HIL_ARTIFACT_MAX_BYTES", "1048576")
+	t.Setenv("RA8_CI_HIL_ARTIFACT_TTL", "12h")
 
 	cfg, listen, key, refs, err := loadHILArtifactServerConfig()
 	if err != nil {
@@ -134,8 +134,8 @@ func TestControllerHILUploadValidationAndWorkflowGating(t *testing.T) {
 		t.Fatalf("unexpected minted token claims: %+v", claims)
 	}
 
-	// Setup script must clean up /run/ra8ci-hil on exit.
-	if !strings.Contains(guestSetupScript("2.338.2", "ra8ci", ""), "/run/ra8ci-hil") {
-		t.Fatal("guestSetupScript missing /run/ra8ci-hil ExecStopPost scrub")
+	// Setup script must clean up /run/ra8-ci-hil on exit.
+	if !strings.Contains(guestSetupScript("2.338.2", "ra8ci", ""), "/run/ra8-ci-hil") {
+		t.Fatal("guestSetupScript missing /run/ra8-ci-hil ExecStopPost scrub")
 	}
 }

@@ -56,8 +56,8 @@ def main() -> None:
     """Validate the supported cluster names and PostgreSQL major."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version")
-    parser.add_argument("old", choices=("ra8ci", "benchci"))
-    parser.add_argument("new", choices=("ra8ci", "benchci"))
+    parser.add_argument("old", choices=("ra8ci", "ra8-ci"))
+    parser.add_argument("new", choices=("ra8ci", "ra8-ci"))
     args = parser.parse_args()
     if not re.fullmatch(r"[1-9][0-9]", args.version) or args.old == args.new:
         parser.error("expected a two-digit major and distinct cluster names")

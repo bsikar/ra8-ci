@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/bsikar/benchci/internal/catalog"
-	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/github"
 )
 
 // maxRequiredCheckBytes bounds the gate document this reads. A repository's
@@ -96,7 +96,7 @@ type gateBranchInput struct {
 // one branch today, as exactly the document `required-checks` reads, so the two
 // compose:
 //
-//	benchci github gate <<<'{"branch":"main"}' | ra8ci github required-checks
+//	ra8-ci github gate <<<'{"branch":"main"}' | ra8-ci github required-checks
 //
 // It reads GitHub and changes nothing there. Fetching lives in its own
 // subcommand so that `required-checks`, the command whose output an operator

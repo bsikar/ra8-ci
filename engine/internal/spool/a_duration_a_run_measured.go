@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bsikar/benchci/internal/executor"
+	"github.com/bsikar/ra8-ci/engine/internal/executor"
 )
 
 // measuredClockDisagreement is how far a reported duration may exceed the span

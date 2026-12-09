@@ -16,14 +16,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/internal/boardsweep"
-	"github.com/bsikar/benchci/internal/catalog"
-	"github.com/bsikar/benchci/internal/envnames"
-	"github.com/bsikar/benchci/internal/hilstore"
-	"github.com/bsikar/benchci/internal/neutral"
-	"github.com/bsikar/benchci/internal/server"
-	"github.com/bsikar/benchci/internal/store"
-	"github.com/bsikar/benchci/mtls"
+	"github.com/bsikar/ra8-ci/engine/internal/boardsweep"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/hilstore"
+	"github.com/bsikar/ra8-ci/engine/internal/neutral"
+	"github.com/bsikar/ra8-ci/engine/internal/server"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/mtls"
 )
 
 func serve(ctx context.Context) error {
@@ -35,7 +35,7 @@ func serve(ctx context.Context) error {
 	stateKeyPath := envnames.Get("TERRAFORM_STATE_KEY_FILE")
 	boardAgentKeyPath := envnames.Get("BOARD_AGENT_KEYS_FILE")
 	if dsn == "" || certPath == "" || keyPath == "" || caPath == "" || listenAddress == "" || stateKeyPath == "" {
-		return errors.New("server requires BENCHCI_DATABASE_URL, BENCHCI_TLS_CERT, BENCHCI_TLS_KEY, BENCHCI_CLIENT_CA, BENCHCI_LISTEN_ADDR, and BENCHCI_TERRAFORM_STATE_KEY_FILE")
+		return errors.New("server requires RA8_CI_DATABASE_URL, RA8_CI_TLS_CERT, RA8_CI_TLS_KEY, RA8_CI_CLIENT_CA, RA8_CI_LISTEN_ADDR, and RA8_CI_TERRAFORM_STATE_KEY_FILE")
 	}
 	deployment, err := server.LoadDeployment(envnames.Get("DEPLOYMENT_FILE"))
 	if err != nil {
@@ -204,7 +204,7 @@ func serve(ctx context.Context) error {
 					// they are reported before the error is, and a
 					// quiet bench prints nothing.
 					if swept.Notable() {
-						fmt.Fprintln(os.Stderr, "benchci:", swept)
+						fmt.Fprintln(os.Stderr, "ra8-ci:", swept)
 					}
 					if maintenanceErr != nil {
 						maintenanceErr = fmt.Errorf("reclaim expired board leases: %w", maintenanceErr)
@@ -215,9 +215,9 @@ func serve(ctx context.Context) error {
 				stop()
 				if maintenanceErr == nil && hilArtifacts != nil && now.Sub(lastHILPrune) >= 10*time.Minute {
 					if stats, pErr := hilArtifacts.Prune(now); pErr != nil {
-						fmt.Fprintf(os.Stderr, "benchci: hil artifact prune error: %v\n", pErr)
+						fmt.Fprintf(os.Stderr, "ra8-ci: hil artifact prune error: %v\n", pErr)
 					} else if stats.RemovedBundles > 0 {
-						fmt.Fprintf(os.Stderr, "benchci: pruned %d HIL artifact bundle(s), freed %d bytes\n", stats.RemovedBundles, stats.RemovedBytes)
+						fmt.Fprintf(os.Stderr, "ra8-ci: pruned %d HIL artifact bundle(s), freed %d bytes\n", stats.RemovedBundles, stats.RemovedBytes)
 					}
 					lastHILPrune = now
 				}

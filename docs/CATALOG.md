@@ -2,8 +2,8 @@
 
 Edit the external task manifest in `catalog/tasks.json` and run
 `just catalog-regen` to validate it and refresh its canonical SHA-256
-in `catalog/sha256.txt`. The recipe uses the pinned BenchCI source from
-`BENCHCI_SOURCE_DIR` or a sibling BenchCI clone. Set `RA8CI_ENGINE` to an
+in `catalog/sha256.txt`. The recipe uses the pinned ra8-ci source from
+`RA8_CI_SOURCE_DIR` or a sibling ra8-ci clone. Set `RA8_CI_ENGINE` to an
 already built engine to validate against that binary.
 
 ## Reviewing a catalog change

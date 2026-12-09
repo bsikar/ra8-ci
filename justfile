@@ -8,8 +8,6 @@ mod quality 'just/ci.just'
 mod hil 'just/hil.just'
 mod workspace 'just/ws.just'
 
-benchci_revision := "a8a02b214eb2aa8c3f4a5de5501dbeb179a294ef"
-
 # Show help menu
 default:
     @echo "ra8ci - Control plane for CI, the lab, and the board"
@@ -44,85 +42,21 @@ ci *args:
 staleness *args:
     "{{ just_executable() }}" _engine-run staleness {{ args }}
 
-# Build the reviewed hosted engine from a private local clone (Linux).
-engine-build checkout output:
-    "{{ just_executable() }}" _with-engine {{ quote(checkout) }} env CGO_ENABLED=0 go build -trimpath -o "$(realpath -m -- {{ quote(output) }})" .
+# Build the unified ra8-ci engine binary cleanly (Linux/host).
+engine-build output:
+    cd engine && GOWORK=off CGO_ENABLED=0 go build -trimpath -o "$(realpath -m -- {{ quote(output) }})" .
 
-# Build the RA8 controller with its Proxmox adapter and the pinned engine.
-adapter-build checkout output:
-    "{{ just_executable() }}" _with-adapter {{ quote(checkout) }} build -trimpath -o "$(realpath -m -- {{ quote(output) }})" ./benchci
-
-[positional-arguments]
-_with-adapter checkout action *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    "{{ just_executable() }}" _with-engine "$1" bash -euc '
-        adapter="$1"
-        shift
-        temp="$(mktemp -d)"
-        cleanup() {
-            rm -f -- "$temp/adapter.mod" "$temp/adapter.sum"
-            rmdir "$temp"
-        }
-        trap cleanup EXIT
-        cp -- "$adapter/go.mod" "$temp/adapter.mod"
-        cp -- "$adapter/go.sum" "$temp/adapter.sum"
-        go -C "$adapter" mod edit -modfile="$temp/adapter.mod" -replace "github.com/bsikar/benchci=$PWD"
-        action="$1"
-        shift
-        CGO_ENABLED=0 go -C "$adapter" "$action" -modfile="$temp/adapter.mod" -mod=readonly "$@"
-    ' _ "$PWD/tools/benchci-adapter" "${@:2}"
-
-# Run a command in a clean copy of the pinned source.
-[positional-arguments]
-_with-engine checkout +command:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    checkout="$(realpath -- {{ quote(checkout) }})"
-    revision={{ quote(benchci_revision) }}
-    if ! git -C "$checkout" cat-file -e "$revision^{commit}"; then
-        printf 'BenchCI checkout lacks pinned commit %s\n' "$revision" >&2
-        exit 1
-    fi
-    temp="$(mktemp -d)"
-    cleanup() {
-        if [ -d "$temp/source" ]; then
-            git -C "$checkout" worktree remove "$temp/source"
-        fi
-        rmdir "$temp"
-    }
-    trap cleanup EXIT
-    git -C "$checkout" worktree add --quiet --detach "$temp/source" "$revision"
-    (
-        cd "$temp/source"
-        export GOWORK=off
-        shift
-        "$@"
-    )
+# Build the ra8-ci controller with its Proxmox adapter cleanly (Linux/host).
+adapter-build output:
+    cd tools/ra8-ci-adapter && GOWORK=off CGO_ENABLED=0 go build -trimpath -mod=readonly -o "$(realpath -m -- {{ quote(output) }})" ./ra8-ci
 
 [positional-arguments]
 _engine-run +args:
     #!/usr/bin/env bash
     set -euo pipefail
-    export BENCHCI_CATALOG_FILE="${BENCHCI_CATALOG_FILE:-$PWD/catalog/tasks.json}"
-    export BENCHCI_CATALOG_SHA256="${BENCHCI_CATALOG_SHA256:-$(cat "$PWD/catalog/sha256.txt")}"
-    "{{ just_executable() }}" _with-engine "${BENCHCI_SOURCE_DIR:-../benchci}" go run . "$@"
-
-# Re-pin the external catalog after edits and validate it with the engine.
-catalog-regen:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    export BENCHCI_CATALOG_FILE="$PWD/catalog/tasks.json"
-    BENCHCI_CATALOG_SHA256="$(go run scripts/catalog/canonical_digest.go "$BENCHCI_CATALOG_FILE")"
-    export BENCHCI_CATALOG_SHA256
-    if [ -n "${RA8CI_ENGINE:-}" ]; then
-        tasks="$("$RA8CI_ENGINE" tasks)"
-    else
-        tasks="$(just _engine-run tasks)"
-    fi
-    printf '%s\n' "$BENCHCI_CATALOG_SHA256" > catalog/sha256.txt
-    printf 'manifest validates: %s tasks at digest %s\n' "$(wc -l <<<"$tasks")" "$BENCHCI_CATALOG_SHA256"
-    python3 scripts/catalog/review_checklist.py
+    export RA8_CI_CATALOG_FILE="${RA8_CI_CATALOG_FILE:-$PWD/catalog/tasks.json}"
+    export RA8_CI_CATALOG_SHA256="${RA8_CI_CATALOG_SHA256:-$(cat "$PWD/catalog/sha256.txt")}"
+    exec go -C "$PWD/engine" run . "$@"
 
 # Create or update .venv from uv.lock (the dev and infra dependency groups)
 setup-python:
@@ -139,7 +73,8 @@ check: setup-python check-go check-adapter check-scripts
 check-go:
     #!/usr/bin/env bash
     set -euo pipefail
-    "{{ just_executable() }}" _with-engine "${BENCHCI_SOURCE_DIR:-../benchci}" bash -euc '
+    cd engine
+    export GOWORK=off
     unformatted="$(gofmt -l .)"
     if [ -n "$unformatted" ]; then
         printf "gofmt needed:\n%s\n" "$unformatted" >&2
@@ -150,11 +85,20 @@ check-go:
     done
     go test -count=1 ./...
     go build -o /dev/null .
-    '
 
-# Test the adapter using the same pinned source used for its release.
+# Test the Proxmox adapter module cleanly against local engine/.
 check-adapter:
-    "{{ just_executable() }}" _with-adapter "${BENCHCI_SOURCE_DIR:-../benchci}" test -count=1 ./...
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd tools/ra8-ci-adapter
+    export GOWORK=off
+    unformatted="$(gofmt -l .)"
+    if [ -n "$unformatted" ]; then
+        printf "gofmt needed:\n%s\n" "$unformatted" >&2
+        exit 1
+    fi
+    go vet -mod=readonly ./...
+    go test -mod=readonly -count=1 ./...
 
 # Python checks: each proves itself with --selftest, then scans the tree
 check-scripts:
@@ -212,5 +156,5 @@ check-integration:
     podman exec "$name" pg_isready -U postgres -d ra8ci_test
     port="$(podman port "$name" 5432/tcp | head -n1)"
     port="${port##*:}"
-    export RA8CI_TEST_PG_DSN="postgres://postgres:itest@127.0.0.1:${port}/ra8ci_test?sslmode=disable"
-    "{{ just_executable() }}" _with-engine "${BENCHCI_SOURCE_DIR:-../benchci}" go test -count=1 -tags integration ./...
+    export RA8_CI_TEST_PG_DSN="postgres://postgres:itest@127.0.0.1:${port}/ra8ci_test?sslmode=disable"
+    "{{ just_executable() }}" _with-engine "${RA8_CI_SOURCE_DIR:-../ra8-ci}" go test -count=1 -tags integration ./...

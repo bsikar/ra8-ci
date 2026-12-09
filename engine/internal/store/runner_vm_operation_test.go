@@ -12,18 +12,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/benchci/migrations"
+	"github.com/bsikar/ra8-ci/engine/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestGetRunnerVMOperationReadsStatus(t *testing.T) {
-	dsn := os.Getenv("BENCHCI_TEST_PG_DSN")
+	dsn := os.Getenv("RA8_CI_TEST_PG_DSN")
 	if dsn == "" {
-		dsn = os.Getenv("RA8CI_TEST_PG_DSN")
+		dsn = os.Getenv("RA8_CI_TEST_PG_DSN")
 	}
 	if dsn == "" {
-		t.Skip("BENCHCI_TEST_PG_DSN and RA8CI_TEST_PG_DSN are unset")
+		t.Skip("RA8_CI_TEST_PG_DSN and RA8_CI_TEST_PG_DSN are unset")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -41,7 +41,7 @@ func TestGetRunnerVMOperationReadsStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema := "benchci_vmop_" + strings.ReplaceAll(id, "-", "")
+	schema := "ra8_ci_vmop_" + strings.ReplaceAll(id, "-", "")
 	quoted := pgx.Identifier{schema}.Sanitize()
 	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+quoted); err != nil {
 		t.Fatal(err)

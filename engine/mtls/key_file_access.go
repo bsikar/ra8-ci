@@ -6,7 +6,7 @@ package mtls
 import (
 	"fmt"
 
-	"github.com/bsikar/benchci/privatefile"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
 )
 
 // checkPrivateKeyFileAccess refuses a key whose underlying file is not

@@ -47,7 +47,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 		return 1
 	}
 	if len(args) != 0 {
-		fmt.Fprintln(stderr, "usage: benchci pointer-boilerplate [--selftest]")
+		fmt.Fprintln(stderr, "usage: ra8-ci pointer-boilerplate [--selftest]")
 		return 2
 	}
 	paths, err := scopedFiles(ctx, root)

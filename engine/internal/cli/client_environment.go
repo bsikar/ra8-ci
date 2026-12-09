@@ -21,17 +21,17 @@ import (
 // pair should be reading the wrong constant here rather than the right-looking
 // string somewhere else.
 const (
-	envServerURL      = "RA8CI_SERVER_URL"
-	envServerCA       = "RA8CI_SERVER_CA"
-	envClientCert     = "RA8CI_CLIENT_CERT"
-	envClientKey      = "RA8CI_CLIENT_KEY"
-	envAgentCert      = "RA8CI_AGENT_CERT"
-	envAgentKey       = "RA8CI_AGENT_KEY"
-	envAgentRoot      = "RA8CI_AGENT_ROOT"
-	envBoardAgentCert = "RA8CI_BOARD_AGENT_CERT"
-	envBoardAgentKey  = "RA8CI_BOARD_AGENT_KEY"
-	envBoardID        = "RA8CI_BOARD_ID"
-	envBoardStateFile = "RA8CI_BOARD_STATE_FILE"
+	envServerURL      = "RA8_CI_SERVER_URL"
+	envServerCA       = "RA8_CI_SERVER_CA"
+	envClientCert     = "RA8_CI_CLIENT_CERT"
+	envClientKey      = "RA8_CI_CLIENT_KEY"
+	envAgentCert      = "RA8_CI_AGENT_CERT"
+	envAgentKey       = "RA8_CI_AGENT_KEY"
+	envAgentRoot      = "RA8_CI_AGENT_ROOT"
+	envBoardAgentCert = "RA8_CI_BOARD_AGENT_CERT"
+	envBoardAgentKey  = "RA8_CI_BOARD_AGENT_KEY"
+	envBoardID        = "RA8_CI_BOARD_ID"
+	envBoardStateFile = "RA8_CI_BOARD_STATE_FILE"
 )
 
 // clientRole is the identity a command presents on the wire. The server

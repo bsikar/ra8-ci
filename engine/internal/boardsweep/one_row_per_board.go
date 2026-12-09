@@ -4,7 +4,7 @@
 package boardsweep
 
 import (
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 // oneRowPerBoard reduces a swept page to one row per board and says how many

@@ -13,8 +13,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/bsikar/benchci/internal/protocol"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/protocol"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 // HILArtifactClient fetches the bytes of the artifact the server pinned to
@@ -72,7 +72,7 @@ func stagePinnedArtifact(checkoutRoot, target string, data []byte) error {
 	if err := root.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return fmt.Errorf("create pinned artifact directory: %w", err)
 	}
-	temporary := filepath.Join(filepath.Dir(target), ".benchci-artifact-"+rand.Text())
+	temporary := filepath.Join(filepath.Dir(target), ".ra8-ci-artifact-"+rand.Text())
 	file, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return fmt.Errorf("create temporary pinned artifact: %w", err)

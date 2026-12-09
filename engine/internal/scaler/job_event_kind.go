@@ -6,7 +6,7 @@ package scaler
 import (
 	"github.com/actions/scaleset"
 
-	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/ra8-ci/engine/internal/github"
 )
 
 // A scale-set job event carries the same identity fields whichever transition

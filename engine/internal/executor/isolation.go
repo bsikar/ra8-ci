@@ -10,11 +10,11 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
 )
 
 const sandboxLauncher = "/usr/bin/bwrap"
-const sandboxToolchain = "/opt/benchci-tools"
+const sandboxToolchain = "/opt/ra8-ci-tools"
 
 type sandboxConfig struct {
 	toolchain string
@@ -116,7 +116,7 @@ func sandboxArgs(root, toolchain string) []string {
 		"--unshare-all", "--unshare-user", "--disable-userns", "--unshare-net", "--new-session", "--die-with-parent", "--cap-drop", "ALL",
 		"--clearenv", "--setenv", "PATH", searchPath,
 		"--setenv", "HOME", "/tmp", "--setenv", "TMPDIR", "/tmp", "--setenv", "GOTOOLCHAIN", "local",
-		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--hostname", "benchci",
+		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--hostname", "ra8-ci",
 	}
 	for _, mount := range sandboxSystemTrees {
 		argv = append(argv, "--ro-bind-try", mount, mount)
@@ -137,7 +137,7 @@ func sandboxStep(root string, step catalog.Step, config *sandboxConfig) ([]strin
 		if err := checkProgramIsOutsideTheCheckout(root, executable); err != nil {
 			return nil, err
 		}
-		argv = append(argv, "--ro-bind", executable, "/benchci", "--", "/benchci", "exec-gate", step.Program)
+		argv = append(argv, "--ro-bind", executable, "/ra8-ci", "--", "/ra8-ci", "exec-gate", step.Program)
 	} else {
 		switch step.Program {
 		case catalog.DispatchShell, catalog.DispatchZig:

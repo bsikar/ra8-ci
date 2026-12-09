@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bsikar/benchci/internal/spool"
+	"github.com/bsikar/ra8-ci/engine/internal/spool"
 )
 
 // maxUploadedEnvelope is the longest wall-clock span the control plane's

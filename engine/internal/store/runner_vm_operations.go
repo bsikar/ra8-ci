@@ -12,7 +12,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bsikar/benchci/scaleset"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 
 	"github.com/jackc/pgx/v5"
 )

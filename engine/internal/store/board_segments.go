@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/internal/board"
+	"github.com/bsikar/ra8-ci/engine/internal/board"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )

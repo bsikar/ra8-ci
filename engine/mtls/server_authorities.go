@@ -17,7 +17,7 @@ import (
 // CA bundle that can authenticate nobody rather than letting every handshake
 // fail as an opaque denial. Every client in this tree had the mirror-image
 // problem and none of them asked about it. runclient, boardclient, the agent,
-// benchci sync and benchci report slow each read RA8CI_SERVER_CA and handed it to
+// ra8-ci sync and ra8-ci report slow each read RA8_CI_SERVER_CA and handed it to
 // x509.CertPool.AppendCertsFromPEM, which reports one thing: whether at least
 // one certificate parsed. A bundle holding the server's own end-entity
 // certificate, a bundle of authorities that all expired over the weekend, and

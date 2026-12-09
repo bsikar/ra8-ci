@@ -1,7 +1,7 @@
-# Integrating a new project with BenchCI
+# Integrating a new project with ra8-ci
 
 This is the integration contract: what a new project must supply so the
-BenchCI engine can dispatch its work. The RA8 integration is the worked
+ra8-ci engine can dispatch its work. The RA8 integration is the worked
 instance; everything below is reproducible from this document and the
 `examples/integration/` files alone.
 
@@ -23,8 +23,8 @@ task carries:
 
 The catalog is pinned by the SHA-256 of its canonical JSON (sorted object
 keys, no whitespace). The worker loads it through two environment variables:
-`BENCHCI_CATALOG_FILE` (an absolute path) and `BENCHCI_CATALOG_SHA256` (the
-pinned digest). The `BENCHCI_` names are primary; the pre-rename `RA8CI_`
+`RA8_CI_CATALOG_FILE` (an absolute path) and `RA8_CI_CATALOG_SHA256` (the
+pinned digest). The `RA8_CI_` names are primary; the pre-rename `RA8_CI_`
 spellings are accepted as aliases everywhere.
 
 Steps dispatch through reviewed doors only:
@@ -90,16 +90,16 @@ Each key must match the exact owner/repository in the run and agent grant.
 Each value lists exact lowercase commit SHAs reviewed for that repository.
 Both ordinary and reservation-bound worker claims use this policy. It does not
 replace repository grants, the reviewed catalog, or snapshot verification.
-When omitted, the existing global RA8CI_AGENT_TRUSTED_COMMIT pin still applies.
+When omitted, the existing global RA8_CI_AGENT_TRUSTED_COMMIT pin still applies.
 An explicit empty map disables worker claims even when the legacy pin is set.
 Board agents continue to use the separately enforced board repository bindings
 and the existing commit pin.
 
 ## 3. The serving environment
 
-The server (`serve`) requires: `RA8CI_DATABASE_URL`, `RA8CI_TLS_CERT`,
-`RA8CI_TLS_KEY`, `RA8CI_CLIENT_CA`, `RA8CI_LISTEN_ADDR`, and
-`RA8CI_TERRAFORM_STATE_KEY_FILE`, plus `DEPLOYMENT_FILE` for the grant map
+The server (`serve`) requires: `RA8_CI_DATABASE_URL`, `RA8_CI_TLS_CERT`,
+`RA8_CI_TLS_KEY`, `RA8_CI_CLIENT_CA`, `RA8_CI_LISTEN_ADDR`, and
+`RA8_CI_TERRAFORM_STATE_KEY_FILE`, plus `DEPLOYMENT_FILE` for the grant map
 above. Peers authenticate with client certificates signed by the client CA.
 
 ## 4. Lab scripts
@@ -128,9 +128,9 @@ new adapter; it needs the serving environment and the catalog.
 Pin the digest and validate:
 
 ```console
-$ BENCHCI_CATALOG_FILE=$PWD/examples/integration/catalog.json \
-  BENCHCI_CATALOG_SHA256=6bf281f8c104bbc2e26b90e70a14cbd019511189353775edfedc8957097c01b4 \
-  benchci tasks --digest
+$ RA8_CI_CATALOG_FILE=$PWD/examples/integration/catalog.json \
+  RA8_CI_CATALOG_SHA256=6bf281f8c104bbc2e26b90e70a14cbd019511189353775edfedc8957097c01b4 \
+  ra8-ci tasks --digest
 ```
 
 The engine re-canonicalizes the catalog, checks the SHA-256, and refuses a
@@ -139,7 +139,7 @@ file loads through `LoadDeployment`; its grant map drives board access.
 
 ## Publishing checks from completed runs
 
-Send {"run_id":"<BenchCI run ID>"} to benchci github publish-check-run.
+Send {"run_id":"<ra8-ci run ID>"} to ra8-ci github publish-check-run.
 Set the normal operator mTLS and GitHub publisher configuration for the
 same repository. The publisher reads the run over mTLS and requires a
 terminal run from that repository using the current catalog digest. It uses
@@ -151,7 +151,7 @@ systems that supply their own evidence.
 ## Isolating one-shot Linux reservations
 
 On a Linux worker image with Bubblewrap installed at /usr/bin/bwrap,
-set BENCHCI_AGENT_ISOLATE_RESERVATION=1 for the reservation agent.
+set RA8_CI_AGENT_ISOLATE_RESERVATION=1 for the reservation agent.
 The task sees its checkout at /workspace, the image's system tool directories,
 and a scratch directory. It starts with a clean environment and a private
 network namespace. Install required offline tools in the image and place
@@ -160,12 +160,12 @@ inside a mounted directory. For a writable task, provision a running Linux VM an
 certificate for the exact reservation. Set isolated_worktree to JSON true
 in that agent's reviewed database capabilities and enable isolation when
 launching the one-shot worker. Bind exactly one catalog task with
-benchci run submit --idempotency-key KEY --reservation ID TASK.
+ra8-ci run submit --idempotency-key KEY --reservation ID TASK.
 The catalog and source approvals still apply. Ordinary workers can claim
 read-only tasks only.
 
-Set BENCHCI_AGENT_TOOLCHAIN_DIR to an absolute, dedicated directory
+Set RA8_CI_AGENT_TOOLCHAIN_DIR to an absolute, dedicated directory
 containing the reviewed offline toolchain and a bin directory if those
-tools are outside the image's system directories. BenchCI mounts it
-read-only at /opt/benchci-tools and adds its bin directory to PATH.
+tools are outside the image's system directories. ra8-ci mounts it
+read-only at /opt/ra8-ci-tools and adds its bin directory to PATH.
 Keep the worker identity and other credentials outside that directory.

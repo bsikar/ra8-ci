@@ -16,12 +16,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/internal/board"
-	"github.com/bsikar/benchci/internal/boardapi"
-	"github.com/bsikar/benchci/internal/store"
-	"github.com/bsikar/benchci/privatefile"
+	"github.com/bsikar/ra8-ci/engine/internal/board"
+	"github.com/bsikar/ra8-ci/engine/internal/boardapi"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
 
-	"github.com/bsikar/benchci/mtls"
+	"github.com/bsikar/ra8-ci/engine/mtls"
 )
 
 const maxResponseBytes = 1 << 20

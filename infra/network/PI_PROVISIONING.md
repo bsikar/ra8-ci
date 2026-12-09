@@ -96,11 +96,11 @@ boot and network details from the Debian trixie notes above:
   guard can keep local bench subnets ahead of rule `5270`.
 - Stage non-apt vendor packages (SEGGER `JLink` arm64 `.deb`, `box64` +
   Renesas Flash Programmer `rfp-cli`, `ra8_emulator`, and WaveForms `.deb` for
-  `ad2_tools`), plus out-of-tree secret/cert inputs (`/etc/ra8ci/tapo.env`,
+  `ad2_tools`), plus out-of-tree secret/cert inputs (`/etc/ra8-ci/tapo.env`,
   board-agent mTLS certs/keys, neutral signing key, and `hil_bench_runner_*`
   credentials).
 - Converge everything with `just infra::apply star` — the `hil_bench` role now
-  provisions `/usr/local/bin/benchci`, `/etc/udev/rules.d/99-uhubctl.rules`,
-  multi-board `ra8ci-board-agent*` units with `/etc/ra8ci/deployment.yml`,
+  provisions `/usr/local/bin/ra8-ci`, `/etc/udev/rules.d/99-uhubctl.rules`,
+  multi-board `ra8-ci-board-agent*` units with `/etc/ra8-ci/deployment.yml`,
   `/usr/local/libexec/ra8-hil-board-power-cycle` + sudoers for automated POR
-  recovery, and the local `ra8ci-hil-runner.service`.
+  recovery, and the local `ra8-ci-hil-runner.service`.

@@ -75,8 +75,8 @@ FLEET="${ROOT}/scripts/dev/fleet.py"
 MUTATION_LOCK="${ROOT}/scripts/dev/fleet_mutation_lock.py"
 if [[ -d "$ROOT/.venv" ]]; then
   MANAGED_VENV="$ROOT/.venv"
-elif [[ -n "${RA8CI_FIRMWARE_ROOT:-}" && -d "${RA8CI_FIRMWARE_ROOT}/.venv" ]]; then
-  MANAGED_VENV="${RA8CI_FIRMWARE_ROOT}/.venv"
+elif [[ -n "${RA8_CI_FIRMWARE_ROOT:-}" && -d "${RA8_CI_FIRMWARE_ROOT}/.venv" ]]; then
+  MANAGED_VENV="${RA8_CI_FIRMWARE_ROOT}/.venv"
 else
   MANAGED_VENV=""
 fi

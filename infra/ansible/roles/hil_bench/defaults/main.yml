@@ -175,7 +175,7 @@ hil_bench_tailscale_accept_routes: true
 hil_bench_uhubctl_usb_vendor: "0bda"
 
 # Optional board-only Tapo smart plug POR helper and deployment metadata.
-hil_bench_tapo_env_path: /etc/ra8ci/tapo.env
+hil_bench_tapo_env_path: /etc/ra8-ci/tapo.env
 hil_bench_tapo_env_src: ""
 hil_bench_board_agents: []
 hil_bench_board_repositories: []
@@ -186,15 +186,15 @@ hil_bench_eth_disable_nm_ipv4: false
 hil_bench_emulator_binary_src: ""
 hil_bench_emulator_binary_sha256: ""
 
-# Optional local GitHub Actions HIL runner (ra8ci-hil-runner.service).
+# Optional local GitHub Actions HIL runner (ra8-ci-hil-runner.service).
 hil_bench_runner_enabled: false
 hil_bench_runner_user: "{{ ansible_user | default('star') }}"
-hil_bench_runner_root: "/home/{{ hil_bench_runner_user }}/ra8ci-hil-runner"
+hil_bench_runner_root: "/home/{{ hil_bench_runner_user }}/ra8-ci-hil-runner"
 hil_bench_runner_version: "2.338.2"
 hil_bench_runner_sha256: ""
 hil_bench_runner_url: ""
 hil_bench_runner_name: ""
-hil_bench_runner_labels: "ra8ci-hil"
+hil_bench_runner_labels: "ra8-ci-hil"
 hil_bench_runner_registration_token: ""
 hil_bench_runner_server_url: ""
 hil_bench_runner_lease_class: "human"

@@ -12,12 +12,12 @@ import (
 	"os"
 	"time"
 
-	"github.com/bsikar/benchci/internal/agent"
-	"github.com/bsikar/benchci/internal/envnames"
-	"github.com/bsikar/benchci/internal/protocol"
+	"github.com/bsikar/ra8-ci/engine/internal/agent"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/protocol"
 )
 
-// Exit statuses returned by `ra8ci agent --reservation <id>`:
+// Exit statuses returned by `ra8-ci agent --reservation <id>`:
 //   - 0: bound assignment ran, terminal receipt accepted, task succeeded
 //   - 1: bound assignment ran, terminal receipt accepted, task failed
 //   - 2: invalid CLI arguments or malformed reservation ID (usageError)
@@ -51,7 +51,7 @@ func parseAgentArgs(args []string) (string, error) {
 	flags.SetOutput(io.Discard)
 	reservation := flags.String("reservation", "", "guest reservation UUIDv7")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *reservation == "" {
-		return "", errors.New("usage: benchci agent [--reservation <id>]")
+		return "", errors.New("usage: ra8-ci agent [--reservation <id>]")
 	}
 	if !protocol.ValidID(*reservation) {
 		return "", errors.New("agent --reservation must be a canonical lowercase UUIDv7")
@@ -60,7 +60,7 @@ func parseAgentArgs(args []string) (string, error) {
 }
 
 func newConfiguredAgent(lookup func(string) string, isolateReservation bool) (*agent.Agent, error) {
-	endpoint, err := resolveClientEndpoint("ra8ci agent", roleRunnerAgent, lookup, envAgentRoot)
+	endpoint, err := resolveClientEndpoint("ra8-ci agent", roleRunnerAgent, lookup, envAgentRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -73,12 +73,12 @@ func newConfiguredAgent(lookup func(string) string, isolateReservation bool) (*a
 		IsolateReservation: isolateReservation,
 	}
 	if isolateReservation {
-		config.ToolchainDirectory = environmentValue(lookup, "BENCHCI_AGENT_TOOLCHAIN_DIR")
+		config.ToolchainDirectory = environmentValue(lookup, "RA8_CI_AGENT_TOOLCHAIN_DIR")
 	}
-	if text := environmentValue(lookup, "RA8CI_AGENT_POLL_WAIT"); text != "" {
+	if text := environmentValue(lookup, "RA8_CI_AGENT_POLL_WAIT"); text != "" {
 		wait, err := time.ParseDuration(text)
 		if err != nil || wait < 0 || wait > 25*time.Second {
-			return nil, errors.New("RA8CI_AGENT_POLL_WAIT must be a duration between zero and 25 seconds")
+			return nil, errors.New("RA8_CI_AGENT_POLL_WAIT must be a duration between zero and 25 seconds")
 		}
 		config.PollWait = wait
 	}
@@ -98,14 +98,14 @@ func runAgent(ctx context.Context) error {
 }
 
 func runReservationAgent(ctx context.Context, reservationID string) int {
-	isolate := envnames.GetVariable("BENCHCI_AGENT_ISOLATE_RESERVATION")
+	isolate := envnames.GetVariable("RA8_CI_AGENT_ISOLATE_RESERVATION")
 	if isolate != "" && isolate != "1" {
-		fmt.Fprintln(os.Stderr, "benchci: BENCHCI_AGENT_ISOLATE_RESERVATION must be unset or 1")
+		fmt.Fprintln(os.Stderr, "ra8-ci: RA8_CI_AGENT_ISOLATE_RESERVATION must be unset or 1")
 		return exitAgentClaimRefused
 	}
 	client, err := newConfiguredAgent(envnames.GetVariable, isolate == "1")
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "benchci:", err)
+		fmt.Fprintln(os.Stderr, "ra8-ci:", err)
 		return exitAgentClaimRefused
 	}
 	outcome, err := client.RunReservation(ctx, reservationID)
@@ -115,9 +115,9 @@ func runReservationAgent(ctx context.Context, reservationID string) int {
 func reservationExitStatus(outcome agent.ReservationOutcome, err error, stderr io.Writer) int {
 	if !outcome.ReceiptAccepted || err != nil {
 		if err != nil {
-			fmt.Fprintln(stderr, "benchci:", err)
+			fmt.Fprintln(stderr, "ra8-ci:", err)
 		} else {
-			fmt.Fprintln(stderr, "benchci: terminal receipt was not accepted")
+			fmt.Fprintln(stderr, "ra8-ci: terminal receipt was not accepted")
 		}
 		return exitAgentClaimRefused
 	}
@@ -125,17 +125,17 @@ func reservationExitStatus(outcome agent.ReservationOutcome, err error, stderr i
 	case "succeeded":
 		return exitAgentSucceeded
 	case "timed_out":
-		fmt.Fprintln(stderr, "benchci: task deadline exceeded")
+		fmt.Fprintln(stderr, "ra8-ci: task deadline exceeded")
 		return exitAgentTimedOut
 	case "cancelled":
-		fmt.Fprintln(stderr, "benchci: task cancelled")
+		fmt.Fprintln(stderr, "ra8-ci: task cancelled")
 		return exitAgentCancelled
 	default:
 		if !outcome.EvidenceComplete {
-			fmt.Fprintf(stderr, "benchci: task %s ended with incomplete evidence\n", outcome.TaskName)
+			fmt.Fprintf(stderr, "ra8-ci: task %s ended with incomplete evidence\n", outcome.TaskName)
 			return exitAgentClaimRefused
 		}
-		fmt.Fprintf(stderr, "benchci: task %s failed (exit %d)\n", outcome.TaskName, outcome.ExitCode)
+		fmt.Fprintf(stderr, "ra8-ci: task %s failed (exit %d)\n", outcome.TaskName, outcome.ExitCode)
 		return exitAgentTaskFailed
 	}
 }

@@ -149,7 +149,7 @@ RUN apt-get update \
 # (and the tree is formatted to it). Ubuntu 26.04 ships a different default,
 # so the gate suite's format gate would be unfaithful without
 # it. Pulled from the official LLVM apt repository for resolute. If LLVM 22 ever
-# disappears from the snapshot mirror, the ra8ci runner falls back to the highest
+# disappears from the snapshot mirror, the ra8-ci runner falls back to the highest
 # clang-format-NN present and prints a clear warning rather than skipping.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends gnupg \
@@ -212,7 +212,7 @@ ENV PYTHONDONTWRITEBYTECODE="1" \
 # it each the gate suite recompiles the whole tree from scratch, which on the shared
 # verification box means several agents doing that simultaneously on 12 cores.
 #
-# The cache itself is a bind-mounted host directory (the ra8ci runner mounts it at
+# The cache itself is a bind-mounted host directory (the ra8-ci runner mounts it at
 # /ccache and sets CCACHE_DIR), so hits survive the container being --rm'd and
 # are shared across agents. CCACHE_BASEDIR + CCACHE_NOHASHDIR, also set by
 # ci.sh, are what let a snapshot at a fresh mktemp path still hit entries
@@ -269,11 +269,11 @@ RUN set -eux; \
 RUN set -eux; \
     cmake-format --version; cmake-lint --version; yamllint --version
 
-# Go -- the host CLI toolchain. tools/ra8ci is Go: its build, the lint-go
+# Go -- the host CLI toolchain. tools/ra8-ci-adapter is Go: its build, the lint-go
 # gate (gofmt + go vet), and the adapter checks all fail loudly without it.
 # Pinned by version and per-architecture sha256 from the official release
 # archives, on both Linux arches this image builds for (amd64 runners, arm64
-# Apple-Silicon the gate suite). Keep in step with tools/ra8ci/go.mod.
+# Apple-Silicon the gate suite). Keep in step with tools/ra8-ci-adapter/go.mod.
 ARG GO_VERSION=1.27.1
 ARG GO_SHA256_AMD64=63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445
 ARG GO_SHA256_ARM64=3450b45a3f9ee8568792736a5c5e70a1f2e9b36c35a8f74958c03e51d7d92bec

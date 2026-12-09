@@ -11,10 +11,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/bsikar/benchci/internal/envnames"
-	"github.com/bsikar/benchci/internal/spool"
-	"github.com/bsikar/benchci/internal/syncclient"
-	"github.com/bsikar/benchci/mtls"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/spool"
+	"github.com/bsikar/ra8-ci/engine/internal/syncclient"
+	"github.com/bsikar/ra8-ci/engine/mtls"
 )
 
 // syncLocalRuns reports historical evidence. It cannot schedule a task, and
@@ -54,6 +54,6 @@ func syncLocalRuns(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "benchci: synced %d local runs; %d legacy records need manual review\n", report.Synced, report.Quarantined)
+	fmt.Fprintf(os.Stderr, "ra8-ci: synced %d local runs; %d legacy records need manual review\n", report.Synced, report.Quarantined)
 	return nil
 }

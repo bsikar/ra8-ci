@@ -55,7 +55,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 		return 1
 	}
 	if len(args) != 0 {
-		fmt.Fprintln(stderr, "usage: benchci stub-crypto-guard [--selftest]")
+		fmt.Fprintln(stderr, "usage: ra8-ci stub-crypto-guard [--selftest]")
 		return 2
 	}
 	var problems []string

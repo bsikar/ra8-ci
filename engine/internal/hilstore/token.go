@@ -16,14 +16,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/privatefile"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
 )
 
 const (
 	// MinKeyBytes is the minimum decoded HMAC key length for HIL upload tokens.
 	MinKeyBytes     = 32
 	maxKeyFileBytes = 4096
-	uploadTokenTag  = "benchci-hil-upload-v1:"
+	uploadTokenTag  = "ra8-ci-hil-upload-v1:"
 	maxTokenBytes   = 8192
 )
 

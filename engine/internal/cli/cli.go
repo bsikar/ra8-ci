@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brighton Sikarskie
 
-// Package cli implements the benchci command surface: the dispatch table, the
+// Package cli implements the ra8-ci command surface: the dispatch table, the
 // usage line, and every top-level command the controller serves, including
 // the local task path. The controller is Linux-only; the repository root's
 // main.go is the thin build entry that hands os.Args[1:] here (RA8CI-140).
@@ -21,20 +21,20 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bsikar/benchci/internal/asciigate"
-	"github.com/bsikar/benchci/internal/catalog"
-	"github.com/bsikar/benchci/internal/committerms"
-	_ "github.com/bsikar/benchci/internal/containerdriver"
-	"github.com/bsikar/benchci/internal/envnames"
-	"github.com/bsikar/benchci/internal/executor"
-	"github.com/bsikar/benchci/internal/newlinegate"
-	"github.com/bsikar/benchci/internal/runnerclock"
-	"github.com/bsikar/benchci/internal/sincegate"
-	"github.com/bsikar/benchci/internal/source"
-	"github.com/bsikar/benchci/internal/spool"
-	"github.com/bsikar/benchci/internal/staleness"
-	"github.com/bsikar/benchci/internal/testsreadme"
-	"github.com/bsikar/benchci/migrations"
+	"github.com/bsikar/ra8-ci/engine/internal/asciigate"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/committerms"
+	_ "github.com/bsikar/ra8-ci/engine/internal/containerdriver"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/executor"
+	"github.com/bsikar/ra8-ci/engine/internal/newlinegate"
+	"github.com/bsikar/ra8-ci/engine/internal/runnerclock"
+	"github.com/bsikar/ra8-ci/engine/internal/sincegate"
+	"github.com/bsikar/ra8-ci/engine/internal/source"
+	"github.com/bsikar/ra8-ci/engine/internal/spool"
+	"github.com/bsikar/ra8-ci/engine/internal/staleness"
+	"github.com/bsikar/ra8-ci/engine/internal/testsreadme"
+	"github.com/bsikar/ra8-ci/engine/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -47,7 +47,7 @@ func Main(args []string) int {
 	return run(ctx, args)
 }
 
-// usageLine is the front door: everything benchci dispatches, named once.
+// usageLine is the front door: everything ra8-ci dispatches, named once.
 //
 // It is built from the dispatch table rather than restated here. It was
 // restated and it drifted, twice over: the GitHub half named ten subcommands
@@ -60,7 +60,7 @@ func usageLine() string {
 	for _, command := range commands {
 		named = append(named, command.Usage)
 	}
-	return "usage: benchci " + strings.Join(named, "|")
+	return "usage: ra8-ci " + strings.Join(named, "|")
 }
 
 // githubUsageNames states each GitHub subcommand the way it is typed.
@@ -73,7 +73,7 @@ func githubUsageNames() []string {
 	return named
 }
 
-// topLevelCommand is one thing benchci dispatches, named the way it is typed.
+// topLevelCommand is one thing ra8-ci dispatches, named the way it is typed.
 //
 // Usage states the command with its arguments, as the front door prints it,
 // and begins with Name: a command cannot be dispatched under one name and
@@ -188,7 +188,7 @@ func topLevelCommands() []topLevelCommand {
 			if len(args) >= 1 && args[0] == "prune" {
 				return reportError(runDBPrune(ctx, args[1:], os.Stdout))
 			}
-			return usageError("usage: benchci db migrate | ra8ci db prune [--dry-run]")
+			return usageError("usage: ra8-ci db migrate | ra8-ci db prune [--dry-run]")
 		}},
 		{Name: "report", Usage: "report slow", Run: func(ctx context.Context, args []string) int {
 			return reportError(report(ctx, args))
@@ -222,13 +222,13 @@ func runCheckoutGate(ctx context.Context, name string, args []string, gate func(
 	return gate(ctx, root, args, os.Stdout, os.Stderr)
 }
 
-// reportError states an error the way benchci states every error, and answers
+// reportError states an error the way ra8-ci states every error, and answers
 // with the exit status that goes with it.
 func reportError(err error) int {
 	if err == nil {
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "benchci:", err)
+	fmt.Fprintln(os.Stderr, "ra8-ci:", err)
 	return 1
 }
 
@@ -259,7 +259,7 @@ func loadLocalCatalog() (*catalog.Catalog, error) {
 func runLocalTask(ctx context.Context, args []string) int {
 	cat, err := loadLocalCatalog()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "benchci:", err)
+		fmt.Fprintln(os.Stderr, "ra8-ci:", err)
 		return 1
 	}
 	task, ok := cat.Task(args[0])
@@ -279,17 +279,17 @@ func runLocalTask(ctx context.Context, args []string) int {
 	}
 	root, err := findCheckoutRoot()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "benchci:", err)
+		fmt.Fprintln(os.Stderr, "ra8-ci:", err)
 		return 1
 	}
 	stateDirectory, err := spool.DefaultDirectory()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "benchci:", err)
+		fmt.Fprintln(os.Stderr, "ra8-ci:", err)
 		return 1
 	}
 	localSpool, err := spool.Open(stateDirectory)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "benchci:", err)
+		fmt.Fprintln(os.Stderr, "ra8-ci:", err)
 		return 1
 	}
 	metadata := spool.Metadata{Tier: task.Tier, Scope: task.Scope,
@@ -297,32 +297,32 @@ func runLocalTask(ctx context.Context, args []string) int {
 	metadata.Source, err = localSourceIdentity(ctx, root)
 	var started spool.Entry
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "benchci: source identity unavailable; local result will remain unverified:", err)
+		fmt.Fprintln(os.Stderr, "ra8-ci: source identity unavailable; local result will remain unverified:", err)
 		started, err = localSpool.Begin(task.Name, cat.Digest())
 	} else {
 		started, err = localSpool.BeginWithMetadata(task.Name, cat.Digest(), metadata)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "benchci:", err)
+		fmt.Fprintln(os.Stderr, "ra8-ci:", err)
 		return 1
 	}
 	result, err := executor.RunWithCatalog(ctx, root, cat, task, values, os.Stdout, os.Stderr)
 	finished, recordErr := localSpool.Finish(started, result, err)
 	if recordErr != nil {
-		fmt.Fprintln(os.Stderr, "benchci: unable to persist local result:", recordErr)
+		fmt.Fprintln(os.Stderr, "ra8-ci: unable to persist local result:", recordErr)
 		return 1
 	}
-	fmt.Fprintln(os.Stderr, "benchci: local run", finished.ID, "unsynced")
+	fmt.Fprintln(os.Stderr, "ra8-ci: local run", finished.ID, "unsynced")
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "benchci:", err)
+		fmt.Fprintln(os.Stderr, "ra8-ci:", err)
 		return 1
 	}
 	if result.TimedOut {
-		fmt.Fprintln(os.Stderr, "benchci: task deadline exceeded")
+		fmt.Fprintln(os.Stderr, "ra8-ci: task deadline exceeded")
 		return 124
 	}
 	if result.Cancelled {
-		fmt.Fprintln(os.Stderr, "benchci: task cancelled")
+		fmt.Fprintln(os.Stderr, "ra8-ci: task cancelled")
 		return 130
 	}
 	return result.ExitCode
@@ -334,7 +334,7 @@ func configuredRepository() (string, error) {
 		repository = os.Getenv("GITHUB_REPOSITORY")
 	}
 	if repository == "" {
-		return "", errors.New("set BENCHCI_REPOSITORY (or the deprecated RA8CI_REPOSITORY) or GITHUB_REPOSITORY to owner/repository")
+		return "", errors.New("set RA8_CI_REPOSITORY (or the deprecated RA8_CI_REPOSITORY) or GITHUB_REPOSITORY to owner/repository")
 	}
 	return repository, nil
 }
@@ -431,7 +431,7 @@ func localSourceIdentity(ctx context.Context, root string) (spool.SourceIdentity
 func migrate(ctx context.Context) error {
 	dsn := envnames.Get("MIGRATION_DATABASE_URL")
 	if dsn == "" {
-		return errors.New("RA8CI_MIGRATION_DATABASE_URL is required")
+		return errors.New("RA8_CI_MIGRATION_DATABASE_URL is required")
 	}
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
@@ -443,7 +443,7 @@ func migrate(ctx context.Context) error {
 
 func report(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] != "slow" {
-		return errors.New("usage: benchci report slow [--window 168h] [--limit 25]")
+		return errors.New("usage: ra8-ci report slow [--window 168h] [--limit 25]")
 	}
 	flags := flag.NewFlagSet("report slow", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -475,6 +475,6 @@ func report(ctx context.Context, args []string) error {
 }
 
 func usageError(message string) int {
-	fmt.Fprintln(os.Stderr, "benchci:", message)
+	fmt.Fprintln(os.Stderr, "ra8-ci:", message)
 	return 2
 }

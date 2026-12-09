@@ -17,9 +17,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/bsikar/benchci/internal/neutral"
-	"github.com/bsikar/benchci/internal/store"
-	"github.com/bsikar/benchci/privatefile"
+	"github.com/bsikar/ra8-ci/engine/internal/neutral"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
 )
 
 const (
@@ -66,7 +66,7 @@ func hilSignNeutralCommand(ctx context.Context, args []string) error {
 }
 
 func parseSignNeutralArgs(args []string) (string, string, string, error) {
-	const usage = "usage: benchci hil sign-neutral --profile FILE --key-id ID --key-file FILE"
+	const usage = "usage: ra8-ci hil sign-neutral --profile FILE --key-id ID --key-file FILE"
 	flags := flag.NewFlagSet("hil sign-neutral", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	profilePath := flags.String("profile", "", "neutral fixture profile JSON path")

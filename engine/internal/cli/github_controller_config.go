@@ -18,17 +18,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/internal/github"
-	"github.com/bsikar/benchci/internal/hilstore"
-	"github.com/bsikar/benchci/internal/store"
-	"github.com/bsikar/benchci/labsupply"
-	"github.com/bsikar/benchci/privatefile"
-	"github.com/bsikar/benchci/scaleset"
+	"github.com/bsikar/ra8-ci/engine/internal/github"
+	"github.com/bsikar/ra8-ci/engine/internal/hilstore"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
 const (
-	envControllerConfigFile  = "RA8CI_CONTROLLER_CONFIG_FILE"
-	envTerraformStateKeyFile = "RA8CI_TERRAFORM_STATE_KEY_FILE"
+	envControllerConfigFile  = "RA8_CI_CONTROLLER_CONFIG_FILE"
+	envTerraformStateKeyFile = "RA8_CI_TERRAFORM_STATE_KEY_FILE"
 	maxControllerConfigBytes = 256 << 10
 	maxTerraformStateKeySize = 4096
 	maxRunnerBinaryFileBytes = 512 << 20

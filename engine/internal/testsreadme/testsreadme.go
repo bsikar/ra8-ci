@@ -50,7 +50,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 	flags.SetOutput(io.Discard)
 	self := flags.Bool("selftest", false, "prove both drift directions, the floor, and gitignore behavior")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: benchci tests-readme [--selftest]")
+		fmt.Fprintln(stderr, "usage: ra8-ci tests-readme [--selftest]")
 		return 2
 	}
 	if *self {
@@ -265,7 +265,7 @@ func selfTest(ctx context.Context, stdout, stderr io.Writer) bool {
 			failures = append(failures, "selftest cancelled: "+err.Error())
 			break
 		}
-		root, err := os.MkdirTemp("", "ra8ci-tests-readme-")
+		root, err := os.MkdirTemp("", "ra8-ci-tests-readme-")
 		if err != nil {
 			failures = append(failures, "create selftest fixture: "+err.Error())
 			break
@@ -328,7 +328,7 @@ func selfTestGitignore(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	root, err := os.MkdirTemp("", "ra8ci-tests-readme-git-")
+	root, err := os.MkdirTemp("", "ra8-ci-tests-readme-git-")
 	if err != nil {
 		return fmt.Errorf("create gitignore fixture: %w", err)
 	}

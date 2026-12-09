@@ -12,14 +12,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/internal/envnames"
-	"github.com/bsikar/benchci/internal/github"
-	"github.com/bsikar/benchci/internal/scaler"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/github"
+	"github.com/bsikar/ra8-ci/engine/internal/scaler"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 const (
-	envAllowMultiRunner    = "RA8CI_ALLOW_MULTI_RUNNER"
+	envAllowMultiRunner    = "RA8_CI_ALLOW_MULTI_RUNNER"
 	defaultSingleRunnerCap = 1
 )
 
@@ -134,7 +134,7 @@ func githubReapUnclaimed(ctx context.Context, out io.Writer) error {
 	}
 	dsn := envnames.Get("DATABASE_URL")
 	if strings.TrimSpace(dsn) == "" {
-		return errors.New("ra8ci github reap-unclaimed requires BENCHCI_DATABASE_URL")
+		return errors.New("ra8-ci github reap-unclaimed requires RA8_CI_DATABASE_URL")
 	}
 	ctrlCfgPath := strings.TrimSpace(envnames.GetVariable(envControllerConfigFile))
 	st, ctrlCfg, err := openReapStore(ctx, dsn, ctrlCfgPath)

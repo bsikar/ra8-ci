@@ -6,7 +6,7 @@ package scaler
 import (
 	"fmt"
 
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 // A reaper pass is bound to one scale set. The handler builds it from its own

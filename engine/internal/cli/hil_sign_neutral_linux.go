@@ -5,7 +5,7 @@
 
 package cli
 
-import "github.com/bsikar/benchci/internal/neutral"
+import "github.com/bsikar/ra8-ci/engine/internal/neutral"
 
 func openNeutralObserver(profilePath string) (neutral.NeutralObserver, error) {
 	return neutral.NewLinuxObserverFromFile(profilePath, neutral.LinuxObserverConfig{

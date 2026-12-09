@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/bsikar/benchci/internal/protocol"
+	"github.com/bsikar/ra8-ci/engine/internal/protocol"
 )
 
 var workerRepositoryPattern = regexp.MustCompile("^([A-Za-z0-9][A-Za-z0-9-]{0,98})/[A-Za-z0-9_.-]{1,100}$")
