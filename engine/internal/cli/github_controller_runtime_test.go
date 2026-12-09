@@ -1,0 +1,525 @@
+// SPDX-License-Identifier: MIT
+
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/actions/scaleset"
+	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/benchci/internal/scaler"
+	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/benchci/labsupply"
+	"github.com/google/uuid"
+)
+
+func TestParseMaxConcurrentVMs(t *testing.T) {
+	t.Setenv("BENCHCI_MAX_CONCURRENT_VMS", "")
+	t.Setenv("RA8CI_MAX_CONCURRENT_VMS", "")
+
+	if got, err := parseMaxConcurrentVMs(); err != nil || got != 0 {
+		t.Fatalf("unset parseMaxConcurrentVMs() = (%d, %v), want (0, nil)", got, err)
+	}
+
+	t.Setenv("RA8CI_MAX_CONCURRENT_VMS", "3")
+	if got, err := parseMaxConcurrentVMs(); err != nil || got != 3 {
+		t.Fatalf("alias parseMaxConcurrentVMs() = (%d, %v), want (3, nil)", got, err)
+	}
+
+	t.Setenv("BENCHCI_MAX_CONCURRENT_VMS", "1000")
+	if got, err := parseMaxConcurrentVMs(); err != nil || got != 1000 {
+		t.Fatalf("canonical parseMaxConcurrentVMs() = (%d, %v), want (1000, nil)", got, err)
+	}
+
+	t.Setenv("BENCHCI_MAX_CONCURRENT_VMS", "0")
+	if got, err := parseMaxConcurrentVMs(); err != nil || got != 0 {
+		t.Fatalf("zero parseMaxConcurrentVMs() = (%d, %v), want (0, nil)", got, err)
+	}
+
+	for _, bad := range []string{"-1", "1001", "abc", "1.5"} {
+		t.Setenv("BENCHCI_MAX_CONCURRENT_VMS", bad)
+		if _, err := parseMaxConcurrentVMs(); err == nil {
+			t.Fatalf("parseMaxConcurrentVMs() with %q unexpectedly succeeded", bad)
+		}
+	}
+}
+
+func TestParseReapInterval(t *testing.T) {
+	t.Setenv("BENCHCI_REAP_INTERVAL", "")
+	t.Setenv("RA8CI_REAP_INTERVAL", "")
+
+	if got, err := parseReapInterval(); err != nil || got != defaultReapInterval {
+		t.Fatalf("unset parseReapInterval() = (%s, %v), want (%s, nil)", got, err, defaultReapInterval)
+	}
+
+	t.Setenv("RA8CI_REAP_INTERVAL", "30s")
+	if got, err := parseReapInterval(); err != nil || got != 30*time.Second {
+		t.Fatalf("alias parseReapInterval() = (%s, %v), want (30s, nil)", got, err)
+	}
+
+	t.Setenv("BENCHCI_REAP_INTERVAL", "5m")
+	if got, err := parseReapInterval(); err != nil || got != 5*time.Minute {
+		t.Fatalf("canonical parseReapInterval() = (%s, %v), want (5m, nil)", got, err)
+	}
+
+	for _, off := range []string{"0", "0s"} {
+		t.Setenv("BENCHCI_REAP_INTERVAL", off)
+		if got, err := parseReapInterval(); err != nil || got != 0 {
+			t.Fatalf("disable parseReapInterval(%q) = (%s, %v), want (0, nil)", off, got, err)
+		}
+	}
+
+	for _, valid := range []string{"10s", "2m", "24h"} {
+		t.Setenv("BENCHCI_REAP_INTERVAL", valid)
+		want, _ := time.ParseDuration(valid)
+		if got, err := parseReapInterval(); err != nil || got != want {
+			t.Fatalf("valid parseReapInterval(%q) = (%s, %v), want (%s, nil)", valid, got, err, want)
+		}
+	}
+
+	for _, bad := range []string{"-1s", "-1ms", "9s", "9999ms", "24h1s", "invalid", "120"} {
+		t.Setenv("BENCHCI_REAP_INTERVAL", bad)
+		if _, err := parseReapInterval(); err == nil {
+			t.Fatalf("parseReapInterval(%q) unexpectedly succeeded", bad)
+		}
+	}
+}
+
+func TestEffectiveScaleSetCapacity(t *testing.T) {
+	tests := []struct {
+		name        string
+		maxRunners  int
+		globalCap   int
+		totalActive int
+		myActive    int
+		want        int
+	}{
+		{name: "idle below cap", maxRunners: 4, globalCap: 3, totalActive: 0, myActive: 0, want: 3},
+		{name: "clamped by maxRunners", maxRunners: 2, globalCap: 5, totalActive: 0, myActive: 0, want: 2},
+		{name: "shared across scale sets", maxRunners: 4, globalCap: 4, totalActive: 3, myActive: 1, want: 2},
+		{name: "other scale set fills cap", maxRunners: 4, globalCap: 2, totalActive: 2, myActive: 0, want: 0},
+		{name: "preserves own active when over cap", maxRunners: 4, globalCap: 2, totalActive: 3, myActive: 1, want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := effectiveScaleSetCapacity(tt.maxRunners, tt.globalCap, tt.totalActive, tt.myActive); got != tt.want {
+				t.Fatalf("effectiveScaleSetCapacity(%d, %d, %d, %d) = %d, want %d",
+					tt.maxRunners, tt.globalCap, tt.totalActive, tt.myActive, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBuildRunnerProfilesPropagatesGuestOS(t *testing.T) {
+	cfg := controllerConfig{
+		topology: labsupply.ResolvedTopology{
+			GuestOS:      "windows",
+			TemplateID:   "9012",
+			TemplateName: "ra8-lab-windows-template",
+			Location:     "pve1",
+			Scope:        "ra8-tf-lab",
+			Storage:      "ra8-tf-lab",
+			Network:      "vmbr19",
+			InstanceIDs:  []string{"9021", "9022"},
+			Profiles: map[string]labsupply.RunnerProfile{
+				"9021": {InstanceID: "9021", GuestOS: "windows", Name: "ra8-lab-ci-9021"},
+				"9022": {InstanceID: "9022", GuestOS: "", Name: "ra8-lab-ci-9022"},
+			},
+		},
+		runnerNames: map[string]string{
+			"9021": "runner-9021",
+			"9022": "runner-9022",
+		},
+	}
+	profiles := buildRunnerProfiles(cfg)
+	if profiles["9021"].GuestOS != "windows" {
+		t.Fatalf("explicit profiles[9021].GuestOS = %q, want windows", profiles["9021"].GuestOS)
+	}
+	if profiles["9022"].GuestOS != "windows" {
+		t.Fatalf("fallback profiles[9022].GuestOS = %q, want windows", profiles["9022"].GuestOS)
+	}
+}
+
+type testListenerClient struct {
+	session    scaleset.RunnerScaleSetSession
+	getMessage func(context.Context, int, int) (*scaleset.RunnerScaleSetMessage, error)
+}
+
+func (c *testListenerClient) GetMessage(ctx context.Context, lastMessageID, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+	return c.getMessage(ctx, lastMessageID, maxCapacity)
+}
+
+func (c *testListenerClient) DeleteMessage(context.Context, int) error { return nil }
+
+func (c *testListenerClient) AcquireJobs(context.Context, []int64) ([]int64, error) { return nil, nil }
+
+func (c *testListenerClient) Session() scaleset.RunnerScaleSetSession { return c.session }
+
+type testInbox struct{}
+
+func (testInbox) Save(context.Context, github.Message) error             { return nil }
+func (testInbox) Pending(context.Context, int) ([]github.Message, error) { return nil, nil }
+func (testInbox) MarkProcessed(context.Context, github.Message) error    { return nil }
+
+type testAdmission struct{}
+
+func (testAdmission) Allow(context.Context, github.Job) error { return nil }
+
+type testLifecycleHandler struct {
+	processFn   func(context.Context, github.Message) error
+	reconcileFn func(context.Context, github.Statistics) error
+}
+
+func (h *testLifecycleHandler) Process(ctx context.Context, msg github.Message) error {
+	if h.processFn != nil {
+		return h.processFn(ctx, msg)
+	}
+	return nil
+}
+
+func (h *testLifecycleHandler) Reconcile(ctx context.Context, stats github.Statistics) error {
+	if h.reconcileFn != nil {
+		return h.reconcileFn(ctx, stats)
+	}
+	return nil
+}
+
+func TestRunControllerWithReapPeriodicTicksAndSerialization(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var (
+		mu         sync.Mutex
+		outMu      sync.Mutex
+		out        bytes.Buffer
+		inFlight   atomic.Int32
+		overlapped atomic.Bool
+		reapTicks  atomic.Int32
+		processCnt atomic.Int32
+		reconcile  atomic.Int32
+		sharedLog  []string // mutated only under mu to verify race-free serialization
+	)
+
+	recordExclusive := func(label string, sleep time.Duration) {
+		if inFlight.Add(1) != 1 {
+			overlapped.Store(true)
+		}
+		sharedLog = append(sharedLog, label)
+		time.Sleep(sleep)
+		if inFlight.Add(-1) != 0 {
+			overlapped.Store(true)
+		}
+	}
+
+	rawHandler := &testLifecycleHandler{
+		processFn: func(_ context.Context, msg github.Message) error {
+			processCnt.Add(1)
+			recordExclusive("process", 15*time.Millisecond)
+			_ = msg
+			return nil
+		},
+		reconcileFn: func(_ context.Context, _ github.Statistics) error {
+			reconcile.Add(1)
+			recordExclusive("reconcile", 10*time.Millisecond)
+			return nil
+		},
+	}
+	serialized := &serializedControllerHandler{mu: &mu, inner: rawHandler}
+
+	var poll atomic.Int32
+	client := &testListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(pollCtx context.Context, _ int, _ int) (*scaleset.RunnerScaleSetMessage, error) {
+			n := poll.Add(1)
+			if n <= 3 {
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  int(n),
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobStartedMessages: []*scaleset.JobStarted{
+						{
+							JobMessageBase: scaleset.JobMessageBase{
+								JobID:          "job-1",
+								WorkflowRunID:  10,
+								OwnerName:      "bsikar",
+								RepositoryName: "ra8-emulator",
+							},
+							RunnerID:   1,
+							RunnerName: "runner-9020",
+						},
+					},
+				}, nil
+			}
+			<-pollCtx.Done()
+			return nil, pollCtx.Err()
+		},
+	}
+
+	ctrl, err := github.NewController(client, testInbox{}, serialized, testAdmission{}, 7, 2, time.Second)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+
+	reapFn := func(reapCtx context.Context) (scaler.UnclaimedReport, error) {
+		if err := reapCtx.Err(); err != nil {
+			return scaler.UnclaimedReport{}, err
+		}
+		recordExclusive("reap", 8*time.Millisecond)
+		tick := reapTicks.Add(1)
+		if tick >= 3 {
+			cancel()
+		}
+		return scaler.UnclaimedReport{
+			Scanned: 1,
+			Reaped:  1,
+			Steps:   map[string]int{scaler.StepRevokeRegistration: 1, scaler.StepAbandonAttempt: 1},
+		}, nil
+	}
+
+	runErr := runControllerWithReap(ctx, ctrl, &mu, 10*time.Millisecond, time.Second, nil, reapFn, func(report scaler.UnclaimedReport, reapErr error) {
+		if payload, ok := formatReapUnclaimedEvent(7, report, reapErr); ok {
+			outMu.Lock()
+			_ = json.NewEncoder(&out).Encode(payload)
+			outMu.Unlock()
+		}
+	})
+	if !isOnlyContextCanceled(runErr) {
+		t.Fatalf("runControllerWithReap() error = %v, want context canceled", runErr)
+	}
+	if overlapped.Load() {
+		t.Fatal("message handler and reap overlapped concurrently despite serialization lock")
+	}
+	if reapTicks.Load() < 3 {
+		t.Fatalf("reapTicks = %d, want >= 3", reapTicks.Load())
+	}
+	if processCnt.Load() != 3 || reconcile.Load() < 1 {
+		t.Fatalf("processCnt=%d reconcile=%d, want 3 and >= 1", processCnt.Load(), reconcile.Load())
+	}
+	if len(sharedLog) < 7 {
+		t.Fatalf("sharedLog len = %d, want >= 7", len(sharedLog))
+	}
+	if !strings.Contains(out.String(), `"status":"reap_unclaimed"`) {
+		t.Fatalf("expected reap_unclaimed JSON event in output, got %q", out.String())
+	}
+}
+
+func TestRunControllerWithReapErrorsDoNotWedge(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var (
+		mu      sync.Mutex
+		reapCnt atomic.Int32
+		reports []string
+	)
+
+	client := &testListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(pollCtx context.Context, _ int, _ int) (*scaleset.RunnerScaleSetMessage, error) {
+			<-pollCtx.Done()
+			return nil, pollCtx.Err()
+		},
+	}
+	ctrl, err := github.NewController(client, testInbox{}, &testLifecycleHandler{}, testAdmission{}, 7, 2, time.Second)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+
+	reapFn := func(context.Context) (scaler.UnclaimedReport, error) {
+		n := reapCnt.Add(1)
+		switch n {
+		case 1:
+			return scaler.UnclaimedReport{}, errors.New("transient forge failure")
+		case 2:
+			return scaler.UnclaimedReport{Scanned: 1, Partial: 1}, scaler.ErrUnclaimedIncomplete
+		default:
+			cancel()
+			return scaler.UnclaimedReport{Scanned: 1, Reaped: 1}, nil
+		}
+	}
+
+	runErr := runControllerWithReap(ctx, ctrl, &mu, 8*time.Millisecond, time.Second, nil, reapFn, func(report scaler.UnclaimedReport, reapErr error) {
+		payload, ok := formatReapUnclaimedEvent(7, report, reapErr)
+		if !ok {
+			return
+		}
+		b, _ := json.Marshal(payload)
+		reports = append(reports, string(b))
+	})
+	if !isOnlyContextCanceled(runErr) {
+		t.Fatalf("runControllerWithReap() error = %v, want context canceled", runErr)
+	}
+	if reapCnt.Load() < 3 {
+		t.Fatalf("reapCnt = %d, want >= 3 (errors must not wedge reap loop)", reapCnt.Load())
+	}
+	if len(reports) < 3 {
+		t.Fatalf("reports len = %d, want >= 3: %v", len(reports), reports)
+	}
+	if !strings.Contains(reports[0], "transient forge failure") {
+		t.Fatalf("first report = %s, want transient forge failure", reports[0])
+	}
+	if !strings.Contains(reports[2], `"reaped":1`) {
+		t.Fatalf("third report = %s, want reaped:1", reports[2])
+	}
+}
+
+func TestRunControllerWithReapDisabledZeroInterval(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+
+	var mu sync.Mutex
+	var reapCalls atomic.Int32
+	client := &testListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(pollCtx context.Context, _ int, _ int) (*scaleset.RunnerScaleSetMessage, error) {
+			<-pollCtx.Done()
+			return nil, pollCtx.Err()
+		},
+	}
+	ctrl, err := github.NewController(client, testInbox{}, &testLifecycleHandler{}, testAdmission{}, 7, 2, time.Second)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+
+	runErr := runControllerWithReap(ctx, ctrl, &mu, 0, time.Second, nil, func(context.Context) (scaler.UnclaimedReport, error) {
+		reapCalls.Add(1)
+		return scaler.UnclaimedReport{}, nil
+	}, nil)
+	if !errors.Is(runErr, context.DeadlineExceeded) {
+		t.Fatalf("runControllerWithReap() error = %v, want context.DeadlineExceeded", runErr)
+	}
+	if reapCalls.Load() != 0 {
+		t.Fatalf("reapCalls = %d, want 0 when interval is 0", reapCalls.Load())
+	}
+}
+
+func TestRunPeriodicUnclaimedReapEdgeCases(t *testing.T) {
+	var mu sync.Mutex
+
+	// Pre-canceled context exits immediately without calling reap.
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var calls atomic.Int32
+	runPeriodicUnclaimedReap(canceledCtx, &mu, 5*time.Millisecond, time.Second, nil, func(context.Context) (scaler.UnclaimedReport, error) {
+		calls.Add(1)
+		return scaler.UnclaimedReport{}, nil
+	}, nil)
+	if calls.Load() != 0 {
+		t.Fatalf("pre-canceled reap calls = %d, want 0", calls.Load())
+	}
+
+	// Invalid/nil arguments return cleanly without panicking.
+	runPeriodicUnclaimedReap(nil, &mu, time.Millisecond, time.Second, nil, func(context.Context) (scaler.UnclaimedReport, error) { return scaler.UnclaimedReport{}, nil }, nil)
+	runPeriodicUnclaimedReap(context.Background(), nil, time.Millisecond, time.Second, nil, func(context.Context) (scaler.UnclaimedReport, error) { return scaler.UnclaimedReport{}, nil }, nil)
+	runPeriodicUnclaimedReap(context.Background(), &mu, 0, time.Second, nil, func(context.Context) (scaler.UnclaimedReport, error) { return scaler.UnclaimedReport{}, nil }, nil)
+	runPeriodicUnclaimedReap(context.Background(), &mu, time.Millisecond, time.Second, nil, nil, nil)
+
+	// Pass timeout cancels a hung reap pass cleanly.
+	passCtx, passCancel := context.WithCancel(context.Background())
+	defer passCancel()
+	var gotErr error
+	var doneOnce sync.Once
+	runPeriodicUnclaimedReap(passCtx, &mu, 5*time.Millisecond, 15*time.Millisecond, nil, func(rCtx context.Context) (scaler.UnclaimedReport, error) {
+		<-rCtx.Done()
+		return scaler.UnclaimedReport{}, rCtx.Err()
+	}, func(_ scaler.UnclaimedReport, err error) {
+		doneOnce.Do(func() {
+			gotErr = err
+			passCancel()
+		})
+	})
+	if !errors.Is(gotErr, context.DeadlineExceeded) {
+		t.Fatalf("pass timeout error = %v, want context.DeadlineExceeded", gotErr)
+	}
+}
+
+func TestFormatReapUnclaimedEvent(t *testing.T) {
+	if payload, ok := formatReapUnclaimedEvent(7, scaler.UnclaimedReport{}, nil); ok || payload != nil {
+		t.Fatalf("idle report returned (%v, %t), want (nil, false)", payload, ok)
+	}
+
+	payload, ok := formatReapUnclaimedEvent(7, scaler.UnclaimedReport{
+		Scanned: 2,
+		Reaped:  1,
+		Claimed: 1,
+		Steps:   map[string]int{scaler.StepRevokeRegistration: 1},
+	}, nil)
+	if !ok || payload["status"] != "reap_unclaimed" || payload["scale_set_id"] != 7 || payload["reaped"] != 1 {
+		t.Fatalf("unexpected non-empty report payload: (%v, %t)", payload, ok)
+	}
+
+	errPayload, ok := formatReapUnclaimedEvent(7, scaler.UnclaimedReport{}, errors.New("boom"))
+	if !ok || errPayload["error"] != "boom" {
+		t.Fatalf("unexpected error report payload: (%v, %t)", errPayload, ok)
+	}
+}
+
+func TestNewControllerUnclaimedReaperRejectsNilDeps(t *testing.T) {
+	if _, err := newControllerUnclaimedReaper("actor", nil, &scaler.Handler{}, &store.Store{}); err == nil {
+		t.Fatal("expected error for nil session")
+	}
+	if _, err := newControllerUnclaimedReaper("actor", &github.Session{}, nil, &store.Store{}); err == nil {
+		t.Fatal("expected error for nil handler")
+	}
+	if _, err := newControllerUnclaimedReaper("actor", &github.Session{}, &scaler.Handler{}, nil); err == nil {
+		t.Fatal("expected error for nil store")
+	}
+}
+
+func TestRunControllerWithReapWakesImmediatelyOnSignal(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	var (
+		mu       sync.Mutex
+		reapCnt  atomic.Int32
+		reapWake = make(chan struct{}, 1)
+	)
+	client := &testListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(pollCtx context.Context, _ int, _ int) (*scaleset.RunnerScaleSetMessage, error) {
+			<-pollCtx.Done()
+			return nil, pollCtx.Err()
+		},
+	}
+	ctrl, err := github.NewController(client, testInbox{}, &testLifecycleHandler{}, testAdmission{}, 7, 2, time.Second)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+
+	reapWake <- struct{}{}
+	runErr := runControllerWithReap(ctx, ctrl, &mu, time.Hour, time.Second, reapWake, func(context.Context) (scaler.UnclaimedReport, error) {
+		reapCnt.Add(1)
+		cancel()
+		return scaler.UnclaimedReport{Scanned: 1, Reaped: 1}, nil
+	}, nil)
+	if !isOnlyContextCanceled(runErr) {
+		t.Fatalf("runControllerWithReap() error = %v, want context canceled", runErr)
+	}
+	if reapCnt.Load() != 1 {
+		t.Fatalf("reapCnt = %d, want 1 via wake signal before 1h ticker", reapCnt.Load())
+	}
+}

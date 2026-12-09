@@ -1,0 +1,4 @@
+version: 1
+board_repositories:
+  lab-board-01: acme/widget-ci
+targets: {}
