@@ -57,8 +57,8 @@ try {
   if (Test-Path $sshdConfig) {
     $rawCfg = Get-Content -Raw $sshdConfig
     $rawCfg = $rawCfg -replace '(?m)^#?PubkeyAuthentication\s+.*$', 'PubkeyAuthentication yes'
-    $rawCfg = $rawCfg -replace '(?m)^Match Group administrators\r?$', '# Match Group administrators'
-    $rawCfg = $rawCfg -replace '(?m)^\s+AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys\r?$', '#       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys'
+    $rawCfg = $rawCfg -replace '(?m)^#\s*Match Group administrators(\r?)$', 'Match Group administrators$1'
+    $rawCfg = $rawCfg -replace '(?m)^#\s*AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys(\r?)$', '       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys$1'
     Set-Content -Path $sshdConfig -Value $rawCfg -Encoding ascii
   }
 

@@ -573,13 +573,28 @@ New-Item -ItemType Directory -Force -Path $sshDir | Out-Null
 $adminAuth = Join-Path $sshDir 'administrators_authorized_keys'
 Set-Content -Path $adminAuth -Value $key -Encoding Ascii -Force
 icacls $adminAuth /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
-$userSshDir = Join-Path 'C:\Users\%s' '.ssh'
-New-Item -ItemType Directory -Force -Path $userSshDir | Out-Null
-$userAuth = Join-Path $userSshDir 'authorized_keys'
-Set-Content -Path $userAuth -Value $key -Encoding Ascii -Force
-icacls $userAuth /inheritance:r /grant '%s:F' /grant 'SYSTEM:F' | Out-Null
+$sshdCfgPath = Join-Path $sshDir 'sshd_config'
+if (Test-Path $sshdCfgPath) {
+  $rawCfg = Get-Content -Raw $sshdCfgPath
+  $rawCfg = $rawCfg -replace '(?m)^#\s*Match Group administrators(\r?)$', 'Match Group administrators$1'
+  $rawCfg = $rawCfg -replace '(?m)^#\s*AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys(\r?)$', '       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys$1'
+  if ($rawCfg -notmatch '(?m)^Match Group administrators\b') {
+    $nl = [Environment]::NewLine
+    $rawCfg = $rawCfg.TrimEnd() + $nl + 'Match Group administrators' + $nl + '       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys' + $nl
+  }
+  Set-Content -Path $sshdCfgPath -Value $rawCfg -Encoding Ascii -NoNewline
+}
+$userProfileDir = 'C:\Users\%s'
+if (Test-Path $userProfileDir) {
+  $userSshDir = Join-Path $userProfileDir '.ssh'
+  New-Item -ItemType Directory -Force -Path $userSshDir | Out-Null
+  icacls $userSshDir /inheritance:r /grant '%s:F' /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+  $userAuth = Join-Path $userSshDir 'authorized_keys'
+  Set-Content -Path $userAuth -Value $key -Encoding Ascii -Force
+  icacls $userAuth /inheritance:r /grant '%s:F' /grant 'SYSTEM:F' | Out-Null
+}
 Restart-Service sshd -ErrorAction SilentlyContinue
-`, sshPubKey, userName, userName)
+`, sshPubKey, userName, userName, userName)
 }
 
 func (c *Client) cleanupPartialRegionResources(ctx context.Context, region RegionConfig, vmName string) {

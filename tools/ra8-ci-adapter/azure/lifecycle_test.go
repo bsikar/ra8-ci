@@ -219,8 +219,12 @@ func TestWindowsCustomDataSSHInjectionAndManagedDiskDestroy(t *testing.T) {
 		t.Fatal("Windows OSProfile missing AdminPassword")
 	}
 	decoded, err := base64.StdEncoding.DecodeString(ptrStr(vm.Properties.OSProfile.CustomData))
-	if err != nil || !strings.Contains(string(decoded), testSSHPubKey) || !strings.Contains(string(decoded), "administrators_authorized_keys") {
-		t.Fatalf("unexpected Windows CustomData: %q, err=%v", string(decoded), err)
+	script := string(decoded)
+	if err != nil || !strings.Contains(script, testSSHPubKey) ||
+		!strings.Contains(script, "administrators_authorized_keys") ||
+		!strings.Contains(script, "Match Group administrators") ||
+		!strings.Contains(script, "if (Test-Path $userProfileDir)") {
+		t.Fatalf("unexpected Windows CustomData: %q, err=%v", script, err)
 	}
 	if len(backend.disks) != 1 {
 		t.Fatalf("expected 1 managed disk for non-ephemeral test, got %d", len(backend.disks))
