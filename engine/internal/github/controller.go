@@ -2,8 +2,10 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/actions/scaleset"
@@ -159,13 +161,14 @@ func (c *Controller) Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := c.admit(ctx, entry); err != nil {
+		filtered, err := c.filterAdmitted(ctx, entry)
+		if err != nil {
 			return err
 		}
 		if err := c.client.DeleteMessage(ctx, message.MessageID); err != nil {
 			return fmt.Errorf("acknowledge persisted github message: %w", err)
 		}
-		if _, err := c.processEntry(ctx, entry, false); err != nil {
+		if _, err := c.processEntry(ctx, filtered, false); err != nil {
 			return err
 		}
 		lastMessageID = message.MessageID
@@ -189,10 +192,11 @@ func (c *Controller) replay(ctx context.Context) error {
 			if _, seen := deferredKeys[key]; seen {
 				continue
 			}
-			if err := c.admit(ctx, entry); err != nil {
+			filtered, err := c.filterAdmitted(ctx, entry)
+			if err != nil {
 				return err
 			}
-			deferred, err := c.processEntry(ctx, entry, false)
+			deferred, err := c.processEntry(ctx, filtered, false)
 			if err != nil {
 				return err
 			}
@@ -208,15 +212,46 @@ func (c *Controller) replay(ctx context.Context) error {
 	}
 }
 
-func (c *Controller) admit(ctx context.Context, entry Message) error {
-	for _, list := range [][]Job{entry.Available, entry.Assigned, entry.Started, entry.Completed} {
-		for _, job := range list {
-			if err := c.admission.Allow(ctx, job); err != nil {
-				return fmt.Errorf("github job admission: %w", err)
-			}
-		}
+func (c *Controller) filterAdmitted(ctx context.Context, entry Message) (Message, error) {
+	filtered := entry
+	var err error
+	filtered.Available, err = c.filterJobList(ctx, entry.Available)
+	if err != nil {
+		return Message{}, err
 	}
-	return nil
+	filtered.Assigned, err = c.filterJobList(ctx, entry.Assigned)
+	if err != nil {
+		return Message{}, err
+	}
+	return filtered, nil
+}
+
+func (c *Controller) filterJobList(ctx context.Context, jobs []Job) ([]Job, error) {
+	if len(jobs) == 0 {
+		return jobs, nil
+	}
+	kept := make([]Job, 0, len(jobs))
+	for _, job := range jobs {
+		err := c.admission.Allow(ctx, job)
+		if err == nil {
+			kept = append(kept, job)
+			continue
+		}
+		if errors.Is(err, ErrJobRejected) {
+			if line, mErr := json.Marshal(map[string]any{
+				"status":       "job_rejected",
+				"kind":         job.Kind,
+				"job_id":       job.JobID,
+				"workflow_ref": job.WorkflowRef,
+				"error":        err.Error(),
+			}); mErr == nil {
+				_, _ = os.Stderr.Write(append(line, '\n'))
+			}
+			continue
+		}
+		return nil, fmt.Errorf("github job admission: %w", err)
+	}
+	return kept, nil
 }
 
 func (c *Controller) drainDeferred(ctx context.Context) error {
