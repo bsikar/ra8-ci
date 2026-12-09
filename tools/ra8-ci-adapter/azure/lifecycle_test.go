@@ -421,3 +421,37 @@ func TestScaleSetQuotaIsolation(t *testing.T) {
 		t.Fatal("expected Clone to fail over to eastus2 because centralus regional quota is full")
 	}
 }
+
+func TestPowerOffUsesSkipShutdown(t *testing.T) {
+	ctx := context.Background()
+	c, backend, _ := openTestClient(t, "windows", nil)
+	tpl, err := c.GetTemplate(ctx, c.topology.TemplateID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := makeIdentity(c, "az-1", testResID1, testOpID1)
+	_ = c.sshKeys.Set(id.ReservationID, testSSHPubKey)
+	if _, err := c.Clone(ctx, scaleset.Action{ID: testOpID1}, scaleset.CloneSpec{
+		Target: id, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
+	}); err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+	if _, err := c.Start(ctx, scaleset.Action{ID: testOpID2}, id); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	idle := scaleset.IdleProof{
+		InstanceID: "az-1", ReservationID: id.ReservationID, EvidenceID: testEvidenceID,
+		ObservedAt: c.now(), Drained: true, NoActiveJob: true,
+	}
+	if _, err := c.Stop(ctx, scaleset.Action{ID: testOpID3}, id, idle); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if len(backend.powerOffSkipShutdowns) != 2 {
+		t.Fatalf("powerOffCount = %d, want 2", len(backend.powerOffSkipShutdowns))
+	}
+	for i, skip := range backend.powerOffSkipShutdowns {
+		if !skip {
+			t.Fatalf("PowerOffVM call %d used skipShutdown=false, want true", i)
+		}
+	}
+}

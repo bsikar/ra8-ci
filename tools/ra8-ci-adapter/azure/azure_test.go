@@ -85,20 +85,21 @@ func baseTestConfigJSON(guestOS string) json.RawMessage {
 }
 
 type fakeAzureBackend struct {
-	mu              sync.Mutex
-	vms             map[string]armcompute.VirtualMachine
-	disks           map[string]armcompute.Disk
-	nics            map[string]armnetwork.Interface
-	pips            map[string]armnetwork.PublicIPAddress
-	subnets         map[string]bool
-	galleryVersions map[string]armcompute.GalleryImageVersion
-	createVMErrByRG map[string]error
-	powerOffCount   int
-	deleteVMCount   int
-	deleteDiskCount int
-	deleteNICCount  int
-	deletePIPCount  int
-	ipCounter       int
+	mu                    sync.Mutex
+	vms                   map[string]armcompute.VirtualMachine
+	disks                 map[string]armcompute.Disk
+	nics                  map[string]armnetwork.Interface
+	pips                  map[string]armnetwork.PublicIPAddress
+	subnets               map[string]bool
+	galleryVersions       map[string]armcompute.GalleryImageVersion
+	createVMErrByRG       map[string]error
+	powerOffCount         int
+	powerOffSkipShutdowns []bool
+	deleteVMCount         int
+	deleteDiskCount       int
+	deleteNICCount        int
+	deletePIPCount        int
+	ipCounter             int
 }
 
 func newFakeAzureBackend() *fakeAzureBackend {
@@ -239,7 +240,7 @@ func (f *fakeAzureBackend) StartVM(_ context.Context, rg, name string) (string, 
 	return "az-start-" + rg + "-" + name, nil
 }
 
-func (f *fakeAzureBackend) PowerOffVM(_ context.Context, rg, name string, _ bool) (string, error) {
+func (f *fakeAzureBackend) PowerOffVM(_ context.Context, rg, name string, skipShutdown bool) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	vm, ok := f.vms[resKey(rg, name)]
@@ -247,6 +248,7 @@ func (f *fakeAzureBackend) PowerOffVM(_ context.Context, rg, name string, _ bool
 		return "", notFoundRespError("ResourceNotFound")
 	}
 	f.powerOffCount++
+	f.powerOffSkipShutdowns = append(f.powerOffSkipShutdowns, skipShutdown)
 	setVMPowerState(&vm, "PowerState/stopped")
 	f.vms[resKey(rg, name)] = vm
 	return "az-stop-" + rg + "-" + name, nil
