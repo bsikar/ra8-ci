@@ -21,7 +21,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf16"
 
@@ -1061,7 +1060,7 @@ func startHILTunnelProcess(tunnelDir, sshBin string, args []string) (<-chan erro
 	}
 	cmd := exec.Command(sshBin, args...)
 	cmd.Stdout, cmd.Stderr = logFile, logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setHILTunnelProcAttr(cmd)
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
 		return nil, nil, err
@@ -1122,7 +1121,7 @@ func hilTunnelPID(dir string) (int, bool) {
 	}
 	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) && syscall.Kill(pid, 0) == nil {
+		if !errors.Is(err, os.ErrNotExist) && hilTunnelProcessAlive(pid) {
 			return pid, true
 		}
 		return 0, false
@@ -1138,13 +1137,13 @@ func hilTunnelPID(dir string) (int, bool) {
 
 func stopHILTunnelDir(dir string) {
 	if pid, ok := hilTunnelPID(dir); ok {
-		_ = syscall.Kill(pid, syscall.SIGTERM)
+		terminateHILTunnelProcess(pid)
 		deadline := time.Now().Add(500 * time.Millisecond)
 		for time.Now().Before(deadline) && hilTunnelPIDAlive(dir) {
 			time.Sleep(25 * time.Millisecond)
 		}
 		if hilTunnelPIDAlive(dir) {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
+			killHILTunnelProcess(pid)
 		}
 	}
 	_ = os.RemoveAll(dir)
