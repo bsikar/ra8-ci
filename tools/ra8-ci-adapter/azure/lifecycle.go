@@ -234,8 +234,8 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 			return scaleset.Result{}, err
 		}
 		if resolveVMStatus(existingVM) == "running" {
-			// Skip graceful ACPI shutdown on ephemeral VMs (prevents Windows Server 10m+ shutdown stalls).
-			if _, stopErr := c.compute.PowerOffVM(ctx, existingRegion.ResourceGroup, spec.Target.Name, true); stopErr != nil {
+			// Skip graceful ACPI shutdown only on Windows (Linux needs ACPI sync to flush ssh-keygen host keys).
+			if _, stopErr := c.compute.PowerOffVM(ctx, existingRegion.ResourceGroup, spec.Target.Name, c.cfg.GuestOS == "windows"); stopErr != nil {
 				return scaleset.Result{}, &scaleset.UnknownOutcomeError{OperationID: action.ID, ProviderTaskID: taskID, Cause: classifyAzureError(stopErr)}
 			}
 		}
@@ -309,8 +309,8 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 		if createErr == nil {
 			c.setVMRegion(spec.Target.Name, region.Location)
 			_ = c.budget.RecordVMStart(spec.Target.Name, spec.Target.ReservationID, region.Location, region.VMSize, now)
-			// Skip graceful ACPI shutdown so Clone returns stopped promptly (Windows ignores ACPI before logon).
-			if _, stopErr := c.compute.PowerOffVM(ctx, region.ResourceGroup, spec.Target.Name, true); stopErr != nil {
+			// Skip graceful ACPI shutdown only on Windows (Linux needs ACPI sync to flush ssh-keygen host keys).
+			if _, stopErr := c.compute.PowerOffVM(ctx, region.ResourceGroup, spec.Target.Name, c.cfg.GuestOS == "windows"); stopErr != nil {
 				return scaleset.Result{}, &scaleset.UnknownOutcomeError{
 					OperationID:    action.ID,
 					ProviderTaskID: taskID,
