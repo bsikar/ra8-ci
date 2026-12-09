@@ -1,0 +1,335 @@
+// SPDX-License-Identifier: MIT
+
+package github
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"fmt"
+	"slices"
+
+	"github.com/actions/scaleset"
+	"github.com/bsikar/benchci/internal/store"
+	"github.com/google/uuid"
+)
+
+type stubListenerClient struct {
+	session    scaleset.RunnerScaleSetSession
+	getMessage func(ctx context.Context, lastMessageID, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error)
+}
+
+func (c *stubListenerClient) GetMessage(ctx context.Context, lastMessageID, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+	return c.getMessage(ctx, lastMessageID, maxCapacity)
+}
+
+func (c *stubListenerClient) DeleteMessage(context.Context, int) error {
+	return nil
+}
+
+func (c *stubListenerClient) AcquireJobs(context.Context, []int64) ([]int64, error) {
+	return nil, nil
+}
+
+func (c *stubListenerClient) Session() scaleset.RunnerScaleSetSession {
+	return c.session
+}
+
+type stubInbox struct{}
+
+func (stubInbox) Save(context.Context, Message) error             { return nil }
+func (stubInbox) Pending(context.Context, int) ([]Message, error) { return nil, nil }
+func (stubInbox) MarkProcessed(context.Context, Message) error    { return nil }
+
+type stubHandler struct{}
+
+func (stubHandler) Process(context.Context, Message) error      { return nil }
+func (stubHandler) Reconcile(context.Context, Statistics) error { return nil }
+
+type stubAdmission struct{}
+
+func (stubAdmission) Allow(context.Context, Job) error { return nil }
+
+func TestControllerSetCapacityFuncClampsGetMessageCapacity(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	var observedCaps []int
+
+	dynamicResults := []struct {
+		cap int
+		err error
+	}{
+		{cap: 2},
+		{cap: 0},
+		{cap: 9},                       // exceeds maxRunners=5 -> stays 5
+		{cap: -1},                      // negative -> stays 5
+		{err: errors.New("db glitch")}, // error -> stays 5
+	}
+
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(_ context.Context, _ int, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+			observedCaps = append(observedCaps, maxCapacity)
+			if len(observedCaps) >= len(dynamicResults) {
+				return nil, stopErr
+			}
+			return &scaleset.RunnerScaleSetMessage{
+				MessageID:  len(observedCaps),
+				Statistics: &scaleset.RunnerScaleSetStatistic{},
+			}, nil
+		},
+	}
+
+	ctrl, err := NewController(client, stubInbox{}, stubHandler{}, stubAdmission{}, 7, 5, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+
+	idx := 0
+	cs := &ControllerSession{controller: ctrl}
+	cs.SetCapacityFunc(func(context.Context) (int, error) {
+		res := dynamicResults[idx]
+		idx++
+		return res.cap, res.err
+	})
+
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+
+	want := []int{2, 0, 5, 5, 5}
+	if len(observedCaps) != len(want) {
+		t.Fatalf("observed maxCapacity calls = %v, want %v", observedCaps, want)
+	}
+	for i := range want {
+		if observedCaps[i] != want[i] {
+			t.Fatalf("call %d maxCapacity = %d, want %d (all=%v)", i, observedCaps[i], want[i], observedCaps)
+		}
+	}
+}
+
+type capacityBackpressureHandler struct {
+	atCapacity   bool
+	processed    []string
+	reconcileCnt int
+}
+
+func (h *capacityBackpressureHandler) Process(_ context.Context, msg Message) error {
+	for _, job := range msg.Completed {
+		h.processed = append(h.processed, "completed:"+job.JobID)
+		h.atCapacity = false
+	}
+	for _, job := range msg.Assigned {
+		if h.atCapacity {
+			return fmt.Errorf("%w: active=4 limit=4", store.ErrCapacityReached)
+		}
+		h.processed = append(h.processed, "assigned:"+job.JobID)
+	}
+	return nil
+}
+
+func (h *capacityBackpressureHandler) Reconcile(context.Context, Statistics) error {
+	h.reconcileCnt++
+	return nil
+}
+
+type trackingInbox struct {
+	marked []int
+}
+
+func (i *trackingInbox) Save(context.Context, Message) error             { return nil }
+func (i *trackingInbox) Pending(context.Context, int) ([]Message, error) { return nil, nil }
+func (i *trackingInbox) MarkProcessed(_ context.Context, msg Message) error {
+	i.marked = append(i.marked, msg.MessageID)
+	return nil
+}
+
+func TestControllerDefersAssignedOnErrCapacityReachedAndDrainsAfterCompletion(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	var observedCaps []int
+
+	handler := &capacityBackpressureHandler{atCapacity: true}
+	inbox := &trackingInbox{}
+
+	poll := 0
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(_ context.Context, _ int, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+			poll++
+			observedCaps = append(observedCaps, maxCapacity)
+			switch poll {
+			case 1:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  1,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobAssignedMessages: []*scaleset.JobAssigned{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-deferred", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator"}},
+					},
+				}, nil
+			case 2:
+				if len(inbox.marked) != 0 {
+					t.Fatalf("deferred message 1 marked processed too early: %v", inbox.marked)
+				}
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  2,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobCompletedMessages: []*scaleset.JobCompleted{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-prev", WorkflowRunID: 99, OwnerName: "bsikar", RepositoryName: "ra8-emulator"}, Result: "succeeded"},
+					},
+				}, nil
+			default:
+				return nil, stopErr
+			}
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+
+	if !slices.Equal(observedCaps, []int{4, 0, 4}) {
+		t.Fatalf("observed GetMessage maxCapacity = %v, want [4 0 4]", observedCaps)
+	}
+	if !slices.Equal(handler.processed, []string{"completed:job-prev", "assigned:job-deferred"}) {
+		t.Fatalf("processed order = %v, want [completed:job-prev assigned:job-deferred]", handler.processed)
+	}
+	if !slices.Equal(inbox.marked, []int{2, 1}) {
+		t.Fatalf("inbox.marked = %v, want [2 1]", inbox.marked)
+	}
+}
+
+func TestControllerPrunesDeferredJobOnRunnerlessCancellation(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	var observedCaps []int
+
+	handler := &capacityBackpressureHandler{atCapacity: true}
+	inbox := &trackingInbox{}
+
+	poll := 0
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(_ context.Context, _ int, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+			poll++
+			observedCaps = append(observedCaps, maxCapacity)
+			switch poll {
+			case 1:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  1,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobAssignedMessages: []*scaleset.JobAssigned{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-deferred-cancel", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator"}},
+					},
+				}, nil
+			case 2:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  2,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobCompletedMessages: []*scaleset.JobCompleted{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-deferred-cancel", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator", FinishTime: time.Now().UTC()}, Result: "canceled"},
+					},
+				}, nil
+			default:
+				return nil, stopErr
+			}
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+	if !slices.Equal(observedCaps, []int{4, 0, 4}) {
+		t.Fatalf("observed GetMessage maxCapacity = %v, want [4 0 4]", observedCaps)
+	}
+	if !slices.Equal(handler.processed, []string{"completed:job-deferred-cancel"}) {
+		t.Fatalf("processed = %v, want [completed:job-deferred-cancel]", handler.processed)
+	}
+	if !slices.Equal(inbox.marked, []int{1, 2}) {
+		t.Fatalf("inbox.marked = %v, want [1 2]", inbox.marked)
+	}
+}
+
+func TestControllerPrunesDeferredJobOnNonCancelCompletion(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	var observedCaps []int
+
+	handler := &capacityBackpressureHandler{atCapacity: true}
+	inbox := &trackingInbox{}
+
+	poll := 0
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(_ context.Context, _ int, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+			poll++
+			observedCaps = append(observedCaps, maxCapacity)
+			switch poll {
+			case 1:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  1,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobAssignedMessages: []*scaleset.JobAssigned{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-completed-elsewhere", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator"}},
+					},
+				}, nil
+			case 2:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  2,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobCompletedMessages: []*scaleset.JobCompleted{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-completed-elsewhere", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator", FinishTime: time.Now().UTC()}, RunnerID: 32, RunnerName: "runner-9023", Result: "failed"},
+					},
+				}, nil
+			default:
+				return nil, stopErr
+			}
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+	if !slices.Equal(observedCaps, []int{4, 0, 4}) {
+		t.Fatalf("observed GetMessage maxCapacity = %v, want [4 0 4]", observedCaps)
+	}
+	if !slices.Equal(handler.processed, []string{"completed:job-completed-elsewhere"}) {
+		t.Fatalf("processed = %v, want [completed:job-completed-elsewhere]", handler.processed)
+	}
+	if !slices.Equal(inbox.marked, []int{1, 2}) {
+		t.Fatalf("inbox.marked = %v, want [1 2]", inbox.marked)
+	}
+}

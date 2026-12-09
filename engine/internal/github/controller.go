@@ -1,0 +1,390 @@
+package github
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/actions/scaleset"
+	"github.com/actions/scaleset/listener"
+	"github.com/bsikar/benchci/internal/store"
+)
+
+// ReplayInbox exposes the durable unprocessed message queue. Pending must
+// return messages in receipt order and MarkProcessed must be idempotent.
+type ReplayInbox interface {
+	Inbox
+	Pending(context.Context, int) ([]Message, error)
+	MarkProcessed(context.Context, Message) error
+}
+
+// Handler must make its effects idempotent by scale-set/session/message ID.
+// Process records desired capacity and lifecycle events before returning; a
+// controller crash may cause the same message to be delivered again.
+type Handler interface {
+	Process(context.Context, Message) error
+	Reconcile(context.Context, Statistics) error
+}
+
+// Admission controls whether a GitHub job may be acquired or dispatched.
+// Implementations should validate repository, workflow ref, event and labels
+// against trusted configuration, not against untrusted job-provided commands.
+type Admission interface {
+	Allow(context.Context, Job) error
+}
+
+// DemandObserver is told about every scale-set message the controller has
+// finished handing to its handler. ScaleSetSource is the one implementation:
+// it states the message's jobs as demand when the scale-set adapter is on,
+// and reads nothing when it is off.
+type DemandObserver interface {
+	Observe(context.Context, Message) (ScaleSetReport, error)
+}
+
+var _ DemandObserver = (*ScaleSetSource)(nil)
+
+// CapacityFunc returns the dynamic maximum runner capacity to advertise on
+// the next scale-set poll.
+type CapacityFunc func(context.Context) (int, error)
+
+// Controller polls the official scale-set client while preserving an inbox
+// across acknowledgement and callback failures. It never runs workflow code.
+type Controller struct {
+	client         listener.Client
+	inbox          ReplayInbox
+	handler        Handler
+	admission      Admission
+	scaleSetID     int
+	maxRunners     int
+	processTimeout time.Duration
+	demand         DemandObserver
+	demandReport   func(ScaleSetReport, error)
+	capacity       CapacityFunc
+	deferred       []Message
+}
+
+// NewController requires every safety dependency and a bounded callback time.
+func NewController(client listener.Client, inbox ReplayInbox, handler Handler, admission Admission, scaleSetID, maxRunners int, processTimeout time.Duration) (*Controller, error) {
+	if client == nil || inbox == nil || handler == nil || admission == nil || scaleSetID <= 0 || maxRunners < 0 || processTimeout <= 0 {
+		return nil, errors.New("github controller requires client, inbox, handler, admission, valid capacity and timeout")
+	}
+	guard, err := NewGuardedClient(client, inbox, scaleSetID)
+	if err != nil {
+		return nil, err
+	}
+	return &Controller{client: guard, inbox: inbox, handler: handler, admission: admission, scaleSetID: scaleSetID, maxRunners: maxRunners, processTimeout: processTimeout}, nil
+}
+
+// ObserveDemand attaches the optional demand observer. Call it before Run.
+// report, when not nil, receives every observation's report and error so the
+// caller can log them; an observation never fails the message it describes.
+func (c *Controller) ObserveDemand(observer DemandObserver, report func(ScaleSetReport, error)) error {
+	if c == nil || observer == nil {
+		return errors.New("demand observation requires a controller and an observer")
+	}
+	c.demand = observer
+	c.demandReport = report
+	return nil
+}
+
+// SetCapacityFunc attaches an optional callback queried before each scale-set
+// poll to dynamically clamp the advertised runner capacity. Call it before Run.
+func (c *Controller) SetCapacityFunc(fn CapacityFunc) {
+	if c == nil {
+		return
+	}
+	c.capacity = fn
+}
+
+// Run replays acknowledged messages before fetching new ones. A failure stops
+// this listener so the supervisor can restart it without silently losing work.
+func (c *Controller) Run(ctx context.Context) error {
+	session := c.client.Session()
+	if session.Statistics == nil {
+		return errors.New("github session lacks statistics")
+	}
+	if err := c.replay(ctx); err != nil {
+		return err
+	}
+	if err := c.reconcile(ctx, stats(session.Statistics)); err != nil {
+		return err
+	}
+	lastReconcile := time.Now()
+	lastMessageID := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := c.drainDeferred(ctx); err != nil {
+			return err
+		}
+		maxCap := c.maxRunners
+		if len(c.deferred) > 0 {
+			maxCap = 0
+		} else if c.capacity != nil {
+			if dynamicCap, err := c.capacity(ctx); err == nil && dynamicCap >= 0 && dynamicCap < maxCap {
+				maxCap = dynamicCap
+			} else if err != nil && ctx.Err() != nil {
+				return ctx.Err()
+			}
+		}
+		message, err := c.client.GetMessage(ctx, lastMessageID, maxCap)
+		if err != nil {
+			return fmt.Errorf("poll github scale set: %w", err)
+		}
+		if message == nil {
+			timer := time.NewTimer(500 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				if !timer.Stop() {
+					<-timer.C
+				}
+				return ctx.Err()
+			case <-timer.C:
+			}
+			if time.Since(lastReconcile) >= 15*time.Second {
+				current := session.Statistics
+				if current == nil {
+					return errors.New("github session lost statistics")
+				}
+				if err := c.reconcile(ctx, stats(current)); err != nil {
+					return err
+				}
+				lastReconcile = time.Now()
+			}
+			continue
+		}
+		entry, err := normalize(c.scaleSetID, c.client.Session().SessionID.String(), message)
+		if err != nil {
+			return err
+		}
+		if err := c.admit(ctx, entry); err != nil {
+			return err
+		}
+		if err := c.client.DeleteMessage(ctx, message.MessageID); err != nil {
+			return fmt.Errorf("acknowledge persisted github message: %w", err)
+		}
+		if _, err := c.processEntry(ctx, entry, false); err != nil {
+			return err
+		}
+		lastMessageID = message.MessageID
+		session.Statistics = message.Statistics
+	}
+}
+
+func (c *Controller) replay(ctx context.Context) error {
+	deferredKeys := make(map[string]struct{})
+	for {
+		pending, err := c.inbox.Pending(ctx, 64)
+		if err != nil {
+			return fmt.Errorf("read github inbox: %w", err)
+		}
+		progressed := false
+		for _, entry := range pending {
+			if entry.ScaleSetID != c.scaleSetID {
+				return fmt.Errorf("foreign scale set %d in inbox", entry.ScaleSetID)
+			}
+			key := fmt.Sprintf("%s:%d", entry.SessionID, entry.MessageID)
+			if _, seen := deferredKeys[key]; seen {
+				continue
+			}
+			if err := c.admit(ctx, entry); err != nil {
+				return err
+			}
+			deferred, err := c.processEntry(ctx, entry, false)
+			if err != nil {
+				return err
+			}
+			if deferred {
+				deferredKeys[key] = struct{}{}
+			} else {
+				progressed = true
+			}
+		}
+		if !progressed {
+			return nil
+		}
+	}
+}
+
+func (c *Controller) admit(ctx context.Context, entry Message) error {
+	for _, list := range [][]Job{entry.Available, entry.Assigned, entry.Started, entry.Completed} {
+		for _, job := range list {
+			if err := c.admission.Allow(ctx, job); err != nil {
+				return fmt.Errorf("github job admission: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Controller) drainDeferred(ctx context.Context) error {
+	for len(c.deferred) > 0 {
+		stillDeferred, err := c.processEntry(ctx, c.deferred[0], true)
+		if err != nil {
+			return err
+		}
+		if stillDeferred {
+			return nil
+		}
+		c.deferred = c.deferred[1:]
+	}
+	return nil
+}
+
+func (c *Controller) processEntry(parent context.Context, entry Message, isDeferred bool) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), c.processTimeout)
+	defer cancel()
+	if !isDeferred && len(entry.Available) > 0 {
+		ids := make([]int64, 0, len(entry.Available))
+		for _, job := range entry.Available {
+			ids = append(ids, job.RunnerRequestID)
+		}
+		if _, err := c.client.AcquireJobs(ctx, ids); err != nil {
+			return false, fmt.Errorf("acquire github jobs: %w", err)
+		}
+	}
+	assignedIDs := make(map[string]struct{}, len(entry.Assigned))
+	for _, job := range entry.Assigned {
+		assignedIDs[job.JobID] = struct{}{}
+	}
+	readyStarted := filterJobsWithoutID(entry.Started, assignedIDs)
+	readyCompleted := filterJobsWithoutID(entry.Completed, assignedIDs)
+	if len(readyStarted) > 0 || len(readyCompleted) > 0 {
+		ready := Message{
+			ScaleSetID: entry.ScaleSetID,
+			SessionID:  entry.SessionID,
+			MessageID:  entry.MessageID,
+			Statistics: entry.Statistics,
+			Started:    readyStarted,
+			Completed:  readyCompleted,
+		}
+		if err := c.handler.Process(ctx, ready); err != nil {
+			return false, fmt.Errorf("process github message: %w", err)
+		}
+	}
+	if !isDeferred {
+		if err := c.pruneDeferredCompleted(ctx, entry.Completed); err != nil {
+			return false, err
+		}
+	}
+	for i, job := range entry.Assigned {
+		single := map[string]struct{}{job.JobID: {}}
+		sub := Message{
+			ScaleSetID: entry.ScaleSetID,
+			SessionID:  entry.SessionID,
+			MessageID:  entry.MessageID,
+			Statistics: entry.Statistics,
+			Assigned:   []Job{job},
+			Started:    filterJobsWithID(entry.Started, single),
+			Completed:  filterJobsWithID(entry.Completed, single),
+		}
+		if err := c.handler.Process(ctx, sub); err != nil {
+			if errors.Is(err, store.ErrCapacityReached) {
+				rem := entry
+				rem.Available = nil
+				rem.Assigned = append([]Job(nil), entry.Assigned[i:]...)
+				remIDs := make(map[string]struct{}, len(rem.Assigned))
+				for _, rj := range rem.Assigned {
+					remIDs[rj.JobID] = struct{}{}
+				}
+				rem.Started = filterJobsWithID(entry.Started, remIDs)
+				rem.Completed = filterJobsWithID(entry.Completed, remIDs)
+				if isDeferred {
+					c.deferred[0] = rem
+				} else {
+					c.deferred = append(c.deferred, rem)
+				}
+				return true, nil
+			}
+			return false, fmt.Errorf("process github message: %w", err)
+		}
+	}
+	c.observeDemand(ctx, entry)
+	if err := c.inbox.MarkProcessed(ctx, entry); err != nil {
+		return false, fmt.Errorf("mark github message processed: %w", err)
+	}
+	return false, nil
+}
+
+func isCompletedJobEvent(job Job) bool {
+	return (job.Kind == "" || job.Kind == "JobCompleted") && job.JobID != ""
+}
+
+func (c *Controller) pruneDeferredCompleted(ctx context.Context, completed []Job) error {
+	if len(c.deferred) == 0 || len(completed) == 0 {
+		return nil
+	}
+	completedIDs := make(map[string]struct{})
+	for _, job := range completed {
+		if isCompletedJobEvent(job) {
+			completedIDs[job.JobID] = struct{}{}
+		}
+	}
+	if len(completedIDs) == 0 {
+		return nil
+	}
+	kept := c.deferred[:0]
+	for _, def := range c.deferred {
+		def.Assigned = filterJobsWithoutID(def.Assigned, completedIDs)
+		def.Started = filterJobsWithoutID(def.Started, completedIDs)
+		def.Completed = filterJobsWithoutID(def.Completed, completedIDs)
+		if len(def.Assigned) == 0 {
+			if err := c.inbox.MarkProcessed(ctx, def); err != nil {
+				return fmt.Errorf("mark pruned deferred github message processed: %w", err)
+			}
+			continue
+		}
+		kept = append(kept, def)
+	}
+	c.deferred = kept
+	return nil
+}
+
+func filterJobsWithID(jobs []Job, ids map[string]struct{}) []Job {
+	var out []Job
+	for _, job := range jobs {
+		if _, ok := ids[job.JobID]; ok {
+			out = append(out, job)
+		}
+	}
+	return out
+}
+
+func filterJobsWithoutID(jobs []Job, ids map[string]struct{}) []Job {
+	var out []Job
+	for _, job := range jobs {
+		if _, ok := ids[job.JobID]; !ok {
+			out = append(out, job)
+		}
+	}
+	return out
+}
+
+// observeDemand hands a processed message to the demand observer, if any.
+// It never returns an error: the scale-set adapter is optional evidence, the
+// webhook and the reconcile pass cover what it misses, and a metadata outage
+// must not hold up runners.
+func (c *Controller) observeDemand(ctx context.Context, entry Message) {
+	if c.demand == nil {
+		return
+	}
+	report, err := c.demand.Observe(ctx, entry)
+	if c.demandReport != nil {
+		c.demandReport(report, err)
+	}
+}
+
+func (c *Controller) reconcile(parent context.Context, statistics Statistics) error {
+	ctx, cancel := context.WithTimeout(parent, c.processTimeout)
+	defer cancel()
+	if err := c.handler.Reconcile(ctx, statistics); err != nil {
+		return fmt.Errorf("reconcile github scale set: %w", err)
+	}
+	return nil
+}
+
+func stats(src *scaleset.RunnerScaleSetStatistic) Statistics {
+	return Statistics{Assigned: src.TotalAssignedJobs, Running: src.TotalRunningJobs, Registered: src.TotalRegisteredRunners, Busy: src.TotalBusyRunners, Idle: src.TotalIdleRunners}
+}
