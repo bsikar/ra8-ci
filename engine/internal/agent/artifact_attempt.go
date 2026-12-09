@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bsikar/benchci/internal/catalog"
-	"github.com/bsikar/benchci/internal/executor"
-	"github.com/bsikar/benchci/internal/protocol"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/executor"
+	"github.com/bsikar/ra8-ci/engine/internal/protocol"
 )
 
 // artifactWindow bounds artifact collection on its own, separate from the

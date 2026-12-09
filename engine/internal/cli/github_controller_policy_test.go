@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/bsikar/benchci/internal/github"
+	"github.com/bsikar/ra8-ci/engine/internal/github"
 )
 
 func TestControllerPolicyKeepsJobsWithTheirTrigger(t *testing.T) {
@@ -80,7 +80,7 @@ func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
 		var cfg controllerPolicyCfg
 		err := json.Unmarshal([]byte(`{
 			"repository":"example-firmware",
-			"labels":["ra8ci-linux"],
+			"labels":["ra8-ci-linux"],
 			"workflow_rules":[
 				{"workflow_ref":"example-org/example-firmware/.github/workflows/ci.yml@refs/heads/dev","events":["pull_request","push","workflow_dispatch"],"job_names":["regen-drift","firmware-pr","eil-ek-ra8d2","eil-fpb-ra8e1","eil-fpb-ra4t1"]},
 				{"workflow_ref":"example-org/example-firmware/.github/workflows/ci.yml@refs/heads/main","events":["push","workflow_dispatch"],"job_names":["firmware-main","eil-ek-ra8d2","eil-fpb-ra8e1","eil-fpb-ra4t1","hil-ek-ra8d2","hil-fpb-ra8e1","hil-fpb-ra4t1"]}
@@ -115,7 +115,7 @@ func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
 				job := github.Job{
 					Owner: "example-org", Repository: "example-firmware", WorkflowRunID: 1, JobID: "1",
 					WorkflowRef: "example-org/example-firmware/.github/workflows/ci.yml@refs/heads/" + tt.branch,
-					EventName:   tt.event, DisplayName: tt.job, Labels: []string{"ra8ci-linux"},
+					EventName:   tt.event, DisplayName: tt.job, Labels: []string{"ra8-ci-linux"},
 				}
 				if err := policy.Allow(t.Context(), job); (err == nil) != tt.allowed {
 					t.Fatalf("Allow(%s) returned %v, want allowed=%t", tt.name, err, tt.allowed)
@@ -128,7 +128,7 @@ func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
 		var cfg controllerPolicyCfg
 		err := json.Unmarshal([]byte(`{
 			"repository":"example-emulator",
-			"labels":["ra8ci-linux","ra8ci-windows"],
+			"labels":["ra8-ci-linux","ra8-ci-windows"],
 			"workflow_rules":[
 				{"workflow_ref":"example-org/example-emulator/.github/workflows/ci.yml@refs/heads/main","events":["pull_request","push","workflow_dispatch"],"job_names":["suites","windows-sr2","lint","public-clients","provisioning"]}
 			]
@@ -144,14 +144,14 @@ func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
 			name, branch, event, job, label string
 			allowed                         bool
 		}{
-			{"main push suites linux", "main", "push", "suites", "ra8ci-linux", true},
-			{"main PR suites linux", "main", "pull_request", "suites", "ra8ci-linux", true},
-			{"main push windows-sr2 win", "main", "push", "windows-sr2", "ra8ci-windows", true},
-			{"main PR windows-sr2 win", "main", "pull_request", "windows-sr2", "ra8ci-windows", true},
-			{"main push lint linux", "main", "push", "lint", "ra8ci-linux", true},
-			{"main push public-clients win", "main", "push", "public-clients", "ra8ci-windows", true},
-			{"main dispatch provisioning linux", "main", "workflow_dispatch", "provisioning", "ra8ci-linux", true},
-			{"dev ref rejected", "dev", "push", "suites", "ra8ci-linux", false},
+			{"main push suites linux", "main", "push", "suites", "ra8-ci-linux", true},
+			{"main PR suites linux", "main", "pull_request", "suites", "ra8-ci-linux", true},
+			{"main push windows-sr2 win", "main", "push", "windows-sr2", "ra8-ci-windows", true},
+			{"main PR windows-sr2 win", "main", "pull_request", "windows-sr2", "ra8-ci-windows", true},
+			{"main push lint linux", "main", "push", "lint", "ra8-ci-linux", true},
+			{"main push public-clients win", "main", "push", "public-clients", "ra8-ci-windows", true},
+			{"main dispatch provisioning linux", "main", "workflow_dispatch", "provisioning", "ra8-ci-linux", true},
+			{"dev ref rejected", "dev", "push", "suites", "ra8-ci-linux", false},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				job := github.Job{
@@ -171,7 +171,7 @@ func TestControllerPolicyPullRequestMergeRefs(t *testing.T) {
 	var cfg controllerPolicyCfg
 	err := json.Unmarshal([]byte(`{
 		"repository":"example-firmware",
-		"labels":["ra8ci-linux"],
+		"labels":["ra8-ci-linux"],
 		"workflow_rules":[
 			{"workflow_ref":"example-org/example-firmware/.github/workflows/ci.yml@refs/heads/dev","events":["pull_request"],"job_names":["regen-drift"]},
 			{"workflow_ref":"example-org/example-firmware/.github/workflows/ci.yml@refs/heads/main","events":["push"],"job_names":["build-cross"]}
@@ -183,7 +183,7 @@ func TestControllerPolicyPullRequestMergeRefs(t *testing.T) {
 	prJob := github.Job{
 		Owner: "example-org", Repository: "example-firmware", WorkflowRunID: 10, JobID: "1",
 		WorkflowRef: "example-org/example-firmware/.github/workflows/ci.yml@refs/pull/4321/merge",
-		EventName:   "pull_request", DisplayName: "regen-drift", Labels: []string{"ra8ci-linux"},
+		EventName:   "pull_request", DisplayName: "regen-drift", Labels: []string{"ra8-ci-linux"},
 	}
 
 	nilPolicy, err := cfg.newPolicy("example-org")

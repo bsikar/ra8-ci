@@ -12,7 +12,7 @@ resource "proxmox_virtual_environment_vm" "runner" {
   node_name = var.node_name
   vm_id     = var.vm_id
 
-  description = "RA8CI_RESERVATION=${var.reservation_id};RA8CI_OPERATION=${var.creation_operation_id};RA8_LAB_RUN=${var.run_id}"
+  description = "RA8_CI_RESERVATION=${var.reservation_id};RA8_CI_OPERATION=${var.creation_operation_id};RA8_LAB_RUN=${var.run_id}"
   tags        = ["terraform", "ra8-lab", "ra8ci-runner", "reservation-${var.reservation_id}", "run-${var.run_id}"]
   pool_id     = var.pool_id
   started     = var.started

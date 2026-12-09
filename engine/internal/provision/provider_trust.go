@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bsikar/benchci/mtls"
+	"github.com/bsikar/ra8-ci/engine/mtls"
 )
 
 // checkProviderCAFile validates the cluster CA bundle with the same

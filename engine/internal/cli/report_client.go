@@ -16,9 +16,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/bsikar/benchci/internal/envnames"
-	"github.com/bsikar/benchci/internal/store"
-	"github.com/bsikar/benchci/mtls"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/mtls"
 )
 
 type slowReportPayload struct {
@@ -36,7 +36,7 @@ func fetchSlowReport(ctx context.Context, repository string, window time.Duratio
 	base, err := url.Parse(endpoint.ServerURL)
 	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil ||
 		(base.Path != "" && base.Path != "/") || base.RawQuery != "" || base.Fragment != "" {
-		return slowReportPayload{}, errors.New("RA8CI_SERVER_URL must be an HTTPS origin")
+		return slowReportPayload{}, errors.New("RA8_CI_SERVER_URL must be an HTTPS origin")
 	}
 	caPEM, err := os.ReadFile(endpoint.CAFile)
 	if err != nil {

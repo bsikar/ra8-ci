@@ -46,4 +46,4 @@ fi
   --prefix "${TOOL_DIR}/build" \
   -Doptimize=ReleaseSafe >/dev/null
 
-RA8_REPO_ROOT="${RA8CI_FIRMWARE_ROOT:-${ROOT}}" exec "${TOOL_DIR}/build/bin/check_host_build_entrypoints" "$@"
+RA8_REPO_ROOT="${RA8_CI_FIRMWARE_ROOT:-${ROOT}}" exec "${TOOL_DIR}/build/bin/check_host_build_entrypoints" "$@"

@@ -13,7 +13,7 @@ import (
 )
 
 var localCatalogLocations = [][2]string{
-	{filepath.Join(".benchci", "tasks.json"), filepath.Join(".benchci", "sha256.txt")},
+	{filepath.Join(".ra8-ci", "tasks.json"), filepath.Join(".ra8-ci", "sha256.txt")},
 	{filepath.Join("catalog", "tasks.json"), filepath.Join("catalog", "sha256.txt")},
 }
 
@@ -33,7 +33,7 @@ func CanonicalDigest(raw []byte) (string, error) {
 }
 
 // DiscoverLocal finds and digest-verifies a repository-local catalog pinned
-// under <checkoutRoot>/.benchci/ or <checkoutRoot>/catalog/.
+// under <checkoutRoot>/.ra8-ci/ or <checkoutRoot>/catalog/.
 func DiscoverLocal(checkoutRoot string) (string, string, *Catalog, error) {
 	if strings.TrimSpace(checkoutRoot) == "" || !filepath.IsAbs(checkoutRoot) {
 		return "", "", nil, fmt.Errorf("%w: checkout root must be an absolute path", ErrInvalidCatalog)
@@ -67,5 +67,5 @@ func DiscoverLocal(checkoutRoot string) (string, string, *Catalog, error) {
 		}
 		return tasksPath, digest, cat, nil
 	}
-	return "", "", nil, fmt.Errorf("%w: configure BENCHCI_CATALOG_FILE and BENCHCI_CATALOG_SHA256, or create .benchci/tasks.json and .benchci/sha256.txt via 'benchci init'", ErrInvalidCatalog)
+	return "", "", nil, fmt.Errorf("%w: configure RA8_CI_CATALOG_FILE and RA8_CI_CATALOG_SHA256, or create .ra8-ci/tasks.json and .ra8-ci/sha256.txt via 'ra8-ci init'", ErrInvalidCatalog)
 }

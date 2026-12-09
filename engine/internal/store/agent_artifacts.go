@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bsikar/benchci/internal/protocol"
+	"github.com/bsikar/ra8-ci/engine/internal/protocol"
 	"github.com/jackc/pgx/v5"
 )
 

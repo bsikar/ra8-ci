@@ -9,7 +9,7 @@ The examples below use documentation-only addresses.
   nftables table, `inet ra8ci_plane`, and replaces it atomically.
 - `ra8ci-plane-firewall.service` goes to `/etc/systemd/system/`.
 
-Site addresses live only in `/etc/ra8ci/plane-network.env` (root, 0600), never in
+Site addresses live only in `/etc/ra8-ci/plane-network.env` (root, 0600), never in
 this repository:
 
 ```sh

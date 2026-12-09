@@ -23,10 +23,10 @@ func TestWindowsSetupScriptAndCatalogVerification(t *testing.T) {
 
 	script := windowsSetupScript("2.323.0", "Administrator", digest)
 	for _, want := range []string{
-		`C:\ProgramData\benchci\tasks.json`,
+		`C:\ProgramData\ra8-ci\tasks.json`,
 		digest,
 		"2.323.0",
-		"BenchCIJITRunner",
+		"RA8CIJITRunner",
 		"Administrator",
 		"PortableGit-2.55.0.3-64-bit.7z.exe",
 		"https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip",
@@ -67,10 +67,10 @@ func TestWindowsSetupScriptAndCatalogVerification(t *testing.T) {
 	}
 }
 
-func TestGuestSetupScriptSymlinksBenchciAndAllowsSudo(t *testing.T) {
+func TestGuestSetupScriptInstallsBinaryAndAllowsSudo(t *testing.T) {
 	script := guestSetupScript("2.338.2", "ra8ci", "")
-	if !strings.Contains(script, "ln -sfn /usr/local/bin/ra8ci /usr/local/bin/benchci") {
-		t.Fatalf("guestSetupScript missing /usr/local/bin/benchci symlink:\n%s", script)
+	if !strings.Contains(script, "install -o root -g root -m 0755 /var/tmp/ra8-ci.bin /usr/local/bin/ra8-ci") {
+		t.Fatalf("guestSetupScript missing /usr/local/bin/ra8-ci install:\n%s", script)
 	}
 	if strings.Contains(script, "NoNewPrivileges=true") {
 		t.Fatalf("guestSetupScript must not set NoNewPrivileges=true (blocks sudo unshare in workflows):\n%s", script)

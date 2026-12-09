@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/bsikar/benchci/internal/hilspec"
+	"github.com/bsikar/ra8-ci/engine/internal/hilspec"
 )
 
 var (

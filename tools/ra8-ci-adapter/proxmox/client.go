@@ -22,9 +22,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/mtls"
-	"github.com/bsikar/benchci/privatefile"
-	"github.com/bsikar/benchci/scaleset"
+	"github.com/bsikar/ra8-ci/engine/mtls"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
 const maxResponseBytes = 1 << 20
@@ -221,7 +221,7 @@ func loadToken(path, envName string) (string, error) {
 		}
 		raw = string(bytes)
 	} else {
-		if envName != "RA8CI_PROXMOX_API_TOKEN" {
+		if envName != "RA8_CI_PROXMOX_API_TOKEN" {
 			return "", fmt.Errorf("%w: unapproved token environment name", ErrInvalid)
 		}
 		raw = os.Getenv(envName)

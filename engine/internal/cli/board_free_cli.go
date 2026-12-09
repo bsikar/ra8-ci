@@ -14,17 +14,17 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/bsikar/benchci/internal/board"
-	"github.com/bsikar/benchci/internal/boardclient"
-	"github.com/bsikar/benchci/internal/envnames"
-	"github.com/bsikar/benchci/internal/neutral"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/board"
+	"github.com/bsikar/ra8-ci/engine/internal/boardclient"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/neutral"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 const (
-	envNeutralProfileFile  = "RA8CI_NEUTRAL_PROFILE_FILE"
-	envNeutralKeyID        = "RA8CI_NEUTRAL_KEY_ID"
-	envNeutralKeyFile      = "RA8CI_NEUTRAL_KEY_FILE"
+	envNeutralProfileFile  = "RA8_CI_NEUTRAL_PROFILE_FILE"
+	envNeutralKeyID        = "RA8_CI_NEUTRAL_KEY_ID"
+	envNeutralKeyFile      = "RA8_CI_NEUTRAL_KEY_FILE"
 	custodianNeutralHelper = "/usr/local/libexec/ra8-custodian-sign-neutral"
 )
 
@@ -90,7 +90,7 @@ func resolveNeutralProducer(lookup func(string) string) (boardclient.NeutralRece
 		}
 		keyID := environmentValue(lookup, envNeutralKeyID)
 		if !neutralKeyIDRE.MatchString(keyID) {
-			return nil, errors.New("RA8CI_NEUTRAL_KEY_ID contains invalid characters")
+			return nil, errors.New("RA8_CI_NEUTRAL_KEY_ID contains invalid characters")
 		}
 		seed, err := readNeutralSigningSeed(environmentValue(lookup, envNeutralKeyFile))
 		if err != nil {
@@ -111,7 +111,7 @@ func resolveNeutralProducer(lookup func(string) string) (boardclient.NeutralRece
 
 func boardFreeCommand(ctx context.Context, args []string) error {
 	if len(args) != 1 || !validBoardIDArgument(args[0]) {
-		return errors.New("usage: benchci board free <board-id>")
+		return errors.New("usage: ra8-ci board free <board-id>")
 	}
 	directory, err := currentBoardLeaseDirectory()
 	if err != nil {
@@ -142,7 +142,7 @@ func boardFreeCommand(ctx context.Context, args []string) error {
 
 func boardFinishRecoveryCommand(ctx context.Context, args []string) error {
 	if len(args) != 1 || !validBoardIDArgument(args[0]) {
-		return errors.New("usage: benchci board finish-recovery <board-id>")
+		return errors.New("usage: ra8-ci board finish-recovery <board-id>")
 	}
 	producer, err := resolveNeutralProducer(envnames.GetVariable)
 	if err != nil {

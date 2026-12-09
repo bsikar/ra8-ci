@@ -1,76 +1,76 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 ---
-- name: Install the templated BenchCI GitHub controller unit (disabled by default)
+- name: Install the templated ra8-ci GitHub controller unit (disabled by default)
   ansible.builtin.template:
-    src: benchci-controller@.service.j2
-    dest: /etc/systemd/system/benchci-controller@.service
+    src: ra8-ci-controller@.service.j2
+    dest: /etc/systemd/system/ra8-ci-controller@.service
     owner: root
     group: root
     mode: '0644'
   notify: Reload systemd
 
-- name: Configure declared BenchCI controller instances without enabling them by default
+- name: Configure declared ra8-ci controller instances without enabling them by default
   when:
-    - benchci_controllers_install | default(false) | bool
-    - (benchci_controller_instances | default([])) | length > 0
+    - ra8_ci_controllers_install | default(false) | bool
+    - (ra8_ci_controller_instances | default([])) | length > 0
   block:
     - name: Create private runtime directories for declared controllers
       ansible.builtin.file:
-        path: "{{ item.runtime_directory | default('/var/lib/benchci/controller-' ~ item.name) }}"
+        path: "{{ item.runtime_directory | default('/var/lib/ra8-ci/controller-' ~ item.name) }}"
         state: directory
         owner: ra8ci_service
         group: ra8ci_service
         mode: '0700'
-      loop: "{{ benchci_controller_instances }}"
+      loop: "{{ ra8_ci_controller_instances }}"
       loop_control:
         label: "{{ item.name }}"
 
     - name: Install per-controller configuration JSON files
       ansible.builtin.template:
         src: "{{ item.template | default('controller-' ~ item.name ~ '.json.j2') }}"
-        dest: "/etc/ra8ci/controller-{{ item.name }}.json"
+        dest: "/etc/ra8-ci/controller-{{ item.name }}.json"
         owner: ra8ci_service
         group: ra8ci_service
         mode: '0600'
-      loop: "{{ benchci_controller_instances }}"
+      loop: "{{ ra8_ci_controller_instances }}"
       loop_control:
         label: "{{ item.name }}"
 
     - name: Install per-controller environment files
       ansible.builtin.copy:
-        dest: "/etc/ra8ci/controller-{{ item.name }}.env"
+        dest: "/etc/ra8-ci/controller-{{ item.name }}.env"
         owner: root
         group: ra8ci_service
         mode: '0640'
         content: |
-          HOME={{ item.wrapper_home | default('/var/lib/benchci/controller-home') }}
-          BENCHCI_DATABASE_URL={{ ra8ci_service_dsn }}
-          BENCHCI_CATALOG_FILE={{ item.catalog_file | default('/etc/ra8ci/tasks.json') }}
-          BENCHCI_CATALOG_SHA256={{ item.catalog_sha256 | default(ra8ci_catalog_sha256 | default('')) }}
-          RA8CI_CONTROLLER_CONFIG_FILE=/etc/ra8ci/controller-{{ item.name }}.json
-          RA8CI_TERRAFORM_STATE_KEY_FILE=/etc/ra8ci/terraform-state.key
-          RA8CI_CATALOG_FILE={{ item.catalog_file | default('/etc/ra8ci/tasks.json') }}
-          RA8CI_CATALOG_SHA256={{ item.catalog_sha256 | default(ra8ci_catalog_sha256 | default('')) }}
-          RA8CI_GITHUB_CONFIG_URL={{ item.github_config_url }}
-          RA8CI_GITHUB_APP_CLIENT_ID={{ item.github_app_client_id }}
-          RA8CI_GITHUB_INSTALLATION_ID={{ item.github_installation_id }}
-          RA8CI_GITHUB_PRIVATE_KEY_FILE={{ item.github_private_key_file | default('/etc/ra8ci/github-app.pem') }}
-          RA8CI_GITHUB_OWNER={{ item.github_owner }}
-          RA8CI_GITHUB_SCALE_SET_ID={{ item.github_scale_set_id }}
-          RA8CI_GITHUB_MAX_RUNNERS={{ item.github_max_runners | default(1) }}
-          RA8CI_ALLOW_MULTI_RUNNER={{ item.allow_multi_runner | default(1 if (item.github_max_runners | default(1) | int) > 1 else 0) }}
-          BENCHCI_MAX_CONCURRENT_VMS={{ item.max_concurrent_vms | default(benchci_max_concurrent_vms | default(4)) }}
-      loop: "{{ benchci_controller_instances }}"
+          HOME={{ item.wrapper_home | default('/var/lib/ra8-ci/controller-home') }}
+          RA8_CI_DATABASE_URL={{ ra8ci_service_dsn }}
+          RA8_CI_CATALOG_FILE={{ item.catalog_file | default('/etc/ra8-ci/tasks.json') }}
+          RA8_CI_CATALOG_SHA256={{ item.catalog_sha256 | default(ra8ci_catalog_sha256 | default('')) }}
+          RA8_CI_CONTROLLER_CONFIG_FILE=/etc/ra8-ci/controller-{{ item.name }}.json
+          RA8_CI_TERRAFORM_STATE_KEY_FILE=/etc/ra8-ci/terraform-state.key
+          RA8_CI_CATALOG_FILE={{ item.catalog_file | default('/etc/ra8-ci/tasks.json') }}
+          RA8_CI_CATALOG_SHA256={{ item.catalog_sha256 | default(ra8ci_catalog_sha256 | default('')) }}
+          RA8_CI_GITHUB_CONFIG_URL={{ item.github_config_url }}
+          RA8_CI_GITHUB_APP_CLIENT_ID={{ item.github_app_client_id }}
+          RA8_CI_GITHUB_INSTALLATION_ID={{ item.github_installation_id }}
+          RA8_CI_GITHUB_PRIVATE_KEY_FILE={{ item.github_private_key_file | default('/etc/ra8-ci/github-app.pem') }}
+          RA8_CI_GITHUB_OWNER={{ item.github_owner }}
+          RA8_CI_GITHUB_SCALE_SET_ID={{ item.github_scale_set_id }}
+          RA8_CI_GITHUB_MAX_RUNNERS={{ item.github_max_runners | default(1) }}
+          RA8_CI_ALLOW_MULTI_RUNNER={{ item.allow_multi_runner | default(1 if (item.github_max_runners | default(1) | int) > 1 else 0) }}
+          RA8_CI_MAX_CONCURRENT_VMS={{ item.max_concurrent_vms | default(ra8_ci_max_concurrent_vms | default(4)) }}
+      loop: "{{ ra8_ci_controller_instances }}"
       loop_control:
         label: "{{ item.name }}"
 
-    - name: Keep BenchCI controller instances disabled until explicit cutover
+    - name: Keep ra8-ci controller instances disabled until explicit cutover
       ansible.builtin.systemd:
-        name: "benchci-controller@{{ item.name }}.service"
-        enabled: "{{ item.enabled | default(benchci_controllers_enable | default(false)) | bool }}"
-        state: "{{ 'started' if (item.enabled | default(benchci_controllers_enable | default(false)) | bool) else 'stopped' }}"
+        name: "ra8-ci-controller@{{ item.name }}.service"
+        enabled: "{{ item.enabled | default(ra8_ci_controllers_enable | default(false)) | bool }}"
+        state: "{{ 'started' if (item.enabled | default(ra8_ci_controllers_enable | default(false)) | bool) else 'stopped' }}"
       when: not ansible_check_mode
-      loop: "{{ benchci_controller_instances }}"
+      loop: "{{ ra8_ci_controller_instances }}"
       loop_control:
         label: "{{ item.name }}"

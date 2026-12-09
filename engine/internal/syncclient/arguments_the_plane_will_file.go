@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/bsikar/benchci/internal/spool"
+	"github.com/bsikar/ra8-ci/engine/internal/spool"
 )
 
 // maxUploadableArguments is local_runs.arguments' count bound, restated

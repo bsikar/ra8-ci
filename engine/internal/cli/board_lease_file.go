@@ -14,9 +14,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bsikar/benchci/internal/board"
-	"github.com/bsikar/benchci/internal/boardclient"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/board"
+	"github.com/bsikar/ra8-ci/engine/internal/boardclient"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 func currentBoardLeaseDirectory() (string, error) {

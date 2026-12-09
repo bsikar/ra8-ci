@@ -10,7 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
 	"io"
 	"net/http"
 	"net/url"
@@ -94,7 +94,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	self := flags.Bool("selftest", false, "prove the detector, then exit")
 	ciScan := flags.Bool("ci-scan", false, "workflow scan with RA8_CLOCK_SCAN_RUNS default")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: benchci runner-clock [--repo OWNER/REPO] [--runs N] [--hours N] | --selftest")
+		fmt.Fprintln(stderr, "usage: ra8-ci runner-clock [--repo OWNER/REPO] [--runs N] [--hours N] | --selftest")
 		return 2
 	}
 	hoursProvided, repoProvided := false, false
@@ -144,7 +144,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	if !validRepo(*repo) {
-		fmt.Fprintln(stderr, "runner-clock: set --repo, BENCHCI_REPOSITORY (RA8CI_REPOSITORY is accepted) or GITHUB_REPOSITORY to owner/repository")
+		fmt.Fprintln(stderr, "runner-clock: set --repo, RA8_CI_REPOSITORY (RA8_CI_REPOSITORY is accepted) or GITHUB_REPOSITORY to owner/repository")
 		return 2
 	}
 	token, err := loadToken(ctx)
@@ -276,7 +276,7 @@ func (api *actionsAPI) get(ctx context.Context, endpoint string, query url.Value
 	}
 	request.Header.Set("Accept", "application/vnd.github+json")
 	request.Header.Set("Authorization", "Bearer "+api.token)
-	request.Header.Set("User-Agent", "benchci-runner-clock")
+	request.Header.Set("User-Agent", "ra8-ci-runner-clock")
 	request.Header.Set("X-GitHub-Api-Version", apiVersion)
 	response, err := api.client.Do(request)
 	if err != nil {

@@ -12,12 +12,12 @@ import (
 
 	"github.com/actions/scaleset"
 
-	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
 )
 
 // EnvScaleSetName configures the GitHub runner scale-set name for creation and
 // idempotent lookup.
-const EnvScaleSetName = "RA8CI_GITHUB_SCALE_SET_NAME"
+const EnvScaleSetName = "RA8_CI_GITHUB_SCALE_SET_NAME"
 
 var scaleSetRegistrationEnvironmentNames = []string{
 	EnvConfigURL,

@@ -10,9 +10,9 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/bsikar/benchci/internal/boardagent"
-	"github.com/bsikar/benchci/internal/boardclient"
-	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/boardagent"
+	"github.com/bsikar/ra8-ci/engine/internal/boardclient"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
 )
 
 // runBoardAgent operates with a board-agent-only certificate and a durable,
@@ -21,7 +21,7 @@ func runBoardAgent(ctx context.Context) error {
 	if runtime.GOOS != "linux" {
 		return errors.New("board-agent service mode is supported only on Linux")
 	}
-	endpoint, err := resolveClientEndpoint("ra8ci board-agent", roleBoardAgent, envnames.GetVariable, envBoardID, envBoardStateFile)
+	endpoint, err := resolveClientEndpoint("ra8-ci board-agent", roleBoardAgent, envnames.GetVariable, envBoardID, envBoardStateFile)
 	if err != nil {
 		return err
 	}
@@ -37,7 +37,7 @@ func runBoardAgent(ctx context.Context) error {
 	if value := envnames.Get("BOARD_AGENT_POLL_INTERVAL"); value != "" {
 		parsed, err := time.ParseDuration(value)
 		if err != nil || parsed < 250*time.Millisecond || parsed > 30*time.Second {
-			return errors.New("RA8CI_BOARD_AGENT_POLL_INTERVAL must be between 250ms and 30s")
+			return errors.New("RA8_CI_BOARD_AGENT_POLL_INTERVAL must be between 250ms and 30s")
 		}
 		interval = parsed
 	}

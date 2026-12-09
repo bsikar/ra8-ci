@@ -21,7 +21,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v4"
 
-	"github.com/bsikar/benchci/privatefile"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
 )
 
 // A GitHub App installation token is minted the same way wherever this plane

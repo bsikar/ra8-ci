@@ -35,7 +35,7 @@ const fixtureTable = "## Portability\n\n" +
 
 // TestMain also serves as the Zig subprocess when selected by writeStubZig.
 func TestMain(m *testing.M) {
-	exit, fixture := os.LookupEnv("BENCHCI_TEST_ZIG_EXIT")
+	exit, fixture := os.LookupEnv("RA8_CI_TEST_ZIG_EXIT")
 	if !fixture {
 		os.Exit(m.Run())
 	}
@@ -43,7 +43,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	if path := os.Getenv("BENCHCI_TEST_ZIG_ARGS"); path != "" {
+	if path := os.Getenv("RA8_CI_TEST_ZIG_ARGS"); path != "" {
 		file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
 			panic(err)
@@ -57,7 +57,7 @@ func TestMain(m *testing.M) {
 			panic(closeErr)
 		}
 	}
-	if os.Getenv("BENCHCI_TEST_ZIG_PRINT_LINES") == "1" {
+	if os.Getenv("RA8_CI_TEST_ZIG_PRINT_LINES") == "1" {
 		for line := 1; line <= 15; line++ {
 			fmt.Printf("line%d\n", line)
 		}
@@ -72,13 +72,13 @@ func writeStubZig(t *testing.T, exit int, argsFile string, printLines bool) {
 		t.Fatal(err)
 	}
 	t.Setenv("RA8_ZIG", executable)
-	t.Setenv("BENCHCI_TEST_ZIG_EXIT", strconv.Itoa(exit))
-	t.Setenv("BENCHCI_TEST_ZIG_ARGS", argsFile)
+	t.Setenv("RA8_CI_TEST_ZIG_EXIT", strconv.Itoa(exit))
+	t.Setenv("RA8_CI_TEST_ZIG_ARGS", argsFile)
 	lines := "0"
 	if printLines {
 		lines = "1"
 	}
-	t.Setenv("BENCHCI_TEST_ZIG_PRINT_LINES", lines)
+	t.Setenv("RA8_CI_TEST_ZIG_PRINT_LINES", lines)
 }
 
 func TestParseTableReadsClassificationRows(t *testing.T) {

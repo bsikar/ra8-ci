@@ -5,8 +5,8 @@ package provision
 import (
 	"testing"
 
-	"github.com/bsikar/benchci/internal/store"
-	"github.com/bsikar/benchci/labsupply"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
 )
 
 func TestRunnerProfileRequiresPrivateIPv4EndpointsOnOneSubnet(t *testing.T) {

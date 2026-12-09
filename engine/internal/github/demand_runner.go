@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/bsikar/benchci/internal/demand"
+	"github.com/bsikar/ra8-ci/engine/internal/demand"
 )
 
 // demandRunnerPrefix marks a runner this control plane minted for one unit of

@@ -4,20 +4,11 @@ package envnames
 
 import "testing"
 
-func TestLookupPrefersBENCHCI(t *testing.T) {
-	t.Setenv("RA8CI_TEST_SETTING", "alias")
-	t.Setenv("BENCHCI_TEST_SETTING", "primary")
+func TestLookupReadsRA8CIPrefix(t *testing.T) {
+	t.Setenv("RA8_CI_TEST_SETTING", "canonical")
 	value, set := Lookup("TEST_SETTING")
-	if !set || value != "primary" {
-		t.Fatalf("Lookup() = %q, %v, want primary", value, set)
-	}
-}
-
-func TestLookupFallsBackToRA8CI(t *testing.T) {
-	t.Setenv("RA8CI_TEST_SETTING", "alias")
-	value, set := Lookup("TEST_SETTING")
-	if !set || value != "alias" {
-		t.Fatalf("Lookup() = %q, %v, want alias", value, set)
+	if !set || value != "canonical" {
+		t.Fatalf("Lookup() = %q, %v, want canonical", value, set)
 	}
 }
 
@@ -27,11 +18,10 @@ func TestLookupUnset(t *testing.T) {
 	}
 }
 
-func TestLookupEmptyPrimaryFallsBack(t *testing.T) {
-	t.Setenv("BENCHCI_TEST_SETTING", "")
-	t.Setenv("RA8CI_TEST_SETTING", "alias")
+func TestLookupEmptySet(t *testing.T) {
+	t.Setenv("RA8_CI_TEST_SETTING", "")
 	value, set := Lookup("TEST_SETTING")
-	if !set || value != "alias" {
-		t.Fatalf("Lookup() = %q, %v, want alias", value, set)
+	if !set || value != "" {
+		t.Fatalf("Lookup() = %q, %v, want empty set", value, set)
 	}
 }

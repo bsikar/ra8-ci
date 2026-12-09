@@ -6,7 +6,7 @@
 #
 # WHY THIS ROLE EXISTS
 # --------------------
-# OpenBao is a hard dependency of the rig: BenchCI logs in to it with an
+# OpenBao is a hard dependency of the rig: ra8-ci logs in to it with an
 # AppRole for its Terraform runs, the HIL tooling reads the Tapo smart-plug
 # credentials from it, and infra/network/ reads the entire bench-LAN credential
 # set from it. Its DEPLOYMENT existed only as a values.yaml and a handful of

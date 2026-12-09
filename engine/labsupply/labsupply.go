@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bsikar/benchci/scaleset"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
 // Driver implements one scale-set infrastructure provider behind the

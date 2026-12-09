@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/internal/board"
+	"github.com/bsikar/ra8-ci/engine/internal/board"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )

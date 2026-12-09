@@ -11,7 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
 	"io"
 	"os"
 	"path"
@@ -149,7 +149,7 @@ func Load() (*Catalog, error) {
 	if err != nil || configured != nil {
 		return configured, err
 	}
-	return nil, fmt.Errorf("%w: configure BENCHCI_CATALOG_FILE and BENCHCI_CATALOG_SHA256", ErrInvalidCatalog)
+	return nil, fmt.Errorf("%w: configure RA8_CI_CATALOG_FILE and RA8_CI_CATALOG_SHA256", ErrInvalidCatalog)
 }
 
 // LoadExternal returns the validated manifest bytes for provisioning workers.
@@ -161,7 +161,7 @@ func LoadExternal() ([]byte, *Catalog, error) {
 		return nil, nil, nil
 	}
 	if !filepath.IsAbs(filename) || digest == "" {
-		return nil, nil, fmt.Errorf("%w: configure an absolute BENCHCI_CATALOG_FILE and BENCHCI_CATALOG_SHA256 together", ErrInvalidCatalog)
+		return nil, nil, fmt.Errorf("%w: configure an absolute RA8_CI_CATALOG_FILE and RA8_CI_CATALOG_SHA256 together", ErrInvalidCatalog)
 	}
 	if _, err := parseDigest(digest); err != nil {
 		return nil, nil, err

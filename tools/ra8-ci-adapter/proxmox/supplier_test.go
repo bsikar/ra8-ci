@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/bsikar/benchci/labsupply"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
 )
 
 func TestDriverRegisteredOnlyAsProxmox(t *testing.T) {
@@ -44,7 +44,7 @@ func TestResolveConfigRA8AndAlternativeProxmoxTopologies(t *testing.T) {
 		"cores": 4,
 		"memory_mb": 8192,
 		"ssh_host": "pve",
-		"labels": {"managed_by": "benchci", "pool": "ra8-tf-lab"}
+		"labels": {"managed_by": "ra8-ci", "pool": "ra8-tf-lab"}
 	}`)
 	top, err := drv.ResolveConfig(ra8JSON)
 	if err != nil {

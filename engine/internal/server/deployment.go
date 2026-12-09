@@ -10,8 +10,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/bsikar/benchci/internal/hilstore"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/hilstore"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 	"gopkg.in/yaml.v3"
 )
 

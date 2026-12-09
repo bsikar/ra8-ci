@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Brighton Sikarskie
 # SHEBANG-SECURITY: -p blocks BASH_ENV and exported-function startup injection.
 #
-# proxmox_lab_archives.sh -- source, history, and benchci tarball builders for
+# proxmox_lab_archives.sh -- source, history, and ra8-ci tarball builders for
 # scripts/dev/proxmox_lab_ci.sh.
 #
 # Sourced only, by proxmox_lab_ci.sh. It uses that script's globals
@@ -84,42 +84,42 @@ build_history_archive() {
   COPYFILE_DISABLE=1 tar -cf "$run_dir/history.tar" -C "$history_tree" .git
 }
 
-build_benchci_archive() {
-  # The go adapter module binds the local-only bare module benchci to a
+build_ra8_ci_archive() {
+  # The go adapter module binds the local-only bare module ra8-ci to a
   # provisioned checkout through a generated -modfile replace (RA8CI-209).
   # A fresh guest has none, so ship the operator's checkout: the archive
   # carries the committed tree plus a shallow credential-free .git so the
   # gates can verify HEAD against the revision go.mod pins.
-  local benchci_dir="${RA8CI_BENCHCI_DIR:-}"
-  if [[ -z "$benchci_dir" ]]; then
-    echo "NOTE: RA8CI_BENCHCI_DIR is unset; the guest will not provision /opt/benchci, so the benchci-adapter gates will report the missing checkout."
+  local ra8_ci_dir="${RA8_CI_RA8_CI_DIR:-}"
+  if [[ -z "$ra8_ci_dir" ]]; then
+    echo "NOTE: RA8_CI_RA8_CI_DIR is unset; the guest will not provision /opt/ra8-ci, so the ra8-ci-adapter gates will report the missing checkout."
     return 0
   fi
-  if [[ ! -d "$benchci_dir/.git" ]]; then
-    echo "ERROR: RA8CI_BENCHCI_DIR points at '$benchci_dir', which is not a git checkout." >&2
+  if [[ ! -d "$ra8_ci_dir/.git" ]]; then
+    echo "ERROR: RA8_CI_RA8_CI_DIR points at '$ra8_ci_dir', which is not a git checkout." >&2
     exit 1
   fi
-  local pinned_rev benchci_head benchci_tree
-  pinned_rev="$(sed -nE 's/^require[[:space:]]+benchci[[:space:]]+v0\.0\.0-[0-9]{14}-([0-9a-f]{8,12})([[:space:]]|$).*/\1/p' "$REPO_ROOT/tools/benchci-adapter/go.mod" | head -n 1)"
+  local pinned_rev ra8_ci_head ra8_ci_tree
+  pinned_rev="$(sed -nE 's/^require[[:space:]]+ra8-ci[[:space:]]+v0\.0\.0-[0-9]{14}-([0-9a-f]{8,12})([[:space:]]|$).*/\1/p' "$REPO_ROOT/tools/ra8-ci-adapter/go.mod" | head -n 1)"
   if [[ -n "$pinned_rev" ]]; then
-    benchci_head="$(git -C "$benchci_dir" rev-parse --verify "${pinned_rev}^{commit}")" || {
-      echo "ERROR: $benchci_dir does not contain the go.mod-pinned benchci commit '$pinned_rev'." >&2
+    ra8_ci_head="$(git -C "$ra8_ci_dir" rev-parse --verify "${pinned_rev}^{commit}")" || {
+      echo "ERROR: $ra8_ci_dir does not contain the go.mod-pinned ra8-ci commit '$pinned_rev'." >&2
       exit 1
     }
   else
-    benchci_head="$(git -C "$benchci_dir" rev-parse HEAD)" || {
-      echo "ERROR: could not read the HEAD revision of $benchci_dir." >&2
+    ra8_ci_head="$(git -C "$ra8_ci_dir" rev-parse HEAD)" || {
+      echo "ERROR: could not read the HEAD revision of $ra8_ci_dir." >&2
       exit 1
     }
   fi
-  benchci_tree="$run_dir/benchci-tree"
-  rm -rf -- "$benchci_tree"
-  git clone --quiet --no-local --no-checkout "$benchci_dir" "$benchci_tree"
-  git -C "$benchci_tree" checkout --quiet --detach "$benchci_head"
-  git -C "$benchci_tree" remote remove origin
+  ra8_ci_tree="$run_dir/ra8-ci-tree"
+  rm -rf -- "$ra8_ci_tree"
+  git clone --quiet --no-local --no-checkout "$ra8_ci_dir" "$ra8_ci_tree"
+  git -C "$ra8_ci_tree" checkout --quiet --detach "$ra8_ci_head"
+  git -C "$ra8_ci_tree" remote remove origin
   # The guest runs rootless Podman with user-namespace remapping. Git creates
   # .git as 0700, which the mapped container UID cannot traverse. The bind
   # mount is read-only and credential-free, so expose read/traverse bits.
-  chmod -R a+rX "$benchci_tree"
-  COPYFILE_DISABLE=1 tar -cf "$run_dir/benchci.tar" -C "$benchci_tree" .
+  chmod -R a+rX "$ra8_ci_tree"
+  COPYFILE_DISABLE=1 tar -cf "$run_dir/ra8-ci.tar" -C "$ra8_ci_tree" .
 }

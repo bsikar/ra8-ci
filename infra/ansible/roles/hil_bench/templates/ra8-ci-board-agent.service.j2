@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
-{% set env_dir = _agent_env_dir | default('/etc/ra8ci/board-agent') %}
+{% set env_dir = _agent_env_dir | default('/etc/ra8-ci/board-agent') %}
 {% set state_dir = _agent_state_dir | default('/var/lib/' ~ hil_bench_custodian_user ~ '/state') %}
 {% set agent_board_id = _agent_board_id | default(hil_bench_board_id) %}
 {% set probe_serial = _agent_probe_serial | default(hil_bench_custodian_jlink_serial) %}
@@ -14,8 +14,8 @@ Type=simple
 User={{ hil_bench_custodian_user }}
 Group={{ hil_bench_custodian_group }}
 EnvironmentFile={{ env_dir }}/board-agent.env
-ExecStartPre=/usr/bin/python3 -I /usr/local/libexec/ra8ci-custodian-preflight.py check --jlink-serial {{ probe_serial }} --probe-group {{ hil_bench_custodian_group }} --custodian-user {{ hil_bench_custodian_user }} --state-file {{ state_dir }}/board.state --key-file {{ env_dir }}/board-agent.key{% if hil_bench_deployment_enabled | bool %} --deployment-file /etc/ra8ci/deployment.yml --board-id {{ agent_board_id }}{% endif %} {{ hil_bench_custodian_renesas_boot_pids | map('regex_replace', '^', '--boot-pid ') | join(' ') }}
-ExecStart=/usr/local/bin/ra8ci board-agent
+ExecStartPre=/usr/bin/python3 -I /usr/local/libexec/ra8-ci-custodian-preflight.py check --jlink-serial {{ probe_serial }} --probe-group {{ hil_bench_custodian_group }} --custodian-user {{ hil_bench_custodian_user }} --state-file {{ state_dir }}/board.state --key-file {{ env_dir }}/board-agent.key{% if hil_bench_deployment_enabled | bool %} --deployment-file /etc/ra8-ci/deployment.yml --board-id {{ agent_board_id }}{% endif %} {{ hil_bench_custodian_renesas_boot_pids | map('regex_replace', '^', '--boot-pid ') | join(' ') }}
+ExecStart=/usr/local/bin/ra8-ci board-agent
 Restart=on-failure
 RestartSec=5s
 UMask=0077

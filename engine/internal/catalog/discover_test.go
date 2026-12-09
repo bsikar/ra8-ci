@@ -46,7 +46,7 @@ func TestDiscoverLocalPrecedenceAndStrictVerification(t *testing.T) {
 		t.Fatalf("empty root DiscoverLocal error = %v, want ErrInvalidCatalog", err)
 	}
 
-	// catalog/tasks.json resolves when .benchci/ is absent.
+	// catalog/tasks.json resolves when .ra8-ci/ is absent.
 	legacyDir := filepath.Join(root, "catalog")
 	if err := os.MkdirAll(legacyDir, 0755); err != nil {
 		t.Fatal(err)
@@ -65,25 +65,25 @@ func TestDiscoverLocalPrecedenceAndStrictVerification(t *testing.T) {
 		t.Fatalf("legacy DiscoverLocal = (%q, %q, %v, %v)", path, gotDigest, cat, err)
 	}
 
-	// .benchci/ takes precedence over catalog/ and still fails closed on bad digest.
-	benchciDir := filepath.Join(root, ".benchci")
-	if err := os.MkdirAll(benchciDir, 0755); err != nil {
+	// .ra8-ci/ takes precedence over catalog/ and still fails closed on bad digest.
+	ciDir := filepath.Join(root, ".ra8-ci")
+	if err := os.MkdirAll(ciDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(benchciDir, "tasks.json"), []byte(sampleLocalCatalogJSON), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(ciDir, "tasks.json"), []byte(sampleLocalCatalogJSON), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(benchciDir, "sha256.txt"), []byte(strings.Repeat("0", 64)+"\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(ciDir, "sha256.txt"), []byte(strings.Repeat("0", 64)+"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := DiscoverLocal(root); !errors.Is(err, ErrDigestMismatch) {
 		t.Fatalf("tampered sha256.txt error = %v, want ErrDigestMismatch", err)
 	}
-	if err := os.WriteFile(filepath.Join(benchciDir, "sha256.txt"), []byte(digest+"\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(ciDir, "sha256.txt"), []byte(digest+"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	path, _, _, err = DiscoverLocal(root)
-	if err != nil || path != filepath.Join(benchciDir, "tasks.json") {
-		t.Fatalf(".benchci precedence DiscoverLocal = (%q, %v)", path, err)
+	if err != nil || path != filepath.Join(ciDir, "tasks.json") {
+		t.Fatalf(".ra8-ci precedence DiscoverLocal = (%q, %v)", path, err)
 	}
 }

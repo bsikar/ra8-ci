@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/bsikar/benchci/internal/github"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/github"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 type checkRunPublishRequest struct {
@@ -55,7 +55,7 @@ func checkRunOutcomesFromRun(run store.Run, repository, catalogDigest string, co
 	for _, task := range run.Tasks {
 		if _, covered := correspondence.Job(task.Name); covered {
 			document.Runs = append(document.Runs, checkRunOutcome{
-				Task: task.Name, State: task.State, Summary: fmt.Sprintf("BenchCI run %s recorded %s for %s.", run.ID, task.State, task.Name),
+				Task: task.Name, State: task.State, Summary: fmt.Sprintf("ra8-ci run %s recorded %s for %s.", run.ID, task.State, task.Name),
 			})
 		}
 	}

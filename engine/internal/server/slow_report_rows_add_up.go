@@ -6,7 +6,7 @@ package server
 import (
 	"math"
 
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 // Holding a slow report's rows to a summary a reader can act on.

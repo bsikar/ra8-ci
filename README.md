@@ -1,11 +1,11 @@
-# ra8ci
+# ra8-ci
 
 Control plane, CI dispatch, test orchestration, and fleet infrastructure for the RA8 firmware platform.
 
 ## Overview
 
-`ra8ci` provides:
-- **Control plane**: Standalone Go control-plane service, agent daemon, and task execution engine supplied by BenchCI.
+`ra8-ci` provides:
+- **Control plane**: Standalone Go control-plane service, agent daemon, and task execution engine supplied by ra8-ci.
 - **Fleet infrastructure**: Private fleet declarations, Ansible automation, and Proxmox lab orchestration.
 - **Verification gates**: Hermetic and live-tree repository quality gates.
 
@@ -30,22 +30,22 @@ when running them against your private inventory.
 
 ### Build and check the integration
 
-Keep a local clone of BenchCI alongside this repository, or set
-`BENCHCI_SOURCE_DIR` to its absolute path for the check recipes.
+Keep a local clone of ra8-ci alongside this repository, or set
+`RA8_CI_SOURCE_DIR` to its absolute path for the check recipes.
 
 ```bash
-just engine-build /path/to/benchci ./benchci
-just adapter-build /path/to/benchci ./benchci-controller
-BENCHCI_SOURCE_DIR=/path/to/benchci just check
-BENCHCI_SOURCE_DIR=/path/to/benchci just check-integration
+just engine-build /path/to/ra8-ci ./ra8-ci
+just adapter-build /path/to/ra8-ci ./ra8-ci-controller
+RA8_CI_SOURCE_DIR=/path/to/ra8-ci just check
+RA8_CI_SOURCE_DIR=/path/to/ra8-ci just check-integration
 ```
 
-These recipes use the BenchCI commit pinned in the justfile from a clean
+These recipes use the ra8-ci commit pinned in the justfile from a clean
 temporary worktree. Use the controller build for the GitHub listener and
 reaper that manage Proxmox workers. The integration supplies the external task catalog and
-lab scripts. Set `BENCHCI_CATALOG_FILE` and `BENCHCI_CATALOG_SHA256` to the
+lab scripts. Set `RA8_CI_CATALOG_FILE` and `RA8_CI_CATALOG_SHA256` to the
 reviewed catalog path and canonical digest on the server and workers. Set
-`BENCHCI_REPOSITORY` to `owner/repository` for verified local results.
+`RA8_CI_REPOSITORY` to `owner/repository` for verified local results.
 
 `just check` runs the pinned engine's Go checks and this repository's
 script and infrastructure checks. `just check-integration` runs the
@@ -57,7 +57,7 @@ MIT
 
 ### Board repository bindings
 
-Set `BENCHCI_DEPLOYMENT_FILE` on the server to load a versioned YAML file:
+Set `RA8_CI_DEPLOYMENT_FILE` on the server to load a versioned YAML file:
 
 ```yaml
 version: 1

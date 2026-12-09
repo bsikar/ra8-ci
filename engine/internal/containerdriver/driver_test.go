@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/benchci/labsupply"
-	"github.com/bsikar/benchci/scaleset"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
 type fakeContainerEngine struct {
@@ -35,7 +35,7 @@ func (f *fakeContainerEngine) run(_ context.Context, binary string, args ...stri
 	case "ps":
 		var out []string
 		for _, rec := range f.containers {
-			if inst := rec.Config.Labels["benchci.instance"]; inst != "" {
+			if inst := rec.Config.Labels["ra8-ci.instance"]; inst != "" {
 				out = append(out, inst)
 			}
 		}

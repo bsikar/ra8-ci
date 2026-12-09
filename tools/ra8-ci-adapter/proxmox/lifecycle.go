@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/scaleset"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
-// The scale-set seam types moved to benchci/scaleset (RA8CI-143); these
+// The scale-set seam types moved to ra8-ci/scaleset (RA8CI-143); these
 // aliases keep the adapter and its callers on the same identities.
 type (
 	Action                     = scaleset.Action
@@ -36,7 +36,7 @@ type (
 )
 
 func identityMarker(i Identity) string {
-	marker := "RA8CI_RESERVATION=" + i.ReservationID + ";RA8CI_OPERATION=" + i.CreationOperationID
+	marker := "RA8_CI_RESERVATION=" + i.ReservationID + ";RA8_CI_OPERATION=" + i.CreationOperationID
 	if i.RunID != "" {
 		marker += ";RA8_LAB_RUN=" + i.RunID
 	}

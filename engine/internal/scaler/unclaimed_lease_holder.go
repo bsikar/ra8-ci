@@ -6,7 +6,7 @@ package scaler
 import (
 	"fmt"
 
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 // The unclaimed sequence asks four systems about one reservation, and every

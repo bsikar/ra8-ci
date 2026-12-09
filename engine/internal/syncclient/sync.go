@@ -13,9 +13,9 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/bsikar/benchci/internal/catalog"
-	"github.com/bsikar/benchci/internal/spool"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/spool"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 type Report struct {

@@ -18,7 +18,7 @@ func TestConfiguredCheckoutWithoutFirmwareExamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RA8CI_FIRMWARE_ROOT", root)
+	t.Setenv("RA8_CI_FIRMWARE_ROOT", root)
 	t.Setenv(checkoutRootEnv, root)
 	if got, err := findCheckoutRoot(); err != nil || got != resolved {
 		t.Fatalf("findCheckoutRoot() = %q, %v, want %q", got, err, resolved)
@@ -35,8 +35,8 @@ func TestConfiguredCheckoutWithoutFirmwareExamples(t *testing.T) {
 	}
 }
 
-// TestFirmwareRootAliasAndPrecedence proves the deprecated RA8CI_FIRMWARE_ROOT
-// alias resolves and the authoritative BENCHCI_FIRMWARE_ROOT wins when both are
+// TestFirmwareRootAliasAndPrecedence proves the deprecated RA8_CI_FIRMWARE_ROOT
+// alias resolves and the authoritative RA8_CI_FIRMWARE_ROOT wins when both are
 // set.
 func TestFirmwareRootAliasAndPrecedence(t *testing.T) {
 	root := t.TempDir()
@@ -50,8 +50,8 @@ func TestFirmwareRootAliasAndPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("BENCHCI_FIRMWARE_ROOT", "")
-	t.Setenv("RA8CI_FIRMWARE_ROOT", root)
+	t.Setenv("RA8_CI_FIRMWARE_ROOT", "")
+	t.Setenv("RA8_CI_FIRMWARE_ROOT", root)
 	if got, err := findFirmwareRoot(); err != nil || got != resolved {
 		t.Fatalf("alias findFirmwareRoot() = %q, %v, want %q", got, err, resolved)
 	}
@@ -66,7 +66,7 @@ func TestFirmwareRootAliasAndPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("BENCHCI_FIRMWARE_ROOT", other)
+	t.Setenv("RA8_CI_FIRMWARE_ROOT", other)
 	if got, err := findFirmwareRoot(); err != nil || got != resolvedOther {
 		t.Fatalf("precedence findFirmwareRoot() = %q, %v, want %q", got, err, resolvedOther)
 	}

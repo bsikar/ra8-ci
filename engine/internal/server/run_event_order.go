@@ -3,7 +3,7 @@
 
 package server
 
-import "github.com/bsikar/benchci/internal/store"
+import "github.com/bsikar/ra8-ci/engine/internal/store"
 
 // Holding the events on a run event page inside the window they were asked
 // for, in the order they happened.

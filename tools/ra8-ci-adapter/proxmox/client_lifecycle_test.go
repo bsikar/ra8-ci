@@ -141,7 +141,7 @@ func TestNewConfigValidation(t *testing.T) {
 		"empty template IDs": mutate(func(c *Config) { c.TemplateVMIDs = nil }),
 		"overlapping IDs":    mutate(func(c *Config) { c.TemplateVMIDs = []int{9020} }),
 		"vmbr0 bridge":       mutate(func(c *Config) { c.Bridges = []string{"vmbr0"} }),
-		"both token sources": mutate(func(c *Config) { c.TokenEnv = "RA8CI_PROXMOX_API_TOKEN" }),
+		"both token sources": mutate(func(c *Config) { c.TokenEnv = "RA8_CI_PROXMOX_API_TOKEN" }),
 		"no token source":    mutate(func(c *Config) { c.TokenFile = "" }),
 		"missing CA":         mutate(func(c *Config) { c.CAFile = filepath.Join(tmp, "absent.pem") }),
 		"invalid CA": mutate(func(c *Config) {

@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bsikar/benchci/internal/board"
-	"github.com/bsikar/benchci/internal/boardclient"
-	"github.com/bsikar/benchci/internal/catalog"
-	"github.com/bsikar/benchci/internal/hilspec"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/board"
+	"github.com/bsikar/ra8-ci/engine/internal/boardclient"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/hilspec"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 // HILStepRunner runs one catalog-bound step and must stop and reap every child

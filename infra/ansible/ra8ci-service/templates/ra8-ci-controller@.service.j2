@@ -1,7 +1,7 @@
 [Unit]
-Description=BenchCI control-plane server
-After=network-online.target postgresql@{{ ra8ci_postgres_major }}-{{ benchci_pg_cluster }}.service
-Requires=postgresql@{{ ra8ci_postgres_major }}-{{ benchci_pg_cluster }}.service
+Description=ra8-ci GitHub scale-set controller (%i)
+After=network-online.target ra8-ci.service postgresql@{{ ra8ci_postgres_major }}-{{ ra8-ci_pg_cluster }}.service
+Requires=ra8-ci.service postgresql@{{ ra8ci_postgres_major }}-{{ ra8-ci_pg_cluster }}.service
 Wants=network-online.target
 RequiresMountsFor=/srv/ra8ci-data
 
@@ -9,11 +9,11 @@ RequiresMountsFor=/srv/ra8ci-data
 Type=exec
 User=ra8ci_service
 Group=ra8ci_service
-EnvironmentFile=/etc/ra8ci/server.env
+EnvironmentFile=/etc/ra8-ci/controller-%i.env
 WorkingDirectory=/srv/ra8ci-data/ra8ci
-ExecStart=/usr/local/bin/benchci server
+ExecStart=/usr/local/bin/ra8-ci github listen
 Restart=on-failure
-RestartSec=5s
+RestartSec=10s
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
@@ -31,7 +31,7 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0077
-ReadWritePaths=/srv/ra8ci-data/ra8ci
+ReadWritePaths=/var/lib/ra8-ci/controller-%i /var/lib/ra8-ci/controller-home/.local/state
 
 [Install]
 WantedBy=multi-user.target

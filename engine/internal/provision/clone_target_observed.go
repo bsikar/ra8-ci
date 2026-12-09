@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bsikar/benchci/scaleset"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
 // checkCloneTargetIsFree observes the VMID a clone is about to create before

@@ -11,17 +11,17 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
 )
 
 const (
-	EnvConfigURL      = "RA8CI_GITHUB_CONFIG_URL"
-	EnvAppClientID    = "RA8CI_GITHUB_APP_CLIENT_ID"
-	EnvInstallationID = "RA8CI_GITHUB_INSTALLATION_ID"
-	EnvPrivateKeyFile = "RA8CI_GITHUB_PRIVATE_KEY_FILE"
-	EnvOwner          = "RA8CI_GITHUB_OWNER"
-	EnvScaleSetID     = "RA8CI_GITHUB_SCALE_SET_ID"
-	EnvMaxRunners     = "RA8CI_GITHUB_MAX_RUNNERS"
+	EnvConfigURL      = "RA8_CI_GITHUB_CONFIG_URL"
+	EnvAppClientID    = "RA8_CI_GITHUB_APP_CLIENT_ID"
+	EnvInstallationID = "RA8_CI_GITHUB_INSTALLATION_ID"
+	EnvPrivateKeyFile = "RA8_CI_GITHUB_PRIVATE_KEY_FILE"
+	EnvOwner          = "RA8_CI_GITHUB_OWNER"
+	EnvScaleSetID     = "RA8_CI_GITHUB_SCALE_SET_ID"
+	EnvMaxRunners     = "RA8_CI_GITHUB_MAX_RUNNERS"
 )
 
 var decimalEnvironmentInteger = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)

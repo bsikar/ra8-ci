@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/internal/envnames"
-	"github.com/bsikar/benchci/internal/executor"
-	"github.com/bsikar/benchci/privatefile"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/executor"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
 )
 
 const schemaVersion = 2
@@ -70,9 +70,9 @@ func DefaultDirectory() (string, error) {
 }
 
 func defaultDirectory(goos string, getenv func(string) string, userHome func() (string, error)) (string, error) {
-	if custom := getenv("RA8CI_STATE_DIR"); custom != "" {
+	if custom := getenv("RA8_CI_STATE_DIR"); custom != "" {
 		if !filepath.IsAbs(custom) {
-			return "", errors.New("RA8CI_STATE_DIR must be absolute")
+			return "", errors.New("RA8_CI_STATE_DIR must be absolute")
 		}
 		return custom, nil
 	}

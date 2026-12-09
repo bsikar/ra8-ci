@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/internal/hilstore"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/hilstore"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 const hilArtifactRoutePattern = "/v1/hil-artifacts/{owner}/{repo}/{board}/{run_id}/{sha}/{name}"

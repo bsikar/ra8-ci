@@ -3,7 +3,7 @@
 
 package boardclient
 
-import "github.com/bsikar/benchci/internal/store"
+import "github.com/bsikar/ra8-ci/engine/internal/store"
 
 // validLeaseToken reports whether a token states every field the server needs
 // to decide whether this caller still holds the board: the board it is about,

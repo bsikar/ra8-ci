@@ -48,20 +48,20 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 		if stderr == nil {
 			return 2
 		}
-		fmt.Fprintln(stderr, "benchci ascii: invalid input")
+		fmt.Fprintln(stderr, "ra8-ci ascii: invalid input")
 		return 2
 	}
 	opts, err := parseOptions(args)
 	if err != nil {
-		fmt.Fprintln(stderr, "benchci ascii:", err)
+		fmt.Fprintln(stderr, "ra8-ci ascii:", err)
 		return 2
 	}
 	if opts.self {
 		if selfTest(ctx, root, stdout, stderr) {
-			fmt.Fprintln(stdout, "benchci ascii selftest passed (both directions, scope and rewrite).")
+			fmt.Fprintln(stdout, "ra8-ci ascii selftest passed (both directions, scope and rewrite).")
 			return 0
 		}
-		fmt.Fprintln(stderr, "benchci ascii selftest FAILED")
+		fmt.Fprintln(stderr, "ra8-ci ascii selftest FAILED")
 		return 2
 	}
 	var targets []string
@@ -73,17 +73,17 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 		targets, err = walkTargets(opts.target)
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "benchci ascii: FATAL --", err)
+		fmt.Fprintln(stderr, "ra8-ci ascii: FATAL --", err)
 		return 2
 	}
 	if opts.all && len(targets) < fileFloor {
-		fmt.Fprintf(stderr, "benchci ascii: FATAL -- only %d file(s) in scope, floor is %d; refusing a vacuous scan\n", len(targets), fileFloor)
+		fmt.Fprintf(stderr, "ra8-ci ascii: FATAL -- only %d file(s) in scope, floor is %d; refusing a vacuous scan\n", len(targets), fileFloor)
 		return 2
 	}
 	changed := 0
 	for _, target := range targets {
 		if err := ctx.Err(); err != nil {
-			fmt.Fprintln(stderr, "benchci ascii: scan cancelled:", err)
+			fmt.Fprintln(stderr, "ra8-ci ascii: scan cancelled:", err)
 			return 2
 		}
 		path := target
@@ -97,7 +97,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 			count, err = process(path, !opts.check)
 		}
 		if err != nil {
-			fmt.Fprintln(stderr, "benchci ascii: FATAL --", err)
+			fmt.Fprintln(stderr, "ra8-ci ascii: FATAL --", err)
 			return 2
 		}
 		changed += count
@@ -110,7 +110,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 		}
 	}
 	if opts.all {
-		fmt.Fprintf(stdout, "benchci ascii: %d non-ASCII character(s) across %d file(s)\n", changed, len(targets))
+		fmt.Fprintf(stdout, "ra8-ci ascii: %d non-ASCII character(s) across %d file(s)\n", changed, len(targets))
 	}
 	if opts.check && changed > 0 {
 		return 1
@@ -418,7 +418,7 @@ func selfTest(ctx context.Context, root string, stdout, stderr io.Writer) bool {
 	if unknown != "snowman ?" || findings != 1 {
 		return false
 	}
-	directory, err := os.MkdirTemp("", "benchci-ascii-selftest-")
+	directory, err := os.MkdirTemp("", "ra8-ci-ascii-selftest-")
 	if err != nil {
 		return false
 	}

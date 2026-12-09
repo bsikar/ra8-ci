@@ -486,7 +486,7 @@ setup_shared_linux_network() {
     ip link set "$BRIDGE" up
     sysctl -w net.ipv4.ip_forward=1 >/dev/null
   fi
-  local plane_hil_upload_rule="" plane_env="/etc/ra8ci/plane-network.env"
+  local plane_hil_upload_rule="" plane_env="/etc/ra8-ci/plane-network.env"
   local plane_bridge="" plane_ip="" plane_hil_port=""
   if [[ -f "$plane_env" && ! -L "$plane_env" && "$(stat -c %u "$plane_env")" == 0 && "$(stat -c %a "$plane_env")" == 600 ]]; then
     plane_bridge="$(awk -F= '$1=="PLANE_BRIDGE"{print $2; exit}' "$plane_env" | tr -d '"' | tr -d '[:space:]')"

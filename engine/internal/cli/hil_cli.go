@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/internal/envnames"
-	"github.com/bsikar/benchci/internal/hilspec"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/hilspec"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
-// hilSubcommand is one thing `ra8ci hil` does, named the way it is typed.
+// hilSubcommand is one thing `ra8-ci hil` does, named the way it is typed.
 //
 // Usage states the subcommand with its arguments and begins with Name: a
 // subcommand cannot be dispatched under one name and stated under another.
@@ -62,7 +62,7 @@ func hilUsageError() error {
 	for _, subcommand := range subcommands {
 		stated = append(stated, subcommand.Usage)
 	}
-	return errors.New("usage: benchci hil " + strings.Join(stated, " | hil "))
+	return errors.New("usage: ra8-ci hil " + strings.Join(stated, " | hil "))
 }
 
 func hilCommand(ctx context.Context, args []string) error {
@@ -88,11 +88,11 @@ func hilBudgetCommand(ctx context.Context, args []string) error {
 	restoreText := flags.String("flash-restore-bound", "", "reserved board flash/restore time")
 	safetyText := flags.String("safety-maximum", "", "optional fixture safety cap")
 	if err := flags.Parse(args); err != nil {
-		return fmt.Errorf("usage: benchci hil budget: %w", err)
+		return fmt.Errorf("usage: ra8-ci hil budget: %w", err)
 	}
 	if flags.NArg() != 0 || *boardID == "" || *manifest == "" || !validHILLabel(*boardModel) ||
 		!validHILLabel(*programFamily) || *restoreText == "" {
-		return errors.New("usage: benchci hil budget --board-id ID --manifest examples/.../hil.conf --board-model MODEL --program-family NAME --flash-restore-bound DURATION [--safety-maximum DURATION]")
+		return errors.New("usage: ra8-ci hil budget --board-id ID --manifest examples/.../hil.conf --board-model MODEL --program-family NAME --flash-restore-bound DURATION [--safety-maximum DURATION]")
 	}
 	restoreBound, err := time.ParseDuration(*restoreText)
 	if err != nil || restoreBound <= 0 || restoreBound > time.Hour {
@@ -115,7 +115,7 @@ func hilBudgetCommand(ctx context.Context, args []string) error {
 	}
 	dsn := envnames.Get("DATABASE_URL")
 	if strings.TrimSpace(dsn) == "" {
-		return errors.New("ra8ci hil budget requires RA8CI_DATABASE_URL")
+		return errors.New("ra8-ci hil budget requires RA8_CI_DATABASE_URL")
 	}
 	if ctx == nil {
 		return errors.New("HIL budget requires a context")

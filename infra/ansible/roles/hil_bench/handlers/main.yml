@@ -51,7 +51,7 @@
     - not ansible_check_mode
     - hil_bench_board_agent_enabled | bool
   ansible.builtin.systemd_service:
-    name: ra8ci-board-agent.service
+    name: ra8-ci-board-agent.service
     enabled: true
     state: restarted
     daemon_reload: true
@@ -62,7 +62,7 @@
     - not ansible_check_mode
     - hil_bench_board_agent_enabled | bool
   ansible.builtin.systemd_service:
-    name: "ra8ci-board-agent-{{ item.id }}.service"
+    name: "ra8-ci-board-agent-{{ item.id }}.service"
     enabled: true
     state: restarted
     daemon_reload: true
@@ -76,7 +76,7 @@
     - not ansible_check_mode
     - hil_bench_runner_enabled | bool
   ansible.builtin.systemd_service:
-    name: ra8ci-hil-runner.service
+    name: ra8-ci-hil-runner.service
     enabled: true
     state: restarted
     daemon_reload: true

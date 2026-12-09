@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/bsikar/benchci/internal/github"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/github"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 // The concrete revoker behind the unclaimed sequence. unclaimed_reaper.go

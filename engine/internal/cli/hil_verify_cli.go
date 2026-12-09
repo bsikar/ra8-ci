@@ -13,7 +13,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/bsikar/benchci/internal/hilspec"
+	"github.com/bsikar/ra8-ci/engine/internal/hilspec"
 )
 
 const maxHILCaptureBytes = 8 << 20
@@ -31,10 +31,10 @@ func hilVerifyCaptureCommand(ctx context.Context, args []string) error {
 	manifest := flags.String("manifest", "", "HIL manifest beneath examples/")
 	capturePath := flags.String("capture", "", "captured UART/RTT output file")
 	if err := flags.Parse(args); err != nil {
-		return fmt.Errorf("usage: benchci hil verify-capture --manifest examples/.../hil.conf --capture FILE: %w", err)
+		return fmt.Errorf("usage: ra8-ci hil verify-capture --manifest examples/.../hil.conf --capture FILE: %w", err)
 	}
 	if flags.NArg() != 0 || *manifest == "" || *capturePath == "" {
-		return errors.New("usage: benchci hil verify-capture --manifest examples/.../hil.conf --capture FILE")
+		return errors.New("usage: ra8-ci hil verify-capture --manifest examples/.../hil.conf --capture FILE")
 	}
 	if ctx == nil || ctx.Err() != nil {
 		return errors.New("HIL capture verification requires an active context")

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/bsikar/benchci/privatefile"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
 )
 
 var (
@@ -153,7 +153,7 @@ func (s *FileHighWater) Advance(generation uint64) error {
 	}
 	data := fmt.Sprintf("schema_version=1\nboard_id=%s\nhigh_water=%d\n", s.boardID, generation)
 	directory := filepath.Dir(s.path)
-	temporary, err := os.CreateTemp(directory, ".benchci-board-state-*.tmp")
+	temporary, err := os.CreateTemp(directory, ".ra8-ci-board-state-*.tmp")
 	if err != nil {
 		return ErrUnsafeState
 	}

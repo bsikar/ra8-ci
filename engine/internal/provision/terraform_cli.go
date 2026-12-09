@@ -21,8 +21,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/internal/store"
-	"github.com/bsikar/benchci/privatefile"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
 )
 
 const (

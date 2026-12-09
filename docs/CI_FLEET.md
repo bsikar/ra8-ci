@@ -17,17 +17,17 @@ Set `firmware_repository` to the GitHub owner and repository used by each
 worker or bench checkout.
 
 The declared fleet is small and has no general-purpose runner pool. `k3s-pve` is
-the single-node k3s cluster that hosts the OpenBao vault (BenchCI logs in
+the single-node k3s cluster that hosts the OpenBao vault (ra8-ci logs in
 to it via AppRole for disposable lab provisioning). The `dev` box carries the
 `ra8-firmware`-scoped native HIL listener (`dev-hil`) metadata, while `star` is
-the bench Pi hosting the physical hardware and `ra8ci-board-agent.service`. CI
+the bench Pi hosting the physical hardware and `ra8-ci-board-agent.service`. CI
 dispatch, disposable Proxmox runner scaling, and authoritative board leases are
-owned by BenchCI (`VM 9100`).
+owned by ra8-ci (`VM 9100`).
 
 The Windows emulator suite uses the disposable Windows guest profile for lab
 acceptance. Its guest playbook provisions the Windows toolchain. Both disposable
 guest profiles run their configuration self-tests under `just check`. A
-Windows cutover still needs a successful BenchCI receipt from the provisioned
+Windows cutover still needs a successful ra8-ci receipt from the provisioned
 guest before the hosted Windows workflow can be retired.
 
 ```sh

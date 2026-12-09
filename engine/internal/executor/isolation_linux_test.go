@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
 )
 
 func TestReservationIsolation(t *testing.T) {
-	if os.Getenv("BENCHCI_TEST_SANDBOX") != "1" {
-		t.Skip("BENCHCI_TEST_SANDBOX=1 runs the installed Linux launcher")
+	if os.Getenv("RA8_CI_TEST_SANDBOX") != "1" {
+		t.Skip("RA8_CI_TEST_SANDBOX=1 runs the installed Linux launcher")
 	}
 	root, worker := t.TempDir(), t.TempDir()
 	key := filepath.Join(worker, "worker.key")
@@ -48,14 +48,14 @@ func TestReservationIsolation(t *testing.T) {
 	if err := CheckIsolation(root, key, worker); !errors.Is(err, ErrUnsafeEnvironment) {
 		t.Fatalf("key path in toolchain directory: %v", err)
 	}
-	t.Setenv("BENCHCI_TEST_PRIVATE_MARKER", "synthetic environment value")
+	t.Setenv("RA8_CI_TEST_PRIVATE_MARKER", "synthetic environment value")
 	script := []byte("set -eu\n" +
 		"test ! -r \"$1\"\n" +
-		"test -z \"$" + "{BENCHCI_TEST_PRIVATE_MARKER+x}\"\n" +
+		"test -z \"$" + "{RA8_CI_TEST_PRIVATE_MARKER+x}\"\n" +
 		"test \"$PWD\" = /workspace\n" +
 		"test -z \"$(ls -A /sys 2>/dev/null || true)\"\n" +
 		"fixture-tool > task-output.txt\n" +
-		"if (printf changed >> /opt/benchci-tools/bin/fixture-tool) 2>/dev/null; then exit 1; fi\n")
+		"if (printf changed >> /opt/ra8-ci-tools/bin/fixture-tool) 2>/dev/null; then exit 1; fi\n")
 	if err := os.WriteFile(filepath.Join(root, "task.sh"), script, 0o600); err != nil {
 		t.Fatal(err)
 	}

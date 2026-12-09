@@ -19,15 +19,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bsikar/benchci/internal/catalog"
-	"github.com/bsikar/benchci/internal/envnames"
-	"github.com/bsikar/benchci/internal/github"
-	"github.com/bsikar/benchci/internal/provision"
-	"github.com/bsikar/benchci/internal/scaler"
-	"github.com/bsikar/benchci/internal/store"
-	"github.com/bsikar/benchci/labsupply"
-	"github.com/bsikar/benchci/privatefile"
-	"github.com/bsikar/benchci/scaleset"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/github"
+	"github.com/bsikar/ra8-ci/engine/internal/provision"
+	"github.com/bsikar/ra8-ci/engine/internal/scaler"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
 type controllerStack struct {
@@ -386,7 +386,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	}
 	ctrlPath := strings.TrimSpace(envnames.GetVariable(envControllerConfigFile))
 	if ctrlPath == "" {
-		return fmt.Errorf("ra8ci github listen requires %s", envControllerConfigFile)
+		return fmt.Errorf("ra8-ci github listen requires %s", envControllerConfigFile)
 	}
 	ctrlCfg, err := loadControllerConfig(ctrlPath)
 	if err != nil {
@@ -410,7 +410,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	}
 	dsn := strings.TrimSpace(envnames.Get("DATABASE_URL"))
 	if dsn == "" {
-		return errors.New("ra8ci github listen requires BENCHCI_DATABASE_URL")
+		return errors.New("ra8-ci github listen requires RA8_CI_DATABASE_URL")
 	}
 	policy, err := ctrlCfg.Policy.newPolicy(sessionCfg.Owner)
 	if err != nil {
@@ -581,7 +581,7 @@ func parseMaxConcurrentVMs() (int, error) {
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 0 || n > 1000 {
-		return 0, fmt.Errorf("BENCHCI_MAX_CONCURRENT_VMS must be an integer between 0 and 1000, got %q", raw)
+		return 0, fmt.Errorf("RA8_CI_MAX_CONCURRENT_VMS must be an integer between 0 and 1000, got %q", raw)
 	}
 	return n, nil
 }
@@ -784,13 +784,13 @@ func parseReapInterval() (time.Duration, error) {
 	}
 	d, err := time.ParseDuration(raw)
 	if err != nil {
-		return 0, fmt.Errorf("BENCHCI_REAP_INTERVAL must be 0 or a duration between %s and %s, got %q", minReapInterval, maxReapInterval, raw)
+		return 0, fmt.Errorf("RA8_CI_REAP_INTERVAL must be 0 or a duration between %s and %s, got %q", minReapInterval, maxReapInterval, raw)
 	}
 	if d == 0 {
 		return 0, nil
 	}
 	if d < minReapInterval || d > maxReapInterval {
-		return 0, fmt.Errorf("BENCHCI_REAP_INTERVAL must be 0 or between %s and %s, got %q", minReapInterval, maxReapInterval, raw)
+		return 0, fmt.Errorf("RA8_CI_REAP_INTERVAL must be 0 or between %s and %s, got %q", minReapInterval, maxReapInterval, raw)
 	}
 	return d, nil
 }

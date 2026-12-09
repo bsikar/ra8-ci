@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/benchci/labsupply"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
 )
 
 func TestCheckAttachedVolumesAndDisks(t *testing.T) {
@@ -265,12 +265,12 @@ func TestTaskIDTokenBridgesAndJSONFieldHelpers(t *testing.T) {
 	if _, err := loadToken("", "WRONG_ENV"); !errors.Is(err, ErrInvalid) {
 		t.Fatal("wrong token env accepted")
 	}
-	t.Setenv("RA8CI_PROXMOX_API_TOKEN", validToken)
-	if got, err := loadToken("", "RA8CI_PROXMOX_API_TOKEN"); err != nil || got != validToken {
+	t.Setenv("RA8_CI_PROXMOX_API_TOKEN", validToken)
+	if got, err := loadToken("", "RA8_CI_PROXMOX_API_TOKEN"); err != nil || got != validToken {
 		t.Fatalf("loadToken(env) = %q, %v", got, err)
 	}
-	t.Setenv("RA8CI_PROXMOX_API_TOKEN", "bad-token")
-	if _, err := loadToken("", "RA8CI_PROXMOX_API_TOKEN"); !errors.Is(err, ErrInvalid) {
+	t.Setenv("RA8_CI_PROXMOX_API_TOKEN", "bad-token")
+	if _, err := loadToken("", "RA8_CI_PROXMOX_API_TOKEN"); !errors.Is(err, ErrInvalid) {
 		t.Fatal("malformed env token accepted")
 	}
 
@@ -306,7 +306,7 @@ func TestTaskIDTokenBridgesAndJSONFieldHelpers(t *testing.T) {
 		t.Fatalf("prior request action error = %v", err)
 	}
 	id := Identity{ReservationID: "11111111-1111-1111-1111-111111111111", CreationOperationID: "22222222-2222-2222-2222-222222222222"}
-	if got := identityMarker(id); got != "RA8CI_RESERVATION=11111111-1111-1111-1111-111111111111;RA8CI_OPERATION=22222222-2222-2222-2222-222222222222" {
+	if got := identityMarker(id); got != "RA8_CI_RESERVATION=11111111-1111-1111-1111-111111111111;RA8_CI_OPERATION=22222222-2222-2222-2222-222222222222" {
 		t.Fatalf("unexpected marker without RunID: %q", got)
 	}
 	id.RunID = "0123456789abcdef"

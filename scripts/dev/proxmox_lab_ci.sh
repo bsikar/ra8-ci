@@ -834,11 +834,6 @@ run_ci() {
     start_guest_ssh_proxy "guest"
     write_inventory "linux"
     wait_for_guest_ssh "$RA8_LAB_LINUX_USER"
-    local benchci_ansible_args=()
-    build_benchci_archive
-    if [[ -f "$run_dir/benchci.tar" ]]; then
-      benchci_ansible_args=(-e "lab_ci_benchci_archive=$run_dir/benchci.tar")
-    fi
     ANSIBLE_CONFIG="$REPO_ROOT/infra/ansible/ansible.cfg" \
       ANSIBLE_HOST_KEY_CHECKING=True \
       ansible-playbook \
@@ -846,17 +841,11 @@ run_ci() {
         "$PLAYBOOK" \
         -e "lab_ci_source_archive=$run_dir/source.tar" \
         -e "lab_ci_history_archive=$run_dir/history.tar" \
-        -e "lab_ci_user=$RA8_LAB_LINUX_USER" \
-        "${benchci_ansible_args[@]}"
+        -e "lab_ci_user=$RA8_LAB_LINUX_USER"
   elif [[ "$profile" == "windows" ]]; then
     start_guest_ssh_proxy "guest_windows"
     write_inventory "windows"
     wait_for_guest_ssh "$RA8_LAB_WINDOWS_USER"
-    local benchci_ansible_args=()
-    build_benchci_archive
-    if [[ -f "$run_dir/benchci.tar" ]]; then
-      benchci_ansible_args=(-e "lab_ci_benchci_archive=$run_dir/benchci.tar")
-    fi
     ANSIBLE_CONFIG="$REPO_ROOT/infra/ansible/ansible.cfg" \
       ANSIBLE_HOST_KEY_CHECKING=False \
       ansible-playbook \
@@ -864,8 +853,7 @@ run_ci() {
         "$PLAYBOOK_WINDOWS" \
         -e "lab_ci_source_archive=$run_dir/source.tar" \
         -e "lab_ci_history_archive=$run_dir/history.tar" \
-        -e "lab_ci_user=$RA8_LAB_WINDOWS_USER" \
-        "${benchci_ansible_args[@]}"
+        -e "lab_ci_user=$RA8_LAB_WINDOWS_USER"
   fi
 }
 

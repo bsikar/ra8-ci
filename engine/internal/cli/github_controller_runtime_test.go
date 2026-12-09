@@ -14,38 +14,38 @@ import (
 	"time"
 
 	"github.com/actions/scaleset"
-	"github.com/bsikar/benchci/internal/github"
-	"github.com/bsikar/benchci/internal/scaler"
-	"github.com/bsikar/benchci/internal/store"
-	"github.com/bsikar/benchci/labsupply"
+	"github.com/bsikar/ra8-ci/engine/internal/github"
+	"github.com/bsikar/ra8-ci/engine/internal/scaler"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
 	"github.com/google/uuid"
 )
 
 func TestParseMaxConcurrentVMs(t *testing.T) {
-	t.Setenv("BENCHCI_MAX_CONCURRENT_VMS", "")
-	t.Setenv("RA8CI_MAX_CONCURRENT_VMS", "")
+	t.Setenv("RA8_CI_MAX_CONCURRENT_VMS", "")
+	t.Setenv("RA8_CI_MAX_CONCURRENT_VMS", "")
 
 	if got, err := parseMaxConcurrentVMs(); err != nil || got != 0 {
 		t.Fatalf("unset parseMaxConcurrentVMs() = (%d, %v), want (0, nil)", got, err)
 	}
 
-	t.Setenv("RA8CI_MAX_CONCURRENT_VMS", "3")
+	t.Setenv("RA8_CI_MAX_CONCURRENT_VMS", "3")
 	if got, err := parseMaxConcurrentVMs(); err != nil || got != 3 {
 		t.Fatalf("alias parseMaxConcurrentVMs() = (%d, %v), want (3, nil)", got, err)
 	}
 
-	t.Setenv("BENCHCI_MAX_CONCURRENT_VMS", "1000")
+	t.Setenv("RA8_CI_MAX_CONCURRENT_VMS", "1000")
 	if got, err := parseMaxConcurrentVMs(); err != nil || got != 1000 {
 		t.Fatalf("canonical parseMaxConcurrentVMs() = (%d, %v), want (1000, nil)", got, err)
 	}
 
-	t.Setenv("BENCHCI_MAX_CONCURRENT_VMS", "0")
+	t.Setenv("RA8_CI_MAX_CONCURRENT_VMS", "0")
 	if got, err := parseMaxConcurrentVMs(); err != nil || got != 0 {
 		t.Fatalf("zero parseMaxConcurrentVMs() = (%d, %v), want (0, nil)", got, err)
 	}
 
 	for _, bad := range []string{"-1", "1001", "abc", "1.5"} {
-		t.Setenv("BENCHCI_MAX_CONCURRENT_VMS", bad)
+		t.Setenv("RA8_CI_MAX_CONCURRENT_VMS", bad)
 		if _, err := parseMaxConcurrentVMs(); err == nil {
 			t.Fatalf("parseMaxConcurrentVMs() with %q unexpectedly succeeded", bad)
 		}
@@ -53,32 +53,32 @@ func TestParseMaxConcurrentVMs(t *testing.T) {
 }
 
 func TestParseReapInterval(t *testing.T) {
-	t.Setenv("BENCHCI_REAP_INTERVAL", "")
-	t.Setenv("RA8CI_REAP_INTERVAL", "")
+	t.Setenv("RA8_CI_REAP_INTERVAL", "")
+	t.Setenv("RA8_CI_REAP_INTERVAL", "")
 
 	if got, err := parseReapInterval(); err != nil || got != defaultReapInterval {
 		t.Fatalf("unset parseReapInterval() = (%s, %v), want (%s, nil)", got, err, defaultReapInterval)
 	}
 
-	t.Setenv("RA8CI_REAP_INTERVAL", "30s")
+	t.Setenv("RA8_CI_REAP_INTERVAL", "30s")
 	if got, err := parseReapInterval(); err != nil || got != 30*time.Second {
 		t.Fatalf("alias parseReapInterval() = (%s, %v), want (30s, nil)", got, err)
 	}
 
-	t.Setenv("BENCHCI_REAP_INTERVAL", "5m")
+	t.Setenv("RA8_CI_REAP_INTERVAL", "5m")
 	if got, err := parseReapInterval(); err != nil || got != 5*time.Minute {
 		t.Fatalf("canonical parseReapInterval() = (%s, %v), want (5m, nil)", got, err)
 	}
 
 	for _, off := range []string{"0", "0s"} {
-		t.Setenv("BENCHCI_REAP_INTERVAL", off)
+		t.Setenv("RA8_CI_REAP_INTERVAL", off)
 		if got, err := parseReapInterval(); err != nil || got != 0 {
 			t.Fatalf("disable parseReapInterval(%q) = (%s, %v), want (0, nil)", off, got, err)
 		}
 	}
 
 	for _, valid := range []string{"10s", "2m", "24h"} {
-		t.Setenv("BENCHCI_REAP_INTERVAL", valid)
+		t.Setenv("RA8_CI_REAP_INTERVAL", valid)
 		want, _ := time.ParseDuration(valid)
 		if got, err := parseReapInterval(); err != nil || got != want {
 			t.Fatalf("valid parseReapInterval(%q) = (%s, %v), want (%s, nil)", valid, got, err, want)
@@ -86,7 +86,7 @@ func TestParseReapInterval(t *testing.T) {
 	}
 
 	for _, bad := range []string{"-1s", "-1ms", "9s", "9999ms", "24h1s", "invalid", "120"} {
-		t.Setenv("BENCHCI_REAP_INTERVAL", bad)
+		t.Setenv("RA8_CI_REAP_INTERVAL", bad)
 		if _, err := parseReapInterval(); err == nil {
 			t.Fatalf("parseReapInterval(%q) unexpectedly succeeded", bad)
 		}

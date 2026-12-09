@@ -165,7 +165,7 @@ func (r *Resolver) queryGitHub(ctx context.Context, pin Pin) (QueryResult, error
 		return QueryResult{}, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "benchci-staleness/1.0")
+	req.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
 	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	} else if token := os.Getenv("GH_TOKEN"); token != "" {
@@ -245,7 +245,7 @@ func (r *Resolver) queryPyPI(ctx context.Context, pin Pin) (QueryResult, error) 
 		return QueryResult{}, err
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "benchci-staleness/1.0")
+	req.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
 
 	resp, err := r.client.Do(req)
 	if err != nil {
@@ -319,7 +319,7 @@ func (r *Resolver) queryGoDev(ctx context.Context, pin Pin) (QueryResult, error)
 		return QueryResult{}, err
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "benchci-staleness/1.0")
+	req.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
 
 	resp, err := r.client.Do(req)
 	if err != nil {
@@ -379,7 +379,7 @@ func (r *Resolver) queryGenericHTTP(ctx context.Context, pin Pin) (QueryResult, 
 	if err != nil {
 		return QueryResult{}, err
 	}
-	req.Header.Set("User-Agent", "benchci-staleness/1.0")
+	req.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
 
 	resp, err := r.client.Do(req)
 	if err != nil {
@@ -388,7 +388,7 @@ func (r *Resolver) queryGenericHTTP(ctx context.Context, pin Pin) (QueryResult, 
 		if err2 != nil {
 			return QueryResult{}, err
 		}
-		req2.Header.Set("User-Agent", "benchci-staleness/1.0")
+		req2.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
 		resp, err = r.client.Do(req2)
 		if err != nil {
 			return QueryResult{}, err

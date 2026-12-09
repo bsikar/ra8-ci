@@ -52,7 +52,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 	}
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "-") {
-			fmt.Fprintln(stderr, "usage: benchci gnu-attribute [--selftest] [file ...]")
+			fmt.Fprintln(stderr, "usage: ra8-ci gnu-attribute [--selftest] [file ...]")
 			return 2
 		}
 	}

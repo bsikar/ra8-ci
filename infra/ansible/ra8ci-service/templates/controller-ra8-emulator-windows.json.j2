@@ -1,7 +1,7 @@
 {
-  "actor": "{{ benchci_controller_actor | default('benchci-controller') }}",
-  "repository_root": "{{ benchci_controller_repository_root }}",
-  "runtime_directory": "{{ benchci_controller_runtime_directory | default('/var/lib/benchci/controller-ra8-emulator-windows') }}",
+  "actor": "{{ ra8_ci_controller_actor | default('ra8-ci-controller') }}",
+  "repository_root": "{{ ra8_ci_controller_repository_root }}",
+  "runtime_directory": "{{ ra8_ci_controller_runtime_directory | default('/var/lib/ra8-ci/controller-ra8-emulator-windows') }}",
   "provider": "proxmox",
   "provider_config": {
     "node": "pve1",
@@ -11,7 +11,7 @@
     "guest_os": "windows",
     "template_vmid": 9012,
     "template_name": "ra8-lab-windows-template",
-    "allowed_vmids": {{ (item | default({})).allowed_vmids | default((item | default({})).vm_ids | default(benchci_controller_vm_ids | default([9021]))) | to_json }},
+    "allowed_vmids": {{ (item | default({})).allowed_vmids | default((item | default({})).vm_ids | default(ra8_ci_controller_vm_ids | default([9021]))) | to_json }},
     "vm_name_prefix": "ra8-lab-ci-",
     "ipv4_subnet": "10.250.19.0/24",
     "ipv4_gateway": "10.250.19.1",
@@ -21,27 +21,27 @@
     "memory_mb": 8192,
     "ssh_host": "pve",
     "labels": {
-      "managed_by": "benchci",
+      "managed_by": "ra8-ci",
       "pool": "ra8-tf-lab"
     }
   },
-  "cleanup_approval_id": "{{ benchci_controller_cleanup_approval_id }}",
-  "openbao_address": "{{ benchci_controller_openbao_address | default('') }}",
-  "openbao_kv_mount": "{{ benchci_controller_openbao_kv_mount | default('secret') }}",
-  "openbao_secret_path": "{{ benchci_controller_openbao_secret_path }}",
-  "terraform_binary_path": "{{ benchci_controller_terraform_binary_path | default('/usr/local/bin/tofu') }}",
-  "terraform_version": "{{ benchci_controller_terraform_version }}",
-  "wrapper_home": "{{ benchci_controller_wrapper_home }}",
-  "unclaimed_lease_seconds": {{ benchci_controller_unclaimed_lease_seconds | default(1800) | int }},
+  "cleanup_approval_id": "{{ ra8_ci_controller_cleanup_approval_id }}",
+  "openbao_address": "{{ ra8_ci_controller_openbao_address | default('') }}",
+  "openbao_kv_mount": "{{ ra8_ci_controller_openbao_kv_mount | default('secret') }}",
+  "openbao_secret_path": "{{ ra8_ci_controller_openbao_secret_path }}",
+  "terraform_binary_path": "{{ ra8_ci_controller_terraform_binary_path | default('/usr/local/bin/tofu') }}",
+  "terraform_version": "{{ ra8_ci_controller_terraform_version }}",
+  "wrapper_home": "{{ ra8_ci_controller_wrapper_home }}",
+  "unclaimed_lease_seconds": {{ ra8_ci_controller_unclaimed_lease_seconds | default(1800) | int }},
   "state_backend": {
-    "server_url": "{{ benchci_controller_state_server_url }}",
-    "client_certificate_file": "{{ benchci_controller_state_cert_file }}",
-    "client_private_key_file": "{{ benchci_controller_state_key_file }}",
-    "server_ca_bundle_file": "{{ benchci_controller_state_ca_file }}"
+    "server_url": "{{ ra8_ci_controller_state_server_url }}",
+    "client_certificate_file": "{{ ra8_ci_controller_state_cert_file }}",
+    "client_private_key_file": "{{ ra8_ci_controller_state_key_file }}",
+    "server_ca_bundle_file": "{{ ra8_ci_controller_state_ca_file }}"
   },
   "policy": {
     "repository": "ra8-emulator",
-    "labels": ["ra8ci-windows"],
+    "labels": ["ra8-ci-windows"],
     "workflow_rules": [
       {
         "workflow_ref": "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/dev",
@@ -66,10 +66,10 @@
     ]
   },
   "runner_package": {
-    "archive_path": "{{ benchci_controller_runner_archive_path }}",
-    "archive_sha256": "{{ benchci_controller_runner_archive_sha256 }}",
-    "agent_binary_path": "{{ benchci_controller_agent_binary_path | default('/usr/local/share/benchci/benchci-windows-amd64.exe') }}",
-    "agent_binary_sha256": "{{ benchci_controller_agent_binary_sha256 }}",
-    "listener_version": "{{ benchci_controller_listener_version }}"
+    "archive_path": "{{ ra8_ci_controller_runner_archive_path }}",
+    "archive_sha256": "{{ ra8_ci_controller_runner_archive_sha256 }}",
+    "agent_binary_path": "{{ ra8_ci_controller_agent_binary_path | default('/usr/local/share/ra8-ci/ra8-ci-windows-amd64.exe') }}",
+    "agent_binary_sha256": "{{ ra8_ci_controller_agent_binary_sha256 }}",
+    "listener_version": "{{ ra8_ci_controller_listener_version }}"
   }
 }

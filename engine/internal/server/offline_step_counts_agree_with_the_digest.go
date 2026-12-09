@@ -3,8 +3,8 @@ package server
 import (
 	"fmt"
 
-	"github.com/bsikar/benchci/internal/executor"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/executor"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 // digestOfNoBytes is SHA-256 over nothing at all. It is what the executor

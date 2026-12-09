@@ -62,7 +62,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 		return selfTest(stdout, stderr)
 	}
 	if len(args) != 0 {
-		fmt.Fprintln(stderr, "usage: benchci no-goto-setjmp [--selftest]")
+		fmt.Fprintln(stderr, "usage: ra8-ci no-goto-setjmp [--selftest]")
 		return 2
 	}
 	paths, err := trackedSourcePaths(ctx, root)

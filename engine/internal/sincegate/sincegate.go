@@ -67,7 +67,7 @@ func Run(ctx context.Context, root string, args []string, stdout, stderr io.Writ
 			paths = append(paths, absolute)
 		}
 	} else {
-		fmt.Fprintln(stderr, "usage: benchci since FILE [FILE ...] | --all | --selftest")
+		fmt.Fprintln(stderr, "usage: ra8-ci since FILE [FILE ...] | --all | --selftest")
 		return 2
 	}
 	var failures []string

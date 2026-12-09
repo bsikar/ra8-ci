@@ -14,13 +14,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bsikar/benchci/internal/board"
-	"github.com/bsikar/benchci/internal/boardclient"
-	"github.com/bsikar/benchci/internal/envnames"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/board"
+	"github.com/bsikar/ra8-ci/engine/internal/boardclient"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
-// boardSubcommand is one thing `ra8ci board` does, named the way it is typed.
+// boardSubcommand is one thing `ra8-ci board` does, named the way it is typed.
 //
 // Usage states the subcommand with its arguments, as the board usage prints
 // it, and begins with Name: a subcommand cannot be dispatched under one name
@@ -72,7 +72,7 @@ func boardUsageError() error {
 	for _, subcommand := range subcommands {
 		stated = append(stated, subcommand.Usage)
 	}
-	return errors.New("usage: benchci board " + strings.Join(stated, " | board "))
+	return errors.New("usage: ra8-ci board " + strings.Join(stated, " | board "))
 }
 
 func boardCommand(ctx context.Context, args []string) error {
@@ -108,7 +108,7 @@ func boardStatusCommand(ctx context.Context, args []string) error {
 // machine holds.
 func boardCheckpointCommand(ctx context.Context, args []string) error {
 	if len(args) != 1 || !validBoardIDArgument(args[0]) {
-		return errors.New("usage: benchci board checkpoint <board-id>")
+		return errors.New("usage: ra8-ci board checkpoint <board-id>")
 	}
 	client, err := newBoardClient()
 	if err != nil {
@@ -159,10 +159,10 @@ func boardTakeCommand(ctx context.Context, args []string) error {
 	why := flags.String("why", "", "reason for taking the board")
 	durationText := flags.String("duration", "", "requested lease duration")
 	if err := flags.Parse(args[1:]); err != nil {
-		return fmt.Errorf("usage: benchci board take <board-id> --why <reason> --duration <duration>: %w", err)
+		return fmt.Errorf("usage: ra8-ci board take <board-id> --why <reason> --duration <duration>: %w", err)
 	}
 	if flags.NArg() != 0 || *why == "" || *durationText == "" {
-		return errors.New("usage: benchci board take <board-id> --class human|ci|agent --why <reason> --duration <duration>")
+		return errors.New("usage: ra8-ci board take <board-id> --class human|ci|agent --why <reason> --duration <duration>")
 	}
 	class := board.ClassHuman
 	maxDuration := 8 * time.Hour
@@ -193,7 +193,7 @@ func boardTakeCommand(ctx context.Context, args []string) error {
 		}
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "benchci: waiting for board %s (request %s, lease %s)\n", ticket.BoardID, ticket.RequestID, ticket.LeaseID)
+	fmt.Fprintf(os.Stderr, "ra8-ci: waiting for board %s (request %s, lease %s)\n", ticket.BoardID, ticket.RequestID, ticket.LeaseID)
 	token, err := client.WaitForGrant(ctx, ticket)
 	if err != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -224,17 +224,17 @@ func boardTakeCommand(ctx context.Context, args []string) error {
 
 func boardExtendCommand(ctx context.Context, args []string) error {
 	if len(args) < 1 || !validBoardIDArgument(args[0]) {
-		return errors.New("usage: benchci board extend <board-id> --why <reason> --duration <duration>")
+		return errors.New("usage: ra8-ci board extend <board-id> --why <reason> --duration <duration>")
 	}
 	flags := flag.NewFlagSet("board extend", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	why := flags.String("why", "", "reason for extending the board lease")
 	durationText := flags.String("duration", "", "additional lease duration")
 	if err := flags.Parse(args[1:]); err != nil {
-		return fmt.Errorf("usage: benchci board extend <board-id> --why <reason> --duration <duration>: %w", err)
+		return fmt.Errorf("usage: ra8-ci board extend <board-id> --why <reason> --duration <duration>: %w", err)
 	}
 	if flags.NArg() != 0 || *why == "" || *durationText == "" {
-		return errors.New("usage: benchci board extend <board-id> --why <reason> --duration <duration>")
+		return errors.New("usage: ra8-ci board extend <board-id> --why <reason> --duration <duration>")
 	}
 	duration, err := time.ParseDuration(*durationText)
 	if err != nil || duration <= 0 || duration%time.Second != 0 || duration > 8*time.Hour {
@@ -258,7 +258,7 @@ func boardExtendCommand(ctx context.Context, args []string) error {
 
 func parseBoardCancel(args []string) (boardclient.Ticket, error) {
 	if len(args) != 3 || !validBoardIDArgument(args[0]) || !store.ValidID(args[1]) || !store.ValidID(args[2]) {
-		return boardclient.Ticket{}, errors.New("usage: benchci board cancel <board-id> <request-id> <lease-id>")
+		return boardclient.Ticket{}, errors.New("usage: ra8-ci board cancel <board-id> <request-id> <lease-id>")
 	}
 	return boardclient.Ticket{BoardID: args[0], RequestID: args[1], LeaseID: args[2]}, nil
 }
@@ -276,7 +276,7 @@ func validBoardIDArgument(id string) bool {
 	return true
 }
 func newBoardClient() (*boardclient.Client, error) {
-	endpoint, err := resolveClientEndpoint("ra8ci board", roleOperator, envnames.GetVariable)
+	endpoint, err := resolveClientEndpoint("ra8-ci board", roleOperator, envnames.GetVariable)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +293,7 @@ func newBoardClient() (*boardclient.Client, error) {
 // approving a hardware sequence, and nothing else in the tree may name one on
 // their behalf.
 func boardRecoverCommand(ctx context.Context, args []string) error {
-	usage := "usage: benchci board recover <board-id> --plan <plan-id> --why <reason>"
+	usage := "usage: ra8-ci board recover <board-id> --plan <plan-id> --why <reason>"
 	if len(args) < 1 || !validBoardIDArgument(args[0]) {
 		return errors.New(usage)
 	}
@@ -330,7 +330,7 @@ func boardRecoverCommand(ctx context.Context, args []string) error {
 // claim about the hardware, only that whoever holds the lease is still here.
 func boardHeartbeatCommand(ctx context.Context, args []string) error {
 	if len(args) != 1 || !validBoardIDArgument(args[0]) {
-		return errors.New("usage: benchci board heartbeat <board-id>")
+		return errors.New("usage: ra8-ci board heartbeat <board-id>")
 	}
 	directory, err := currentBoardLeaseDirectory()
 	if err != nil {
@@ -359,7 +359,7 @@ func boardHeartbeatCommand(ctx context.Context, args []string) error {
 // make it look alive on the holder's behalf.
 func boardLivenessCommand(ctx context.Context, args []string) error {
 	if len(args) != 1 || !validBoardIDArgument(args[0]) {
-		return errors.New("usage: benchci board liveness <board-id>")
+		return errors.New("usage: ra8-ci board liveness <board-id>")
 	}
 	client, err := newBoardClient()
 	if err != nil {

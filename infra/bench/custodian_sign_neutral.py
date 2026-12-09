@@ -13,11 +13,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-RA8CI_BIN = "/usr/local/bin/ra8ci"
-PROFILE_DIR = "/etc/ra8ci"
+RA8_CI_BIN = "/usr/local/bin/ra8-ci"
+PROFILE_DIR = "/etc/ra8-ci"
 DEFAULT_BOARD_ID = "ek-ra8d2"
 PROFILE_PATH = f"{PROFILE_DIR}/{DEFAULT_BOARD_ID}-neutral-profile.json"
-KEY_FILE_PATH = "/etc/ra8ci/neutral-signing.key"
+KEY_FILE_PATH = "/etc/ra8-ci/neutral-signing.key"
 DEFAULT_KEY_ID = "board-agent-star-v1"
 SAFE_ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin"}
 SELFTEST_ARGC = 2
@@ -58,7 +58,7 @@ def _read_bounded_challenge() -> bytes:
 def build_exec_argv(key_id: str = DEFAULT_KEY_ID, profile_path: str = PROFILE_PATH) -> list[str]:
     """Return fixed argv for `ra8ci hil sign-neutral`."""
     return [
-        RA8CI_BIN,
+        RA8_CI_BIN,
         "hil",
         "sign-neutral",
         "--profile",
@@ -116,7 +116,7 @@ def _run_selftest() -> None:
     """Validate fixed command vector, board parsing, and file boundary checks."""
     argv = build_exec_argv()
     assert_cond = (
-        argv[0] == RA8CI_BIN
+        argv[0] == RA8_CI_BIN
         and argv[1:3] == ["hil", "sign-neutral"]
         and PROFILE_PATH in argv
         and KEY_FILE_PATH in argv
@@ -128,11 +128,11 @@ def _run_selftest() -> None:
     if extract_board_id(b'{"board_id":"fpb-ra4t1"}') != "fpb-ra4t1":
         msg = "failed to extract valid board_id"
         raise AssertionError(msg)
-    if profile_path_for_board("fpb-ra8e1") != "/etc/ra8ci/fpb-ra8e1-neutral-profile.json":
+    if profile_path_for_board("fpb-ra8e1") != "/etc/ra8-ci/fpb-ra8e1-neutral-profile.json":
         msg = "unexpected profile path for fpb-ra8e1"
         raise AssertionError(msg)
-    custom_argv = build_exec_argv(profile_path="/etc/ra8ci/fpb-ra4t1-neutral-profile.json")
-    if "/etc/ra8ci/fpb-ra4t1-neutral-profile.json" not in custom_argv:
+    custom_argv = build_exec_argv(profile_path="/etc/ra8-ci/fpb-ra4t1-neutral-profile.json")
+    if "/etc/ra8-ci/fpb-ra4t1-neutral-profile.json" not in custom_argv:
         msg = f"unexpected custom exec argv: {custom_argv!r}"
         raise AssertionError(msg)
     _assert_selftest_invalid_inputs()
@@ -161,7 +161,7 @@ def main() -> None:
         raw = _read_bounded_challenge()
         board_id = extract_board_id(raw)
         profile_path = profile_path_for_board(board_id)
-        for path, private in ((RA8CI_BIN, False), (profile_path, False), (KEY_FILE_PATH, True)):
+        for path, private in ((RA8_CI_BIN, False), (profile_path, False), (KEY_FILE_PATH, True)):
             _check_regular_root_file(path, require_private=private)
     except (OSError, RuntimeError, TypeError, UnicodeDecodeError, json.JSONDecodeError) as err:
         sys.stderr.write(f"error: {err}\n")

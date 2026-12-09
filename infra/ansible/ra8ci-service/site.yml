@@ -7,11 +7,11 @@
   become: true
   vars:
     ra8ci_data_mount: /srv/ra8ci-data
-    benchci_pg_cluster: "{{ 'ra8ci' if ansible_check_mode and (benchci_legacy_cluster | default(false)) else 'benchci' }}"
-    ra8ci_pg_data: "/srv/ra8ci-data/postgresql/{{ ra8ci_postgres_major }}/{{ benchci_pg_cluster }}"
-    ra8ci_pg_config: "/etc/postgresql/{{ ra8ci_postgres_major }}/{{ benchci_pg_cluster }}"
-    ra8ci_service_dsn: "postgres://benchci_service@/ra8ci?host=/var/run/postgresql"
-    ra8ci_migration_dsn: "postgres://benchci_migrate@/ra8ci?host=/var/run/postgresql"
+    ra8_ci_pg_cluster: "{{ 'ra8ci' if ansible_check_mode and (ra8_ci_legacy_cluster | default(false)) else 'ra8-ci' }}"
+    ra8ci_pg_data: "/srv/ra8ci-data/postgresql/{{ ra8ci_postgres_major }}/{{ ra8_ci_pg_cluster }}"
+    ra8ci_pg_config: "/etc/postgresql/{{ ra8ci_postgres_major }}/{{ ra8_ci_pg_cluster }}"
+    ra8ci_service_dsn: "postgres://ra8_ci_service@/ra8ci?host=/var/run/postgresql"
+    ra8ci_migration_dsn: "postgres://ra8_ci_migrate@/ra8ci?host=/var/run/postgresql"
     ra8ci_runtime_mutable_tables:
       - runs
       - tasks
@@ -112,10 +112,10 @@
       ansible.builtin.command:
         argv: ["{{ ra8ci_binary_src }}", tasks, --digest]
       environment:
-        BENCHCI_CATALOG_FILE: "{{ ra8ci_catalog_src | default('') }}"
-        BENCHCI_CATALOG_SHA256: "{{ ra8ci_catalog_sha256 | default('') }}"
-        RA8CI_CATALOG_FILE: "{{ ra8ci_catalog_src | default('') }}"
-        RA8CI_CATALOG_SHA256: "{{ ra8ci_catalog_sha256 | default('') }}"
+        RA8_CI_CATALOG_FILE: "{{ ra8ci_catalog_src | default('') }}"
+        RA8_CI_CATALOG_SHA256: "{{ ra8ci_catalog_sha256 | default('') }}"
+        RA8_CI_CATALOG_FILE: "{{ ra8ci_catalog_src | default('') }}"
+        RA8_CI_CATALOG_SHA256: "{{ ra8ci_catalog_sha256 | default('') }}"
       register: ra8ci_catalog_preflight
       failed_when: >-
         ra8ci_catalog_preflight.rc != 0 or
@@ -337,7 +337,7 @@
             ra8ci_clusters_before.stdout_lines | length == 0 or
             (ra8ci_clusters_before.stdout_lines | length == 1 and
             ra8ci_clusters_before.stdout_lines[0].split()[0] == ra8ci_postgres_major | string and
-            ra8ci_clusters_before.stdout_lines[0].split()[1] in ['ra8ci', 'benchci'] and
+            ra8ci_clusters_before.stdout_lines[0].split()[1] in ['ra8ci', 'ra8-ci'] and
             ra8ci_clusters_before.stdout_lines[0].split()[2] == '5432' and
             ('/srv/ra8ci-data/postgresql/' ~ ra8ci_postgres_major ~ '/' ~
             ra8ci_clusters_before.stdout_lines[0].split()[1]) in
@@ -346,7 +346,7 @@
 
     - name: Identify an existing legacy cluster
       ansible.builtin.set_fact:
-        benchci_legacy_cluster: >-
+        ra8_ci_legacy_cluster: >-
           {{ ra8ci_clusters_before.stdout_lines | length == 1 and
              ra8ci_clusters_before.stdout_lines[0].split()[1] == 'ra8ci' }}
 
@@ -380,7 +380,7 @@
     - name: Rename the existing dedicated PostgreSQL cluster
       ansible.builtin.import_tasks: postgres-cluster-migrate.yml
       when:
-        - benchci_legacy_cluster
+        - ra8_ci_legacy_cluster
         - not ansible_check_mode
 
     - name: Create the PostgreSQL parent directory on persistent storage
@@ -396,7 +396,7 @@
         argv:
           - pg_createcluster
           - "{{ ra8ci_postgres_major }}"
-          - "{{ benchci_pg_cluster }}"
+          - "{{ ra8_ci_pg_cluster }}"
           - "--datadir={{ ra8ci_pg_data }}"
           - --port=5432
           - --start-conf=auto
@@ -418,7 +418,7 @@
         path: "{{ ra8ci_pg_config }}/postgresql.conf"
         regexp: '^#?\s*include_dir\s*='
         line: "include_dir = 'conf.d'"
-      notify: Restart BenchCI PostgreSQL
+      notify: Restart ra8-ci PostgreSQL
 
     - name: Restrict PostgreSQL to a Unix socket with WAL archiving disabled
       ansible.builtin.template:
@@ -427,7 +427,7 @@
         owner: postgres
         group: postgres
         mode: '0644'
-      notify: Restart BenchCI PostgreSQL
+      notify: Restart ra8-ci PostgreSQL
 
     - name: Map the existing Unix service accounts to canonical database logins
       ansible.builtin.template:
@@ -436,7 +436,7 @@
         owner: postgres
         group: postgres
         mode: '0640'
-      notify: Restart BenchCI PostgreSQL
+      notify: Restart ra8-ci PostgreSQL
 
     - name: Restrict local database authentication to peer-mapped service accounts
       ansible.builtin.template:
@@ -445,11 +445,11 @@
         owner: postgres
         group: postgres
         mode: '0640'
-      notify: Restart BenchCI PostgreSQL
+      notify: Restart ra8-ci PostgreSQL
 
     - name: Add mount dependency to the exact PostgreSQL cluster unit
       ansible.builtin.file:
-        path: "/etc/systemd/system/postgresql@{{ ra8ci_postgres_major }}-{{ benchci_pg_cluster }}.service.d"
+        path: "/etc/systemd/system/postgresql@{{ ra8ci_postgres_major }}-{{ ra8_ci_pg_cluster }}.service.d"
         state: directory
         owner: root
         group: root
@@ -457,7 +457,7 @@
 
     - name: Prevent database start without the persistent disk
       ansible.builtin.copy:
-        dest: "/etc/systemd/system/postgresql@{{ ra8ci_postgres_major }}-{{ benchci_pg_cluster }}.service.d/data.conf"
+        dest: "/etc/systemd/system/postgresql@{{ ra8ci_postgres_major }}-{{ ra8_ci_pg_cluster }}.service.d/data.conf"
         content: |
           [Unit]
           RequiresMountsFor=/srv/ra8ci-data
@@ -488,9 +488,9 @@
     - name: Apply PostgreSQL configuration and mount ordering
       ansible.builtin.meta: flush_handlers
 
-    - name: Start only the dedicated BenchCI PostgreSQL cluster
+    - name: Start only the dedicated ra8-ci PostgreSQL cluster
       ansible.builtin.systemd:
-        name: "postgresql@{{ ra8ci_postgres_major }}-{{ benchci_pg_cluster }}.service"
+        name: "postgresql@{{ ra8ci_postgres_major }}-{{ ra8_ci_pg_cluster }}.service"
         state: started
         enabled: true
 
@@ -517,18 +517,18 @@
         query: >-
           SELECT count(*) = 3 AS canonical
           FROM pg_roles
-          WHERE rolname IN ('benchci_migrate', 'benchci_service', 'benchci_operator')
+          WHERE rolname IN ('ra8_ci_migrate', 'ra8_ci_service', 'ra8_ci_operator')
       become_user: postgres
       when: ansible_check_mode
-      register: benchci_role_dry_run
+      register: ra8_ci_role_dry_run
       changed_when: false
 
     - name: Resolve PostgreSQL names for this convergence
       ansible.builtin.set_fact:
-        benchci_role_prefix: >-
+        ra8_ci_role_prefix: >-
           {{ 'ra8ci'
-             if ansible_check_mode and not benchci_role_dry_run.query_result[0].canonical
-             else 'benchci' }}
+             if ansible_check_mode and not ra8_ci_role_dry_run.query_result[0].canonical
+             else 'ra8-ci' }}
 
     - name: Establish canonical PostgreSQL roles and former-name aliases
       community.postgresql.postgresql_query:
@@ -546,14 +546,14 @@
         login_unix_socket: /var/run/postgresql
       become_user: postgres
       loop:
-        - "{{ benchci_role_prefix }}_migrate"
-        - "{{ benchci_role_prefix }}_service"
-        - "{{ benchci_role_prefix }}_operator"
+        - "{{ ra8_ci_role_prefix }}_migrate"
+        - "{{ ra8_ci_role_prefix }}_service"
+        - "{{ ra8_ci_role_prefix }}_operator"
 
     - name: Create a database owned only by the migration role
       community.postgresql.postgresql_db:
         name: ra8ci
-        owner: "{{ benchci_role_prefix }}_migrate"
+        owner: "{{ ra8_ci_role_prefix }}_migrate"
         encoding: UTF-8
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -570,9 +570,9 @@
                   JOIN pg_roles r ON r.oid = s.setrole
                   JOIN pg_database d ON d.oid = s.setdatabase
                   WHERE r.rolname = 'ra8ci_migrate' AND d.datname = 'ra8ci'
-                  AND 'role=benchci_migrate' = ANY(s.setconfig)
+                  AND 'role=ra8_ci_migrate' = ANY(s.setconfig)
               ) THEN
-                  ALTER ROLE ra8ci_migrate IN DATABASE ra8ci SET role TO benchci_migrate;
+                  ALTER ROLE ra8ci_migrate IN DATABASE ra8ci SET role TO ra8_ci_migrate;
               END IF;
           END
           $settings$;
@@ -596,7 +596,7 @@
         database: ra8ci
         type: database
         objs: ra8ci
-        roles: "{{ benchci_role_prefix }}_service"
+        roles: "{{ ra8_ci_role_prefix }}_service"
         privs: CONNECT
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -606,23 +606,23 @@
         database: ra8ci
         type: database
         objs: ra8ci
-        roles: "{{ benchci_role_prefix }}_operator"
+        roles: "{{ ra8_ci_role_prefix }}_operator"
         privs: CONNECT
         login_unix_socket: /var/run/postgresql
       become_user: postgres
 
-    - name: Install only the verified BenchCI binary
+    - name: Install only the verified ra8-ci binary
       ansible.builtin.copy:
         src: "{{ ra8ci_binary_src }}"
-        dest: /usr/local/bin/benchci
+        dest: /usr/local/bin/ra8-ci
         owner: root
         group: root
         mode: '0755'
-      notify: Restart BenchCI server
+      notify: Restart ra8-ci server
 
     - name: Recheck installed binary digest after transfer
       ansible.builtin.stat:
-        path: /usr/local/bin/benchci
+        path: /usr/local/bin/ra8-ci
         checksum_algorithm: sha256
       register: ra8ci_installed_binary
 
@@ -634,8 +634,8 @@
 
     - name: Preserve the existing control-plane command name
       ansible.builtin.file:
-        src: /usr/local/bin/benchci
-        dest: /usr/local/bin/ra8ci
+        src: /usr/local/bin/ra8-ci
+        dest: /usr/local/bin/ra8-ci
         state: link
         force: true
         follow: false
@@ -644,10 +644,10 @@
 
     - name: Apply forward-only migrations under the owner identity
       ansible.builtin.command:
-        argv: [/usr/local/bin/benchci, db, migrate]
+        argv: [/usr/local/bin/ra8-ci, db, migrate]
       become_user: ra8ci_migrate
       environment:
-        RA8CI_MIGRATION_DATABASE_URL: "{{ ra8ci_migration_dsn }}"
+        RA8_CI_MIGRATION_DATABASE_URL: "{{ ra8ci_migration_dsn }}"
       changed_when: false
 
     - name: Remove public schema privileges from unrelated roles
@@ -666,7 +666,7 @@
         database: ra8ci
         type: schema
         objs: public
-        roles: "{{ benchci_role_prefix }}_service"
+        roles: "{{ ra8_ci_role_prefix }}_service"
         privs: USAGE
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -676,7 +676,7 @@
         database: ra8ci
         type: schema
         objs: public
-        roles: "{{ benchci_role_prefix }}_operator"
+        roles: "{{ ra8_ci_role_prefix }}_operator"
         privs: USAGE
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -689,7 +689,7 @@
         objs: >-
           {{ (ra8ci_runtime_mutable_tables + ra8ci_runtime_append_tables +
           ra8ci_runtime_readonly_tables) | join(',') }}
-        roles: "{{ benchci_role_prefix }}_service"
+        roles: "{{ ra8_ci_role_prefix }}_service"
         privs: DELETE,TRUNCATE
         state: absent
         login_unix_socket: /var/run/postgresql
@@ -701,7 +701,7 @@
         type: table
         schema: public
         objs: "{{ item }}"
-        roles: "{{ benchci_role_prefix }}_service"
+        roles: "{{ ra8_ci_role_prefix }}_service"
         privs: INSERT,UPDATE,DELETE,TRUNCATE
         state: absent
         login_unix_socket: /var/run/postgresql
@@ -719,7 +719,7 @@
         type: table
         schema: public
         objs: "{{ item }}"
-        roles: "{{ benchci_role_prefix }}_service"
+        roles: "{{ ra8_ci_role_prefix }}_service"
         privs: UPDATE,DELETE,TRUNCATE
         state: absent
         login_unix_socket: /var/run/postgresql
@@ -743,7 +743,7 @@
         objs: >-
           {{ (ra8ci_runtime_mutable_tables + ra8ci_runtime_append_tables +
           ra8ci_runtime_readonly_tables) | join(',') }}
-        roles: "{{ benchci_role_prefix }}_service"
+        roles: "{{ ra8_ci_role_prefix }}_service"
         privs: SELECT
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -754,7 +754,7 @@
         type: table
         schema: public
         objs: "{{ ra8ci_runtime_mutable_tables | join(',') }}"
-        roles: "{{ benchci_role_prefix }}_service"
+        roles: "{{ ra8_ci_role_prefix }}_service"
         privs: INSERT,UPDATE
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -765,7 +765,7 @@
         type: table
         schema: public
         objs: "{{ ra8ci_runtime_append_tables | join(',') }}"
-        roles: "{{ benchci_role_prefix }}_service"
+        roles: "{{ ra8_ci_role_prefix }}_service"
         privs: INSERT
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -776,7 +776,7 @@
         type: table
         schema: public
         objs: api_principals,api_grants,agents,board_fixture_profiles
-        roles: "{{ benchci_role_prefix }}_operator"
+        roles: "{{ ra8_ci_role_prefix }}_operator"
         privs: SELECT,INSERT,UPDATE
         login_unix_socket: /var/run/postgresql
       become_user: postgres
@@ -786,15 +786,15 @@
         db: ra8ci
         query: >-
           SELECT NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole
-          AND NOT has_schema_privilege('{{ benchci_role_prefix }}_service', 'public', 'CREATE')
-          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.audit', 'UPDATE')
-          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.audit', 'DELETE')
-          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.schema_migrations', 'INSERT')
-          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.board_fixture_profiles', 'UPDATE')
-          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.api_principals', 'INSERT')
-          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.api_grants', 'UPDATE')
-          AND NOT has_table_privilege('{{ benchci_role_prefix }}_service', 'public.agents', 'TRUNCATE')
-          AS roles_safe FROM pg_roles r WHERE r.rolname = '{{ benchci_role_prefix }}_service'
+          AND NOT has_schema_privilege('{{ ra8_ci_role_prefix }}_service', 'public', 'CREATE')
+          AND NOT has_table_privilege('{{ ra8_ci_role_prefix }}_service', 'public.audit', 'UPDATE')
+          AND NOT has_table_privilege('{{ ra8_ci_role_prefix }}_service', 'public.audit', 'DELETE')
+          AND NOT has_table_privilege('{{ ra8_ci_role_prefix }}_service', 'public.schema_migrations', 'INSERT')
+          AND NOT has_table_privilege('{{ ra8_ci_role_prefix }}_service', 'public.board_fixture_profiles', 'UPDATE')
+          AND NOT has_table_privilege('{{ ra8_ci_role_prefix }}_service', 'public.api_principals', 'INSERT')
+          AND NOT has_table_privilege('{{ ra8_ci_role_prefix }}_service', 'public.api_grants', 'UPDATE')
+          AND NOT has_table_privilege('{{ ra8_ci_role_prefix }}_service', 'public.agents', 'TRUNCATE')
+          AS roles_safe FROM pg_roles r WHERE r.rolname = '{{ ra8_ci_role_prefix }}_service'
         login_unix_socket: /var/run/postgresql
       become_user: postgres
       register: ra8ci_role_check
@@ -808,7 +808,7 @@
 
     - name: Create the private mTLS configuration directory
       ansible.builtin.file:
-        path: /etc/ra8ci
+        path: /etc/ra8-ci
         state: directory
         owner: root
         group: ra8ci_service
@@ -822,82 +822,82 @@
         group: ra8ci_service
         mode: '0640'
       loop:
-        - {src: "{{ ra8ci_tls_cert_src }}", dest: /etc/ra8ci/server.crt}
-        - {src: "{{ ra8ci_client_ca_src }}", dest: /etc/ra8ci/client-ca.crt}
-      notify: Restart BenchCI server
+        - {src: "{{ ra8ci_tls_cert_src }}", dest: /etc/ra8-ci/server.crt}
+        - {src: "{{ ra8ci_client_ca_src }}", dest: /etc/ra8-ci/client-ca.crt}
+      notify: Restart ra8-ci server
 
     - name: Install the private server TLS key
       ansible.builtin.copy:
         src: "{{ ra8ci_tls_key_src }}"
-        dest: /etc/ra8ci/server.key
+        dest: /etc/ra8-ci/server.key
         owner: ra8ci_service
         group: ra8ci_service
         mode: '0600'
       no_log: true
-      notify: Restart BenchCI server
+      notify: Restart ra8-ci server
 
     - name: Install the reviewed board-agent receipt public-key allowlist
       ansible.builtin.copy:
         src: "{{ ra8ci_board_agent_keys_src }}"
-        dest: /etc/ra8ci/board-agent-keys.json
+        dest: /etc/ra8-ci/board-agent-keys.json
         owner: root
         group: ra8ci_service
         mode: '0640'
-      notify: Restart BenchCI server
+      notify: Restart ra8-ci server
 
     - name: Install the private board deployment declaration
       ansible.builtin.copy:
         src: "{{ ra8ci_deployment_src }}"
-        dest: /etc/ra8ci/deployment.yml
+        dest: /etc/ra8-ci/deployment.yml
         owner: root
         group: ra8ci_service
         mode: '0640'
       when: ra8ci_deployment_src | default('') | length > 0
       no_log: true
-      notify: Restart BenchCI server
+      notify: Restart ra8-ci server
 
     - name: Install the pinned task catalog
       ansible.builtin.copy:
         src: "{{ ra8ci_catalog_src }}"
-        dest: /etc/ra8ci/tasks.json
+        dest: /etc/ra8-ci/tasks.json
         owner: root
         group: ra8ci_service
         mode: '0640'
       when: ra8ci_catalog_src | default('') | length > 0
       diff: false
-      notify: Restart BenchCI server
+      notify: Restart ra8-ci server
 
     - name: Install the encrypted Terraform state key
       ansible.builtin.copy:
         content: "{{ ra8ci_terraform_state_key_b64 }}"
-        dest: /etc/ra8ci/terraform-state.key
+        dest: /etc/ra8-ci/terraform-state.key
         owner: ra8ci_service
         group: ra8ci_service
         mode: '0400'
       no_log: true
-      notify: Restart BenchCI server
+      notify: Restart ra8-ci server
 
     - name: Install a private environment file without database passwords
       ansible.builtin.template:
-        src: ra8ci.env.j2
-        dest: /etc/ra8ci/server.env
+        src: ra8-ci.env.j2
+        dest: /etc/ra8-ci/server.env
         owner: root
         group: ra8ci_service
         mode: '0640'
-      notify: Restart BenchCI server
+      notify: Restart ra8-ci server
 
-    - name: Converge the BenchCI service unit and compatibility alias
+    - name: Converge the ra8-ci service unit and compatibility alias
       ansible.builtin.import_tasks: server-unit.yml
 
-    - name: Converge the BenchCI GitHub controller template unit (disabled by default)
+    - name: Converge the ra8-ci GitHub controller template unit (disabled by default)
       ansible.builtin.import_tasks: controller-units.yml
 
     - name: Apply server unit changes before enabling the API
       ansible.builtin.meta: flush_handlers
 
-    - name: Enable the BenchCI API
+    - name: Enable the ra8-ci API
       ansible.builtin.systemd:
-        name: benchci.service
+        name: ra8-ci.service
         enabled: true
         state: started
       when: not ansible_check_mode
@@ -907,15 +907,15 @@
       ansible.builtin.systemd:
         daemon_reload: true
 
-    - name: Restart BenchCI PostgreSQL
+    - name: Restart ra8-ci PostgreSQL
       ansible.builtin.systemd:
-        name: "postgresql@{{ ra8ci_postgres_major }}-{{ benchci_pg_cluster }}.service"
+        name: "postgresql@{{ ra8ci_postgres_major }}-{{ ra8_ci_pg_cluster }}.service"
         state: restarted
 
-    - name: Restart BenchCI server
+    - name: Restart ra8-ci server
       ansible.builtin.systemd:
-        name: benchci.service
+        name: ra8-ci.service
         state: restarted
       when:
         - not ansible_check_mode
-        - not (benchci_unit_cutover_started | default(false))
+        - not (ra8_ci_unit_cutover_started | default(false))

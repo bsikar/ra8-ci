@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/bsikar/benchci/internal/executor"
+	"github.com/bsikar/ra8-ci/engine/internal/executor"
 )
 
 // noReportedChildExit is the exit code the executor carries for work no child

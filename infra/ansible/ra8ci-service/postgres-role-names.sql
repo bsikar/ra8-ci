@@ -13,7 +13,7 @@ DECLARE
 BEGIN
     FOREACH role_suffix IN ARRAY ARRAY['migrate', 'service', 'operator'] LOOP
         legacy_name := 'ra8ci_' || role_suffix;
-        canonical_name := 'benchci_' || role_suffix;
+        canonical_name := 'ra8_ci_' || role_suffix;
         SELECT oid INTO legacy_oid FROM pg_roles WHERE rolname = legacy_name;
         SELECT oid INTO canonical_oid FROM pg_roles WHERE rolname = canonical_name;
 

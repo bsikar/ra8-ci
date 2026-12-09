@@ -23,7 +23,7 @@
     lab_ci_wsl_repo_dir: "/home/ra8-lab-ci"
     lab_ci_wsl_history_dir: "/home/ra8-lab-history"
     lab_ci_wsl_tmp_dir: "/home/ra8-lab-tmp"
-    lab_ci_wsl_benchci_dir: "/home/ra8-lab-benchci"
+    lab_ci_wsl_ra8_ci_dir: "/home/ra8-lab-ra8-ci"
     lab_ci_log_dir: "C:\\ProgramData\\ra8\\ci"
     lab_ci_log_path: "C:\\ProgramData\\ra8\\ci\\ci.log"
     lab_ci_error_log_path: "C:\\ProgramData\\ra8\\ci\\ci.err"
@@ -302,11 +302,11 @@
         src: "{{ lab_ci_history_archive }}"
         dest: "C:\\history_archive.tmp"
 
-    - name: Stage pinned benchci archive to Windows guest
+    - name: Stage pinned ra8-ci archive to Windows guest
       ansible.windows.win_copy:
-        src: "{{ lab_ci_benchci_archive }}"
-        dest: "C:\\benchci_archive.tmp"
-      when: (lab_ci_benchci_archive | default('')) | length > 0
+        src: "{{ lab_ci_ra8_ci_archive }}"
+        dest: "C:\\ra8_ci_archive.tmp"
+      when: (lab_ci_ra8_ci_archive | default('')) | length > 0
 
     - name: Extract source tarball
       ansible.windows.win_command:
@@ -392,11 +392,11 @@
         tar --no-same-owner -xf /mnt/c/history_archive.tmp -C "$history"
         history_depth=$(git -C "$history" rev-list --count HEAD)
         test "$history_depth" -ge 2
-        if [[ -f /mnt/c/benchci_archive.tmp ]]; then
-          benchci='{{ lab_ci_wsl_benchci_dir }}'
-          mkdir -p "$benchci"
-          tar --no-same-owner -xf /mnt/c/benchci_archive.tmp -C "$benchci"
-          git -C "$benchci" rev-parse HEAD >/dev/null
+        if [[ -f /mnt/c/ra8_ci_archive.tmp ]]; then
+          ra8-ci='{{ lab_ci_wsl_ra8_ci_dir }}'
+          mkdir -p "$ra8-ci"
+          tar --no-same-owner -xf /mnt/c/ra8_ci_archive.tmp -C "$ra8-ci"
+          git -C "$ra8-ci" rev-parse HEAD >/dev/null
         fi
         tmp='{{ lab_ci_wsl_tmp_dir }}'
         install -d -m 1777 "$tmp"
@@ -405,7 +405,7 @@
         set -euo pipefail
         export RA8_CI_HISTORY_REPO='{{ lab_ci_wsl_history_dir }}'
         export RA8_CI_COMMIT_RANGE='HEAD~1..HEAD'
-        export RA8_CI_CONTAINER_ARGS='-v {{ lab_ci_wsl_history_dir }}:/ra8-ci-history:ro -v {{ lab_ci_wsl_tmp_dir }}:/ra8-ci-tmp:rw -e TMPDIR=/ra8-ci-tmp -e RA8_CI_HISTORY_REPO=/ra8-ci-history {{ "-v " ~ lab_ci_wsl_benchci_dir ~ ":/opt/benchci:ro" if (lab_ci_benchci_archive | default("")) | length > 0 else "" }}'
+        export RA8_CI_CONTAINER_ARGS='-v {{ lab_ci_wsl_history_dir }}:/ra8-ci-history:ro -v {{ lab_ci_wsl_tmp_dir }}:/ra8-ci-tmp:rw -e TMPDIR=/ra8-ci-tmp -e RA8_CI_HISTORY_REPO=/ra8-ci-history {{ "-v " ~ lab_ci_wsl_ra8_ci_dir ~ ":/opt/ra8-ci:ro" if (lab_ci_ra8_ci_archive | default("")) | length > 0 else "" }}'
         cd '{{ lab_ci_wsl_repo_dir }}'
         exec /bin/bash -p scripts/ci.sh
         EOF
@@ -444,11 +444,11 @@
         path: "C:\\history_archive.tmp"
         state: absent
 
-    - name: Remove staged Windows copy of the benchci archive
+    - name: Remove staged Windows copy of the ra8-ci archive
       ansible.windows.win_file:
-        path: "C:\\benchci_archive.tmp"
+        path: "C:\\ra8_ci_archive.tmp"
         state: absent
-      when: (lab_ci_benchci_archive | default('')) | length > 0
+      when: (lab_ci_ra8_ci_archive | default('')) | length > 0
 
     - name: Query Windows system info
       ansible.windows.win_command:

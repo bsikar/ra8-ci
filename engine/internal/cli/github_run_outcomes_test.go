@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/benchci/internal/github"
-	"github.com/bsikar/benchci/internal/store"
+	"github.com/bsikar/ra8-ci/engine/internal/github"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 func TestPublishCheckRunRequest(t *testing.T) {

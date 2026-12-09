@@ -12,7 +12,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/bsikar/benchci/labsupply"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
 )
 
 type doctorCheck struct {
@@ -41,7 +41,7 @@ func doctorCommand(_ context.Context, args []string, stdout, stderr io.Writer) i
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(report); err != nil {
-			fmt.Fprintln(stderr, "benchci:", err)
+			fmt.Fprintln(stderr, "ra8-ci:", err)
 			return 1
 		}
 	} else {

@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/bsikar/benchci/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
 )
 
 func TestFindCheckoutRootFallsBackToGitToplevel(t *testing.T) {
@@ -26,11 +26,11 @@ func TestFindCheckoutRootFallsBackToGitToplevel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("BENCHCI_CHECKOUT", "")
+	t.Setenv("RA8_CI_CHECKOUT", "")
 	// LookupEnv still sees empty string if set above; unset explicitly for fallback test.
-	os.Unsetenv("BENCHCI_CHECKOUT")
-	t.Setenv("BENCHCI_FIRMWARE_ROOT", "")
-	t.Setenv("RA8CI_FIRMWARE_ROOT", "")
+	os.Unsetenv("RA8_CI_CHECKOUT")
+	t.Setenv("RA8_CI_FIRMWARE_ROOT", "")
+	t.Setenv("RA8_CI_FIRMWARE_ROOT", "")
 	t.Chdir(sub)
 
 	got, err := findCheckoutRoot()
@@ -72,20 +72,20 @@ func TestLoadLocalCatalogDiscoversFromRepoWhenEnvUnset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, ".benchci"), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".ra8-ci"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, ".benchci", "tasks.json"), []byte(tasksJSON), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".ra8-ci", "tasks.json"), []byte(tasksJSON), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, ".benchci", "sha256.txt"), []byte(digest+"\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".ra8-ci", "sha256.txt"), []byte(digest+"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	for _, k := range []string{
-		"BENCHCI_CATALOG_FILE", "RA8CI_CATALOG_FILE",
-		"BENCHCI_CATALOG_SHA256", "RA8CI_CATALOG_SHA256",
-		"BENCHCI_CHECKOUT", "BENCHCI_FIRMWARE_ROOT", "RA8CI_FIRMWARE_ROOT",
-		"BENCHCI_REPOSITORY", "RA8CI_REPOSITORY", "GITHUB_REPOSITORY",
+		"RA8_CI_CATALOG_FILE", "RA8_CI_CATALOG_FILE",
+		"RA8_CI_CATALOG_SHA256", "RA8_CI_CATALOG_SHA256",
+		"RA8_CI_CHECKOUT", "RA8_CI_FIRMWARE_ROOT", "RA8_CI_FIRMWARE_ROOT",
+		"RA8_CI_REPOSITORY", "RA8_CI_REPOSITORY", "GITHUB_REPOSITORY",
 	} {
 		if prev, had := os.LookupEnv(k); had {
 			t.Cleanup(func() { os.Setenv(k, prev) })

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/bsikar/benchci/internal/envnames"
+	"github.com/bsikar/ra8-ci/engine/internal/envnames"
 )
 
 // check_run_env_config.go reads which mode a publisher runs in and which
@@ -19,14 +19,14 @@ import (
 //
 // The App credentials are the scale-set ones, read under the names
 // env_config.go already defines, because there is one App and one
-// installation. A second spelling of RA8CI_GITHUB_APP_CLIENT_ID would be a
+// installation. A second spelling of RA8_CI_GITHUB_APP_CLIENT_ID would be a
 // second place for one deployment to disagree with itself. The repository is
 // the publisher's own variable, because a scale set is not a repository and
 // the session configuration never names one.
 
 // EnvCheckRunRepository names the repository whose check runs this process
 // publishes. Setting it is what turns publishing on.
-const EnvCheckRunRepository = "RA8CI_GITHUB_CHECK_RUN_REPOSITORY"
+const EnvCheckRunRepository = "RA8_CI_GITHUB_CHECK_RUN_REPOSITORY"
 
 // checkRunCredentialNames are the App credentials a check-run publisher
 // shares with the scale-set session.

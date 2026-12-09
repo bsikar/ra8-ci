@@ -12,17 +12,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bsikar/benchci/internal/catalog"
-	"github.com/bsikar/benchci/internal/protocol"
-	"github.com/bsikar/benchci/migrations"
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/protocol"
+	"github.com/bsikar/ra8-ci/engine/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestIsolatedReservationClaimsAndCompletesWritableTask(t *testing.T) {
-	dsn := os.Getenv("RA8CI_TEST_PG_DSN")
+	dsn := os.Getenv("RA8_CI_TEST_PG_DSN")
 	if dsn == "" {
-		t.Skip("RA8CI_TEST_PG_DSN is unset")
+		t.Skip("RA8_CI_TEST_PG_DSN is unset")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()

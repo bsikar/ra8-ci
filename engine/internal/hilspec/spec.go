@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/bsikar/benchci/internal/hilpolicy"
+	"github.com/bsikar/ra8-ci/engine/internal/hilpolicy"
 )
 
 const (

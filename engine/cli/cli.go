@@ -6,7 +6,7 @@
 // which registers the supply seam, then calls Main.
 package cli
 
-import "github.com/bsikar/benchci/internal/cli"
+import "github.com/bsikar/ra8-ci/engine/internal/cli"
 
 // Main runs the engine's command surface and returns the process exit code.
 func Main(args []string) int {

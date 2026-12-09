@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/bsikar/benchci/labsupply"
-	"github.com/bsikar/benchci/scaleset"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
 type fakeProviderCfg struct {
