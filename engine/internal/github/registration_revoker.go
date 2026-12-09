@@ -50,7 +50,7 @@ func (r RunnerRef) Registered() bool {
 // removed from the scale set without it: the name is derived from demand
 // identity and carries the prefix, so a runner without it belongs to someone
 // else, whatever a stale reservation row says.
-var scalerVMRunnerName = regexp.MustCompile("^runner-90[0-9]{2}$")
+var scalerVMRunnerName = regexp.MustCompile(`^runner-(90[0-9]{2}|az-[a-z0-9-]+|[0-9]{2})$`)
 
 func Minted(name string) bool {
 	if !runnerIdentityName.MatchString(name) {
