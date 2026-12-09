@@ -104,6 +104,8 @@ install_apt_packages() {
     "${icu_pkg}" \
     libcurl4-openssl-dev \
     libffi-dev \
+    libfribidi0 \
+    libharfbuzz0b \
     libkrb5-3 \
     liblttng-ust1 \
     libssl-dev \
