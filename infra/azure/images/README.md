@@ -9,7 +9,7 @@ stored in Azure Compute Gallery `ra8ci_gallery` under resource group
 | Image Definition | OS / Gen | Features | Base Marketplace Image (Free) | Runtime VM SKU |
 |---|---|---|---|---|
 | `ra8ci-linux-ubuntu2404` | Linux / V2 | `SecurityType=TrustedLaunchSupported`, `IsAcceleratedNetworkSupported=true`, `DiskControllerTypes=SCSI,NVMe` | `Canonical:ubuntu-24_04-lts:server:latest` | `Standard_D4alds_v7` (`NvmeDisk` ephemeral OS) |
-| `ra8ci-win-2022` | Windows / V2 | `SecurityType=TrustedLaunchAndConfidentialVmSupported`, `IsAcceleratedNetworkSupported=true`, `DiskControllerTypes=SCSI,NVMe` | `MicrosoftWindowsServer:WindowsServer:2022-datacenter-g2:latest` | `Standard_D4ads_v7` (`NvmeDisk` ephemeral OS) |
+| `ra8ci-win-2022` | Windows / V2 | `SecurityType=TrustedLaunchSupported`, `IsAcceleratedNetworkSupported=true`, `DiskControllerTypes=SCSI,NVMe` | `MicrosoftWindowsServer:WindowsServer:2022-datacenter-g2:latest` | `Standard_D4ads_v7` (`NvmeDisk` ephemeral OS) |
 
 ### Why `DiskControllerTypes=SCSI,NVMe` and `V2`?
 
@@ -42,7 +42,7 @@ deployments succeed on `v7` VMs.
 - **Clock & Filesystem:** UTC timezone with `RealTimeIsUniversal=1` and NTFS `LongPathsEnabled=1`.
 - **OpenSSH Server:** `OpenSSH.Server` enabled, firewall TCP/22 allowed, PowerShell configured as default shell, and `Match Group administrators` commented in `sshd_config` so per-user `authorized_keys` works for admin accounts.
 - **Azure CustomData Boot Task:** `RA8CIAzureCustomData` scheduled task (`AtStartup` as `SYSTEM`) executes `C:\AzureData\CustomData.bin` so per-reservation SSH keys injected via `osProfile.customData` are installed automatically before `sshd` accepts connections.
-- **Toolchains:** `PortableGit 2.55.0.3` (`C:\ProgramData\ra8\mingit`), `Zig 0.17.0` (`C:\ProgramData\ra8\zig`), `Git LFS 3.6.1`, `just 1.40.0`, `CMake 3.31.6`, `Ninja 1.12.1`, `Go 1.27.1`, `jq 1.7.1`, `shellcheck 0.11.0`, `shfmt 3.13.1`, and `Python 3.12.10` (`C:\Python312`) with pinned CI packages (`PyYAML`, `cmakelang`, `libclang`, `ruff`, `yamllint`, `Pillow`, `pyserial`, `pyusb`, `python-dotenv`, `python-kasa`).
+- **Toolchains (`ra8-emulator` `emulator-windows`):** `PortableGit 2.55.0.3` (`C:\ProgramData\ra8\mingit`, with `core.symlinks` & `core.longpaths` enabled and bash/coreutils on `PATH`) and `Zig 0.17.0` (`C:\ProgramData\ra8\zig`), plus `AllowDevelopmentWithoutDevLicense=1`.
 
 ## Building & Capturing
 
