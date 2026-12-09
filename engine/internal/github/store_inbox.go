@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
@@ -18,9 +19,20 @@ type InboxStore interface {
 	ListPendingGitHubMessagesForScaleSet(context.Context, string, int) ([]store.GitHubMessage, error)
 }
 
+// RepoInboxStore optionally scopes scale-set replay inbox entries by
+// owner/repository so repositories with colliding scale_set_id values stay isolated.
+type RepoInboxStore interface {
+	InboxStore
+	SaveGitHubMessageForRepository(context.Context, string, string, string, string, json.RawMessage) error
+	MarkGitHubMessageProcessedForRepository(context.Context, string, string, string, string) error
+	ListPendingGitHubMessagesForRepoScaleSet(context.Context, string, string, int) ([]store.GitHubMessage, error)
+}
+
 // StoreInbox adapts the transactional store to the listener's replay contract.
 type StoreInbox struct {
 	backend    InboxStore
+	repoStore  RepoInboxStore
+	repository string
 	scaleSetID int
 }
 
@@ -31,6 +43,18 @@ func NewStoreInbox(backend InboxStore, scaleSetID int) (*StoreInbox, error) {
 	return &StoreInbox{backend: backend, scaleSetID: scaleSetID}, nil
 }
 
+func NewStoreInboxForRepository(backend RepoInboxStore, repository string, scaleSetID int) (*StoreInbox, error) {
+	if backend == nil || strings.TrimSpace(repository) == "" || scaleSetID <= 0 {
+		return nil, errors.New("github repo inbox requires store, repository, and positive scale-set ID")
+	}
+	return &StoreInbox{
+		backend:    backend,
+		repoStore:  backend,
+		repository: strings.TrimSpace(repository),
+		scaleSetID: scaleSetID,
+	}, nil
+}
+
 func (i *StoreInbox) Save(ctx context.Context, message Message) error {
 	if i == nil || message.ScaleSetID != i.scaleSetID || message.SessionID == "" || message.MessageID <= 0 {
 		return errors.New("github inbox identity mismatch")
@@ -39,6 +63,9 @@ func (i *StoreInbox) Save(ctx context.Context, message Message) error {
 	if err != nil {
 		return err
 	}
+	if i.repoStore != nil && i.repository != "" {
+		return i.repoStore.SaveGitHubMessageForRepository(ctx, i.repository, strconv.Itoa(message.ScaleSetID), message.SessionID, strconv.Itoa(message.MessageID), payload)
+	}
 	return i.backend.SaveGitHubMessage(ctx, strconv.Itoa(message.ScaleSetID), message.SessionID, strconv.Itoa(message.MessageID), payload)
 }
 
@@ -46,7 +73,15 @@ func (i *StoreInbox) Pending(ctx context.Context, limit int) ([]Message, error) 
 	if i == nil || limit < 1 || limit > 1000 {
 		return nil, errors.New("invalid github inbox page")
 	}
-	rows, err := i.backend.ListPendingGitHubMessagesForScaleSet(ctx, strconv.Itoa(i.scaleSetID), limit)
+	var (
+		rows []store.GitHubMessage
+		err  error
+	)
+	if i.repoStore != nil && i.repository != "" {
+		rows, err = i.repoStore.ListPendingGitHubMessagesForRepoScaleSet(ctx, i.repository, strconv.Itoa(i.scaleSetID), limit)
+	} else {
+		rows, err = i.backend.ListPendingGitHubMessagesForScaleSet(ctx, strconv.Itoa(i.scaleSetID), limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -67,6 +102,9 @@ func (i *StoreInbox) Pending(ctx context.Context, limit int) ([]Message, error) 
 func (i *StoreInbox) MarkProcessed(ctx context.Context, message Message) error {
 	if i == nil || message.ScaleSetID != i.scaleSetID || message.SessionID == "" || message.MessageID <= 0 {
 		return errors.New("github inbox identity mismatch")
+	}
+	if i.repoStore != nil && i.repository != "" {
+		return i.repoStore.MarkGitHubMessageProcessedForRepository(ctx, i.repository, strconv.Itoa(i.scaleSetID), message.SessionID, strconv.Itoa(message.MessageID))
 	}
 	return i.backend.MarkGitHubMessageProcessed(ctx, strconv.Itoa(i.scaleSetID), message.SessionID, strconv.Itoa(message.MessageID))
 }

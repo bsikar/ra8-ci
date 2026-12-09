@@ -456,8 +456,9 @@ func (c *Client) provisionInRegion(ctx context.Context, region RegionConfig, id 
 		Properties: &armcompute.VirtualMachineProperties{
 			HardwareProfile: &armcompute.HardwareProfile{VMSize: &vmSize},
 			StorageProfile: &armcompute.StorageProfile{
-				ImageReference: &armcompute.ImageReference{ID: ptr(c.cfg.GalleryImageID)},
-				OSDisk:         osDisk,
+				ImageReference:     &armcompute.ImageReference{ID: ptr(c.cfg.GalleryImageID)},
+				OSDisk:             osDisk,
+				DiskControllerType: diskControllerTypeForRegion(region),
 			},
 			OSProfile: osProfile,
 			NetworkProfile: &armcompute.NetworkProfile{
@@ -570,4 +571,11 @@ func ignoreNotFound(err error) error {
 		return nil
 	}
 	return err
+}
+
+func diskControllerTypeForRegion(region RegionConfig) *armcompute.DiskControllerTypes {
+	if strings.EqualFold(region.EphemeralOSPlacement, string(armcompute.DiffDiskPlacementNvmeDisk)) {
+		return ptr(armcompute.DiskControllerTypesNVMe)
+	}
+	return nil
 }
