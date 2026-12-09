@@ -105,24 +105,31 @@ replicas on `59e2e966`'s `ra8ci_gallery` as a short-term bridge prior to `2027-0
      --max-age-minutes 0 --unattached-age-minutes 0 --dry-run
    ```
 2. Stage the Students controller config from
-   [`configs/controller-azure-students-linux.example.json`](configs/controller-azure-students-linux.example.json)
-   into `/etc/ra8-ci/controller-ra8-firmware-azure.json` (preserving mode `0600`).
-   It includes:
+   [`configs/controller-ra8-firmware-azure-students.example.json`](configs/controller-ra8-firmware-azure-students.example.json)
+   into `/etc/ra8-ci/controller-ra8-firmware-azure-students.json` (preserving
+   mode `0600`). All provider configs use explicit provider suffixes
+   (`-proxmox.json`, `-azure.json`, `-azure-students.json`, `-gcp.json`), and
+   `RA8_CI_CONTROLLER_CONFIG_FILE` in `/etc/ra8-ci/controller-<scale-set>.env`
+   plus `fallback_config_file` always point directly at provider-suffixed files.
+   The staged config includes:
    - `provider_config.budget` (`budget_name: "ra8ci-students-100"`,
      `budget_limit_usd: 100.0`, `max_spend_usd: 90.0`, `max_budget_percent: 90.0`,
      `daily_spend_limit_usd: 15.0`)
    - `fallback_config_file: "/etc/ra8-ci/controller-ra8-firmware-proxmox.json"`
 3. Check budget readiness before activating:
    ```sh
-   ra8-ci github budget-status --config /etc/ra8-ci/controller-ra8-firmware-azure.json
+   ra8-ci github budget-status --config /etc/ra8-ci/controller-ra8-firmware-azure-students.json
    ```
 4. If keeping the shared SP (`00000000-0000-0000-0000-000000000004`), update
    `"subscription_id"` in `/home/bsikar/.config/ra8-ci/azure-sp.json` to
    `00000000-0000-0000-0000-000000000002` (after backing up to
    `azure-sp.freetrial.bak`, mode `0600`); if using a separate SP JSON, swap
    atomically with `install -m 0600`.
-5. Activate via [`switch_provider.sh`](switch_provider.sh) (`--provider azure`)
-   and verify `ra8ci-azure-reap.timer` targets `00000000-0000-0000-0000-000000000002`.
+5. Activate via [`switch_provider.sh`](switch_provider.sh) (`--provider azure-students --controller ra8-firmware`),
+   which updates `RA8_CI_CONTROLLER_CONFIG_FILE` in
+   `/etc/ra8-ci/controller-ra8-firmware.env` directly to
+   `/etc/ra8-ci/controller-ra8-firmware-azure-students.json`, and verify
+   `ra8ci-azure-reap.timer` targets `00000000-0000-0000-0000-000000000002`.
 
 ## Step 5: Decommission Old Free Account Resources
 

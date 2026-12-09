@@ -1,7 +1,7 @@
 {
   "actor": "ra8-ci-controller",
   "repository_root": "/srv/ra8ci-data/ra8ci",
-  "runtime_directory": "/var/lib/ra8-ci/controller-ra8-firmware-students",
+  "runtime_directory": "/var/lib/ra8-ci/controller-ra8-firmware",
   "provider": "azure",
   "fallback_config_file": "/etc/ra8-ci/controller-ra8-firmware-proxmox.json",
   "provider_config": {
