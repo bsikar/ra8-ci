@@ -28,6 +28,7 @@ import (
 const (
 	providerName             = "azure"
 	defaultNamePrefix        = "ra8-az-"
+	defaultNSGNamePrefix     = "nsg-ra8ci-runners-"
 	defaultCores             = 4
 	defaultMemoryMB          = 16384
 	defaultSSHPort           = 22
@@ -37,14 +38,15 @@ const (
 )
 
 var (
-	uuidPattern         = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
-	azureLocationRegexp = regexp.MustCompile(`^[a-z][a-z0-9]{1,39}$`)
-	azureRGNameRegexp   = regexp.MustCompile(`^[A-Za-z0-9._()-]{1,90}$`)
-	azureVMSizeRegexp   = regexp.MustCompile(`^[A-Za-z0-9_.-]{3,64}$`)
-	vcpuCountFromSize   = regexp.MustCompile(`^[A-Za-z]+([0-9]+)`)
-	galleryImageRegexp  = regexp.MustCompile(`^/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/Microsoft\.Compute/galleries/([^/]+)/images/([^/]+)(?:/versions/([^/]+))?$`)
-	subnetIDRegexp      = regexp.MustCompile(`^/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/Microsoft\.Network/virtualNetworks/([^/]+)/subnets/([^/]+)$`)
-	budgetNameRegexp    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,63}$`)
+	uuidPattern          = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	azureLocationRegexp  = regexp.MustCompile(`^[a-z][a-z0-9]{1,39}$`)
+	azureRGNameRegexp    = regexp.MustCompile(`^[A-Za-z0-9._()-]{1,90}$`)
+	azureVMSizeRegexp    = regexp.MustCompile(`^[A-Za-z0-9_.-]{3,64}$`)
+	vcpuCountFromSize    = regexp.MustCompile(`^[A-Za-z]+([0-9]+)`)
+	galleryImageRegexp   = regexp.MustCompile(`^/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/Microsoft\.Compute/galleries/([^/]+)/images/([^/]+)(?:/versions/([^/]+))?$`)
+	subnetIDRegexp       = regexp.MustCompile(`^/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/Microsoft\.Network/virtualNetworks/([^/]+)/subnets/([^/]+)$`)
+	budgetNameRegexp     = regexp.MustCompile(`^[A-Za-z0-9._-]{1,63}$`)
+	azureNSGPrefixRegexp = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$`)
 )
 
 var disallowedAzureAdminUsers = map[string]bool{
@@ -104,6 +106,8 @@ type ProviderConfig struct {
 	MemoryMB                int                         `json:"memory_mb,omitempty"`
 	SSHPort                 int                         `json:"ssh_port,omitempty"`
 	PreferPrivateIP         bool                        `json:"prefer_private_ip,omitempty"`
+	AutoSyncSSHCIDR         bool                        `json:"auto_sync_ssh_cidr,omitempty"`
+	NSGNamePrefix           string                      `json:"nsg_name_prefix,omitempty"`
 	CooldownSeconds         int                         `json:"cooldown_seconds,omitempty"`
 	OperationTimeoutSeconds int                         `json:"operation_timeout_seconds,omitempty"`
 	UseSpot                 bool                        `json:"use_spot,omitempty"`
@@ -288,6 +292,13 @@ func validateAndNormalizeConfig(cfg *ProviderConfig) error {
 	}
 	if !scaleset.ValidVMName(strings.TrimRight(cfg.NamePrefix, "-") + "0") {
 		return fmt.Errorf("%w: name_prefix %q cannot form valid VM names", ErrInvalid, cfg.NamePrefix)
+	}
+	cfg.NSGNamePrefix = strings.TrimSpace(cfg.NSGNamePrefix)
+	if cfg.NSGNamePrefix == "" {
+		cfg.NSGNamePrefix = defaultNSGNamePrefix
+	}
+	if !azureNSGPrefixRegexp.MatchString(cfg.NSGNamePrefix) {
+		return fmt.Errorf("%w: nsg_name_prefix %q is invalid", ErrInvalid, cfg.NSGNamePrefix)
 	}
 	if cfg.Cores == 0 {
 		cfg.Cores = defaultCores
@@ -617,4 +628,12 @@ func (c ProviderConfig) cooldownDuration() time.Duration {
 
 func (c ProviderConfig) operationTimeout() time.Duration {
 	return time.Duration(c.OperationTimeoutSeconds) * time.Second
+}
+
+func (c ProviderConfig) nsgNameForRegion(region RegionConfig) string {
+	prefix := c.NSGNamePrefix
+	if prefix == "" {
+		prefix = defaultNSGNamePrefix
+	}
+	return prefix + region.Location
 }

@@ -42,6 +42,8 @@ type NetworkAPI interface {
 	GetPublicIP(ctx context.Context, rg, name string) (armnetwork.PublicIPAddress, error)
 	ListPublicIPs(ctx context.Context, rg string) ([]armnetwork.PublicIPAddress, error)
 	DeletePublicIP(ctx context.Context, rg, name string) error
+	GetSecurityRule(ctx context.Context, rg, nsgName, ruleName string) (armnetwork.SecurityRule, error)
+	CreateOrUpdateSecurityRule(ctx context.Context, rg, nsgName, ruleName string, params armnetwork.SecurityRule) (armnetwork.SecurityRule, error)
 }
 
 type sdkComputeClient struct {
@@ -51,9 +53,10 @@ type sdkComputeClient struct {
 }
 
 type sdkNetworkClient struct {
-	subnets *armnetwork.SubnetsClient
-	nics    *armnetwork.InterfacesClient
-	pips    *armnetwork.PublicIPAddressesClient
+	subnets       *armnetwork.SubnetsClient
+	nics          *armnetwork.InterfacesClient
+	pips          *armnetwork.PublicIPAddressesClient
+	securityRules *armnetwork.SecurityRulesClient
 }
 
 func newSDKClients(subscriptionID string, cred azcore.TokenCredential, opts *arm.ClientOptions) (ComputeAPI, NetworkAPI, error) {
@@ -70,9 +73,10 @@ func newSDKClients(subscriptionID string, cred azcore.TokenCredential, opts *arm
 		disks:     computeFactory.NewDisksClient(),
 		galleries: computeFactory.NewGalleryImageVersionsClient(),
 	}, &sdkNetworkClient{
-		subnets: networkFactory.NewSubnetsClient(),
-		nics:    networkFactory.NewInterfacesClient(),
-		pips:    networkFactory.NewPublicIPAddressesClient(),
+		subnets:       networkFactory.NewSubnetsClient(),
+		nics:          networkFactory.NewInterfacesClient(),
+		pips:          networkFactory.NewPublicIPAddressesClient(),
+		securityRules: networkFactory.NewSecurityRulesClient(),
 	}, nil
 }
 
@@ -302,4 +306,24 @@ func (c *sdkNetworkClient) DeletePublicIP(ctx context.Context, rg, name string) 
 	}
 	_, err = poller.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: pollFrequency})
 	return err
+}
+
+func (c *sdkNetworkClient) GetSecurityRule(ctx context.Context, rg, nsgName, ruleName string) (armnetwork.SecurityRule, error) {
+	resp, err := c.securityRules.Get(ctx, rg, nsgName, ruleName, nil)
+	if err != nil {
+		return armnetwork.SecurityRule{}, err
+	}
+	return resp.SecurityRule, nil
+}
+
+func (c *sdkNetworkClient) CreateOrUpdateSecurityRule(ctx context.Context, rg, nsgName, ruleName string, params armnetwork.SecurityRule) (armnetwork.SecurityRule, error) {
+	poller, err := c.securityRules.BeginCreateOrUpdate(ctx, rg, nsgName, ruleName, params, nil)
+	if err != nil {
+		return armnetwork.SecurityRule{}, err
+	}
+	resp, err := poller.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: pollFrequency})
+	if err != nil {
+		return armnetwork.SecurityRule{}, err
+	}
+	return resp.SecurityRule, nil
 }

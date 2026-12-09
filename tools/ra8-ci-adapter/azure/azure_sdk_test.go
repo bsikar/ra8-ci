@@ -79,6 +79,8 @@ func TestSDKClientsWireTransport(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": "pip1", "name": "ra8-az-1-pip"})
 		case strings.Contains(path, "/publicIPAddresses/") && r.Method == http.MethodDelete:
 			w.WriteHeader(http.StatusOK)
+		case strings.Contains(path, "/securityRules/") && (r.Method == http.MethodGet || r.Method == http.MethodPut):
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "sr1", "name": "AllowLabSSH"})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -157,6 +159,12 @@ func TestSDKClientsWireTransport(t *testing.T) {
 	}
 	if err := netw.DeletePublicIP(ctx, "rg", "pip1"); err != nil {
 		t.Fatalf("DeletePublicIP: %v", err)
+	}
+	if _, err := netw.GetSecurityRule(ctx, "rg", "nsg1", "AllowLabSSH"); err != nil {
+		t.Fatalf("GetSecurityRule: %v", err)
+	}
+	if _, err := netw.CreateOrUpdateSecurityRule(ctx, "rg", "nsg1", "AllowLabSSH", buildAllowLabSSHRule("203.0.113.10/32")); err != nil {
+		t.Fatalf("CreateOrUpdateSecurityRule: %v", err)
 	}
 }
 

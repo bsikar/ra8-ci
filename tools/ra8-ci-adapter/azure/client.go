@@ -97,6 +97,7 @@ type Client struct {
 	now         func() time.Time
 	passwordGen func() (string, error)
 	budget      *budgetTracker
+	nsgSync     *nsgSyncer
 
 	mu             sync.Mutex
 	regionCooldown map[string]time.Time
@@ -126,6 +127,7 @@ func New(cfg ProviderConfig, topology labsupply.ResolvedTopology, compute Comput
 		passwordGen:    generateEphemeralWindowsPassword,
 		regionCooldown: make(map[string]time.Time),
 		vmRegion:       make(map[string]string),
+		nsgSync:        newNSGSyncer(),
 	}
 	if cfg.Budget != nil {
 		c.setBudgetTracker(newBudgetTracker(cfg, nil, nil))

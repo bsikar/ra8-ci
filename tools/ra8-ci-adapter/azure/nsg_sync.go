@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brighton Sikarskie
+
+package azure
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork/v6"
+)
+
+const (
+	allowLabSSHRuleName  = "AllowLabSSH"
+	allowLabSSHRulePort  = "22"
+	allowLabSSHPriority  = int32(100)
+	defaultIPCacheTTL    = 5 * time.Minute
+	defaultIPHTTPTimeout = 5 * time.Second
+	maxPublicIPBodyBytes = 256
+)
+
+var defaultPublicIPLookupURLs = []string{
+	"https://api.ipify.org",
+	"https://checkip.amazonaws.com",
+}
+
+type nsgSyncer struct {
+	mu           sync.Mutex
+	httpClient   *http.Client
+	lookupURLs   []string
+	cacheTTL     time.Duration
+	lastSyncAt   time.Time
+	lastSyncCIDR string
+}
+
+func newNSGSyncer() *nsgSyncer {
+	return &nsgSyncer{
+		httpClient: &http.Client{Timeout: defaultIPHTTPTimeout},
+		lookupURLs: slices.Clone(defaultPublicIPLookupURLs),
+		cacheTTL:   defaultIPCacheTTL,
+	}
+}
+
+func validatePublicIPv4CIDR(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", fmt.Errorf("%w: empty public IP response", ErrInvalid)
+	}
+	if strings.Contains(trimmed, ":") {
+		return "", fmt.Errorf("%w: public IP %q must be dotted IPv4", ErrInvalid, trimmed)
+	}
+	ip := net.ParseIP(trimmed)
+	if ip == nil {
+		return "", fmt.Errorf("%w: invalid IP address %q", ErrInvalid, trimmed)
+	}
+	v4 := ip.To4()
+	if v4 == nil {
+		return "", fmt.Errorf("%w: IP %q is not IPv4", ErrInvalid, trimmed)
+	}
+	if !v4.IsGlobalUnicast() || v4.IsPrivate() || v4.IsLoopback() ||
+		v4.IsMulticast() || v4.IsUnspecified() || v4.IsLinkLocalUnicast() ||
+		v4.IsLinkLocalMulticast() || isNonPublicIPv4Range(v4) {
+		return "", fmt.Errorf("%w: IPv4 address %s is not publicly routable", ErrInvalid, v4.String())
+	}
+	return v4.String() + "/32", nil
+}
+
+func isNonPublicIPv4Range(v4 net.IP) bool {
+	// Reject 0.0.0.0/8 ("this" network), 100.64.0.0/10 (RFC 6598 CGNAT), and 240.0.0.0/4 (reserved).
+	return v4[0] == 0 || (v4[0] == 100 && v4[1]&0xc0 == 64) || v4[0] >= 240
+}
+
+func (s *nsgSyncer) fetchPublicIPv4CIDR(ctx context.Context, endpoint string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", fmt.Errorf("%w: build IP lookup request for %s: %v", ErrInvalid, endpoint, err)
+	}
+	client := s.httpClient
+	if client == nil {
+		client = &http.Client{Timeout: defaultIPHTTPTimeout}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("%w: query %s: %v", ErrUnavailable, endpoint, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%w: query %s returned HTTP %d", ErrUnavailable, endpoint, resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPublicIPBodyBytes))
+	if err != nil {
+		return "", fmt.Errorf("%w: read %s response: %v", ErrUnavailable, endpoint, err)
+	}
+	return validatePublicIPv4CIDR(string(body))
+}
+
+func (s *nsgSyncer) detectPublicIPv4CIDR(ctx context.Context) (string, error) {
+	urls := s.lookupURLs
+	if len(urls) == 0 {
+		urls = defaultPublicIPLookupURLs
+	}
+	var errs []error
+	for _, endpoint := range urls {
+		cidr, err := s.fetchPublicIPv4CIDR(ctx, endpoint)
+		if err == nil {
+			return cidr, nil
+		}
+		errs = append(errs, err)
+	}
+	return "", fmt.Errorf("%w: all public IPv4 lookup endpoints failed: %v", ErrUnavailable, errors.Join(errs...))
+}
+
+func (c *Client) ensureLabSSHAccess(ctx context.Context, targetRegion RegionConfig) error {
+	if c == nil || !c.cfg.AutoSyncSSHCIDR {
+		return nil
+	}
+	if ctx == nil {
+		return fmt.Errorf("%w: nil context", ErrInvalid)
+	}
+	if c.nsgSync == nil {
+		c.nsgSync = newNSGSyncer()
+	}
+
+	c.nsgSync.mu.Lock()
+	defer c.nsgSync.mu.Unlock()
+
+	now := c.now()
+	if c.nsgSync.cacheTTL > 0 && !c.nsgSync.lastSyncAt.IsZero() && c.nsgSync.lastSyncCIDR != "" &&
+		now.Before(c.nsgSync.lastSyncAt.Add(c.nsgSync.cacheTTL)) {
+		return nil
+	}
+
+	desiredCIDR, err := c.nsgSync.detectPublicIPv4CIDR(ctx)
+	if err != nil {
+		return err
+	}
+
+	changed, err := c.syncRegionNSGRuleIfChanged(ctx, targetRegion, desiredCIDR)
+	if err != nil {
+		return err
+	}
+	if changed {
+		for _, region := range c.cfg.Regions {
+			if region.Location == targetRegion.Location {
+				continue
+			}
+			if _, err := c.syncRegionNSGRuleIfChanged(ctx, region, desiredCIDR); err != nil {
+				return err
+			}
+		}
+	}
+
+	c.nsgSync.lastSyncAt = now
+	c.nsgSync.lastSyncCIDR = desiredCIDR
+	return nil
+}
+
+func (c *Client) syncRegionNSGRuleIfChanged(ctx context.Context, region RegionConfig, desiredCIDR string) (bool, error) {
+	nsgName := c.cfg.nsgNameForRegion(region)
+	rule, err := c.network.GetSecurityRule(ctx, region.ResourceGroup, nsgName, allowLabSSHRuleName)
+	if err == nil {
+		if ruleMatchesLabSSHCIDR(rule, desiredCIDR) {
+			return false, nil
+		}
+	} else if !isNotFoundError(err) {
+		return false, classifyAzureError(err)
+	}
+
+	_, putErr := c.network.CreateOrUpdateSecurityRule(ctx, region.ResourceGroup, nsgName, allowLabSSHRuleName, buildAllowLabSSHRule(desiredCIDR))
+	if putErr != nil {
+		return false, classifyAzureError(putErr)
+	}
+	return true, nil
+}
+
+func ruleMatchesLabSSHCIDR(rule armnetwork.SecurityRule, desiredCIDR string) bool {
+	if rule.Properties == nil {
+		return false
+	}
+	p := rule.Properties
+	if p.Access == nil || *p.Access != armnetwork.SecurityRuleAccessAllow ||
+		p.Direction == nil || *p.Direction != armnetwork.SecurityRuleDirectionInbound ||
+		p.Priority == nil || *p.Priority != allowLabSSHPriority ||
+		p.Protocol == nil || !strings.EqualFold(string(*p.Protocol), string(armnetwork.SecurityRuleProtocolTCP)) {
+		return false
+	}
+	if !ruleMatchesPort22(p) {
+		return false
+	}
+	src := strings.TrimSpace(ptrStr(p.SourceAddressPrefix))
+	if src == desiredCIDR && len(p.SourceAddressPrefixes) == 0 {
+		return true
+	}
+	return src == "" && len(p.SourceAddressPrefixes) == 1 && strings.TrimSpace(ptrStr(p.SourceAddressPrefixes[0])) == desiredCIDR
+}
+
+func ruleMatchesPort22(p *armnetwork.SecurityRulePropertiesFormat) bool {
+	port := strings.TrimSpace(ptrStr(p.DestinationPortRange))
+	if port == allowLabSSHRulePort && len(p.DestinationPortRanges) == 0 {
+		return true
+	}
+	return port == "" && len(p.DestinationPortRanges) == 1 && strings.TrimSpace(ptrStr(p.DestinationPortRanges[0])) == allowLabSSHRulePort
+}
+
+func buildAllowLabSSHRule(sourceCIDR string) armnetwork.SecurityRule {
+	return armnetwork.SecurityRule{
+		Name: ptr(allowLabSSHRuleName),
+		Properties: &armnetwork.SecurityRulePropertiesFormat{
+			Access:                   ptr(armnetwork.SecurityRuleAccessAllow),
+			Direction:                ptr(armnetwork.SecurityRuleDirectionInbound),
+			Priority:                 ptr(allowLabSSHPriority),
+			Protocol:                 ptr(armnetwork.SecurityRuleProtocolTCP),
+			SourcePortRange:          ptr("*"),
+			DestinationPortRange:     ptr(allowLabSSHRulePort),
+			SourceAddressPrefix:      ptr(sourceCIDR),
+			DestinationAddressPrefix: ptr("*"),
+		},
+	}
+}

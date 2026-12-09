@@ -304,6 +304,9 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 
 	var lastQuotaErr error
 	for _, region := range candidates {
+		if syncErr := c.ensureLabSSHAccess(ctx, region); syncErr != nil {
+			return scaleset.Result{}, syncErr
+		}
 		tags := c.buildResourceTags(spec.Target, profile, region, now)
 		created, createErr := c.provisionInRegion(ctx, region, spec.Target, profile, sshPubKey, tags)
 		if createErr == nil {
