@@ -40,7 +40,7 @@ deployments succeed on `v7` VMs.
 ### Windows (`setup_windows_image.ps1`)
 
 - **Clock & Filesystem:** UTC timezone with `RealTimeIsUniversal=1` and NTFS `LongPathsEnabled=1`.
-- **OpenSSH Server:** `OpenSSH.Server` enabled, firewall TCP/22 allowed, PowerShell configured as default shell, and `Match Group administrators` commented in `sshd_config` so per-user `authorized_keys` works for admin accounts.
+- **OpenSSH Server:** `OpenSSH.Server` enabled, firewall TCP/22 allowed, PowerShell configured as default shell, and `Match Group administrators` / `administrators_authorized_keys` enabled in `sshd_config`.
 - **Azure CustomData Boot Task:** `RA8CIAzureCustomData` scheduled task (`AtStartup` as `SYSTEM`) executes `C:\AzureData\CustomData.bin` so per-reservation SSH keys injected via `osProfile.customData` are installed automatically before `sshd` accepts connections.
 - **Toolchains (`ra8-emulator` `emulator-windows`):** `PortableGit 2.55.0.3` (`C:\ProgramData\ra8\mingit`, with `core.symlinks` & `core.longpaths` enabled and bash/coreutils on `PATH`) and `Zig 0.17.0` (`C:\ProgramData\ra8\zig`), plus `AllowDevelopmentWithoutDevLicense=1`.
 
