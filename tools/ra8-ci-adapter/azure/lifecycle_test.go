@@ -381,3 +381,43 @@ func TestReconcileAndReapOrphans(t *testing.T) {
 		t.Fatalf("Reconcile(destroy) = (%+v, %v)", recDestroy, err)
 	}
 }
+
+func TestScaleSetQuotaIsolation(t *testing.T) {
+	ctx := context.Background()
+	c, backend, _ := openTestClient(t, "linux", func(cfg *ProviderConfig) {
+		cfg.ScaleSet = "ra8-ci-win-emu"
+		cfg.MaxConcurrentVMs = 1
+		cfg.MaxTotalVCPUs = 4
+	})
+
+	// Seed a VM owned by a different scale set filling centralus's 4-vCPU quota.
+	// It must count toward regional vCPU usage (forcing failover to eastus2)
+	// without counting against this scale set's MaxConcurrentVMs or MaxTotalVCPUs.
+	backend.vms[resKey("rg-ra8ci-runners-centralus", "other-ss-vm-1")] = armcompute.VirtualMachine{
+		Name: ptr("other-ss-vm-1"),
+		Properties: &armcompute.VirtualMachineProperties{
+			HardwareProfile: &armcompute.HardwareProfile{
+				VMSize: ptr(armcompute.VirtualMachineSizeTypesStandardF4SV2),
+			},
+		},
+		Tags: map[string]*string{
+			tagManagedBy: ptr(tagManagedByVal),
+			tagScaleSet:  ptr("ra8-ci-fw"),
+		},
+	}
+
+	tpl, err := c.GetTemplate(ctx, c.topology.TemplateID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := makeIdentity(c, "az-1", testResID1, testOpID1)
+	_ = c.sshKeys.Set(id.ReservationID, testSSHPubKey)
+	if _, err := c.Clone(ctx, scaleset.Action{ID: testOpID1}, scaleset.CloneSpec{
+		Target: id, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
+	}); err != nil {
+		t.Fatalf("Clone failed when only another scale set held quota: %v", err)
+	}
+	if _, ok := backend.vms[resKey("rg-ra8ci-runners-eastus2", id.Name)]; !ok {
+		t.Fatal("expected Clone to fail over to eastus2 because centralus regional quota is full")
+	}
+}
