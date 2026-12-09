@@ -545,6 +545,13 @@ func (s *Store) ResolveRunnerVMOperation(ctx context.Context, actor, reservation
 	if nextState == "" {
 		return RunnerVM{}, ErrConflict
 	}
+	nextCreationOpID := vm.CreationOperationID
+	if op.Kind == "clone" && proof.Outcome == "failed" {
+		nextCreationOpID, err = NewID()
+		if err != nil {
+			return RunnerVM{}, fmt.Errorf("%w: next creation operation ID: %v", ErrUnavailable, err)
+		}
+	}
 	_, err = tx.Exec(ctx, `UPDATE runner_vm_operations SET status=$2,resolved_at=clock_timestamp(),
 		resolution_evidence_id=$3,resolution_source=$4,resolution_observed_at=$5,
 		resolution_approval_id=$6,reconciliation_sha256=$7 WHERE id=$1 AND status='unresolved'`,
@@ -554,10 +561,10 @@ func (s *Store) ResolveRunnerVMOperation(ctx context.Context, actor, reservation
 		return RunnerVM{}, fmt.Errorf("%w: close VM operation: %v", ErrUnavailable, err)
 	}
 	tag, err := tx.Exec(ctx, `UPDATE runner_vms SET state=$3,generation=generation+1,
-		unknown_outcome=false,current_operation_id=NULL,updated_at=clock_timestamp(),
+		creation_operation_id=$5,unknown_outcome=false,current_operation_id=NULL,updated_at=clock_timestamp(),
 		ended_at=CASE WHEN $3='released' THEN clock_timestamp() ELSE NULL END
 		WHERE id=$1 AND generation=$2 AND current_operation_id=$4 AND unknown_outcome=true`,
-		reservationID, vm.Generation, nextState, operationID)
+		reservationID, vm.Generation, nextState, operationID, nextCreationOpID)
 	if err != nil || tag.RowsAffected() != 1 {
 		return RunnerVM{}, fmt.Errorf("%w: VM reconciliation CAS: %v", ErrConflict, err)
 	}
