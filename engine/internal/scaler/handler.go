@@ -13,7 +13,9 @@ import (
 	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/github"
@@ -41,22 +43,41 @@ type Options struct {
 	TemplateDigest    string
 	CleanupApprovalID string
 	MaxReconcileBatch int
-	// UnclaimedLease is how long a reservation may hold a minted runner
-	// credential before the unclaimed-runner reaper takes it back. Zero
-	// means store.DefaultUnclaimedLease; the reaper needs every
+	// Repository optionally scopes scale-set lookups, reservations, and
+	// reaper queries to a single owner/repository (e.g. "bsikar/ra8-firmware")
+	// so repositories sharing a numeric scale_set_id stay isolated.
+	Repository string
+	// UnclaimedLease is how long a reservation may stay unclaimed while
+	// provisioning (clone/boot/bootstrap) before the reaper takes it back.
+	// Zero means store.DefaultUnclaimedLease; the reaper needs every
 	// reservation to carry a deadline, so there is no "no deadline".
 	UnclaimedLease time.Duration
+	// PostBootIdleTimeout tightens an online-idle VM's unclaimed deadline once
+	// bootstrapped/registered without picking up its job. Zero means
+	// store.DefaultPostBootIdleTimeout (2m).
+	PostBootIdleTimeout time.Duration
+	// HILAllowedWorkflowRefs optionally lists workflow refs authorized for
+	// privileged HIL upload credentials (e.g. refs/heads/main).
+	HILAllowedWorkflowRefs []string
 	// OnUnclaimedExpired is invoked non-blocking after a cancellation expires
 	// an unclaimed reservation so the controller can wake its reaper promptly.
 	OnUnclaimedExpired func()
 }
 
-// unclaimedLease is the configured lease or the default, never zero.
+// unclaimedLease is the configured provisioning lease or the default, never zero.
 func (o Options) unclaimedLease() time.Duration {
 	if o.UnclaimedLease == 0 {
 		return store.DefaultUnclaimedLease
 	}
 	return o.UnclaimedLease
+}
+
+// postBootIdleTimeout is the configured online-idle timeout or the default (2m).
+func (o Options) postBootIdleTimeout() time.Duration {
+	if o.PostBootIdleTimeout == 0 {
+		return store.DefaultPostBootIdleTimeout
+	}
+	return o.PostBootIdleTimeout
 }
 
 // Metadata is independently fetched from trusted GitHub API state.
@@ -147,7 +168,17 @@ type Handler struct {
 
 var _ MetadataResolver = (*github.MetadataResolver)(nil)
 var _ github.Handler = (*Handler)(nil)
+
+// RepoScopedLedger is an optional extension of Ledger that isolates
+// scale_set_id queries by repository.
+type RepoScopedLedger interface {
+	GetRunnerVMByRepoJob(context.Context, string, int64, string) (store.RunnerVM, error)
+	GetRunnerVMByRepoExternalRunner(context.Context, string, int64, int64, string) (store.RunnerVM, error)
+	ListUnresolvedRunnerVMsForRepo(context.Context, string, int64, int) ([]store.RunnerVM, error)
+}
+
 var _ Ledger = (*store.Store)(nil)
+var _ RepoScopedLedger = (*store.Store)(nil)
 
 // NewHandler fails closed until every external trust boundary has an
 // implementation and the disposable VM/template approvals are exact.
@@ -185,9 +216,16 @@ func NewHandler(cfg Options, ledger Ledger, vms Provisioner, metadata MetadataRe
 	if cfg.MaxReconcileBatch < 1 || cfg.MaxReconcileBatch > 1000 {
 		return nil, errors.New("scaler reconciliation batch out of range")
 	}
+	if cfg.PostBootIdleTimeout != 0 && !store.ValidPostBootIdleTimeout(cfg.PostBootIdleTimeout) {
+		return nil, errors.New("scaler post-boot idle timeout out of range")
+	}
+	if cfg.Repository != "" && (len(cfg.Repository) > 512 || !strings.Contains(cfg.Repository, "/") || strings.ContainsAny(cfg.Repository, " \t\r\n")) {
+		return nil, errors.New("scaler repository must be owner/repository")
+	}
 	cfg.InstanceIDs = append([]string(nil), cfg.InstanceIDs...)
 	cfg.InstanceNames = maps.Clone(cfg.InstanceNames)
 	cfg.RunnerNames = runnerNames
+	cfg.HILAllowedWorkflowRefs = append([]string(nil), cfg.HILAllowedWorkflowRefs...)
 	return &Handler{config: cfg, ledger: ledger, vms: vms, metadata: metadata, bootstrap: bootstrap, runners: runners, admission: admission}, nil
 }
 
@@ -197,12 +235,16 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 	}
 	canceledIDs := make(map[string]struct{})
 	for _, job := range message.Completed {
-		if runnerlessCancellation(job) {
+		if provesJobCompleted(job) && job.Result == "canceled" {
 			canceledIDs[job.JobID] = struct{}{}
 		}
 	}
 	for _, job := range message.Assigned {
 		if _, canceled := canceledIDs[job.JobID]; canceled {
+			continue
+		}
+		if err := h.rejectForeignRepository(job); err != nil {
+			logRejectedScalerJob(job, err)
 			continue
 		}
 		if err := h.admission.Allow(ctx, job); err != nil {
@@ -229,6 +271,10 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 		}
 	}
 	for _, job := range message.Started {
+		if err := h.rejectForeignRepository(job); err != nil {
+			logRejectedScalerJob(job, err)
+			continue
+		}
 		canonical := job
 		if err := h.admission.Allow(ctx, job); err != nil {
 			if !errors.Is(err, github.ErrJobRejected) {
@@ -254,10 +300,18 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 			}
 		}
 		if err := h.started(ctx, canonical); err != nil {
+			if errors.Is(err, github.ErrJobRejected) {
+				logRejectedScalerJob(job, err)
+				continue
+			}
 			return fmt.Errorf("started job %s: %w", job.JobID, err)
 		}
 	}
 	for _, job := range message.Completed {
+		if err := h.rejectForeignRepository(job); err != nil {
+			logRejectedScalerJob(job, err)
+			continue
+		}
 		if err := h.admission.Allow(ctx, job); err != nil && !errors.Is(err, github.ErrJobRejected) {
 			return err
 		}
@@ -282,15 +336,16 @@ func (h *Handler) canonicalDirectJob(ctx context.Context, job github.Job) (githu
 	if job.RunnerRequestID != 0 || runnerlessCancellation(job) {
 		return job, nil
 	}
+	repo := h.effectiveRepository(job)
 	if job.RunnerID > 0 && job.RunnerName != "" {
-		if _, err := h.ledger.GetRunnerVMByExternalRunner(ctx, h.config.ScaleSetID, int64(job.RunnerID), job.RunnerName); err == nil {
+		if _, err := h.getRunnerVMByExternalRunner(ctx, repo, int64(job.RunnerID), job.RunnerName); err == nil {
 			return job, nil
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return job, err
 		}
 	}
 	// Existing reservations addressed by the opaque ID can still settle.
-	if _, err := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID); err == nil {
+	if _, err := h.getRunnerVMByJob(ctx, repo, job.JobID); err == nil {
 		return job, nil
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return job, err
@@ -306,7 +361,7 @@ func (h *Handler) canonicalDirectJob(ctx context.Context, job github.Job) (githu
 	if metadata.ActionsJobID > 0 {
 		actionsID := "actions:" + strconv.FormatInt(metadata.ActionsJobID, 10)
 		if provesJobAssigned(job) {
-			existing, err := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, actionsID)
+			existing, err := h.getRunnerVMByJob(ctx, repo, actionsID)
 			if err == nil {
 				// Coalesce onto the existing actions:<id> reservation only while it
 				// remains an unclaimed, non-draining guest that can still pick up a
@@ -335,7 +390,19 @@ func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
 	if h == nil {
 		return errors.New("unconfigured scaler")
 	}
-	pending, err := h.ledger.ListUnresolvedRunnerVMs(ctx, h.config.ScaleSetID, h.config.MaxReconcileBatch)
+	var (
+		pending []store.RunnerVM
+		err     error
+	)
+	if h.config.Repository != "" {
+		if scoped, ok := h.ledger.(RepoScopedLedger); ok {
+			pending, err = scoped.ListUnresolvedRunnerVMsForRepo(ctx, h.config.Repository, h.config.ScaleSetID, h.config.MaxReconcileBatch)
+		} else {
+			pending, err = h.ledger.ListUnresolvedRunnerVMs(ctx, h.config.ScaleSetID, h.config.MaxReconcileBatch)
+		}
+	} else {
+		pending, err = h.ledger.ListUnresolvedRunnerVMs(ctx, h.config.ScaleSetID, h.config.MaxReconcileBatch)
+	}
 	if err != nil {
 		return err
 	}
@@ -406,9 +473,53 @@ func (h *Handler) matchesMessage(vm store.RunnerVM, job github.Job) bool {
 		vm.Repository == jobFullRepository(job) && vm.WorkflowRef == job.WorkflowRef
 }
 
+func (h *Handler) effectiveRepository(job github.Job) string {
+	if h != nil && h.config.Repository != "" {
+		return h.config.Repository
+	}
+	return jobFullRepository(job)
+}
+
+func (h *Handler) rejectForeignRepository(job github.Job) error {
+	if h == nil || h.config.Repository == "" {
+		return nil
+	}
+	repo := jobFullRepository(job)
+	if repo != h.config.Repository {
+		return fmt.Errorf("%w: job repository %q does not match configured %q", github.ErrJobRejected, repo, h.config.Repository)
+	}
+	return nil
+}
+
+func (h *Handler) getRunnerVMByJob(ctx context.Context, repo, jobID string) (store.RunnerVM, error) {
+	if repo != "" {
+		if scoped, ok := h.ledger.(RepoScopedLedger); ok {
+			return scoped.GetRunnerVMByRepoJob(ctx, repo, h.config.ScaleSetID, jobID)
+		}
+	}
+	return h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, jobID)
+}
+
+func (h *Handler) getRunnerVMByExternalRunner(ctx context.Context, repo string, runnerID int64, runnerName string) (store.RunnerVM, error) {
+	if repo != "" {
+		if scoped, ok := h.ledger.(RepoScopedLedger); ok {
+			return scoped.GetRunnerVMByRepoExternalRunner(ctx, repo, h.config.ScaleSetID, runnerID, runnerName)
+		}
+	}
+	return h.ledger.GetRunnerVMByExternalRunner(ctx, h.config.ScaleSetID, runnerID, runnerName)
+}
+
+func (h *Handler) hilWorkflowAllowed(workflowRef string) bool {
+	if len(h.config.HILAllowedWorkflowRefs) == 0 {
+		return false
+	}
+	return slices.Contains(h.config.HILAllowedWorkflowRefs, workflowRef)
+}
+
 func (h *Handler) lookupRunnerVMForEvent(ctx context.Context, job github.Job) (store.RunnerVM, bool, error) {
+	repo := h.effectiveRepository(job)
 	if job.RunnerID > 0 && job.RunnerName != "" {
-		vm, err := h.ledger.GetRunnerVMByExternalRunner(ctx, h.config.ScaleSetID, int64(job.RunnerID), job.RunnerName)
+		vm, err := h.getRunnerVMByExternalRunner(ctx, repo, int64(job.RunnerID), job.RunnerName)
 		if err == nil {
 			return vm, true, nil
 		}
@@ -416,7 +527,7 @@ func (h *Handler) lookupRunnerVMForEvent(ctx context.Context, job github.Job) (s
 			return store.RunnerVM{}, false, err
 		}
 	}
-	vm, err := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID)
+	vm, err := h.getRunnerVMByJob(ctx, repo, job.JobID)
 	return vm, false, err
 }
 
@@ -448,7 +559,8 @@ func (h *Handler) jobInput(ctx context.Context, job github.Job, instanceID strin
 }
 
 func (h *Handler) reservation(ctx context.Context, job github.Job) (store.RunnerVM, error) {
-	existing, err := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID)
+	repo := h.effectiveRepository(job)
+	existing, err := h.getRunnerVMByJob(ctx, repo, job.JobID)
 	if err == nil {
 		input, err := h.jobInput(ctx, job, existing.InstanceID)
 		if err != nil || input != existing.RunnerVMInput {
@@ -477,7 +589,7 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 		if !errors.Is(err, store.ErrConflict) {
 			return store.RunnerVM{}, err
 		}
-		concurrent, lookupErr := h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, job.JobID)
+		concurrent, lookupErr := h.getRunnerVMByJob(ctx, repo, job.JobID)
 		if lookupErr == nil {
 			if concurrent.RunnerVMInput != input {
 				return store.RunnerVM{}, errors.New("concurrent reservation changed job identity")

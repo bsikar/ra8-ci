@@ -107,21 +107,22 @@ type RunnerVMTerraformPlanEvidence struct {
 // RunnerVMBootstrapEvidence contains only validated, non-secret guest readiness
 // and JIT identity metadata. The encoded JIT configuration is never accepted.
 type RunnerVMBootstrapEvidence struct {
-	ReservationID      string
-	InstanceID         string
-	CommitSHA          string
-	GuestOS            string
-	GuestArchitecture  string
-	ServiceAccount     string
-	RunnerBinarySHA256 string
-	AgentBinarySHA256  string
-	ReadinessSHA256    string
-	JITConfigSHA256    string
-	JITConfigExpiresAt time.Time
-	EvidenceID         string
-	StartedAt          time.Time
-	CompletedAt        time.Time
-	PreparedAt         time.Time
+	ReservationID       string
+	InstanceID          string
+	CommitSHA           string
+	GuestOS             string
+	GuestArchitecture   string
+	ServiceAccount      string
+	RunnerBinarySHA256  string
+	AgentBinarySHA256   string
+	ReadinessSHA256     string
+	JITConfigSHA256     string
+	JITConfigExpiresAt  time.Time
+	EvidenceID          string
+	StartedAt           time.Time
+	CompletedAt         time.Time
+	PreparedAt          time.Time
+	PostBootIdleTimeout time.Duration
 }
 
 // RecordRunnerVMBootstrapEvidence durably audits validated readiness and JIT
@@ -144,7 +145,8 @@ func validRunnerVMBootstrapEvidence(evidence RunnerVMBootstrapEvidence, now time
 		!evidence.CompletedAt.After(now.Add(time.Second)) && now.Sub(evidence.CompletedAt) <= 5*time.Minute &&
 		!evidence.PreparedAt.After(now.Add(time.Second)) && now.Sub(evidence.PreparedAt) <= 5*time.Minute &&
 		evidence.JITConfigExpiresAt.After(now) &&
-		!evidence.JITConfigExpiresAt.After(now.Add(time.Hour))
+		!evidence.JITConfigExpiresAt.After(now.Add(time.Hour)) &&
+		(evidence.PostBootIdleTimeout == 0 || ValidPostBootIdleTimeout(evidence.PostBootIdleTimeout))
 }
 
 func (s *Store) RecordRunnerVMBootstrapEvidence(ctx context.Context, actor string, evidence RunnerVMBootstrapEvidence) error {
@@ -160,9 +162,11 @@ func (s *Store) RecordRunnerVMBootstrapEvidence(ctx context.Context, actor strin
 	defer func() { _ = tx.Rollback(ctx) }()
 	var instanceID, commitSHAValue, state string
 	var cleanupRequested, unknownOutcome bool
-	err = tx.QueryRow(ctx, `SELECT instance_id,commit_sha,state,cleanup_requested,unknown_outcome
+	var claimedAt sql.NullTime
+	var unclaimedDeadline time.Time
+	err = tx.QueryRow(ctx, `SELECT instance_id,commit_sha,state,cleanup_requested,unknown_outcome,claimed_at,unclaimed_deadline
 		FROM runner_vms WHERE id=$1 FOR UPDATE`, evidence.ReservationID).Scan(
-		&instanceID, &commitSHAValue, &state, &cleanupRequested, &unknownOutcome)
+		&instanceID, &commitSHAValue, &state, &cleanupRequested, &unknownOutcome, &claimedAt, &unclaimedDeadline)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -172,21 +176,36 @@ func (s *Store) RecordRunnerVMBootstrapEvidence(ctx context.Context, actor strin
 	if instanceID != evidence.InstanceID || commitSHAValue != evidence.CommitSHA || state != "running" || cleanupRequested || unknownOutcome {
 		return fmt.Errorf("%w: bootstrap evidence does not match a running reservation", ErrConflict)
 	}
+	if !claimedAt.Valid && evidence.PostBootIdleTimeout > 0 {
+		if err := tx.QueryRow(ctx, `UPDATE runner_vms
+			SET unclaimed_deadline = LEAST(unclaimed_deadline, clock_timestamp() + $2::bigint * interval '1 microsecond'),
+				updated_at = clock_timestamp()
+			WHERE id=$1 AND claimed_at IS NULL AND state='running' AND NOT cleanup_requested AND NOT unknown_outcome
+			RETURNING unclaimed_deadline`,
+			evidence.ReservationID, evidence.PostBootIdleTimeout.Microseconds()).Scan(&unclaimedDeadline); err != nil {
+			return fmt.Errorf("%w: tighten post-boot unclaimed deadline: %v", ErrUnavailable, err)
+		}
+	}
+	auditMeta := map[string]any{
+		"evidence_id": evidence.EvidenceID, "instance_id": evidence.InstanceID,
+		"commit_sha": evidence.CommitSHA, "guest_os": evidence.GuestOS,
+		"guest_architecture": evidence.GuestArchitecture, "service_account": evidence.ServiceAccount,
+		"runner_binary_sha256":   evidence.RunnerBinarySHA256,
+		"agent_binary_sha256":    evidence.AgentBinarySHA256,
+		"readiness_sha256":       evidence.ReadinessSHA256,
+		"jit_config_sha256":      evidence.JITConfigSHA256,
+		"jit_config_expires_at":  evidence.JITConfigExpiresAt.UTC(),
+		"bootstrap_started_at":   evidence.StartedAt.UTC(),
+		"bootstrap_completed_at": evidence.CompletedAt.UTC(),
+		"bootstrap_duration_ms":  evidence.CompletedAt.Sub(evidence.StartedAt).Milliseconds(),
+		"prepared_at":            evidence.PreparedAt.UTC(),
+		"unclaimed_deadline":     unclaimedDeadline.UTC().Format(time.RFC3339Nano),
+	}
+	if evidence.PostBootIdleTimeout > 0 {
+		auditMeta["post_boot_idle_timeout_ms"] = evidence.PostBootIdleTimeout.Milliseconds()
+	}
 	if err := appendAudit(ctx, tx, actor, "runner_vm.bootstrap.ready", "runner_vm", evidence.ReservationID,
-		"ok", "running", "ready", "", map[string]any{
-			"evidence_id": evidence.EvidenceID, "instance_id": evidence.InstanceID,
-			"commit_sha": evidence.CommitSHA, "guest_os": evidence.GuestOS,
-			"guest_architecture": evidence.GuestArchitecture, "service_account": evidence.ServiceAccount,
-			"runner_binary_sha256":   evidence.RunnerBinarySHA256,
-			"agent_binary_sha256":    evidence.AgentBinarySHA256,
-			"readiness_sha256":       evidence.ReadinessSHA256,
-			"jit_config_sha256":      evidence.JITConfigSHA256,
-			"jit_config_expires_at":  evidence.JITConfigExpiresAt.UTC(),
-			"bootstrap_started_at":   evidence.StartedAt.UTC(),
-			"bootstrap_completed_at": evidence.CompletedAt.UTC(),
-			"bootstrap_duration_ms":  evidence.CompletedAt.Sub(evidence.StartedAt).Milliseconds(),
-			"prepared_at":            evidence.PreparedAt.UTC(),
-		}); err != nil {
+		"ok", "running", "ready", "", auditMeta); err != nil {
 		return fmt.Errorf("%w: append runner bootstrap evidence: %v", ErrUnavailable, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -283,12 +302,12 @@ func (s *Store) ReserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 		return RunnerVM{}, false, fmt.Errorf("%w: begin VM reservation: %v", ErrUnavailable, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	key := fmt.Sprintf("runner-vm:%d:%s", in.ScaleSetID, in.JobID)
+	key := fmt.Sprintf("runner-vm:%s:%d:%s", in.Repository, in.ScaleSetID, in.JobID)
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 9))", key); err != nil {
 		return RunnerVM{}, false, fmt.Errorf("%w: VM reservation lock: %v", ErrUnavailable, err)
 	}
 	existing, err := scanRunnerVM(tx.QueryRow(ctx, `SELECT `+runnerVMColumns+` FROM runner_vms
-		WHERE scale_set_id=$1 AND job_id=$2`, in.ScaleSetID, in.JobID))
+		WHERE repository=$1 AND scale_set_id=$2 AND job_id=$3`, in.Repository, in.ScaleSetID, in.JobID))
 	if err == nil {
 		if existing.RunnerVMInput != in {
 			return RunnerVM{}, false, fmt.Errorf("%w: job attempt reservation changed", ErrConflict)
@@ -409,13 +428,34 @@ func (s *Store) CountActiveRunnerVMs(ctx context.Context, provider, location str
 // CountActiveRunnerVMsForScaleSet counts durable reservations for one scale set
 // whose state is not 'released'.
 func (s *Store) CountActiveRunnerVMsForScaleSet(ctx context.Context, scaleSetID int64) (int, error) {
+	return s.countActiveRunnerVMsForScaleSet(ctx, "", scaleSetID)
+}
+
+// CountActiveRunnerVMsForRepoScaleSet counts durable reservations for one
+// repository + scale set whose state is not 'released'.
+func (s *Store) CountActiveRunnerVMsForRepoScaleSet(ctx context.Context, repository string, scaleSetID int64) (int, error) {
+	if repository == "" || len(repository) > 512 {
+		return 0, ErrInvalid
+	}
+	return s.countActiveRunnerVMsForScaleSet(ctx, repository, scaleSetID)
+}
+
+func (s *Store) countActiveRunnerVMsForScaleSet(ctx context.Context, repository string, scaleSetID int64) (int, error) {
 	if s == nil || s.pool == nil || ctx == nil || scaleSetID <= 0 {
 		return 0, ErrInvalid
 	}
 	var active int
-	if err := s.pool.QueryRow(ctx,
-		`SELECT COUNT(*) FROM runner_vms WHERE scale_set_id=$1 AND state <> 'released'`,
-		scaleSetID).Scan(&active); err != nil {
+	var err error
+	if repository == "" {
+		err = s.pool.QueryRow(ctx,
+			`SELECT COUNT(*) FROM runner_vms WHERE scale_set_id=$1 AND state <> 'released'`,
+			scaleSetID).Scan(&active)
+	} else {
+		err = s.pool.QueryRow(ctx,
+			`SELECT COUNT(*) FROM runner_vms WHERE repository=$1 AND scale_set_id=$2 AND state <> 'released'`,
+			repository, scaleSetID).Scan(&active)
+	}
+	if err != nil {
 		return 0, fmt.Errorf("%w: count active runner VMs for scale set: %v", ErrUnavailable, err)
 	}
 	return active, nil
@@ -432,11 +472,31 @@ func ReservationRunID(reservationID string) string {
 // GetRunnerVMByJob must be called before choosing a VMID on inbox replay.
 // A prior reservation's exact identity wins over a newly available VMID.
 func (s *Store) GetRunnerVMByJob(ctx context.Context, scaleSetID int64, jobID string) (RunnerVM, error) {
+	return s.getRunnerVMByJob(ctx, "", scaleSetID, jobID)
+}
+
+// GetRunnerVMByRepoJob looks up a VM reservation scoped by repository +
+// scale_set_id + job_id so colliding numeric scale-set IDs never cross-match.
+func (s *Store) GetRunnerVMByRepoJob(ctx context.Context, repository string, scaleSetID int64, jobID string) (RunnerVM, error) {
+	if repository == "" || len(repository) > 512 {
+		return RunnerVM{}, ErrInvalid
+	}
+	return s.getRunnerVMByJob(ctx, repository, scaleSetID, jobID)
+}
+
+func (s *Store) getRunnerVMByJob(ctx context.Context, repository string, scaleSetID int64, jobID string) (RunnerVM, error) {
 	if s == nil || s.pool == nil || scaleSetID <= 0 || jobID == "" || len(jobID) > 128 {
 		return RunnerVM{}, ErrInvalid
 	}
-	vm, err := scanRunnerVM(s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+`
-		FROM runner_vms WHERE scale_set_id=$1 AND job_id=$2`, scaleSetID, jobID))
+	var row pgx.Row
+	if repository == "" {
+		row = s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+`
+			FROM runner_vms WHERE scale_set_id=$1 AND job_id=$2 ORDER BY created_at DESC LIMIT 1`, scaleSetID, jobID)
+	} else {
+		row = s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+`
+			FROM runner_vms WHERE repository=$1 AND scale_set_id=$2 AND job_id=$3`, repository, scaleSetID, jobID)
+	}
+	vm, err := scanRunnerVM(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RunnerVM{}, ErrNotFound
 	}
@@ -449,13 +509,35 @@ func (s *Store) GetRunnerVMByJob(ctx context.Context, scaleSetID int64, jobID st
 // GetRunnerVMByExternalRunner looks up the latest VM reservation holding a
 // minted or registered GitHub scale-set runner identity.
 func (s *Store) GetRunnerVMByExternalRunner(ctx context.Context, scaleSetID, externalRunnerID int64, externalRunnerName string) (RunnerVM, error) {
+	return s.getRunnerVMByExternalRunner(ctx, "", scaleSetID, externalRunnerID, externalRunnerName)
+}
+
+// GetRunnerVMByRepoExternalRunner scopes external runner lookup by
+// repository + scale_set_id.
+func (s *Store) GetRunnerVMByRepoExternalRunner(ctx context.Context, repository string, scaleSetID, externalRunnerID int64, externalRunnerName string) (RunnerVM, error) {
+	if repository == "" || len(repository) > 512 {
+		return RunnerVM{}, ErrInvalid
+	}
+	return s.getRunnerVMByExternalRunner(ctx, repository, scaleSetID, externalRunnerID, externalRunnerName)
+}
+
+func (s *Store) getRunnerVMByExternalRunner(ctx context.Context, repository string, scaleSetID, externalRunnerID int64, externalRunnerName string) (RunnerVM, error) {
 	if s == nil || s.pool == nil || scaleSetID <= 0 || externalRunnerID <= 0 || externalRunnerName == "" || len(externalRunnerName) > 128 {
 		return RunnerVM{}, ErrInvalid
 	}
-	vm, err := scanRunnerVM(s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+`
-		FROM runner_vms
-		WHERE scale_set_id=$1 AND external_runner_id=$2 AND external_runner_name=$3
-		ORDER BY created_at DESC LIMIT 1`, scaleSetID, externalRunnerID, externalRunnerName))
+	var row pgx.Row
+	if repository == "" {
+		row = s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+`
+			FROM runner_vms
+			WHERE scale_set_id=$1 AND external_runner_id=$2 AND external_runner_name=$3
+			ORDER BY created_at DESC LIMIT 1`, scaleSetID, externalRunnerID, externalRunnerName)
+	} else {
+		row = s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+`
+			FROM runner_vms
+			WHERE repository=$1 AND scale_set_id=$2 AND external_runner_id=$3 AND external_runner_name=$4
+			ORDER BY created_at DESC LIMIT 1`, repository, scaleSetID, externalRunnerID, externalRunnerName)
+	}
+	vm, err := scanRunnerVM(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return RunnerVM{}, ErrNotFound
 	}

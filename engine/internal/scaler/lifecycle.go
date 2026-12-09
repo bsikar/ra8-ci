@@ -23,8 +23,8 @@ func (h *Handler) assigned(ctx context.Context, job github.Job) error {
 	if err != nil {
 		return err
 	}
-	if vm.CleanupRequested || vm.State == "released" {
-		return nil // a late/replayed assignment never undoes completion
+	if vm.CleanupRequested || vm.State == "released" || store.UnclaimedExpired(vm, time.Now().UTC()) {
+		return nil // a late/replayed assignment never revives an expired or completed reservation
 	}
 	if vm.UnknownOutcome {
 		vm, err = h.reconcileOne(ctx, vm)
@@ -111,6 +111,7 @@ func (h *Handler) bootstrapRunning(ctx context.Context, vm store.RunnerVM) error
 		ReadinessSHA256: receipt.ReadinessSHA256, JITConfigSHA256: receipt.JITConfigSHA256,
 		JITConfigExpiresAt: receipt.JITConfigExpiresAt, EvidenceID: receipt.EvidenceID,
 		StartedAt: bootstrapStartedAt, CompletedAt: bootstrapCompletedAt, PreparedAt: receipt.PreparedAt,
+		PostBootIdleTimeout: h.config.postBootIdleTimeout(),
 	})
 }
 
@@ -127,6 +128,9 @@ func (h *Handler) started(ctx context.Context, job github.Job) error {
 	}
 	if !h.matchesEvent(vm, job, matchedByRunner) {
 		return errors.New("started event does not match durable GitHub job")
+	}
+	if err := h.checkRunnerBranchIsolation(ctx, vm, job); err != nil {
+		return err
 	}
 	if vm.CleanupRequested {
 		return nil
@@ -183,12 +187,44 @@ func (h *Handler) completed(ctx context.Context, job github.Job) error {
 	if !provesJobCompleted(job) || job.Result == "" || job.FinishTime.IsZero() || job.FinishTime.After(time.Now().Add(time.Minute)) {
 		return errors.New("completed event lacks terminal result or finish time")
 	}
-	vm, matchedByRunner, err := h.lookupRunnerVMForEvent(ctx, job)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil // no VM was ever reserved for this job
+	var (
+		runnerVM    store.RunnerVM
+		hasRunnerVM bool
+	)
+	repo := h.effectiveRepository(job)
+	if job.RunnerID > 0 && job.RunnerName != "" {
+		found, err := h.getRunnerVMByExternalRunner(ctx, repo, int64(job.RunnerID), job.RunnerName)
+		if err == nil {
+			runnerVM = found
+			hasRunnerVM = true
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
 	}
+	jobVM, hasJobVM, err := h.lookupRunnerVMByJobID(ctx, job)
 	if err != nil {
 		return err
+	}
+	if hasJobVM && store.UnclaimedReservation(jobVM) && isStolenOrUnboundReservation(jobVM, job, runnerVM, hasRunnerVM) {
+		if err := h.expireUnclaimedReservation(ctx, jobVM); err != nil {
+			return err
+		}
+		if !hasRunnerVM {
+			return nil
+		}
+	}
+	var (
+		vm              store.RunnerVM
+		matchedByRunner bool
+	)
+	switch {
+	case hasRunnerVM:
+		vm = runnerVM
+		matchedByRunner = true
+	case hasJobVM:
+		vm = jobVM
+	default:
+		return nil // no VM was ever reserved for this job
 	}
 	if _, err := h.identity(vm); err != nil {
 		return err
@@ -436,15 +472,31 @@ func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op sto
 			ObservedAt: time.Now(), PostStateVerified: true})
 }
 
-func (h *Handler) expireCanceledUnclaimed(ctx context.Context, job github.Job) error {
-	if h == nil || h.ledger == nil {
+func (h *Handler) checkRunnerBranchIsolation(ctx context.Context, vm store.RunnerVM, job github.Job) error {
+	if vm.WorkflowRef == "" || job.WorkflowRef == "" {
 		return nil
 	}
-	vm, found, err := h.lookupCanceledUnclaimedVM(ctx, job)
-	if err != nil {
-		return err
+	if vm.WorkflowRef == job.WorkflowRef && h.hilWorkflowAllowed(vm.WorkflowRef) == h.hilWorkflowAllowed(job.WorkflowRef) {
+		return nil
 	}
-	if !found || !store.UnclaimedReservation(vm) {
+	if store.UnclaimedReservation(vm) {
+		_ = h.expireUnclaimedReservation(ctx, vm)
+	}
+	return fmt.Errorf("%w: runner minted for %q cannot claim job on %q", github.ErrJobRejected, vm.WorkflowRef, job.WorkflowRef)
+}
+
+func isStolenOrUnboundReservation(jobVM store.RunnerVM, job github.Job, runnerVM store.RunnerVM, hasRunnerVM bool) bool {
+	if hasRunnerVM && jobVM.ID != runnerVM.ID {
+		return true
+	}
+	if !hasRunnerVM && (jobVM.ExternalRunnerID == 0 || jobVM.ExternalRunnerID != int64(job.RunnerID) || jobVM.ExternalRunnerName != job.RunnerName) {
+		return true
+	}
+	return false
+}
+
+func (h *Handler) expireUnclaimedReservation(ctx context.Context, vm store.RunnerVM) error {
+	if h == nil || h.ledger == nil || !store.UnclaimedReservation(vm) {
 		return nil
 	}
 	_, expired, err := h.ledger.ExpireUnclaimedRunnerVM(ctx, h.config.Actor, vm.ID)
@@ -457,13 +509,37 @@ func (h *Handler) expireCanceledUnclaimed(ctx context.Context, job github.Job) e
 	return nil
 }
 
-func (h *Handler) lookupCanceledUnclaimedVM(ctx context.Context, job github.Job) (store.RunnerVM, bool, error) {
-	vm, _, err := h.lookupRunnerVMForEvent(ctx, job)
-	if err == nil {
-		return vm, true, nil
+func (h *Handler) expireCanceledUnclaimed(ctx context.Context, job github.Job) error {
+	if h == nil || h.ledger == nil {
+		return nil
 	}
-	if !errors.Is(err, store.ErrNotFound) {
-		return store.RunnerVM{}, false, err
+	vm, found, err := h.lookupCanceledUnclaimedVM(ctx, job)
+	if err != nil {
+		return err
+	}
+	if !found || !store.UnclaimedReservation(vm) {
+		return nil
+	}
+	return h.expireUnclaimedReservation(ctx, vm)
+}
+
+func (h *Handler) lookupCanceledUnclaimedVM(ctx context.Context, job github.Job) (store.RunnerVM, bool, error) {
+	return h.lookupRunnerVMByJobID(ctx, job)
+}
+
+func (h *Handler) lookupRunnerVMByJobID(ctx context.Context, job github.Job) (store.RunnerVM, bool, error) {
+	repo := h.effectiveRepository(job)
+	if job.JobID != "" {
+		vm, err := h.getRunnerVMByJob(ctx, repo, job.JobID)
+		if err == nil {
+			if vm.Repository == "" || repo == "" || vm.Repository == repo {
+				return vm, true, nil
+			}
+			return store.RunnerVM{}, false, nil
+		}
+		if !errors.Is(err, store.ErrNotFound) {
+			return store.RunnerVM{}, false, err
+		}
 	}
 	if job.RunnerRequestID != 0 || h.metadata == nil {
 		return store.RunnerVM{}, false, nil
@@ -472,12 +548,15 @@ func (h *Handler) lookupCanceledUnclaimedVM(ctx context.Context, job github.Job)
 	if resolveErr != nil || meta.ActionsJobID <= 0 {
 		return store.RunnerVM{}, false, nil
 	}
-	vm, err = h.ledger.GetRunnerVMByJob(ctx, h.config.ScaleSetID, "actions:"+strconv.FormatInt(meta.ActionsJobID, 10))
+	vm, err := h.getRunnerVMByJob(ctx, repo, "actions:"+strconv.FormatInt(meta.ActionsJobID, 10))
 	if errors.Is(err, store.ErrNotFound) {
 		return store.RunnerVM{}, false, nil
 	}
 	if err != nil {
 		return store.RunnerVM{}, false, err
+	}
+	if vm.Repository != "" && repo != "" && vm.Repository != repo {
+		return store.RunnerVM{}, false, nil
 	}
 	return vm, true, nil
 }

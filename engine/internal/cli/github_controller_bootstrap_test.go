@@ -5,11 +5,14 @@ package cli
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -154,5 +157,66 @@ func TestBuildPowerShellRemoteCommandSilencesProgress(t *testing.T) {
 	}
 	if !strings.Contains(decoded, "Write-Output 'ok'") {
 		t.Fatalf("missing script body in %q", decoded)
+	}
+}
+
+func TestBuildHILUploadSpecIsolatesMainFromDevAndPR(t *testing.T) {
+	dir := t.TempDir()
+	caFile := filepath.Join(dir, "ca.crt")
+	if err := os.WriteFile(caFile, []byte("TEST-CA"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	mainRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
+	cfg := &controllerHILArtifactUploadCfg{
+		ServerURL:           "https://hil.example.test:8445",
+		ServerCABundleFile:  caFile,
+		AllowedWorkflowRefs: []string{mainRef},
+		uploadKey:           key,
+	}
+	baseVM := store.RunnerVM{
+		ID: "0195a3f1-7b4d-7000-8000-000000000501",
+		RunnerVMInput: store.RunnerVMInput{
+			Repository:    "bsikar/ra8-firmware",
+			WorkflowRunID: 48226704809,
+			CommitSHA:     strings.Repeat("a", 40),
+			WorkflowRef:   mainRef,
+		},
+	}
+	now := time.Now().UTC()
+	tok, ca, enabled, err := buildHILUploadSpecForVM(cfg, baseVM, now)
+	if err != nil || !enabled || tok == "" || string(ca) != "TEST-CA" {
+		t.Fatalf("main ref HIL spec = (tok=%t, ca=%q, enabled=%t, err=%v), want enabled", tok != "", string(ca), enabled, err)
+	}
+
+	for _, unprivilegedRef := range []string{
+		"bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+		"bsikar/ra8-firmware/.github/workflows/ci.yml@refs/pull/4322/merge",
+		"bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/main",
+	} {
+		vm := baseVM
+		vm.WorkflowRef = unprivilegedRef
+		tok, ca, enabled, err := buildHILUploadSpecForVM(cfg, vm, now)
+		if err != nil || enabled || tok != "" || ca != nil {
+			t.Fatalf("ref %q got HIL spec (tok=%t, ca=%t, enabled=%t, err=%v), want disabled", unprivilegedRef, tok != "", ca != nil, enabled, err)
+		}
+	}
+
+	if cmd := linuxHILScrubCommand(); !strings.Contains(cmd, "/run/ra8-ci-hil") || !strings.Contains(cmd, "/etc/ra8-ci/hil-upload-ca.crt") {
+		t.Fatalf("linuxHILScrubCommand() = %q, must scrub token dir and CA cert", cmd)
+	}
+	env := linuxHILCredentialsEnv("https://hil.example.test:8445/", "bsikar/ra8-firmware")
+	for _, want := range []string{
+		"RA8_CI_HIL_ARTIFACTS_URL=https://hil.example.test:8445",
+		"RA8_CI_HIL_ARTIFACTS_CA_FILE=/etc/ra8-ci/hil-upload-ca.crt",
+		"RA8_CI_HIL_ARTIFACTS_TOKEN_FILE=/run/ra8-ci-hil/upload.token",
+		"RA8_CI_HIL_ARTIFACTS_REPO=bsikar/ra8-firmware",
+	} {
+		if !strings.Contains(env, want) {
+			t.Fatalf("linuxHILCredentialsEnv() missing %q in %q", want, env)
+		}
 	}
 }
