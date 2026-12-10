@@ -1,15 +1,30 @@
 locals {
   dashboard_markdown = <<-EOT
-    Ephemeral Linux & Windows CI runners across multi-region capacity (`${var.max_vcpus_per_region} vCPU/region`).
+    Ephemeral Linux & Windows CI runners (`${var.max_vcpus_per_region} vCPU/region`) + AI Foundry.
 
     - [Virtual Machines](#view/HubsExtension/BrowseResource/resourceType/Microsoft.Compute%2FVirtualMachines)
+    - [AI Foundry Accounts](#view/HubsExtension/BrowseResource/resourceType/Microsoft.CognitiveServices%2Faccounts)
     - [Cost Analysis](#view/Microsoft_Azure_CostManagement/Menu/~/costanalysis)
     - [Budgets](#view/Microsoft_Azure_CostManagement/Menu/~/budgets)
     - [Compute Gallery](#view/HubsExtension/BrowseResource/resourceType/Microsoft.Compute%2Fgalleries)
   EOT
 
-  dashboard_scope     = "/subscriptions/${var.subscription_id}"
-  dashboard_cost_link = "#blade/Microsoft_Azure_CostManagement/Menu/costanalysis/scope/%2Fsubscriptions%2F${var.subscription_id}/open/costanalysisv3.resources"
+  dashboard_credit_balance_markdown = <<-EOT
+    Live breakdown across **AI Foundry** (`rg-ra8-ai`) and **CI Runners / Infra** (refreshed every 5 min).
+
+    | Category | Amount (USD) | Notes |
+    | :--- | :--- | :--- |
+    | **AI Spent (`rg-ra8-ai`)** | `pending refresh` | Direct-from-Azure Foundry tokens |
+    | **CI & Infra Spent** | `pending refresh` | Ephemeral VMs, gallery storage & bandwidth |
+    | **Total Spent (All)** | `pending refresh` | Out of `$200.00` total credit |
+    | **Remaining Balance (All)** | `pending refresh` | Unspent across all Azure services |
+    | **AI Cutoff Headroom (85%)** | `pending refresh` | `$170.00` hard cap (`$30.00` reserved for CI) |
+  EOT
+
+  dashboard_scope       = "/subscriptions/${var.subscription_id}"
+  dashboard_ai_rg_scope = "/subscriptions/${var.subscription_id}/resourceGroups/rg-ra8-ai"
+  dashboard_cost_link   = "#blade/Microsoft_Azure_CostManagement/Menu/costanalysis/scope/%2Fsubscriptions%2F${var.subscription_id}/open/costanalysisv3.resources"
+  dashboard_ai_link     = "#blade/Microsoft_Azure_CostManagement/Menu/costanalysis/scope/%2Fsubscriptions%2F${var.subscription_id}%2FresourceGroups%2Frg-ra8-ai/open/costanalysisv3.resources"
   dashboard_query_scope = {
     scope  = 0
     values = []
@@ -31,6 +46,30 @@ locals {
             }
           }
         }
+      }
+    },
+    {
+      position = { x = 3, y = 0, colSpan = 3, rowSpan = 2 }
+      metadata = {
+        type     = "Extension/HubsExtension/PartType/ArgQuerySingleValueTile"
+        settings = {}
+        partHeader = {
+          title    = "Bootstrapped Regions"
+          subtitle = "Dynamic (vnet-ra8ci-* count)"
+        }
+        inputs = [
+          { name = "isShared", isOptional = true },
+          { name = "queryId", isOptional = true },
+          { name = "formatResults", isOptional = true },
+          { name = "partTitle", isOptional = true, value = "Bootstrapped Regions" },
+          { name = "queryScope", isOptional = true, value = local.dashboard_query_scope },
+          {
+            name       = "query"
+            isOptional = true
+            value      = "resources\n| where type =~ \"microsoft.network/virtualnetworks\"\n| where name startswith \"vnet-ra8ci-\"\n| summarize Regions = count()"
+          },
+          { name = "chartType", isOptional = true }
+        ]
       }
     },
     {
@@ -180,6 +219,23 @@ locals {
     {
       position = { x = 0, y = 6, colSpan = 6, rowSpan = 4 }
       metadata = {
+        type   = "Extension/HubsExtension/PartType/MarkdownPart"
+        inputs = []
+        settings = {
+          content = {
+            settings = {
+              title          = "Credit & AI Spend Balance"
+              subtitle       = "Live subscription credit remaining (85% AI cap)"
+              markdownSource = 1
+              content        = trimspace(local.dashboard_credit_balance_markdown)
+            }
+          }
+        }
+      }
+    },
+    {
+      position = { x = 6, y = 6, colSpan = 6, rowSpan = 4 }
+      metadata = {
         type     = "Extension/Microsoft_Azure_CostManagement/PartType/CostAnalysisPinPart"
         deepLink = local.dashboard_cost_link
         settings = {
@@ -188,6 +244,48 @@ locals {
         inputs = [
           { name = "scope", value = local.dashboard_scope },
           { name = "scopeName", value = var.subscription_display_name },
+          {
+            name = "view"
+            value = {
+              accumulated = "true"
+              chart       = "Area"
+              currency    = "USD"
+              dateRange   = "ThisMonth"
+              kpis = [
+                {
+                  enabled = true
+                  id      = "ra8-ai-guardrail-170"
+                  type    = "Budget"
+                }
+              ]
+              query = {
+                type = "ActualCost"
+                dataSet = {
+                  granularity = "Daily"
+                  aggregation = {
+                    totalCost = {
+                      name     = "PreTaxCost"
+                      function = "Sum"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      position = { x = 12, y = 6, colSpan = 6, rowSpan = 4 }
+      metadata = {
+        type     = "Extension/Microsoft_Azure_CostManagement/PartType/CostAnalysisPinPart"
+        deepLink = local.dashboard_ai_link
+        settings = {
+          title = "AI Foundry Spend (rg-ra8-ai)"
+        }
+        inputs = [
+          { name = "scope", value = local.dashboard_ai_rg_scope },
+          { name = "scopeName", value = "rg-ra8-ai" },
           {
             name = "view"
             value = {
@@ -213,7 +311,7 @@ locals {
       }
     },
     {
-      position = { x = 6, y = 6, colSpan = 6, rowSpan = 4 }
+      position = { x = 0, y = 10, colSpan = 6, rowSpan = 4 }
       metadata = {
         type     = "Extension/Microsoft_Azure_CostManagement/PartType/CostAnalysisPinPart"
         deepLink = local.dashboard_cost_link
@@ -254,7 +352,31 @@ locals {
       }
     },
     {
-      position = { x = 12, y = 6, colSpan = 6, rowSpan = 4 }
+      position = { x = 6, y = 10, colSpan = 6, rowSpan = 4 }
+      metadata = {
+        type     = "Extension/HubsExtension/PartType/ArgQueryGridTile"
+        settings = {}
+        partHeader = {
+          title    = "AI Foundry & Guardrail"
+          subtitle = "Direct-from-Azure API auth state"
+        }
+        inputs = [
+          { name = "chartType", isOptional = true },
+          { name = "isShared", isOptional = true },
+          { name = "queryId", isOptional = true },
+          { name = "formatResults", isOptional = true },
+          { name = "partTitle", isOptional = true, value = "AI Foundry & Guardrail" },
+          { name = "queryScope", isOptional = true, value = local.dashboard_query_scope },
+          {
+            name       = "query"
+            isOptional = true
+            value      = "resources\n| where type =~ \"microsoft.cognitiveservices/accounts\"\n| extend GuardrailAuth = iff(coalesce(tobool(properties.disableLocalAuth), false), \"DISABLED (Cutoff)\", \"ACTIVE\")\n| project Name = name, Region = location, ResourceGroup = resourceGroup, SKU = tostring(sku.name), State = tostring(properties.provisioningState), GuardrailAuth\n| order by Name asc"
+          }
+        ]
+      }
+    },
+    {
+      position = { x = 12, y = 10, colSpan = 6, rowSpan = 4 }
       metadata = {
         type = "Extension/HubsExtension/PartType/BrowseAllResourcesPinnedPart"
         inputs = [
@@ -274,7 +396,7 @@ locals {
       }
     },
     {
-      position = { x = 0, y = 10, colSpan = 9, rowSpan = 4 }
+      position = { x = 0, y = 14, colSpan = 9, rowSpan = 4 }
       metadata = {
         type     = "Extension/HubsExtension/PartType/ArgQueryGridTile"
         settings = {}
@@ -298,7 +420,7 @@ locals {
       }
     },
     {
-      position = { x = 9, y = 10, colSpan = 9, rowSpan = 4 }
+      position = { x = 9, y = 14, colSpan = 9, rowSpan = 4 }
       metadata = {
         type     = "Extension/HubsExtension/PartType/ArgQueryGridTile"
         settings = {}
@@ -322,31 +444,7 @@ locals {
       }
     },
     {
-      position = { x = 3, y = 0, colSpan = 3, rowSpan = 2 }
-      metadata = {
-        type     = "Extension/HubsExtension/PartType/ArgQuerySingleValueTile"
-        settings = {}
-        partHeader = {
-          title    = "Bootstrapped Regions"
-          subtitle = "Dynamic (vnet-ra8ci-* count)"
-        }
-        inputs = [
-          { name = "isShared", isOptional = true },
-          { name = "queryId", isOptional = true },
-          { name = "formatResults", isOptional = true },
-          { name = "partTitle", isOptional = true, value = "Bootstrapped Regions" },
-          { name = "queryScope", isOptional = true, value = local.dashboard_query_scope },
-          {
-            name       = "query"
-            isOptional = true
-            value      = "resources\n| where type =~ \"microsoft.network/virtualnetworks\"\n| where name startswith \"vnet-ra8ci-\"\n| summarize Regions = count()"
-          },
-          { name = "chartType", isOptional = true }
-        ]
-      }
-    },
-    {
-      position = { x = 0, y = 14, colSpan = 9, rowSpan = 4 }
+      position = { x = 0, y = 18, colSpan = 9, rowSpan = 4 }
       metadata = {
         type     = "Extension/HubsExtension/PartType/ArgQueryGridTile"
         settings = {}
@@ -370,7 +468,7 @@ locals {
       }
     },
     {
-      position = { x = 9, y = 14, colSpan = 9, rowSpan = 4 }
+      position = { x = 9, y = 18, colSpan = 9, rowSpan = 4 }
       metadata = {
         type     = "Extension/HubsExtension/PartType/ArgQueryGridTile"
         settings = {}
