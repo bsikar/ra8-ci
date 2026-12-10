@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -75,10 +76,13 @@ func (i *recordingInbox) MarkProcessed(_ context.Context, msg Message) error {
 }
 
 type recordingHandler struct {
+	mu       sync.Mutex
 	messages []Message
 }
 
 func (h *recordingHandler) Process(_ context.Context, msg Message) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.messages = append(h.messages, msg)
 	return nil
 }

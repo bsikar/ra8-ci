@@ -200,7 +200,7 @@ func TestRunControllerWithReapPeriodicTicksAndSerialization(t *testing.T) {
 	defer cancel()
 
 	var (
-		mu         sync.Mutex
+		mu         sync.RWMutex
 		outMu      sync.Mutex
 		out        bytes.Buffer
 		inFlight   atomic.Int32
@@ -322,7 +322,7 @@ func TestRunControllerWithReapErrorsDoNotWedge(t *testing.T) {
 	defer cancel()
 
 	var (
-		mu      sync.Mutex
+		mu      sync.RWMutex
 		reapCnt atomic.Int32
 		reports []string
 	)
@@ -385,7 +385,7 @@ func TestRunControllerWithReapDisabledZeroInterval(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
 	defer cancel()
 
-	var mu sync.Mutex
+	var mu sync.RWMutex
 	var reapCalls atomic.Int32
 	client := &testListenerClient{
 		session: scaleset.RunnerScaleSetSession{
@@ -416,7 +416,7 @@ func TestRunControllerWithReapDisabledZeroInterval(t *testing.T) {
 }
 
 func TestRunPeriodicUnclaimedReapEdgeCases(t *testing.T) {
-	var mu sync.Mutex
+	var mu sync.RWMutex
 
 	// Pre-canceled context exits immediately without calling reap.
 	canceledCtx, cancel := context.WithCancel(context.Background())
@@ -493,7 +493,7 @@ func TestRunControllerWithReapWakesImmediatelyOnSignal(t *testing.T) {
 	defer cancel()
 
 	var (
-		mu       sync.Mutex
+		mu       sync.RWMutex
 		reapCnt  atomic.Int32
 		reapWake = make(chan struct{}, 1)
 	)
@@ -553,7 +553,7 @@ func (d fakeDirectDriver) NewController(context.Context, labsupply.Runtime, labs
 }
 
 type fakeDirectController struct {
-	mu           sync.Mutex
+	mu           sync.RWMutex
 	template     provscaleset.Template
 	calls        []string
 	status       string

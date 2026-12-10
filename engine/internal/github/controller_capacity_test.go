@@ -5,6 +5,7 @@ package github
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -115,12 +116,15 @@ func TestControllerSetCapacityFuncClampsGetMessageCapacity(t *testing.T) {
 }
 
 type capacityBackpressureHandler struct {
+	mu           sync.Mutex
 	atCapacity   bool
 	processed    []string
 	reconcileCnt int
 }
 
 func (h *capacityBackpressureHandler) Process(_ context.Context, msg Message) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	for _, job := range msg.Completed {
 		h.processed = append(h.processed, "completed:"+job.JobID)
 		h.atCapacity = false
@@ -135,6 +139,8 @@ func (h *capacityBackpressureHandler) Process(_ context.Context, msg Message) er
 }
 
 func (h *capacityBackpressureHandler) Reconcile(context.Context, Statistics) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.reconcileCnt++
 	return nil
 }
@@ -331,5 +337,84 @@ func TestControllerPrunesDeferredJobOnNonCancelCompletion(t *testing.T) {
 	}
 	if !slices.Equal(inbox.marked, []int{1, 2}) {
 		t.Fatalf("inbox.marked = %v, want [1 2]", inbox.marked)
+	}
+}
+
+type barrierFanOutHandler struct {
+	arrived chan struct{}
+	release chan struct{}
+}
+
+func (h *barrierFanOutHandler) Process(ctx context.Context, msg Message) error {
+	if len(msg.Assigned) == 0 {
+		return nil
+	}
+	h.arrived <- struct{}{}
+	select {
+	case <-h.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (h *barrierFanOutHandler) Reconcile(context.Context, Statistics) error { return nil }
+
+func TestControllerParallelAssignedFanOut(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	handler := &barrierFanOutHandler{
+		arrived: make(chan struct{}, 4),
+		release: make(chan struct{}),
+	}
+	inbox := &trackingInbox{}
+	var poll int
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(context.Context, int, int) (*scaleset.RunnerScaleSetMessage, error) {
+			poll++
+			switch poll {
+			case 1:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  1,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobAssignedMessages: []*scaleset.JobAssigned{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "j1", WorkflowRunID: 1, OwnerName: "bsikar", RepositoryName: "ra8-firmware"}},
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "j2", WorkflowRunID: 1, OwnerName: "bsikar", RepositoryName: "ra8-firmware"}},
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "j3", WorkflowRunID: 1, OwnerName: "bsikar", RepositoryName: "ra8-firmware"}},
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "j4", WorkflowRunID: 1, OwnerName: "bsikar", RepositoryName: "ra8-firmware"}},
+					},
+				}, nil
+			default:
+				return nil, stopErr
+			}
+		},
+	}
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, 5*time.Second)
+	if err != nil {
+		t.Fatalf("NewController: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- ctrl.Run(context.Background()) }()
+
+	for i := 0; i < 4; i++ {
+		select {
+		case <-handler.arrived:
+		case <-time.After(2 * time.Second):
+			close(handler.release)
+			t.Fatalf("expected all 4 assigned jobs to run concurrently, only %d arrived", i)
+		}
+	}
+	close(handler.release)
+
+	err = <-done
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+	if !slices.Equal(inbox.marked, []int{1}) {
+		t.Fatalf("inbox.marked = %v, want [1]", inbox.marked)
 	}
 }

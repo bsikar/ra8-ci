@@ -267,48 +267,31 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 	if err != nil {
 		return scaleset.Result{}, err
 	}
-	if c.cfg.MaxConcurrentVMs > 0 && totalVMs >= c.cfg.MaxConcurrentVMs {
-		return scaleset.Result{}, fmt.Errorf("%w: max_concurrent_vms (%d) reached (%d active)",
-			ErrUnavailable, c.cfg.MaxConcurrentVMs, totalVMs)
-	}
 
-	now := c.now()
-	candidates := make([]RegionConfig, 0, len(c.cfg.Regions))
-	for _, r := range c.cfg.Regions {
-		if c.inCooldown(r.Location, now) {
-			continue
-		}
-		if regionUsage[r.Location]+r.VCPUsPerVM > r.MaxVCPUs {
-			continue
-		}
-		if c.cfg.MaxTotalVCPUs > 0 && totalVCPUs+r.VCPUsPerVM > c.cfg.MaxTotalVCPUs {
-			continue
-		}
-		candidates = append(candidates, r)
-	}
-	if len(candidates) == 0 {
-		allCooldown := len(c.cfg.Regions) > 0
-		for _, r := range c.cfg.Regions {
-			if !c.inCooldown(r.Location, now) {
-				allCooldown = false
-				break
-			}
-		}
-		if allCooldown {
-			return scaleset.Result{}, fmt.Errorf("%w (%w): all Azure regions are in quota/allocation cooldown",
-				ErrUnavailable, ErrQuotaExhausted)
-		}
-		return scaleset.Result{}, fmt.Errorf("%w: no Azure region has available vCPU quota (active=%d, max_total=%d)",
-			ErrUnavailable, totalVCPUs, c.cfg.MaxTotalVCPUs)
-	}
-
+	tried := make(map[string]bool, len(c.cfg.Regions))
 	var lastQuotaErr error
-	for _, region := range candidates {
-		if syncErr := c.ensureLabSSHAccess(ctx, region); syncErr != nil {
+	attempts := 0
+	for {
+		now := c.now()
+		region, capErr := c.reserveNextCandidateRegion(regionUsage, totalVMs, totalVCPUs, tried, now, attempts > 0)
+		if capErr != nil {
+			if lastQuotaErr != nil {
+				return scaleset.Result{}, fmt.Errorf("%w (%w): all eligible Azure regions failed quota/allocation: %v",
+					ErrUnavailable, ErrQuotaExhausted, lastQuotaErr)
+			}
+			return scaleset.Result{}, capErr
+		}
+		attempts++
+		tried[region.Location] = true
+
+		syncErr := c.ensureLabSSHAccess(ctx, region)
+		if syncErr != nil {
+			c.releasePendingRegion(region)
 			return scaleset.Result{}, syncErr
 		}
 		tags := c.buildResourceTags(spec.Target, profile, region, now)
 		created, createErr := c.provisionInRegion(ctx, region, spec.Target, profile, sshPubKey, tags)
+		c.releasePendingRegion(region)
 		if createErr == nil {
 			c.setVMRegion(spec.Target.Name, region.Location)
 			_ = c.budget.RecordVMStart(spec.Target.Name, spec.Target.ReservationID, region.Location, region.VMSize, now)
@@ -340,7 +323,74 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 		}
 	}
 
-	return scaleset.Result{}, fmt.Errorf("%w (%w): all eligible Azure regions failed quota/allocation: %v", ErrUnavailable, ErrQuotaExhausted, lastQuotaErr)
+}
+
+func (c *Client) reserveNextCandidateRegion(
+	regionUsage map[string]int,
+	totalVMs int,
+	totalVCPUs int,
+	tried map[string]bool,
+	now time.Time,
+	alreadyAttempted bool,
+) (RegionConfig, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	effectiveVMs := totalVMs + c.pendingVMs
+	if !alreadyAttempted && c.cfg.MaxConcurrentVMs > 0 && effectiveVMs >= c.cfg.MaxConcurrentVMs {
+		return RegionConfig{}, fmt.Errorf("%w: max_concurrent_vms (%d) reached (%d active)",
+			ErrUnavailable, c.cfg.MaxConcurrentVMs, effectiveVMs)
+	}
+	effectiveTotalVCPUs := totalVCPUs + c.pendingVCPUs
+	for _, r := range c.cfg.Regions {
+		if tried[r.Location] || c.inCooldownLocked(r.Location, now) {
+			continue
+		}
+		if regionUsage[r.Location]+c.pendingRegionVCPUs[r.Location]+r.VCPUsPerVM > r.MaxVCPUs {
+			continue
+		}
+		if c.cfg.MaxTotalVCPUs > 0 && effectiveTotalVCPUs+r.VCPUsPerVM > c.cfg.MaxTotalVCPUs {
+			continue
+		}
+		c.pendingRegionVCPUs[r.Location] += r.VCPUsPerVM
+		c.pendingVMs++
+		c.pendingVCPUs += r.VCPUsPerVM
+		return r, nil
+	}
+	if alreadyAttempted {
+		return RegionConfig{}, ErrQuotaExhausted
+	}
+	allCooldown := len(c.cfg.Regions) > 0
+	for _, r := range c.cfg.Regions {
+		if !c.inCooldownLocked(r.Location, now) {
+			allCooldown = false
+			break
+		}
+	}
+	if allCooldown {
+		return RegionConfig{}, fmt.Errorf("%w (%w): all Azure regions are in quota/allocation cooldown",
+			ErrUnavailable, ErrQuotaExhausted)
+	}
+	return RegionConfig{}, fmt.Errorf("%w: no Azure region has available vCPU quota (active=%d, max_total=%d)",
+		ErrUnavailable, effectiveTotalVCPUs, c.cfg.MaxTotalVCPUs)
+}
+
+func (c *Client) releasePendingRegion(r RegionConfig) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if cur := c.pendingRegionVCPUs[r.Location]; cur <= r.VCPUsPerVM {
+		delete(c.pendingRegionVCPUs, r.Location)
+	} else {
+		c.pendingRegionVCPUs[r.Location] = cur - r.VCPUsPerVM
+	}
+	if c.pendingVMs > 0 {
+		c.pendingVMs--
+	}
+	if c.pendingVCPUs <= r.VCPUsPerVM {
+		c.pendingVCPUs = 0
+	} else {
+		c.pendingVCPUs -= r.VCPUsPerVM
+	}
 }
 
 func (c *Client) targetScaleSet() string {

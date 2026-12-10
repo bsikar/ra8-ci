@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -470,5 +471,90 @@ func TestPowerOffUsesSkipShutdown(t *testing.T) {
 				t.Fatalf("Stop PowerOffVM skipShutdown = %v, want %v", backend.powerOffSkipShutdowns[1], tc.wantStopSkip)
 			}
 		})
+	}
+}
+
+func TestConcurrentClonePicksDistinctRegions(t *testing.T) {
+	ctx := context.Background()
+	c, backend, _ := openTestClient(t, "linux", func(cfg *ProviderConfig) {
+		cfg.MaxConcurrentVMs = 4
+		cfg.MaxTotalVCPUs = 16
+		cfg.AllowedSlots = []string{"az-1", "az-2", "az-3", "az-4"}
+		for _, loc := range []string{"westus2", "eastus"} {
+			cfg.Regions = append(cfg.Regions, RegionConfig{
+				Location:        loc,
+				ResourceGroup:   "rg-ra8ci-runners-" + loc,
+				SubnetID:        "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-ra8ci-runners-" + loc + "/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-" + loc + "/subnets/snet-runners",
+				VMSize:          "Standard_D4ads_v7",
+				MaxVCPUs:        4,
+				VCPUsPerVM:      4,
+				PublicIP:        true,
+				PublicIPSKU:     "Standard",
+			})
+		}
+	})
+	_ = backend
+	tpl, err := c.GetTemplate(ctx, c.topology.TemplateID)
+	if err != nil {
+		t.Fatalf("GetTemplate: %v", err)
+	}
+
+	slots := []string{"az-1", "az-2", "az-3", "az-4"}
+	resIDs := []string{
+		"01967c00-0000-7000-8000-000000000101",
+		"01967c00-0000-7000-8000-000000000102",
+		"01967c00-0000-7000-8000-000000000103",
+		"01967c00-0000-7000-8000-000000000104",
+	}
+	opIDs := []string{
+		"01967c00-0000-7000-8000-000000000201",
+		"01967c00-0000-7000-8000-000000000202",
+		"01967c00-0000-7000-8000-000000000203",
+		"01967c00-0000-7000-8000-000000000204",
+	}
+
+	type cloneRes struct {
+		loc string
+		err error
+	}
+	results := make([]cloneRes, 4)
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		id := makeIdentity(c, slots[i], resIDs[i], opIDs[i])
+		if err := c.sshKeys.Set(id.ReservationID, testSSHPubKey); err != nil {
+			t.Fatalf("sshKeys.Set: %v", err)
+		}
+		wg.Add(1)
+		go func(idx int, target scaleset.Identity) {
+			defer wg.Done()
+			action := scaleset.Action{ID: target.CreationOperationID}
+			spec := scaleset.CloneSpec{
+				Target:         target,
+				TemplateID:     c.topology.TemplateID,
+				TemplateName:   c.topology.TemplateName,
+				TemplateDigest: tpl.ConfigDigest,
+			}
+			_, err := c.Clone(ctx, action, spec)
+			loc := ""
+			if r, ok := c.getVMRegion(target.Name); ok {
+				loc = r.Location
+			}
+			results[idx] = cloneRes{loc: loc, err: err}
+		}(i, id)
+	}
+	wg.Wait()
+
+	seen := make(map[string]bool)
+	for i, r := range results {
+		if r.err != nil {
+			t.Fatalf("concurrent Clone[%d] failed: %v", i, r.err)
+		}
+		if r.loc == "" {
+			t.Fatalf("concurrent Clone[%d] missing region assignment", i)
+		}
+		if seen[r.loc] {
+			t.Fatalf("duplicate region %q picked across concurrent Clone calls (%+v)", r.loc, results)
+		}
+		seen[r.loc] = true
 	}
 }
