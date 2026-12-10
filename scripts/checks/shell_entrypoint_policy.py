@@ -74,6 +74,13 @@ _BASE_SHELL_POLICIES: dict[str, ShellPolicy] = {
         executable=True,
         source_requires_privileged_parent=False,
     ),
+    "infra/terraform/environments/azure-lab/import_existing.sh": ShellPolicy(
+        ShellSecurity.PORTABLE,
+        ShellUsage.ENTRY,
+        ShellDialect.BASH,
+        executable=True,
+        source_requires_privileged_parent=False,
+    ),
     "infra/terraform/lab-guest.sh": ShellPolicy(
         ShellSecurity.PRIVILEGED,
         ShellUsage.ENTRY,
