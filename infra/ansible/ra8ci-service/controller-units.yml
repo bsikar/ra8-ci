@@ -15,6 +15,68 @@
     - ra8_ci_controllers_install | default(false) | bool
     - (ra8_ci_controller_instances | default([])) | length > 0
   block:
+    - name: Derive default Azure regional pool definitions from subscription ID
+      when: ra8_ci_azure_enabled | default(false) | bool
+      ansible.builtin.set_fact:
+        ra8_ci_azure_effective_linux_regions: >-
+          {%- set out = [] -%}
+          {%- for loc in (ra8_ci_azure_linux_region_names | default(['centralus', 'eastus2', 'westus2', 'eastus'])) -%}
+            {%- set _ = out.append({
+              'location': loc,
+              'resource_group': 'rg-ra8ci-runners-' ~ loc,
+              'subnet_id': '/subscriptions/' ~ ra8_ci_azure_subscription_id ~ '/resourceGroups/rg-ra8ci-runners-' ~ loc ~ '/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-' ~ loc ~ '/subnets/snet-runners',
+              'vm_size': ra8_ci_azure_linux_vm_size | default('Standard_D4alds_v7'),
+              'max_vcpus': ra8_ci_azure_region_max_vcpus | default(4) | int,
+              'vcpus_per_vm': ra8_ci_azure_linux_vcpus_per_vm | default(4) | int,
+              'ephemeral_os_placement': ra8_ci_azure_linux_ephemeral_placement | default('NvmeDisk'),
+              'public_ip': true,
+              'public_ip_sku': 'Standard'
+            }) -%}
+          {%- endfor -%}
+          {{ out }}
+        ra8_ci_azure_effective_windows_regions: >-
+          {%- set out = [] -%}
+          {%- for loc in (ra8_ci_azure_windows_region_names | default(['centralus', 'eastus2'])) -%}
+            {%- set _ = out.append({
+              'location': loc,
+              'resource_group': 'rg-ra8ci-runners-' ~ loc,
+              'subnet_id': '/subscriptions/' ~ ra8_ci_azure_subscription_id ~ '/resourceGroups/rg-ra8ci-runners-' ~ loc ~ '/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-' ~ loc ~ '/subnets/snet-runners',
+              'vm_size': ra8_ci_azure_windows_vm_size | default('Standard_D4ads_v7'),
+              'max_vcpus': ra8_ci_azure_region_max_vcpus | default(4) | int,
+              'vcpus_per_vm': ra8_ci_azure_windows_vcpus_per_vm | default(4) | int,
+              'ephemeral_os_placement': ra8_ci_azure_windows_ephemeral_placement | default('NvmeDisk'),
+              'public_ip': true,
+              'public_ip_sku': 'Standard'
+            }) -%}
+          {%- endfor -%}
+          {{ out }}
+
+    - name: Build explicit provider-suffixed controller configuration matrix
+      ansible.builtin.set_fact:
+        ra8_ci_controller_provider_configs: >-
+          {%- set entries = [] -%}
+          {%- set default_providers = ['proxmox', 'azure'] if (ra8_ci_azure_enabled | default(false) | bool) else ['proxmox'] -%}
+          {%- for ctrl in ra8_ci_controller_instances -%}
+            {%- for prov in (ctrl.providers | default(default_providers)) -%}
+              {%- set tpl_prov = 'azure' if prov == 'azure-students' else prov -%}
+              {%- set tpl = (ctrl.templates[prov] if (ctrl.templates is defined and prov in ctrl.templates) else ('controller-' ~ ctrl.name ~ '-' ~ tpl_prov ~ '.json.j2')) -%}
+              {%- set _ = entries.append({'ctrl': ctrl, 'provider': prov, 'template': tpl, 'dest': '/etc/ra8-ci/controller-' ~ ctrl.name ~ '-' ~ prov ~ '.json'}) -%}
+            {%- endfor -%}
+          {%- endfor -%}
+          {{ entries }}
+
+    - name: Validate active_provider and Azure prerequisites per controller
+      ansible.builtin.assert:
+        that:
+          - (item.active_provider | default(ra8_ci_controller_active_provider | default('proxmox'))) in (item.providers | default(['proxmox', 'azure'] if (ra8_ci_azure_enabled | default(false) | bool) else ['proxmox']))
+          - (('azure' not in (item.providers | default(['proxmox', 'azure'] if (ra8_ci_azure_enabled | default(false) | bool) else ['proxmox']))) and ('azure-students' not in (item.providers | default(['proxmox', 'azure'] if (ra8_ci_azure_enabled | default(false) | bool) else ['proxmox'])))) or (ra8_ci_azure_enabled | default(false) | bool)
+        fail_msg: >-
+          Controller {{ item.name }} active_provider must be in providers, and
+          rendering Azure configs requires ra8_ci_azure_enabled=true.
+      loop: "{{ ra8_ci_controller_instances }}"
+      loop_control:
+        label: "{{ item.name }}"
+
     - name: Create private runtime directories for declared controllers
       ansible.builtin.file:
         path: "{{ item.runtime_directory | default('/var/lib/ra8-ci/controller-' ~ item.name) }}"
@@ -26,18 +88,21 @@
       loop_control:
         label: "{{ item.name }}"
 
-    - name: Install per-controller configuration JSON files
+    - name: Install explicit provider-suffixed controller configuration JSON files
       ansible.builtin.template:
-        src: "{{ item.template | default('controller-' ~ item.name ~ '.json.j2') }}"
-        dest: "/etc/ra8-ci/controller-{{ item.name }}.json"
+        src: "{{ entry.template }}"
+        dest: "{{ entry.dest }}"
         owner: ra8ci_service
         group: ra8ci_service
         mode: '0600'
-      loop: "{{ ra8_ci_controller_instances }}"
+      vars:
+        item: "{{ entry.ctrl }}"
+      loop: "{{ ra8_ci_controller_provider_configs }}"
       loop_control:
-        label: "{{ item.name }}"
+        loop_var: entry
+        label: "{{ entry.ctrl.name }}-{{ entry.provider }}"
 
-    - name: Install per-controller environment files
+    - name: Install per-controller environment files pointing at active provider config
       ansible.builtin.copy:
         dest: "/etc/ra8-ci/controller-{{ item.name }}.env"
         owner: root
@@ -46,7 +111,7 @@
         content: |
           HOME={{ item.wrapper_home | default('/var/lib/ra8-ci/controller-home') }}
           RA8_CI_DATABASE_URL={{ ra8ci_service_dsn }}
-          RA8_CI_CONTROLLER_CONFIG_FILE=/etc/ra8-ci/controller-{{ item.name }}.json
+          RA8_CI_CONTROLLER_CONFIG_FILE=/etc/ra8-ci/controller-{{ item.name }}-{{ item.active_provider | default(ra8_ci_controller_active_provider | default('proxmox')) }}.json
           RA8_CI_TERRAFORM_STATE_KEY_FILE=/etc/ra8-ci/terraform-state.key
           RA8_CI_CATALOG_FILE={{ item.catalog_file | default('/etc/ra8-ci/tasks.json') }}
           RA8_CI_CATALOG_SHA256={{ item.catalog_sha256 | default(ra8ci_catalog_sha256 | default('')) }}

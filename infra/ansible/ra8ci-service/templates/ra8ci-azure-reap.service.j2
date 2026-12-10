@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+[Unit]
+Description=Reap orphaned ra8-ci Azure runner VMs, NICs, disks, and public IPs
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ra8ci_service
+Group=ra8ci_service
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/ra8ci-azure-reap.py --sp-file {{ ra8_ci_azure_sp_file | default('/etc/ra8-ci/azure-sp.json') }} --max-age-minutes {{ ra8_ci_azure_reap_max_age_minutes | default(90) | int }} --apply
+NoNewPrivileges=yes
+PrivateTmp=yes

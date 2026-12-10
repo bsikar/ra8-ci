@@ -86,6 +86,11 @@
           - ra8ci_terraform_state_key_b64 | default('') is match('^[A-Za-z0-9+/]{43}=$')
           - (ra8ci_terraform_state_key_b64 | default('') | b64decode(encoding='latin-1') | length) == 32
           - (ra8ci_terraform_state_key_b64 | b64decode(encoding='latin-1') | b64encode(encoding='latin-1')) == ra8ci_terraform_state_key_b64
+          - >-
+            not (ra8_ci_azure_enabled | default(false) | bool) or (
+              (ra8_ci_azure_subscription_id | default('') is match('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')) and
+              (ra8_ci_azure_tenant_id | default('') is match('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'))
+            )
         fail_msg: >-
           Explicit VM/network and failure-route approvals, the separate data device,
           verified binary and mTLS files, and an exact trusted agent commit pin
@@ -879,6 +884,9 @@
 
     - name: Converge the ra8-ci GitHub controller template unit (disabled by default)
       ansible.builtin.import_tasks: controller-units.yml
+
+    - name: Converge Azure SP credentials and orphan reaper
+      ansible.builtin.import_tasks: azure-reaper.yml
 
     - name: Apply server unit changes before enabling the API
       ansible.builtin.meta: flush_handlers

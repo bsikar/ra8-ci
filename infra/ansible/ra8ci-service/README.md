@@ -97,3 +97,24 @@ The API starts after the reviewed local cluster, schema and TLS files are ready.
 Install the pinned collections from `requirements.yml`, then run
 `ansible-playbook --syntax-check` and a private reviewed `--check` against the
 exact inventory before apply. Never enable or publish secret diffs, inventory dumps, or private task output. A check run is not a substitute for a reviewed network and credential boundary.
+
+## Provider-Suffixed Controllers & Azure Burst Deployment
+
+`controller-units.yml` renders explicit provider-suffixed controller JSON files
+(`/etc/ra8-ci/controller-<scale-set>-<provider>.json`, e.g., `-proxmox.json`
+and `-azure.json`) and sets `RA8_CI_CONTROLLER_CONFIG_FILE` in
+`/etc/ra8-ci/controller-<scale-set>.env` to the controller's `active_provider`
+(default: `proxmox`).
+
+When `ra8_ci_azure_enabled=true`:
+
+- Provide `ra8_ci_azure_subscription_id` and `ra8_ci_azure_tenant_id` (UUIDs).
+- Supply the Azure Service Principal secret out-of-band via OpenBao or git-ignored
+  `group_vars/all.yml` (never commit secrets in Git) using one of:
+  - `ra8_ci_azure_sp_src`: path to a reviewed JSON file on the Ansible controller
+  - `ra8_ci_azure_sp_json`: full JSON string from OpenBao (`vault_kv2_get`)
+  - `ra8_ci_azure_sp_{tenant_id,subscription_id,client_id,client_secret}`
+- `azure-reaper.yml` installs `/etc/ra8-ci/azure-sp.json` (`0600 ra8ci_service:ra8ci_service`),
+  `/usr/local/sbin/ra8ci-azure-reap.py` (`0755`), and enables
+  `ra8ci-azure-reap.timer` (`10m` interval, running `ra8ci-azure-reap.service` as
+  `ra8ci_service`).
