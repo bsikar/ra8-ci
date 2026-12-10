@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/actions/scaleset"
@@ -304,43 +305,90 @@ func (c *Controller) processEntry(parent context.Context, entry Message, isDefer
 			return false, err
 		}
 	}
-	for i, job := range entry.Assigned {
-		single := map[string]struct{}{job.JobID: {}}
-		sub := Message{
-			ScaleSetID: entry.ScaleSetID,
-			SessionID:  entry.SessionID,
-			MessageID:  entry.MessageID,
-			Statistics: entry.Statistics,
-			Assigned:   []Job{job},
-			Started:    filterJobsWithID(entry.Started, single),
-			Completed:  filterJobsWithID(entry.Completed, single),
-		}
-		if err := c.handler.Process(ctx, sub); err != nil {
-			if errors.Is(err, store.ErrCapacityReached) {
-				rem := entry
-				rem.Available = nil
-				rem.Assigned = append([]Job(nil), entry.Assigned[i:]...)
-				remIDs := make(map[string]struct{}, len(rem.Assigned))
-				for _, rj := range rem.Assigned {
-					remIDs[rj.JobID] = struct{}{}
-				}
-				rem.Started = filterJobsWithID(entry.Started, remIDs)
-				rem.Completed = filterJobsWithID(entry.Completed, remIDs)
-				if isDeferred {
-					c.deferred[0] = rem
-				} else {
-					c.deferred = append(c.deferred, rem)
-				}
-				return true, nil
-			}
-			return false, fmt.Errorf("process github message: %w", err)
-		}
+	if deferred, err := c.dispatchAssignedJobs(parent, entry, isDeferred); err != nil {
+		return false, err
+	} else if deferred {
+		return true, nil
 	}
 	c.observeDemand(ctx, entry)
 	if err := c.inbox.MarkProcessed(ctx, entry); err != nil {
 		return false, fmt.Errorf("mark github message processed: %w", err)
 	}
 	return false, nil
+}
+
+func (c *Controller) dispatchAssignedJobs(parent context.Context, entry Message, isDeferred bool) (bool, error) {
+	if len(entry.Assigned) == 0 {
+		return false, nil
+	}
+	errs := make([]error, len(entry.Assigned))
+	if len(entry.Assigned) == 1 {
+		jobCtx, jobCancel := context.WithTimeout(context.WithoutCancel(parent), c.processTimeout)
+		errs[0] = c.handler.Process(jobCtx, singleAssignedMessage(entry, entry.Assigned[0]))
+		jobCancel()
+	} else {
+		workers := max(1, c.maxRunners)
+		if workers > len(entry.Assigned) {
+			workers = len(entry.Assigned)
+		}
+		sem := make(chan struct{}, workers)
+		var wg sync.WaitGroup
+		for i, job := range entry.Assigned {
+			sem <- struct{}{}
+			wg.Add(1)
+			go func(idx int, j Job) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				jobCtx, jobCancel := context.WithTimeout(context.WithoutCancel(parent), c.processTimeout)
+				defer jobCancel()
+				errs[idx] = c.handler.Process(jobCtx, singleAssignedMessage(entry, j))
+			}(i, job)
+		}
+		wg.Wait()
+	}
+
+	var deferredJobs []Job
+	for i, err := range errs {
+		if err == nil {
+			continue
+		}
+		if errors.Is(err, store.ErrCapacityReached) {
+			deferredJobs = append(deferredJobs, entry.Assigned[i])
+			continue
+		}
+		return false, fmt.Errorf("process github message: %w", err)
+	}
+	if len(deferredJobs) > 0 {
+		rem := entry
+		rem.Available = nil
+		rem.Assigned = deferredJobs
+		remIDs := make(map[string]struct{}, len(rem.Assigned))
+		for _, rj := range rem.Assigned {
+			remIDs[rj.JobID] = struct{}{}
+		}
+		rem.Started = filterJobsWithID(entry.Started, remIDs)
+		rem.Completed = filterJobsWithID(entry.Completed, remIDs)
+		if isDeferred {
+			c.deferred[0] = rem
+		} else {
+			c.deferred = append(c.deferred, rem)
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+func singleAssignedMessage(entry Message, job Job) Message {
+	single := map[string]struct{}{job.JobID: {}}
+	return Message{
+		ScaleSetID: entry.ScaleSetID,
+		SessionID:  entry.SessionID,
+		MessageID:  entry.MessageID,
+		Statistics: entry.Statistics,
+		Assigned:   []Job{job},
+		Started:    filterJobsWithID(entry.Started, single),
+		Completed:  filterJobsWithID(entry.Completed, single),
+	}
 }
 
 func isCompletedJobEvent(job Job) bool {

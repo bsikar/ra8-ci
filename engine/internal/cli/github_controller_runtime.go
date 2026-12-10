@@ -611,7 +611,7 @@ func runSingleControllerSession(
 	defer stack.Close()
 
 	var (
-		lifecycleMu   sync.Mutex
+		lifecycleMu   sync.RWMutex
 		activeSession *github.Session
 		activeHandler *scaler.Handler
 		reapWake      = make(chan struct{}, 1)
@@ -662,7 +662,7 @@ func runSingleControllerSession(
 			}
 			activeSession = session
 			activeHandler = handler
-			return &serializedControllerHandler{mu: &lifecycleMu, inner: handler}, nil
+			return &serializedControllerHandler{mu: &lifecycleMu, parallelProcess: ctrlCfg.Provider == "azure", inner: handler}, nil
 		})
 	if err != nil {
 		return err
@@ -799,13 +799,19 @@ const (
 // periodic unclaimed-runner reaping so message handling and reaping never
 // race on Terraform state, provider calls, or reservation rows.
 type serializedControllerHandler struct {
-	mu    *sync.Mutex
-	inner github.Handler
+	mu              *sync.RWMutex
+	parallelProcess bool
+	inner           github.Handler
 }
 
 func (h *serializedControllerHandler) Process(ctx context.Context, message github.Message) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	if h.parallelProcess {
+		h.mu.RLock()
+		defer h.mu.RUnlock()
+	} else {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+	}
 	return h.inner.Process(ctx, message)
 }
 
@@ -845,7 +851,7 @@ func newControllerUnclaimedReaper(actor string, session *github.Session, handler
 func runControllerWithReap(
 	ctx context.Context,
 	runner controllerRunner,
-	mu *sync.Mutex,
+	mu *sync.RWMutex,
 	interval time.Duration,
 	passTimeout time.Duration,
 	wake <-chan struct{},
@@ -878,7 +884,7 @@ func runControllerWithReap(
 
 func runOneUnclaimedReapPass(
 	ctx context.Context,
-	mu *sync.Mutex,
+	mu *sync.RWMutex,
 	passTimeout time.Duration,
 	reap func(context.Context) (scaler.UnclaimedReport, error),
 	onReport func(scaler.UnclaimedReport, error),
@@ -908,7 +914,7 @@ func runOneUnclaimedReapPass(
 
 func runPeriodicUnclaimedReap(
 	ctx context.Context,
-	mu *sync.Mutex,
+	mu *sync.RWMutex,
 	interval time.Duration,
 	passTimeout time.Duration,
 	wake <-chan struct{},

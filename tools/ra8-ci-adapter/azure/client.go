@@ -99,9 +99,12 @@ type Client struct {
 	budget      *budgetTracker
 	nsgSync     *nsgSyncer
 
-	mu             sync.Mutex
-	regionCooldown map[string]time.Time
-	vmRegion       map[string]string
+	mu                 sync.Mutex
+	regionCooldown     map[string]time.Time
+	vmRegion           map[string]string
+	pendingRegionVCPUs map[string]int
+	pendingVMs         int
+	pendingVCPUs       int
 }
 
 var _ scaleset.Controller = (*Client)(nil)
@@ -125,9 +128,10 @@ func New(cfg ProviderConfig, topology labsupply.ResolvedTopology, compute Comput
 		sshKeys:        sshKeys,
 		now:            func() time.Time { return time.Now().UTC() },
 		passwordGen:    generateEphemeralWindowsPassword,
-		regionCooldown: make(map[string]time.Time),
-		vmRegion:       make(map[string]string),
-		nsgSync:        newNSGSyncer(),
+		regionCooldown:     make(map[string]time.Time),
+		vmRegion:           make(map[string]string),
+		pendingRegionVCPUs: make(map[string]int),
+		nsgSync:            newNSGSyncer(),
 	}
 	if cfg.Budget != nil {
 		c.setBudgetTracker(newBudgetTracker(cfg, nil, nil))
@@ -277,6 +281,10 @@ func (c *Client) setCooldown(location string) {
 func (c *Client) inCooldown(location string, now time.Time) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.inCooldownLocked(location, now)
+}
+
+func (c *Client) inCooldownLocked(location string, now time.Time) bool {
 	until, ok := c.regionCooldown[location]
 	if !ok {
 		return false
