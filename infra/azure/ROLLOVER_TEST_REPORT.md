@@ -70,7 +70,7 @@ Executed [`bootstrap_regions.sh`](bootstrap_regions.sh) with
 - **Consumption Budget (`ra8ci-students-100`) & Go Spend Cap Config**:
   - Provisioned via `Microsoft.Consumption/budgets/ra8ci-students-100?api-version=2023-11-01` (`$100.0` Monthly, `2026-12-01`..`2027-12-31`, `Actual` notifications at `25%`, `50%`, `75%`, `90%` to `Owner`).
   - Verified live SP read via ARM token: `ra8ci-students-100 amount= 100.0 currentSpend= {'amount': 0.0, 'unit': 'USD'}`.
-  - [`configs/controller-azure-students-linux.example.json`](configs/controller-azure-students-linux.example.json) configures `budget_limit_usd: 100.0`, `max_spend_usd: 90.0`, `max_budget_percent: 90.0`, `daily_spend_limit_usd: 15.0`, and `fallback_config_file: "/etc/ra8-ci/controller-ra8-firmware-proxmox.json"`.
+  - [`configs/controller-ra8-firmware-azure-students.example.json`](configs/controller-ra8-firmware-azure-students.example.json) configures `budget_limit_usd: 100.0`, `max_spend_usd: 90.0`, `max_budget_percent: 90.0`, `daily_spend_limit_usd: 15.0`, and `fallback_config_file: "/etc/ra8-ci/controller-ra8-firmware-proxmox.json"`.
   - **Estimated Burn Capacity**: Within the `$90` Go cap (`90%` of `$100`), `Standard_F4s_v2` (`~$0.194/hr`, ephemeral `CacheDisk`) supports `~463` runner-hours (`~1,110` 25-minute CI jobs), and `Standard_B4als_v2` (`~$0.133/hr` compute) supports `~676` compute-hours.
 
 ## 4. Live Cross-Subscription 1-VM Dry Run

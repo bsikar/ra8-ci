@@ -98,3 +98,9 @@ inbound NSG SSH rule is desired:
   Git. Pass `--ssh-source-cidrs` dynamically when running `bootstrap_regions.sh`.
 - Store Azure SP credentials strictly at `/home/bsikar/.config/ra8-ci/azure-sp.json`
   with mode `0600`.
+- Controller configs live at `/etc/ra8-ci/controller-<scale-set>-<provider>.json`
+  (`-proxmox.json`, `-azure.json`, `-azure-students.json`, `-gcp.json`, mode
+  `0600`), with `RA8_CI_CONTROLLER_CONFIG_FILE` in
+  `/etc/ra8-ci/controller-<scale-set>.env` and `fallback_config_file` always
+  pointing directly at explicit provider-suffixed files via
+  [`switch_provider.sh`](switch_provider.sh).
