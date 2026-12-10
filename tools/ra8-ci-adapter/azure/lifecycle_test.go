@@ -482,14 +482,14 @@ func TestConcurrentClonePicksDistinctRegions(t *testing.T) {
 		cfg.AllowedSlots = []string{"az-1", "az-2", "az-3", "az-4"}
 		for _, loc := range []string{"westus2", "eastus"} {
 			cfg.Regions = append(cfg.Regions, RegionConfig{
-				Location:        loc,
-				ResourceGroup:   "rg-ra8ci-runners-" + loc,
-				SubnetID:        "/subscriptions/59e2e966-0863-4f91-a2a5-81a1879f6b06/resourceGroups/rg-ra8ci-runners-" + loc + "/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-" + loc + "/subnets/snet-runners",
-				VMSize:          "Standard_D4ads_v7",
-				MaxVCPUs:        4,
-				VCPUsPerVM:      4,
-				PublicIP:        true,
-				PublicIPSKU:     "Standard",
+				Location:      loc,
+				ResourceGroup: "rg-ra8ci-runners-" + loc,
+				SubnetID:      "/subscriptions/59e2e966-0863-4f91-a2a5-81a1879f6b06/resourceGroups/rg-ra8ci-runners-" + loc + "/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-" + loc + "/subnets/snet-runners",
+				VMSize:        "Standard_D4ads_v7",
+				MaxVCPUs:      4,
+				VCPUsPerVM:    4,
+				PublicIP:      true,
+				PublicIPSKU:   "Standard",
 			})
 		}
 	})
