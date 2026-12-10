@@ -1,0 +1,46 @@
+# Azure Free Account ($200) static infrastructure configuration.
+# Copy to free-trial.tfvars (git-ignored) before running tofu plan/apply or import_existing.sh.
+
+subscription_id              = "00000000-0000-0000-0000-000000000001"
+subscription_display_name    = "Azure subscription 1"
+image_location               = "centralus"
+service_principal_object_id  = "00000000-0000-0000-0000-000000000005"
+grant_cost_management_reader = true
+
+# Placeholder documentation CIDR (RFC 5737). AllowLabSSH ignores live drift
+# from RA8CI-279 runtime auto-sync so real lab IPs never belong in Git.
+lab_ssh_source_cidr = "192.0.2.1/32"
+
+enable_gallery                  = true
+create_linux_image_definition   = true
+create_windows_image_definition = true
+
+enable_budget     = true
+budget_name       = "ra8ci-free-trial-200"
+budget_amount     = 200
+budget_start_date = "2026-12-01T00:00:00Z"
+budget_end_date   = "2027-01-31T00:00:00Z"
+
+enable_dashboard           = true
+dashboard_name             = "ra8-ci-command-center"
+dashboard_title            = "RA8-CI Command Center"
+dashboard_subtitle         = "Free Account ($200) + Students Rollover ($100)"
+dashboard_spend_tile_title = "Accumulated Spend (Free Account $200)"
+max_vcpus_per_region       = 4
+
+regions = {
+  centralus      = { cidr = "10.241.0.0/24" }
+  eastus2        = { cidr = "10.241.1.0/24" }
+  westus2        = { cidr = "10.241.2.0/24" }
+  northcentralus = { cidr = "10.241.3.0/24" }
+  southcentralus = { cidr = "10.241.4.0/24" }
+  eastus         = { cidr = "10.241.5.0/24" }
+  westus         = { cidr = "10.241.6.0/24" }
+  westcentralus  = { cidr = "10.241.7.0/24" }
+  canadacentral  = { cidr = "10.242.0.0/24" }
+  canadaeast     = { cidr = "10.242.1.0/24" }
+  ukwest         = { cidr = "10.242.2.0/24" }
+  swedencentral  = { cidr = "10.242.3.0/24" }
+  italynorth     = { cidr = "10.242.4.0/24" }
+  brazilsouth    = { cidr = "10.242.5.0/24" }
+}

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+[Unit]
+Description=Run ra8-ci Azure orphan reaper every 10 minutes
+
+[Timer]
+OnBootSec=2m
+OnUnitActiveSec={{ ra8_ci_azure_reap_interval | default('10m') }}
+RandomizedDelaySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,38 @@
+# Azure for Students ($100) static infrastructure configuration.
+# Copy to students.tfvars (git-ignored) before running tofu plan/apply or import_existing.sh.
+
+subscription_id              = "00000000-0000-0000-0000-000000000002"
+subscription_display_name    = "Azure for Students"
+image_location               = "northcentralus"
+service_principal_object_id  = "00000000-0000-0000-0000-000000000005"
+grant_cost_management_reader = true
+
+# Placeholder documentation CIDR (RFC 5737). AllowLabSSH ignores live drift
+# from RA8CI-279 runtime auto-sync so real lab IPs never belong in Git.
+lab_ssh_source_cidr = "192.0.2.1/32"
+
+# Set enable_gallery = true when populating Students' own gallery in northcentralus
+# (see infra/azure/ROLLOVER_RUNBOOK.md Step 3).
+enable_gallery                  = false
+create_linux_image_definition   = true
+create_windows_image_definition = false
+
+enable_budget     = true
+budget_name       = "ra8ci-students-100"
+budget_amount     = 100
+budget_start_date = "2026-12-01T00:00:00Z"
+budget_end_date   = "2027-12-31T00:00:00Z"
+
+enable_dashboard           = true
+dashboard_name             = "ra8-ci-command-center"
+dashboard_title            = "RA8-CI Command Center (Students)"
+dashboard_subtitle         = "Azure for Students ($100) Runner Fleet"
+dashboard_spend_tile_title = "Accumulated Spend (Students $100)"
+max_vcpus_per_region       = 6
+
+# Policy-allowed Students regions (sys.regionrestriction).
+regions = {
+  northcentralus = { cidr = "10.241.0.0/24" }
+  denmarkeast    = { cidr = "10.241.1.0/24" }
+  swedencentral  = { cidr = "10.241.2.0/24" }
+}
