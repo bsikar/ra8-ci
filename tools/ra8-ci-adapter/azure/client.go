@@ -121,13 +121,13 @@ func New(cfg ProviderConfig, topology labsupply.ResolvedTopology, compute Comput
 		sshKeys = newReservationSSHKeyStore()
 	}
 	c := &Client{
-		cfg:            cfg,
-		topology:       topology,
-		compute:        compute,
-		network:        network,
-		sshKeys:        sshKeys,
-		now:            func() time.Time { return time.Now().UTC() },
-		passwordGen:    generateEphemeralWindowsPassword,
+		cfg:                cfg,
+		topology:           topology,
+		compute:            compute,
+		network:            network,
+		sshKeys:            sshKeys,
+		now:                func() time.Time { return time.Now().UTC() },
+		passwordGen:        generateEphemeralWindowsPassword,
 		regionCooldown:     make(map[string]time.Time),
 		vmRegion:           make(map[string]string),
 		pendingRegionVCPUs: make(map[string]int),
