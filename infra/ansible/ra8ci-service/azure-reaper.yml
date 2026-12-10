@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+---
+- name: Deploy Azure service principal credentials and orphan reaper
+  when: ra8_ci_azure_enabled | default(false) | bool or ra8_ci_azure_reap_install | default(false) | bool
+  block:
+    - name: Require external Azure service principal credentials when Azure is enabled
+      when: ra8_ci_azure_enabled | default(false) | bool
+      ansible.builtin.assert:
+        that:
+          - >-
+            (ra8_ci_azure_sp_src | default('') | length > 0 and ra8_ci_azure_sp_src is file) or
+            (ra8_ci_azure_sp_json | default('') | length > 0) or
+            (
+              (ra8_ci_azure_sp_tenant_id | default('') | length > 0) and
+              (ra8_ci_azure_sp_subscription_id | default('') | length > 0) and
+              (ra8_ci_azure_sp_client_id | default('') | length > 0) and
+              (ra8_ci_azure_sp_client_secret | default('') | length > 0)
+            )
+        fail_msg: >-
+          Azure requires external SP credentials via ra8_ci_azure_sp_src,
+          ra8_ci_azure_sp_json, or OpenBao-backed ra8_ci_azure_sp_* variables.
+      no_log: true
+
+    - name: Install Azure service principal credentials file from reviewed file
+      when:
+        - ra8_ci_azure_enabled | default(false) | bool
+        - ra8_ci_azure_sp_src | default('') | length > 0
+      ansible.builtin.copy:
+        src: "{{ ra8_ci_azure_sp_src }}"
+        dest: "{{ ra8_ci_azure_sp_file | default('/etc/ra8-ci/azure-sp.json') }}"
+        owner: ra8ci_service
+        group: ra8ci_service
+        mode: '0600'
+      no_log: true
+      diff: false
+
+    - name: Install Azure service principal credentials file from OpenBao/external JSON
+      when:
+        - ra8_ci_azure_enabled | default(false) | bool
+        - ra8_ci_azure_sp_src | default('') | length == 0
+      ansible.builtin.copy:
+        content: >-
+          {{
+            ra8_ci_azure_sp_json
+            if (ra8_ci_azure_sp_json | default('') | length > 0)
+            else ({
+              'tenant_id': ra8_ci_azure_sp_tenant_id,
+              'subscription_id': ra8_ci_azure_sp_subscription_id,
+              'client_id': ra8_ci_azure_sp_client_id,
+              'client_secret': ra8_ci_azure_sp_client_secret,
+            } | to_nice_json ~ '\n')
+          }}
+        dest: "{{ ra8_ci_azure_sp_file | default('/etc/ra8-ci/azure-sp.json') }}"
+        owner: ra8ci_service
+        group: ra8ci_service
+        mode: '0600'
+      no_log: true
+      diff: false
+
+    - name: Install the Azure orphan reaper script
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../azure/reap_orphans.py"
+        dest: /usr/local/sbin/ra8ci-azure-reap.py
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Install the Azure orphan reaper systemd service unit
+      ansible.builtin.template:
+        src: ra8ci-azure-reap.service.j2
+        dest: /etc/systemd/system/ra8ci-azure-reap.service
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Reload systemd
+
+    - name: Install the Azure orphan reaper systemd timer unit
+      ansible.builtin.template:
+        src: ra8ci-azure-reap.timer.j2
+        dest: /etc/systemd/system/ra8ci-azure-reap.timer
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Reload systemd
+
+    - name: Apply Azure reaper unit changes before managing timer state
+      ansible.builtin.meta: flush_handlers
+
+    - name: Configure the Azure orphan reaper timer state
+      ansible.builtin.systemd:
+        name: ra8ci-azure-reap.timer
+        enabled: "{{ (ra8_ci_azure_enabled | default(false) | bool) and (ra8_ci_azure_reap_enabled | default(true) | bool) }}"
+        state: "{{ 'started' if ((ra8_ci_azure_enabled | default(false) | bool) and (ra8_ci_azure_reap_enabled | default(true) | bool)) else 'stopped' }}"
+      when: not ansible_check_mode
