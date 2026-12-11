@@ -86,6 +86,11 @@ func (h *Handler) bootstrapRunning(ctx context.Context, vm store.RunnerVM) error
 	bootstrapStartedAt := time.Now().UTC()
 	receipt, err := h.bootstrap.Prepare(ctx, vm)
 	if err != nil {
+		if !errors.Is(err, store.ErrUnavailable) && !errors.Is(ctx.Err(), context.Canceled) {
+			expireCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			_ = h.expireUnclaimedReservation(expireCtx, vm)
+			cancel()
+		}
 		return fmt.Errorf("post-boot Ansible readiness and JIT bootstrap: %w", err)
 	}
 	bootstrapCompletedAt := time.Now().UTC()

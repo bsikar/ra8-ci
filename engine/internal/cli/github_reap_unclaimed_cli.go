@@ -165,7 +165,7 @@ func githubReapUnclaimed(ctx context.Context, out io.Writer) error {
 		defer cancel()
 		_ = session.Close(closeCtx)
 	}()
-	revoker, err := github.NewRegistrationRevoker(session)
+	revoker, err := github.NewRegistrationRevoker(session, github.WithOwnedRunnerNames(collectConfiguredRunnerNames(ctrlCfg)...))
 	if err != nil {
 		return err
 	}
@@ -209,4 +209,25 @@ func githubReapUnclaimed(ctx context.Context, out io.Writer) error {
 		return encodeErr
 	}
 	return reapErr
+}
+
+func collectConfiguredRunnerNames(cfgs ...*controllerConfig) []string {
+	seen := make(map[string]struct{})
+	var names []string
+	for _, cfg := range cfgs {
+		if cfg == nil {
+			continue
+		}
+		for _, name := range cfg.runnerNames {
+			if name == "" {
+				continue
+			}
+			if _, ok := seen[name]; ok {
+				continue
+			}
+			seen[name] = struct{}{}
+			names = append(names, name)
+		}
+	}
+	return names
 }
