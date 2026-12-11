@@ -751,11 +751,7 @@ func runSingleControllerSession(
 					},
 					primaryAvailableSlots: stack.availableSlots,
 					overflowAvailableSlots: func(callCtx context.Context) (int, error) {
-						active, countErr := st.CountActiveRunnerVMs(callCtx, ovProv, ovLoc)
-						if countErr != nil {
-							return 0, countErr
-						}
-						return max(0, ovCap-active), nil
+						return countAvailableOverflowSlots(callCtx, overflowStack, overflowCfg, ovCap, st, ovProv, ovLoc)
 					},
 					encodeEvent: encodeEvent,
 				}, nil
@@ -809,22 +805,30 @@ func runSingleControllerSession(
 			if draining.Load() {
 				return 0, nil
 			}
-			if globalCap <= 0 {
-				return maxRunners, nil
-			}
-			totalActive, err := st.CountActiveRunnerVMs(callCtx, provider, location)
-			if err != nil {
-				return 0, err
-			}
 			myActive, err := st.CountActiveRunnerVMsForRepoScaleSet(callCtx, repoSlug, scaleSetID)
 			if err != nil {
 				return 0, err
 			}
-			capNow := effectiveScaleSetCapacity(maxRunners, globalCap, totalActive, myActive)
+			var capNow int
+			if stack.availableSlots != nil {
+				avail, availErr := stack.availableSlots(callCtx)
+				if availErr != nil {
+					return 0, availErr
+				}
+				capNow = min(maxRunners, myActive+max(0, avail))
+			} else if globalCap <= 0 {
+				capNow = maxRunners
+			} else {
+				totalActive, err := st.CountActiveRunnerVMs(callCtx, provider, location)
+				if err != nil {
+					return 0, err
+				}
+				capNow = effectiveScaleSetCapacity(maxRunners, globalCap, totalActive, myActive)
+			}
 			if hasOverflow && ovCap > 0 {
-				ovActive, ovErr := st.CountActiveRunnerVMs(callCtx, ovProv, ovLoc)
+				ovFree, ovErr := countAvailableOverflowSlots(callCtx, overflowStack, overflowCfg, ovCap, st, ovProv, ovLoc)
 				if ovErr == nil {
-					capNow = min(maxRunners, capNow+max(0, ovCap-ovActive))
+					capNow = min(maxRunners, capNow+ovFree)
 				}
 			}
 			return capNow, nil
@@ -902,6 +906,40 @@ func parseMaxConcurrentVMs() (int, error) {
 
 func effectiveScaleSetCapacity(maxRunners, globalCap, totalActive, myActive int) int {
 	return min(maxRunners, max(myActive, max(0, globalCap-max(0, totalActive-myActive))))
+}
+
+func countAvailableOverflowSlots(
+	ctx context.Context,
+	ovStack *controllerStack,
+	ovCfg controllerConfig,
+	ovCap int,
+	st *store.Store,
+	ovProv, ovLoc string,
+) (int, error) {
+	if ovCap <= 0 {
+		return 0, nil
+	}
+	if ovStack != nil && ovStack.client != nil && len(ovCfg.topology.InstanceIDs) > 0 {
+		occupied, err := ovStack.client.OccupiedInstances(ctx)
+		if err == nil {
+			busy := make(map[string]struct{}, len(occupied))
+			for _, id := range occupied {
+				busy[id] = struct{}{}
+			}
+			free := 0
+			for _, id := range ovCfg.topology.InstanceIDs {
+				if _, used := busy[id]; !used {
+					free++
+				}
+			}
+			return min(ovCap, free), nil
+		}
+	}
+	active, err := st.CountActiveRunnerVMs(ctx, ovProv, ovLoc)
+	if err != nil {
+		return 0, err
+	}
+	return max(0, ovCap-active), nil
 }
 
 func isOnlyContextCanceled(err error) bool {
