@@ -256,14 +256,14 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 	if h == nil || message.ScaleSetID != int(h.config.ScaleSetID) {
 		return errors.New("foreign or unconfigured scale-set message")
 	}
-	canceledIDs := make(map[string]struct{})
+	completedIDs := make(map[string]struct{})
 	for _, job := range message.Completed {
-		if provesJobCompleted(job) && job.Result == "canceled" {
-			canceledIDs[job.JobID] = struct{}{}
+		if provesJobCompleted(job) {
+			completedIDs[job.JobID] = struct{}{}
 		}
 	}
 	for _, job := range message.Assigned {
-		if _, canceled := canceledIDs[job.JobID]; canceled {
+		if _, completed := completedIDs[job.JobID]; completed {
 			continue
 		}
 		if err := h.rejectForeignRepository(job); err != nil {
