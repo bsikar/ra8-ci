@@ -364,13 +364,13 @@
         date -u -s "@$expected_epoch"
         date -u
         export DEBIAN_FRONTEND=noninteractive
-        apt-get update
+        apt-get -o DPkg::Lock::Timeout=120 update
         mkdir -p /etc/containers
         printf '%s' 'W2VuZ2luZV0KY2dyb3VwX21hbmFnZXIgPSAiY2dyb3VwZnMiCmV2ZW50c19sb2dnZXIgPSAiZmlsZSIK' \
           | base64 --decode > /etc/containers/containers.conf
         printf '%s' 'W3N0b3JhZ2VdCmRyaXZlciA9ICJvdmVybGF5IgpydW5yb290ID0gIi9ydW4vY29udGFpbmVycy9zdG9yYWdlIgpncmFwaHJvb3QgPSAiL3Zhci9saWIvY29udGFpbmVycy9zdG9yYWdlIgpbc3RvcmFnZS5vcHRpb25zLm92ZXJsYXldCm1vdW50X3Byb2dyYW0gPSAiL3Vzci9iaW4vZnVzZS1vdmVybGF5ZnMiCg==' \
           | base64 --decode > /etc/containers/storage.conf
-        apt-get install -y --no-install-recommends ca-certificates catatonit curl fuse-overlayfs git git-lfs podman slirp4netns uidmap
+        apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends ca-certificates catatonit curl fuse-overlayfs git git-lfs podman slirp4netns uidmap
         date -u -s "@$expected_epoch"
         date -u
         repo='{{ lab_ci_wsl_repo_dir }}'

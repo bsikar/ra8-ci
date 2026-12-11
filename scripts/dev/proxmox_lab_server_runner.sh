@@ -816,8 +816,8 @@ fi
 
 # Ensure substrate packages
 if ! command -v podman >/dev/null 2>&1 || ! command -v git-lfs >/dev/null 2>&1; then
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq podman git git-lfs python3 curl ca-certificates fuse-overlayfs
+  sudo apt-get -o DPkg::Lock::Timeout=120 update -qq
+  sudo apt-get -o DPkg::Lock::Timeout=120 install -y -qq podman git git-lfs python3 curl ca-certificates fuse-overlayfs
 fi
 
 # Initialize git-lfs
@@ -946,8 +946,8 @@ elif [[ "$PROFILE" == "windows" ]]; then
   tar -xf "$ARCHIVE_PATH" -C "$CONTROLLER_DIR"
 
   if [[ ! -x "$ANSIBLE_VENV/bin/ansible-playbook" ]]; then
-    apt-get update -qq
-    apt-get install -y -qq python3-venv python3-pip
+    apt-get -o DPkg::Lock::Timeout=120 update -qq
+    apt-get -o DPkg::Lock::Timeout=120 install -y -qq python3-venv python3-pip
     python3 -m venv "$ANSIBLE_VENV"
     "$ANSIBLE_VENV/bin/pip" install --disable-pip-version-check --no-cache-dir \
       'ansible-core>=2.18,<2.19' pywinrm
