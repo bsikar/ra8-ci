@@ -1,0 +1,97 @@
+# Hyper-V Host Scripts (`infra/hyperv/`)
+
+Reusable Windows PowerShell 5.1 host utilities for the `ra8-ci` distributed
+Hyper-V runner backing (`docs/HYPERV_BACKING.md`). All scripts run natively
+on Windows 10/11 Pro (`desktop_pro`) and Windows Server (`windows_server`) with
+the Hyper-V PowerShell module — no WSL, `qemu-img`, or `mkisofs` required.
+
+## Host Directory Layout
+
+```text
+D:\Hyper-V\
+├── Templates\                  # ReadOnly golden parent .vhdx + .sha256 sidecar
+│   ├── ra8-debian12-base.vhdx
+│   └── ra8-debian12-base.vhdx.sha256
+├── VHDs\                       # Ephemeral differencing .vhdx disks
+│   └── seeds\                  # Ephemeral NoCloud cidata seed .iso images
+├── VMs\                        # Hyper-V VM config directories
+├── scripts\                    # Deployed copy of infra/hyperv/*.ps1
+└── .drain                      # Optional manual drain sentinel file
+```
+
+## Scripts
+
+### `prepare-template.ps1`
+
+Builds, fetches, or verifies a Gen-2 dynamic golden `.vhdx` parent image:
+
+- **Build from official Debian 12 `genericcloud` `.tar.xz`** (default):
+  downloads and verifies upstream `SHA512SUMS`, extracts `disk.raw` via
+  `tar.exe`, appends a standard 512-byte Fixed VHD footer in pure PowerShell,
+  clears the NTFS sparse flag (`fsutil sparse setflag`), converts via Hyper-V
+  `Convert-VHD -VHDType Dynamic`, resizes to `-VirtualSizeGB` (default `20`),
+  optionally performs a one-time NoCloud bake to install `hyperv-daemons`
+  (`hv-kvp-daemon` for native guest IPv4 discovery), compacts with
+  `Optimize-VHD -Mode Full`, sets `IsReadOnly = $true`, and writes the
+  `<vhdx>.sha256` sidecar (`<64-hex-sha256> <size_bytes> <last_write_utc_ticks>`).
+- **Fetch prebuilt `.vhdx`** (`-PrebuiltVhdxUrl` + `-ExpectedSha256`): for
+  fast multi-host template distribution across Windows Server / Pro fleets.
+- **Verify existing template** (`-VerifyOnly` + `-ExpectedSha256`): asserts
+  existence, `ReadOnly` parent protection, and SHA-256 integrity.
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+  -File D:\Hyper-V\scripts\prepare-template.ps1 `
+  -OutputPath D:\Hyper-V\Templates\ra8-debian12-base.vhdx
+```
+
+### `new-nocloud-iso.ps1`
+
+Generates a cloud-init NoCloud seed `.iso` (ISO9660 + Joliet, volume label
+`cidata`, UTF-8 without BOM) using Windows built-in `IMAPI2FS.MsftFileSystemImage`
+and a C# `ComTypes.IStream` helper.
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+  -File D:\Hyper-V\scripts\new-nocloud-iso.ps1 `
+  -OutputPath D:\Hyper-V\VHDs\seeds\ra8-hv-01-seed.iso `
+  -InstanceId ra8-hv-01 `
+  -LocalHostname ra8-hv-01 `
+  -UserName ra8ci `
+  -SshPublicKeyFile "$env:USERPROFILE\.ssh\id_ed25519.pub"
+```
+
+### `check-desktop-drain.ps1`
+
+Probes a Windows Hyper-V host and prints compact JSON matching the `ra8-ci`
+`hyperv` driver `HostStatus` contract. Sets `draining: true` if any of the
+following triggers fire:
+
+1. Manual drain sentinel file exists (`D:\Hyper-V\.drain` by default)
+2. Active Apollo/Sunshine streaming session (`http://127.0.0.1:47989/serverinfo`
+   reports `SUNSHINE_SERVER_BUSY` / non-zero `currentgame`, or `sunshine` binds
+   active UDP streaming ports `47998-48000`)
+3. Active game process (`HKCU:\Software\Valve\Steam` `RunningAppID > 0`,
+   processes launched from `\steamapps\common\`, or `-ExtraProcessNames`)
+4. Free physical memory below `-MinFreeMemoryMB` (default `4096`)
+5. Free Hyper-V disk space below `-MinFreeDiskGB` (default `20`)
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+  -File D:\Hyper-V\scripts\check-desktop-drain.ps1
+```
+
+### `smoke-test-e2e.ps1`
+
+Runs an end-to-end ephemeral differencing-disk VM test against the local
+Hyper-V host (`New-VHD -Differencing` -> `New-VM` Gen-2 -> attach `cidata`
+seed ISO -> `Start-VM` -> KVP IPv4 discovery via `Get-VMNetworkAdapter` ->
+SSH command inside guest -> `Stop-VM -TurnOff` -> `Remove-VM` -> delete diff
+`.vhdx` & seed `.iso` -> zero-leak verification) and outputs structured JSON
+timing metrics.
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+  -File D:\Hyper-V\scripts\smoke-test-e2e.ps1 `
+  -SwitchName "Default Switch"
+```
