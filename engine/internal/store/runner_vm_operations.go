@@ -562,7 +562,10 @@ func (s *Store) ResolveRunnerVMOperation(ctx context.Context, actor, reservation
 	}
 	tag, err := tx.Exec(ctx, `UPDATE runner_vms SET state=$3,generation=generation+1,
 		creation_operation_id=$5,unknown_outcome=false,current_operation_id=NULL,updated_at=clock_timestamp(),
-		ended_at=CASE WHEN $3='released' THEN clock_timestamp() ELSE NULL END
+		ended_at=CASE WHEN $3='released' THEN clock_timestamp() ELSE NULL END,
+		estimated_cost_usd=CASE WHEN $3='released' THEN
+			GREATEST(0::double precision, EXTRACT(EPOCH FROM (clock_timestamp() - created_at))) * hourly_cost_usd / 3600.0
+			ELSE estimated_cost_usd END
 		WHERE id=$1 AND generation=$2 AND current_operation_id=$4 AND unknown_outcome=true`,
 		reservationID, vm.Generation, nextState, operationID, nextCreationOpID)
 	if err != nil || tag.RowsAffected() != 1 {

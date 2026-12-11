@@ -418,3 +418,60 @@ func TestControllerParallelAssignedFanOut(t *testing.T) {
 		t.Fatalf("inbox.marked = %v, want [1]", inbox.marked)
 	}
 }
+
+type spendCapBackpressureHandler struct {
+	blocked bool
+}
+
+func (h *spendCapBackpressureHandler) Process(_ context.Context, msg Message) error {
+	if len(msg.Assigned) > 0 && h.blocked {
+		return fmt.Errorf("%w: spend_24h_usd=26.0000 daily_spend_cap_usd=25.00", store.ErrCloudSpendCapReached)
+	}
+	return nil
+}
+
+func (h *spendCapBackpressureHandler) Reconcile(context.Context, Statistics) error { return nil }
+
+func TestControllerDefersAssignedOnCloudSpendCapReached(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	var observedCaps []int
+	handler := &spendCapBackpressureHandler{blocked: true}
+	inbox := &trackingInbox{}
+	poll := 0
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(_ context.Context, _ int, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+			poll++
+			observedCaps = append(observedCaps, maxCapacity)
+			if poll == 1 {
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  1,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobAssignedMessages: []*scaleset.JobAssigned{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-spend-capped", WorkflowRunID: 101, OwnerName: "bsikar", RepositoryName: "ra8-firmware"}},
+					},
+				}, nil
+			}
+			return nil, stopErr
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v (must defer cleanly, not hard-fail)", err, stopErr)
+	}
+	if !slices.Equal(observedCaps, []int{4, 0}) {
+		t.Fatalf("observed GetMessage maxCapacity = %v, want [4 0]", observedCaps)
+	}
+	if len(inbox.marked) != 0 {
+		t.Fatalf("deferred message marked processed: %v", inbox.marked)
+	}
+}

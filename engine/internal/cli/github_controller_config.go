@@ -101,6 +101,10 @@ type controllerConfig struct {
 	RunnerPackage              controllerRunnerPackageCfg      `json:"runner_package"`
 	MaxRunners                 int                             `json:"max_runners,omitempty"`
 	MaxConcurrentVMs           int                             `json:"max_concurrent_vms,omitempty"`
+	MaxCloudVMs                int                             `json:"max_cloud_vms,omitempty"`
+	HourlyCostUSD              float64                         `json:"hourly_cost_usd,omitempty"`
+	DailySpendCapUSD           float64                         `json:"daily_spend_cap_usd,omitempty"`
+	MonthlySpendCapUSD         float64                         `json:"monthly_spend_cap_usd,omitempty"`
 	HILArtifactUpload          *controllerHILArtifactUploadCfg `json:"hil_artifact_upload,omitempty"`
 	FallbackConfigFile         string                          `json:"fallback_config_file,omitempty"`
 	driver                     labsupply.Driver
@@ -173,6 +177,14 @@ func validateControllerConfigWithDepth(cfg *controllerConfig, depth int) error {
 	}
 	if cfg.MaxConcurrentVMs < 0 || cfg.MaxConcurrentVMs > 1000 {
 		return errors.New("controller max_concurrent_vms must be between 0 and 1000")
+	}
+	if !(store.CloudGuardrailOptions{
+		MaxCloudVMs:        cfg.MaxCloudVMs,
+		HourlyCostUSD:      cfg.HourlyCostUSD,
+		DailySpendCapUSD:   cfg.DailySpendCapUSD,
+		MonthlySpendCapUSD: cfg.MonthlySpendCapUSD,
+	}).Valid() {
+		return errors.New("controller cloud cost or concurrency guardrails are outside supported bounds")
 	}
 	if cfg.PostBootIdleTimeoutSeconds != 0 {
 		idleTimeout := time.Duration(cfg.PostBootIdleTimeoutSeconds) * time.Second
