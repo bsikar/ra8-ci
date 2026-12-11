@@ -332,9 +332,10 @@ func TestReconcileAndReapOrphans(t *testing.T) {
 	if err != nil || recClone.ProviderTaskID == "" || !recClone.AlreadySatisfied {
 		t.Fatalf("Reconcile(clone) = (%+v, %v)", recClone, err)
 	}
-	// Reconcile start while stopped returns ErrSettling.
-	if _, err := c.Reconcile(ctx, testOpID2, id, "start", "t-1"); !errors.Is(err, ErrSettling) {
-		t.Fatalf("Reconcile(start while stopped) = %v, want ErrSettling", err)
+	// Reconcile start while stopped completes the interrupted start instead of looping forever.
+	recStart, err := c.Reconcile(ctx, testOpID2, id, "start", "t-1")
+	if err != nil || !recStart.AlreadySatisfied || recStart.VM == nil || recStart.VM.Status != "running" {
+		t.Fatalf("Reconcile(start while stopped) = (%+v, %v), want running", recStart, err)
 	}
 
 	// Seed stale unattached NIC, PIP, Disk, and an unmanaged NIC (should NOT be deleted).
