@@ -26,15 +26,16 @@ import (
 )
 
 const (
-	providerName             = "azure"
-	defaultNamePrefix        = "ra8-az-"
-	defaultNSGNamePrefix     = "nsg-ra8ci-runners-"
-	defaultCores             = 4
-	defaultMemoryMB          = 16384
-	defaultSSHPort           = 22
-	defaultCooldownSeconds   = 120
-	defaultOpTimeoutSeconds  = 600
-	defaultBudgetPollSeconds = 300
+	providerName                     = "azure"
+	defaultNamePrefix                = "ra8-az-"
+	defaultNSGNamePrefix             = "nsg-ra8ci-runners-"
+	defaultCores                     = 4
+	defaultMemoryMB                  = 16384
+	defaultSSHPort                   = 22
+	defaultCooldownSeconds           = 30
+	defaultAllocationCooldownSeconds = 120
+	defaultOpTimeoutSeconds          = 600
+	defaultBudgetPollSeconds         = 300
 )
 
 var (
@@ -87,33 +88,34 @@ type InstanceOverride struct {
 
 // ProviderConfig is the validated provider_config schema for the "azure" driver.
 type ProviderConfig struct {
-	SubscriptionID          string                      `json:"subscription_id"`
-	TenantID                string                      `json:"tenant_id,omitempty"`
-	SPCredentialsFile       string                      `json:"sp_credentials_file,omitempty"`
-	GalleryImageID          string                      `json:"gallery_image_id"`
-	TemplateName            string                      `json:"template_name,omitempty"`
-	UserName                string                      `json:"user_name"`
-	GuestOS                 string                      `json:"guest_os"`
-	MaxConcurrentVMs        int                         `json:"max_concurrent_vms,omitempty"`
-	MaxTotalVCPUs           int                         `json:"max_total_vcpus,omitempty"`
-	Regions                 []RegionConfig              `json:"regions"`
-	AllowedSlots            []string                    `json:"allowed_slots,omitempty"`
-	AutoSlots               bool                        `json:"auto_slots,omitempty"`
-	SlotPrefix              string                      `json:"slot_prefix,omitempty"`
-	NamePrefix              string                      `json:"name_prefix,omitempty"`
-	ScaleSet                string                      `json:"scale_set,omitempty"`
-	Cores                   int                         `json:"cores,omitempty"`
-	MemoryMB                int                         `json:"memory_mb,omitempty"`
-	SSHPort                 int                         `json:"ssh_port,omitempty"`
-	PreferPrivateIP         bool                        `json:"prefer_private_ip,omitempty"`
-	AutoSyncSSHCIDR         bool                        `json:"auto_sync_ssh_cidr,omitempty"`
-	NSGNamePrefix           string                      `json:"nsg_name_prefix,omitempty"`
-	CooldownSeconds         int                         `json:"cooldown_seconds,omitempty"`
-	OperationTimeoutSeconds int                         `json:"operation_timeout_seconds,omitempty"`
-	UseSpot                 bool                        `json:"use_spot,omitempty"`
-	Labels                  map[string]string           `json:"labels,omitempty"`
-	Instances               map[string]InstanceOverride `json:"instances,omitempty"`
-	Budget                  *BudgetConfig               `json:"budget,omitempty"`
+	SubscriptionID            string                      `json:"subscription_id"`
+	TenantID                  string                      `json:"tenant_id,omitempty"`
+	SPCredentialsFile         string                      `json:"sp_credentials_file,omitempty"`
+	GalleryImageID            string                      `json:"gallery_image_id"`
+	TemplateName              string                      `json:"template_name,omitempty"`
+	UserName                  string                      `json:"user_name"`
+	GuestOS                   string                      `json:"guest_os"`
+	MaxConcurrentVMs          int                         `json:"max_concurrent_vms,omitempty"`
+	MaxTotalVCPUs             int                         `json:"max_total_vcpus,omitempty"`
+	Regions                   []RegionConfig              `json:"regions"`
+	AllowedSlots              []string                    `json:"allowed_slots,omitempty"`
+	AutoSlots                 bool                        `json:"auto_slots,omitempty"`
+	SlotPrefix                string                      `json:"slot_prefix,omitempty"`
+	NamePrefix                string                      `json:"name_prefix,omitempty"`
+	ScaleSet                  string                      `json:"scale_set,omitempty"`
+	Cores                     int                         `json:"cores,omitempty"`
+	MemoryMB                  int                         `json:"memory_mb,omitempty"`
+	SSHPort                   int                         `json:"ssh_port,omitempty"`
+	PreferPrivateIP           bool                        `json:"prefer_private_ip,omitempty"`
+	AutoSyncSSHCIDR           bool                        `json:"auto_sync_ssh_cidr,omitempty"`
+	NSGNamePrefix             string                      `json:"nsg_name_prefix,omitempty"`
+	CooldownSeconds           int                         `json:"cooldown_seconds,omitempty"`
+	AllocationCooldownSeconds int                         `json:"allocation_cooldown_seconds,omitempty"`
+	OperationTimeoutSeconds   int                         `json:"operation_timeout_seconds,omitempty"`
+	UseSpot                   bool                        `json:"use_spot,omitempty"`
+	Labels                    map[string]string           `json:"labels,omitempty"`
+	Instances                 map[string]InstanceOverride `json:"instances,omitempty"`
+	Budget                    *BudgetConfig               `json:"budget,omitempty"`
 
 	parsedImage galleryImageRef
 }
@@ -323,6 +325,12 @@ func validateAndNormalizeConfig(cfg *ProviderConfig) error {
 	}
 	if cfg.CooldownSeconds < 0 || cfg.CooldownSeconds > 3600 {
 		return fmt.Errorf("%w: cooldown_seconds %d out of range", ErrInvalid, cfg.CooldownSeconds)
+	}
+	if cfg.AllocationCooldownSeconds == 0 {
+		cfg.AllocationCooldownSeconds = max(defaultAllocationCooldownSeconds, cfg.CooldownSeconds)
+	}
+	if cfg.AllocationCooldownSeconds < 0 || cfg.AllocationCooldownSeconds > 3600 {
+		return fmt.Errorf("%w: allocation_cooldown_seconds %d out of range", ErrInvalid, cfg.AllocationCooldownSeconds)
 	}
 	if cfg.OperationTimeoutSeconds == 0 {
 		cfg.OperationTimeoutSeconds = defaultOpTimeoutSeconds
@@ -624,6 +632,10 @@ func loadSPCredentials(path string) (spCredentials, error) {
 
 func (c ProviderConfig) cooldownDuration() time.Duration {
 	return time.Duration(c.CooldownSeconds) * time.Second
+}
+
+func (c ProviderConfig) allocationCooldownDuration() time.Duration {
+	return time.Duration(c.AllocationCooldownSeconds) * time.Second
 }
 
 func (c ProviderConfig) operationTimeout() time.Duration {

@@ -10,6 +10,7 @@ import (
 	"maps"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v6"
@@ -89,13 +90,13 @@ func (c *Client) OccupiedInstances(ctx context.Context) ([]string, error) {
 	for slot, prof := range c.topology.Profiles {
 		nameToSlot[prof.Name] = slot
 	}
+	byRegion, err := c.listRegionVMsParallel(ctx)
+	if err != nil {
+		return nil, err
+	}
 	seen := make(map[string]bool)
 	for _, r := range c.cfg.Regions {
-		vms, err := c.compute.ListVMs(ctx, r.ResourceGroup)
-		if err != nil {
-			return nil, classifyAzureError(err)
-		}
-		for _, vm := range vms {
+		for _, vm := range byRegion[r.Location] {
 			if !isManagedTag(vm.Tags) {
 				continue
 			}
@@ -267,7 +268,7 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 		}
 	}
 
-	regionUsage, totalVMs, totalVCPUs, err := c.measureClusterUsage(ctx)
+	regionUsage, measuredNames, snapGen, totalVMs, totalVCPUs, err := c.measureClusterUsage(ctx)
 	if err != nil {
 		return scaleset.Result{}, err
 	}
@@ -277,7 +278,7 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 	attempts := 0
 	for {
 		now := c.now()
-		region, capErr := c.reserveNextCandidateRegion(regionUsage, totalVMs, totalVCPUs, tried, now, attempts > 0)
+		region, capErr := c.reserveNextCandidateRegion(regionUsage, measuredNames, snapGen, totalVMs, totalVCPUs, tried, now, attempts > 0)
 		if capErr != nil {
 			if lastQuotaErr != nil {
 				return scaleset.Result{}, fmt.Errorf("%w (%w): all eligible Azure regions failed quota/allocation: %v",
@@ -295,9 +296,8 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 		}
 		tags := c.buildResourceTags(spec.Target, profile, region, now)
 		created, createErr := c.provisionInRegion(ctx, region, spec.Target, profile, sshPubKey, tags)
-		c.releasePendingRegion(region)
 		if createErr == nil {
-			c.setVMRegion(spec.Target.Name, region.Location)
+			c.commitPendingRegion(spec.Target.Name, region)
 			_ = c.budget.RecordVMStart(spec.Target.Name, spec.Target.ReservationID, region.Location, region.VMSize, now)
 			// Skip graceful ACPI shutdown only on Windows (Linux needs ACPI sync to flush ssh-keygen host keys).
 			if _, stopErr := c.compute.PowerOffVM(ctx, region.ResourceGroup, spec.Target.Name, c.cfg.GuestOS == "windows"); stopErr != nil {
@@ -314,9 +314,10 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 			}
 			return scaleset.Result{VM: &obs, ProviderTaskID: taskID}, nil
 		}
+		c.releasePendingRegion(region)
 		c.cleanupPartialRegionResources(context.WithoutCancel(ctx), region, spec.Target.Name)
 		if isQuotaOrAllocationError(createErr) {
-			c.setCooldown(region.Location)
+			c.setCooldownForError(region.Location, createErr)
 			lastQuotaErr = createErr
 			continue
 		}
@@ -329,8 +330,38 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 
 }
 
+func (c *Client) effectiveUsageLocked(
+	regionUsage map[string]int,
+	measuredNames map[string]bool,
+	snapGen uint64,
+	totalVMs int,
+	totalVCPUs int,
+) (map[string]int, int, int) {
+	effRegion := make(map[string]int, len(c.cfg.Regions))
+	for loc, used := range regionUsage {
+		effRegion[loc] = used
+	}
+	effVMs := totalVMs + c.pendingVMs
+	effVCPUs := totalVCPUs + c.pendingVCPUs
+	for name, rec := range c.activeLocalVMs {
+		if measuredNames[name] {
+			continue
+		}
+		if rec.gen <= snapGen {
+			delete(c.activeLocalVMs, name)
+			continue
+		}
+		effRegion[rec.location] += rec.vcpus
+		effVMs++
+		effVCPUs += rec.vcpus
+	}
+	return effRegion, effVMs, effVCPUs
+}
+
 func (c *Client) reserveNextCandidateRegion(
 	regionUsage map[string]int,
+	measuredNames map[string]bool,
+	snapGen uint64,
 	totalVMs int,
 	totalVCPUs int,
 	tried map[string]bool,
@@ -340,17 +371,16 @@ func (c *Client) reserveNextCandidateRegion(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	effectiveVMs := totalVMs + c.pendingVMs
+	effRegionUsage, effectiveVMs, effectiveTotalVCPUs := c.effectiveUsageLocked(regionUsage, measuredNames, snapGen, totalVMs, totalVCPUs)
 	if !alreadyAttempted && c.cfg.MaxConcurrentVMs > 0 && effectiveVMs >= c.cfg.MaxConcurrentVMs {
 		return RegionConfig{}, fmt.Errorf("%w: max_concurrent_vms (%d) reached (%d active)",
 			ErrUnavailable, c.cfg.MaxConcurrentVMs, effectiveVMs)
 	}
-	effectiveTotalVCPUs := totalVCPUs + c.pendingVCPUs
 	for _, r := range c.cfg.Regions {
 		if tried[r.Location] || c.inCooldownLocked(r.Location, now) {
 			continue
 		}
-		if regionUsage[r.Location]+c.pendingRegionVCPUs[r.Location]+r.VCPUsPerVM > r.MaxVCPUs {
+		if effRegionUsage[r.Location]+c.pendingRegionVCPUs[r.Location]+r.VCPUsPerVM > r.MaxVCPUs {
 			continue
 		}
 		if c.cfg.MaxTotalVCPUs > 0 && effectiveTotalVCPUs+r.VCPUsPerVM > c.cfg.MaxTotalVCPUs {
@@ -382,6 +412,10 @@ func (c *Client) reserveNextCandidateRegion(
 func (c *Client) releasePendingRegion(r RegionConfig) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.releasePendingRegionLocked(r)
+}
+
+func (c *Client) releasePendingRegionLocked(r RegionConfig) {
 	if cur := c.pendingRegionVCPUs[r.Location]; cur <= r.VCPUsPerVM {
 		delete(c.pendingRegionVCPUs, r.Location)
 	} else {
@@ -404,21 +438,20 @@ func (c *Client) AvailableSlots(ctx context.Context) (int, error) {
 	if c == nil || ctx == nil {
 		return 0, fmt.Errorf("%w: invalid client or context", ErrInvalid)
 	}
-	regionUsage, totalVMs, totalVCPUs, err := c.measureClusterUsage(ctx)
+	regionUsage, measuredNames, snapGen, totalVMs, totalVCPUs, err := c.measureClusterUsage(ctx)
 	if err != nil {
 		return 0, err
 	}
 	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	effectiveTotalVMs := totalVMs + c.pendingVMs
-	effectiveTotalVCPUs := totalVCPUs + c.pendingVCPUs
+	effRegionUsage, effectiveTotalVMs, effectiveTotalVCPUs := c.effectiveUsageLocked(regionUsage, measuredNames, snapGen, totalVMs, totalVCPUs)
 	avail := 0
 	for _, r := range c.cfg.Regions {
 		if c.inCooldownLocked(r.Location, now) {
 			continue
 		}
-		used := regionUsage[r.Location] + c.pendingRegionVCPUs[r.Location]
+		used := effRegionUsage[r.Location] + c.pendingRegionVCPUs[r.Location]
 		for used+r.VCPUsPerVM <= r.MaxVCPUs {
 			if c.cfg.MaxConcurrentVMs > 0 && effectiveTotalVMs+avail+1 > c.cfg.MaxConcurrentVMs {
 				break
@@ -444,19 +477,80 @@ func (c *Client) targetScaleSet() string {
 // measureClusterUsage returns per-region cluster-wide ra8-ci vCPU usage (for
 // regional Azure quota enforcement) alongside VM and vCPU counts scoped to this
 // controller's scale set (for MaxConcurrentVMs and MaxTotalVCPUs).
-func (c *Client) measureClusterUsage(ctx context.Context) (map[string]int, int, int, error) {
+const maxRegionQueryConcurrency = 8
+
+func (c *Client) listRegionVMsParallel(ctx context.Context) (map[string][]armcompute.VirtualMachine, error) {
+	byRegion := make(map[string][]armcompute.VirtualMachine, len(c.cfg.Regions))
+	if len(c.cfg.Regions) <= 1 {
+		for _, r := range c.cfg.Regions {
+			vms, err := c.compute.ListVMs(ctx, r.ResourceGroup)
+			if err != nil {
+				return nil, classifyAzureError(err)
+			}
+			byRegion[r.Location] = vms
+		}
+		return byRegion, nil
+	}
+	type listResult struct {
+		loc string
+		vms []armcompute.VirtualMachine
+		err error
+	}
+	results := make([]listResult, len(c.cfg.Regions))
+	listCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	sem := make(chan struct{}, maxRegionQueryConcurrency)
+	var wg sync.WaitGroup
+	for i, r := range c.cfg.Regions {
+		wg.Add(1)
+		go func(idx int, reg RegionConfig) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-listCtx.Done():
+				return
+			}
+			vms, err := c.compute.ListVMs(listCtx, reg.ResourceGroup)
+			if err != nil {
+				results[idx] = listResult{loc: reg.Location, err: classifyAzureError(err)}
+				cancel()
+				return
+			}
+			results[idx] = listResult{loc: reg.Location, vms: vms}
+		}(i, r)
+	}
+	wg.Wait()
+	for _, res := range results {
+		if res.err != nil {
+			return nil, res.err
+		}
+		byRegion[res.loc] = res.vms
+	}
+	if ctx.Err() != nil {
+		return nil, classifyAzureError(ctx.Err())
+	}
+	return byRegion, nil
+}
+
+func (c *Client) measureClusterUsage(ctx context.Context) (map[string]int, map[string]bool, uint64, int, int, error) {
+	snapGen := c.currentCommitGen()
+	byRegion, err := c.listRegionVMsParallel(ctx)
+	if err != nil {
+		return nil, nil, 0, 0, 0, err
+	}
 	regionVCPUs := make(map[string]int, len(c.cfg.Regions))
+	measuredNames := make(map[string]bool)
 	scaleSetVMs := 0
 	scaleSetVCPUs := 0
 	targetSS := c.targetScaleSet()
 	for _, r := range c.cfg.Regions {
-		vms, err := c.compute.ListVMs(ctx, r.ResourceGroup)
-		if err != nil {
-			return nil, 0, 0, classifyAzureError(err)
-		}
-		for _, vm := range vms {
+		for _, vm := range byRegion[r.Location] {
 			if !isManagedTag(vm.Tags) {
 				continue
+			}
+			if name := ptrStr(vm.Name); name != "" {
+				measuredNames[name] = true
 			}
 			vcpus := r.VCPUsPerVM
 			if vm.Properties != nil && vm.Properties.HardwareProfile != nil && vm.Properties.HardwareProfile.VMSize != nil {
@@ -469,7 +563,7 @@ func (c *Client) measureClusterUsage(ctx context.Context) (map[string]int, int, 
 			}
 		}
 	}
-	return regionVCPUs, scaleSetVMs, scaleSetVCPUs, nil
+	return regionVCPUs, measuredNames, snapGen, scaleSetVMs, scaleSetVCPUs, nil
 }
 
 func (c *Client) buildResourceTags(id scaleset.Identity, profile labsupply.RunnerProfile, region RegionConfig, now time.Time) map[string]*string {

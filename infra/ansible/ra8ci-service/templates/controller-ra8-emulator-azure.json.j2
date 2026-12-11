@@ -11,14 +11,15 @@
     "template_name": "{{ item.azure_image_name | default('ra8ci-linux-ubuntu2404') }}",
     "user_name": "{{ item.azure_user_name | default('ra8ci') }}",
     "guest_os": "linux",
-    "max_concurrent_vms": {{ item.azure_max_concurrent_vms | default(ra8_ci_azure_linux_max_concurrent_vms | default(4)) | int }},
-    "max_total_vcpus": {{ item.azure_max_total_vcpus | default(ra8_ci_azure_linux_max_total_vcpus | default(16)) | int }},
+    "max_concurrent_vms": {{ item.azure_max_concurrent_vms | default(ra8_ci_azure_linux_max_concurrent_vms | default(14)) | int }},
+    "max_total_vcpus": {{ item.azure_max_total_vcpus | default(ra8_ci_azure_linux_max_total_vcpus | default(56)) | int }},
     "name_prefix": "{{ item.azure_name_prefix | default('ra8-az-') }}",
     "scale_set": "{{ item.azure_scale_set | default('ra8-ci-linux') }}",
     "cores": {{ item.azure_cores | default(4) | int }},
     "memory_mb": {{ item.azure_memory_mb | default(8192) | int }},
     "ssh_port": 22,
-    "cooldown_seconds": {{ item.azure_cooldown_seconds | default(120) | int }},
+    "cooldown_seconds": {{ item.azure_cooldown_seconds | default(ra8_ci_azure_cooldown_seconds | default(30)) | int }},
+    "allocation_cooldown_seconds": {{ item.azure_allocation_cooldown_seconds | default(ra8_ci_azure_allocation_cooldown_seconds | default(120)) | int }},
     "operation_timeout_seconds": {{ item.azure_operation_timeout_seconds | default(600) | int }},
     "use_spot": false,
 {% if ra8_ci_azure_auto_sync_ssh_cidr | default(false) | bool %}
@@ -56,9 +57,8 @@
   "wrapper_home": "{{ ra8_ci_controller_wrapper_home }}",
   "unclaimed_lease_seconds": {{ item.azure_unclaimed_lease_seconds | default(ra8_ci_azure_unclaimed_lease_seconds | default(900)) | int }},
   "post_boot_idle_timeout_seconds": {{ item.post_boot_idle_timeout_seconds | default(ra8_ci_controller_post_boot_idle_timeout_seconds | default(120)) | int }},
-{% if item.max_concurrent_vms is defined %}
-  "max_concurrent_vms": {{ item.max_concurrent_vms | int }},
-{% endif %}
+  "max_runners": {{ item.max_runners | default(item.azure_max_concurrent_vms | default(ra8_ci_azure_linux_max_concurrent_vms | default(14))) | int }},
+  "max_concurrent_vms": {{ item.max_concurrent_vms | default(item.azure_max_concurrent_vms | default(ra8_ci_azure_linux_max_concurrent_vms | default(14))) | int }},
 {% if item.max_cloud_vms is defined or ra8_ci_max_cloud_vms is defined %}
   "max_cloud_vms": {{ item.max_cloud_vms | default(ra8_ci_max_cloud_vms) | int }},
 {% endif %}
