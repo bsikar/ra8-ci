@@ -571,3 +571,30 @@ func TestClientGetFinalizesStaleBudgetLedgerEntryWhenVMAbsent(t *testing.T) {
 		t.Fatalf("after Get finalize, spend = (%v, daily=%v), want (0.1, 0.1)", snap.LocalTrackedUSD, snap.DailySpendUSD)
 	}
 }
+
+func TestEvaluateBudgetCapsWithoutDailyLimit(t *testing.T) {
+	cfg := BudgetConfig{
+		BudgetLimitUSD:   200.0,
+		MaxSpendUSD:      180.0,
+		MaxBudgetPercent: 90.0,
+	}
+	if reached, reason := evaluateBudgetCaps(cfg, 200.0, 45.0, 45.0, 22.5); reached {
+		t.Fatalf("expected no cap when daily_spend_limit_usd is 0, got reached=true reason=%q", reason)
+	}
+	if reached, reason := evaluateBudgetCaps(cfg, 200.0, 180.0, 45.0, 90.0); !reached || !strings.Contains(reason, "max_spend_usd") {
+		t.Fatalf("expected max_spend_usd cap at $180, got reached=%v reason=%q", reached, reason)
+	}
+	cfgPctOnly := BudgetConfig{
+		BudgetLimitUSD:   200.0,
+		MaxBudgetPercent: 90.0,
+	}
+	if reached, reason := evaluateBudgetCaps(cfgPctOnly, 200.0, 180.0, 45.0, 90.0); !reached || !strings.Contains(reason, "max_budget_percent") {
+		t.Fatalf("expected max_budget_percent cap at 90%%, got reached=%v reason=%q", reached, reason)
+	}
+	cfgTotalOnly := BudgetConfig{
+		BudgetLimitUSD: 200.0,
+	}
+	if reached, reason := evaluateBudgetCaps(cfgTotalOnly, 200.0, 200.0, 50.0, 100.0); !reached || !strings.Contains(reason, "budget limit") {
+		t.Fatalf("expected budget limit cap at $200, got reached=%v reason=%q", reached, reason)
+	}
+}

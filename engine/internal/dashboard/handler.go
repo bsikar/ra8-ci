@@ -254,18 +254,28 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 			}
 			rv.ConfiguredCapacity += tier.MaxConcurrentVMs
 			if tier.Budget != nil {
-				if pv.Budget == nil || tier.Budget.DailySpendUSD > pv.Budget.DailySpendUSD {
+				if pv.Budget == nil ||
+					tier.Budget.EffectiveSpendUSD > pv.Budget.EffectiveSpendUSD ||
+					(tier.Budget.EffectiveSpendUSD == pv.Budget.EffectiveSpendUSD && tier.Budget.DailySpendUSD > pv.Budget.DailySpendUSD) {
 					bCopy := *tier.Budget
 					pv.Budget = &bCopy
 				}
 				if tier.Budget.LimitReached && !seenBudgetAlert[ctrl.Name+"|"+tier.Provider] {
 					seenBudgetAlert[ctrl.Name+"|"+tier.Provider] = true
+					msg := fmt.Sprintf("%s %s budget limit reached ($%.2f daily / $%.2f total)", ctrl.Name, tier.Provider, tier.Budget.DailySpendUSD, tier.Budget.EffectiveSpendUSD)
+					if tier.Budget.DailyLimitUSD <= 0 {
+						if tier.Budget.BudgetLimitUSD > 0 {
+							msg = fmt.Sprintf("%s %s total budget limit reached ($%.2f / $%.2f)", ctrl.Name, tier.Provider, tier.Budget.EffectiveSpendUSD, tier.Budget.BudgetLimitUSD)
+						} else {
+							msg = fmt.Sprintf("%s %s budget limit reached ($%.2f total)", ctrl.Name, tier.Provider, tier.Budget.EffectiveSpendUSD)
+						}
+					}
 					alerts = append(alerts, AlertItem{
 						Severity:   "warning",
 						Category:   "budget_limit",
 						Provider:   tier.Provider,
 						Repository: ctrl.Name,
-						Message:    fmt.Sprintf("%s %s budget limit reached ($%.2f daily / $%.2f total)", ctrl.Name, tier.Provider, tier.Budget.DailySpendUSD, tier.Budget.EffectiveSpendUSD),
+						Message:    msg,
 					})
 				}
 			}

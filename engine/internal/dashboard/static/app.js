@@ -232,7 +232,7 @@
         const bLine = el("div", "provider-card-head mono");
         const dailyText = b.daily_limit_usd > 0
           ? `Daily ${formatUSD(b.daily_spend_usd)} / ${formatUSD(b.daily_limit_usd)}`
-          : `Daily ${formatUSD(b.daily_spend_usd)}`;
+          : `Today ${formatUSD(b.daily_spend_usd)} (no daily cap)`;
         const totalText = b.budget_limit_usd > 0
           ? `Total ${formatUSD(b.effective_spend_usd)} / ${formatUSD(b.budget_limit_usd)}`
           : "";
@@ -241,6 +241,8 @@
         card.appendChild(bLine);
         if (b.daily_limit_usd > 0) {
           card.appendChild(renderProgressBar(b.daily_spend_usd, b.daily_limit_usd, 85));
+        } else if (b.budget_limit_usd > 0) {
+          card.appendChild(renderProgressBar(b.effective_spend_usd, b.budget_limit_usd, 85));
         }
       } else if (p.spend_24h_usd > 0 || p.spend_30d_usd > 0) {
         card.appendChild(el("div", "muted mono", `24h est ${formatUSD(p.spend_24h_usd)} · 30d est ${formatUSD(p.spend_30d_usd)}`));
