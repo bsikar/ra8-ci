@@ -591,7 +591,12 @@ func runSingleControllerSession(
 		return err
 	}
 	st := deps.st
-	if deps.maxConcurrentVMs > 0 {
+	// For Azure-primary controllers, azure.Client already enforces live regional
+	// vCPU quota across all scale sets and per-scale-set MaxConcurrentVMs, while
+	// Proxmox overflow slots are bounded by allowed_vmids. Applying a per-scale-set
+	// max_concurrent_vms (e.g. 3 for Windows) to the global (provider, location)
+	// SQL cap would starve Windows whenever Linux scale sets hold >=3 VMs.
+	if deps.maxConcurrentVMs > 0 && ctrlCfg.Provider != "azure" {
 		if err := st.SetMaxActiveRunnerVMs(deps.maxConcurrentVMs); err != nil {
 			return err
 		}
