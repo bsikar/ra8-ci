@@ -1,0 +1,109 @@
+{
+  "actor": "ra8-ci-controller",
+  "repository_root": "/opt/ra8-ci-repo",
+  "runtime_directory": "/var/lib/ra8-ci/controller-ra8-firmware",
+  "provider": "azure",
+  "provider_config": {
+    "subscription_id": "00000000-0000-0000-0000-000000000000",
+    "tenant_id": "00000000-0000-0000-0000-000000000000",
+    "client_id": "00000000-0000-0000-0000-000000000000",
+    "client_secret_file": "/etc/ra8-ci/azure-sp.secret",
+    "guest_os": "linux",
+    "image_name": "ra8ci-linux-runner",
+    "image_gallery": "galra8ci",
+    "image_gallery_rg": "rg-ra8ci-images",
+    "image_version": "1.0.0",
+    "user_name": "ra8ci",
+    "regions": [
+      {
+        "location": "centralus",
+        "resource_group": "rg-ra8ci-runners-centralus",
+        "subnet_id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-ra8ci-runners-centralus/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-centralus/subnets/snet-runners",
+        "vm_size": "Standard_D4alds_v7",
+        "max_vcpus": 4,
+        "vcpus_per_vm": 4,
+        "ephemeral_os_placement": "NvmeDisk",
+        "public_ip": true,
+        "public_ip_sku": "Standard"
+      }
+    ],
+    "allowed_slots": [
+      "az-us-01",
+      "az-us-02"
+    ],
+    "budget": {
+      "budget_name": "ra8ci-free-trial-200",
+      "budget_limit_usd": 200.0,
+      "max_spend_usd": 180.0,
+      "max_budget_percent": 90.0,
+      "daily_spend_limit_usd": 25.0,
+      "poll_interval_seconds": 300,
+      "local_ledger_file": "/var/lib/ra8-ci/controller-ra8-firmware/azure-budget-ledger.json"
+    }
+  },
+  "cleanup_approval_id": "00000000-0000-4000-8000-000000000001",
+  "openbao_address": "",
+  "openbao_kv_mount": "secret",
+  "openbao_secret_path": "terraform/proxmox-lab",
+  "terraform_binary_path": "/usr/local/bin/tofu",
+  "terraform_version": "1.13.0",
+  "wrapper_home": "/var/lib/ra8-ci/controller-home",
+  "unclaimed_lease_seconds": 900,
+  "post_boot_idle_timeout_seconds": 300,
+  "max_runners": 14,
+  "max_concurrent_vms": 14,
+  "state_backend": {
+    "server_url": "https://ra8ci-plane.lab.internal:8443",
+    "client_certificate_file": "/etc/ra8-ci/controller-state-client.crt",
+    "client_private_key_file": "/etc/ra8-ci/controller-state-client.key",
+    "server_ca_bundle_file": "/etc/ra8-ci/controller-server-ca.crt"
+  },
+  "policy": {
+    "repository": "ra8-firmware",
+    "labels": [
+      "ra8-ci-linux"
+    ],
+    "workflow_rules": [
+      {
+        "workflow_ref": "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+        "events": [
+          "pull_request",
+          "push",
+          "workflow_dispatch"
+        ],
+        "job_names": [
+          "regen-drift",
+          "host-builds",
+          "build-examples-pr",
+          "test-suites",
+          "test-suites (1)",
+          "test-suites (2)",
+          "test-suites (3)",
+          "test-suites (4)",
+          "eil-ek-ra8d2",
+          "eil-fpb-ra8e1",
+          "eil-fpb-ra4t1"
+        ]
+      }
+    ]
+  },
+  "runner_package": {
+    "archive_path": "/usr/local/share/ra8-ci/actions-runner-linux-x64.tar.gz",
+    "archive_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "agent_binary_path": "/usr/local/bin/ra8-ci",
+    "agent_binary_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "listener_version": "2.338.2"
+  },
+  "overflow_tiers": [
+    {
+      "config_file": "/etc/ra8-ci/controller-ra8-firmware-proxmox.json",
+      "priority": 10,
+      "max_concurrent_vms": 4
+    },
+    {
+      "config_file": "/etc/ra8-ci/controller-ra8-firmware-hyperv.json",
+      "priority": 20,
+      "max_concurrent_vms": 2
+    }
+  ]
+}

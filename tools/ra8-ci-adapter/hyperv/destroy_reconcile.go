@@ -357,8 +357,26 @@ func (c *Client) ResolveGuestSSH(ctx context.Context, instanceID string, profile
 	for {
 		ip, ipErr := exec.GetVMIPv4(pollCtx, host, vm.Name)
 		if ipErr == nil && isUsableGuestIPv4(ip) {
+			guestIP := strings.TrimSpace(ip)
+			if host.SSHTunnel && TransportKind(host.Transport) == TransportSSH {
+				opener := c.openTunnel
+				if opener == nil {
+					opener = openGuestSSHTunnel
+				}
+				localPort, closeFn, tunErr := opener(ctx, host, guestIP, c.cfg.GuestSSHPort)
+				if tunErr != nil {
+					return labsupply.GuestSSHTarget{}, fmt.Errorf("%w: open guest SSH tunnel for VM %q on host %s: %v",
+						ErrUnavailable, vm.Name, host.Name, tunErr)
+				}
+				return labsupply.GuestSSHTarget{
+					Host:  "127.0.0.1",
+					Port:  localPort,
+					User:  user,
+					Close: closeFn,
+				}, nil
+			}
 			return labsupply.GuestSSHTarget{
-				Host:  strings.TrimSpace(ip),
+				Host:  guestIP,
 				Port:  c.cfg.GuestSSHPort,
 				User:  user,
 				Close: func() {},

@@ -135,3 +135,185 @@ func TestHybridControllerRoutesPrimaryThenOverflowThenDefers(t *testing.T) {
 		t.Fatalf("unexpected merged report: %+v", merged)
 	}
 }
+
+func TestHybridControllerThreeTierPriorityChain(t *testing.T) {
+	var mu sync.RWMutex
+	azureH := &recordingHandler{}
+	proxmoxH := &recordingHandler{}
+	hypervH := &recordingHandler{}
+	var azSlots, pveSlots, hvSlots atomic.Int32
+	azSlots.Store(1)
+	pveSlots.Store(1)
+	hvSlots.Store(2)
+	var events []map[string]any
+	existing := map[string]string{}
+
+	h := &hybridControllerHandler{
+		mu:              &mu,
+		primaryProvider: "azure",
+		primary:         azureH,
+		primaryAvailableSlots: func(context.Context) (int, error) {
+			return int(azSlots.Load()), nil
+		},
+		overflowTiers: []*overflowTier{
+			{
+				provider: "proxmox",
+				priority: 1,
+				handler:  proxmoxH,
+				availableSlots: func(context.Context) (int, error) {
+					return int(pveSlots.Load()), nil
+				},
+			},
+			{
+				provider: "hyperv",
+				priority: 2,
+				handler:  hypervH,
+				parallel: true,
+				eligible: func(job github.Job) bool {
+					return job.WorkflowRef != "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
+				},
+				availableSlots: func(context.Context) (int, error) {
+					return int(hvSlots.Load()), nil
+				},
+			},
+		},
+		lookupExistingProvider: func(_ context.Context, job github.Job) (string, bool, error) {
+			prov, ok := existing[job.JobID]
+			return prov, ok, nil
+		},
+		encodeEvent: func(v any) {
+			if m, ok := v.(map[string]any); ok {
+				events = append(events, m)
+			}
+		},
+	}
+
+	ctx := context.Background()
+
+	// Tier 1 (Azure) wins when available.
+	if err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{{JobID: "j1"}}}); err != nil {
+		t.Fatalf("tier 1 dispatch: %v", err)
+	}
+	if len(azureH.assigned) != 1 || azureH.assigned[0] != "j1" {
+		t.Fatalf("expected j1 on azure, got az=%v pve=%v hv=%v", azureH.assigned, proxmoxH.assigned, hypervH.assigned)
+	}
+
+	// Tier 1 full -> Tier 2 (Proxmox) wins before Hyper-V.
+	azSlots.Store(0)
+	if err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{{JobID: "j2"}}}); err != nil {
+		t.Fatalf("tier 2 dispatch: %v", err)
+	}
+	if len(proxmoxH.assigned) != 1 || proxmoxH.assigned[0] != "j2" || len(hypervH.assigned) != 0 {
+		t.Fatalf("expected j2 on proxmox, got az=%v pve=%v hv=%v", azureH.assigned, proxmoxH.assigned, hypervH.assigned)
+	}
+
+	// Tier 1 + Tier 2 full -> Tier 3 (Hyper-V) picks up non-HIL PR job.
+	pveSlots.Store(0)
+	if err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{{
+		JobID:       "j3",
+		WorkflowRef: "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+	}}}); err != nil {
+		t.Fatalf("tier 3 dispatch: %v", err)
+	}
+	if len(hypervH.assigned) != 1 || hypervH.assigned[0] != "j3" {
+		t.Fatalf("expected j3 on hyperv, got az=%v pve=%v hv=%v", azureH.assigned, proxmoxH.assigned, hypervH.assigned)
+	}
+
+	// Privileged HIL job (refs/heads/main) skips non-HIL Hyper-V tier and defers cleanly.
+	err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{{
+		JobID:       "j-hil",
+		WorkflowRef: "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main",
+	}}})
+	if !errors.Is(err, store.ErrCapacityReached) {
+		t.Fatalf("expected HIL job to defer when only non-HIL tier 3 has slots, got %v", err)
+	}
+	if len(hypervH.assigned) != 1 {
+		t.Fatalf("HIL job must never dispatch to non-HIL hyperv tier: %v", hypervH.assigned)
+	}
+
+	// Tier 2 races with capacity error -> cascades automatically to Tier 3 (Hyper-V).
+	pveSlots.Store(1)
+	proxmoxH.err = errors.New("no approved disposable instance is free")
+	if err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{{JobID: "j4"}}}); err != nil {
+		t.Fatalf("cascade from proxmox to hyperv failed: %v", err)
+	}
+	proxmoxH.err = nil
+	if len(hypervH.assigned) != 2 || hypervH.assigned[1] != "j4" {
+		t.Fatalf("expected j4 to cascade to hyperv, got %v", hypervH.assigned)
+	}
+
+	// Existing reservation lookup routes replay directly to Hyper-V even when Azure has slots.
+	azSlots.Store(1)
+	existing["j3"] = "hyperv"
+	if err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{{JobID: "j3"}}}); err != nil {
+		t.Fatalf("existing hyperv route failed: %v", err)
+	}
+	if len(hypervH.assigned) != 3 || hypervH.assigned[2] != "j3" {
+		t.Fatalf("expected replay of j3 on hyperv, got %v", hypervH.assigned)
+	}
+
+	// Tier 3 draining (0 slots) while Tier 1 & Tier 2 full -> defers cleanly.
+	azSlots.Store(0)
+	pveSlots.Store(0)
+	hvSlots.Store(0)
+	if err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{{JobID: "j5"}}}); !errors.Is(err, store.ErrCapacityReached) {
+		t.Fatalf("expected ErrCapacityReached when tier 3 draining, got %v", err)
+	}
+
+	// Lifecycle and Reconcile hit all 3 tiers cleanly; tier 2 reconcile error does not skip tier 3.
+	if err := h.Process(ctx, github.Message{
+		ScaleSetID: 5,
+		Started:    []github.Job{{JobID: "j3"}},
+		Completed:  []github.Job{{JobID: "j1"}},
+	}); err != nil {
+		t.Fatalf("3-tier lifecycle fan-out: %v", err)
+	}
+	if len(azureH.started) != 1 || len(proxmoxH.started) != 1 || len(hypervH.started) != 1 ||
+		len(azureH.completed) != 1 || len(proxmoxH.completed) != 1 || len(hypervH.completed) != 1 {
+		t.Fatalf("incomplete 3-tier lifecycle fan-out: az=%+v pve=%+v hv=%+v", azureH, proxmoxH, hypervH)
+	}
+	proxmoxH.err = errors.New("transient pve error")
+	if err := h.Reconcile(ctx, github.Statistics{}); err != nil {
+		t.Fatalf("3-tier reconcile: %v", err)
+	}
+	if azureH.reconcile != 1 || proxmoxH.reconcile != 1 || hypervH.reconcile != 1 {
+		t.Fatalf("expected all 3 tiers reconciled, got az=%d pve=%d hv=%d",
+			azureH.reconcile, proxmoxH.reconcile, hypervH.reconcile)
+	}
+}
+
+func TestCountAvailableOverflowSlotsRespectsDriverAvailableSlotsAndCap(t *testing.T) {
+	ctx := context.Background()
+	draining := false
+	probeErr := error(nil)
+	availCount := 4
+	stack := &controllerStack{
+		availableSlots: func(context.Context) (int, error) {
+			if probeErr != nil {
+				return 0, probeErr
+			}
+			if draining {
+				return 0, nil
+			}
+			return availCount, nil
+		},
+	}
+	// Respects ovCap even if driver reports higher available slots.
+	got, err := countAvailableOverflowSlots(ctx, stack, controllerConfig{}, 2, nil, "hyperv", "hyperv-win")
+	if err != nil || got != 2 {
+		t.Fatalf("capped avail = (%d, %v), want (2, nil)", got, err)
+	}
+	// Draining host reports 0.
+	draining = true
+	got, err = countAvailableOverflowSlots(ctx, stack, controllerConfig{}, 2, nil, "hyperv", "hyperv-win")
+	if err != nil || got != 0 {
+		t.Fatalf("draining avail = (%d, %v), want (0, nil)", got, err)
+	}
+	// Probe error fails closed instead of falling back to ovCap.
+	draining = false
+	probeErr = errors.New("host unreachable")
+	got, err = countAvailableOverflowSlots(ctx, stack, controllerConfig{}, 2, nil, "hyperv", "hyperv-win")
+	if err == nil || got != 0 {
+		t.Fatalf("probe error = (%d, %v), want (0, err)", got, err)
+	}
+}

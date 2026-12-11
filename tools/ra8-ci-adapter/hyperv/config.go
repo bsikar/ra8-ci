@@ -87,6 +87,8 @@ type HostConfig struct {
 	SSHPort            int      `json:"ssh_port,omitempty"`
 	SSHUser            string   `json:"ssh_user,omitempty"`
 	SSHIdentityFile    string   `json:"ssh_identity_file,omitempty"`
+	SSHKnownHostsFile  string   `json:"ssh_known_hosts_file,omitempty"`
+	SSHTunnel          bool     `json:"ssh_tunnel,omitempty"`
 	AgentEndpoint      string   `json:"agent_endpoint,omitempty"`
 	AgentTokenFile     string   `json:"agent_token_file,omitempty"`
 	VSwitch            string   `json:"vswitch"`
@@ -101,6 +103,7 @@ type HostConfig struct {
 	MaxConcurrentVMs   int      `json:"max_concurrent_vms"`
 	Priority           int      `json:"priority,omitempty"`
 	DrainCheckScript   string   `json:"drain_check_script,omitempty"`
+	SandboxScript      string   `json:"sandbox_script,omitempty"`
 	DrainProcesses     []string `json:"drain_processes,omitempty"`
 	AllowPrivilegedHIL bool     `json:"allow_privileged_hil,omitempty"`
 	Disabled           bool     `json:"disabled,omitempty"`
@@ -478,6 +481,10 @@ func validateAndNormalizeHost(cfg *ProviderConfig, h *HostConfig) error {
 		return fmt.Errorf("%w: host %q priority %d out of range [1,1000]", ErrInvalid, h.Name, h.Priority)
 	}
 
+	h.SandboxScript = strings.TrimSpace(h.SandboxScript)
+	if h.SandboxScript != "" && (!validateWindowsPath(h.SandboxScript) || !strings.HasSuffix(strings.ToLower(h.SandboxScript), ".ps1")) {
+		return fmt.Errorf("%w: host %q sandbox_script %q must be a safe Windows .ps1 path", ErrInvalid, h.Name, h.SandboxScript)
+	}
 	h.DrainCheckScript = strings.TrimSpace(h.DrainCheckScript)
 	if h.DrainCheckScript != "" && (!validateWindowsPath(h.DrainCheckScript) || !strings.HasSuffix(strings.ToLower(h.DrainCheckScript), ".ps1")) {
 		return fmt.Errorf("%w: host %q drain_check_script %q must be a safe Windows .ps1 path", ErrInvalid, h.Name, h.DrainCheckScript)
@@ -511,6 +518,10 @@ func validateSSHHostFields(h *HostConfig) error {
 	if h.SSHIdentityFile != "" && !filepath.IsAbs(h.SSHIdentityFile) {
 		return fmt.Errorf("%w: host %q ssh_identity_file must be an absolute path", ErrInvalid, h.Name)
 	}
+	h.SSHKnownHostsFile = strings.TrimSpace(h.SSHKnownHostsFile)
+	if h.SSHKnownHostsFile != "" && !filepath.IsAbs(h.SSHKnownHostsFile) {
+		return fmt.Errorf("%w: host %q ssh_known_hosts_file must be an absolute path", ErrInvalid, h.Name)
+	}
 	return nil
 }
 
@@ -525,6 +536,9 @@ func validatePullAgentHostFields(h *HostConfig) error {
 	h.AgentTokenFile = strings.TrimSpace(h.AgentTokenFile)
 	if h.AgentTokenFile != "" && !filepath.IsAbs(h.AgentTokenFile) {
 		return fmt.Errorf("%w: host %q agent_token_file must be an absolute path", ErrInvalid, h.Name)
+	}
+	if h.SSHTunnel {
+		return fmt.Errorf("%w: host %q cannot set ssh_tunnel with pull_agent transport", ErrInvalid, h.Name)
 	}
 	return nil
 }

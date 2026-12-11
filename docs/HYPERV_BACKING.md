@@ -847,3 +847,54 @@ All commands emitted by `SSHPowerShellExecutor` MUST adhere to:
   - `infra/hyperv/new-nocloud-iso.ps1` -- pure PowerShell IMAPI2FS + `ComTypes.IStream` NoCloud `cidata` seed ISO builder
   - `infra/hyperv/check-desktop-drain.ps1` -- desktop gaming / Apollo streaming / sentinel / RAM & disk drain probe
   - `infra/hyperv/smoke-test-e2e.ps1` -- live differencing-disk clone, boot, KVP IPv4 discovery, SSH, teardown, and cleanup verification script
+
+## Multi-Tier Priority Overflow & Default Switch Sandboxing
+
+### Priority-Ordered Provider Chain (`azure -> proxmox -> hyperv`)
+
+A controller JSON config can declare an ordered priority list of overflow tiers
+using `overflow_tiers` (with explicit ascending `priority` and optional per-tier
+`max_concurrent_vms` caps) or `fallback_config_files` (ordered path array),
+while remaining 100% backward compatible with a single `fallback_config_file`:
+
+```json
+"overflow_tiers": [
+  { "config_file": "/etc/ra8-ci/controller-ra8-firmware-proxmox.json", "priority": 10, "max_concurrent_vms": 4 },
+  { "config_file": "/etc/ra8-ci/controller-ra8-firmware-hyperv.json",  "priority": 20, "max_concurrent_vms": 2 }
+]
+```
+
+Dispatch probes tiers strictly in priority order, honors each driver's live
+`AvailableSlots` (skipping draining or unreachable Hyper-V hosts automatically),
+cascades seamlessly on runtime capacity races, isolates privileged HIL workflow
+refs away from non-HIL tiers, and fans out lifecycle/reconcile/unclaimed-reap
+passes across every configured tier.
+
+### Two-Layer `Default Switch` Network Sandbox & SSH Tunneling
+
+CI guests on a Windows desktop host must run on `Default Switch` (Internal NAT)
+with two defense-in-depth layers:
+
+1. **Layer 1 (host-persistent Windows Firewall):** `infra/hyperv/configure-default-switch-sandbox.ps1`
+   blocks inbound traffic on `vEthernet (Default Switch)` to all host TCP/UDP
+   ports except DNS (`53`) and DHCP (`67`) plus ICMPv4 echo.
+2. **Layer 2 (per-VM `vmswitch.sys` Extended Port ACLs):** `infra/hyperv/apply-guest-sandbox.ps1`
+   (invoked via host `sandbox_script`, or applied inline automatically by
+   `CreateDiffVM` for `Default Switch` VMs) blocks RFC1918 (`10.0.0.0/8`,
+   `192.168.0.0/16`, `172.16.0.0/12`), CGNAT (`100.64.0.0/10`), and link-local
+   (`169.254.0.0/16`) before WinNAT forwarding while allowing gateway DHCP/DNS,
+   outbound internet TCP/UDP, and stateful host-gateway SSH (`22`).
+3. **Bootstrap SSH Tunneling:** Setting `"ssh_tunnel": true` and pinning
+   `"ssh_known_hosts_file"` on a `HostConfig` opens a local `ssh -N -L` tunnel
+   through the Hyper-V host so an isolated controller plane reaches guests on
+   `Default Switch` without exposing guests onto the LAN.
+
+### Reproducible Host & Plane Firewall Provisioning
+
+- Run `infra/ansible/playbooks/hyperv-host.yml` to create directories, sync
+  `infra/hyperv/*.ps1`, apply Layer 1 firewall rules, verify the ReadOnly golden
+  `.vhdx` template, and authorize the controller SSH public key with strict
+  `SYSTEM` / `Administrators` ACLs.
+- Configure `PLANE_HYPERV_SSH_ENDPOINTS` in the root-only `0600`
+  `/etc/ra8-ci/plane-network.env` read by `infra/proxmox/plane/ra8ci_plane_firewall.py`
+  to allow narrow plane-to-Hyper-V TCP/22 egress without committing private IPs.

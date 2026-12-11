@@ -12,9 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -81,6 +83,12 @@ type controllerRunnerPackageCfg struct {
 	ListenerVersion string `json:"listener_version"`
 }
 
+type controllerOverflowTierCfg struct {
+	ConfigFile       string `json:"config_file"`
+	Priority         int    `json:"priority,omitempty"`
+	MaxConcurrentVMs int    `json:"max_concurrent_vms,omitempty"`
+}
+
 type controllerConfig struct {
 	Actor                      string                          `json:"actor"`
 	RepositoryRoot             string                          `json:"repository_root"`
@@ -107,6 +115,8 @@ type controllerConfig struct {
 	MonthlySpendCapUSD         float64                         `json:"monthly_spend_cap_usd,omitempty"`
 	HILArtifactUpload          *controllerHILArtifactUploadCfg `json:"hil_artifact_upload,omitempty"`
 	FallbackConfigFile         string                          `json:"fallback_config_file,omitempty"`
+	FallbackConfigFiles        []string                        `json:"fallback_config_files,omitempty"`
+	OverflowTiers              []controllerOverflowTierCfg     `json:"overflow_tiers,omitempty"`
 	driver                     labsupply.Driver
 	topology                   labsupply.ResolvedTopology
 	instanceNames              map[string]string
@@ -216,32 +226,128 @@ func validateControllerConfigWithDepth(cfg *controllerConfig, depth int) error {
 	if err := validateHILArtifactUploadCfg(cfg.HILArtifactUpload); err != nil {
 		return err
 	}
-	if err := validateFallbackConfigFile(cfg, depth); err != nil {
+	if err := validateFallbackConfigs(cfg, depth); err != nil {
 		return err
 	}
 	return nil
 }
 
-func validateFallbackConfigFile(cfg *controllerConfig, depth int) error {
-	if cfg.FallbackConfigFile == "" {
+func (cfg controllerConfig) hasFallbackConfig() bool {
+	return cfg.FallbackConfigFile != "" || len(cfg.FallbackConfigFiles) > 0 || len(cfg.OverflowTiers) > 0
+}
+
+func (cfg controllerConfig) resolvedFallbackTiers() []controllerOverflowTierCfg {
+	switch {
+	case len(cfg.OverflowTiers) > 0:
+		out := make([]controllerOverflowTierCfg, len(cfg.OverflowTiers))
+		copy(out, cfg.OverflowTiers)
+		hasPriority := false
+		for _, t := range out {
+			if t.Priority > 0 {
+				hasPriority = true
+				break
+			}
+		}
+		if hasPriority {
+			eff := func(p int) int {
+				if p <= 0 {
+					return math.MaxInt
+				}
+				return p
+			}
+			sort.SliceStable(out, func(i, j int) bool {
+				return eff(out[i].Priority) < eff(out[j].Priority)
+			})
+		}
+		return out
+	case len(cfg.FallbackConfigFiles) > 0:
+		out := make([]controllerOverflowTierCfg, 0, len(cfg.FallbackConfigFiles))
+		for i, path := range cfg.FallbackConfigFiles {
+			out = append(out, controllerOverflowTierCfg{
+				ConfigFile: path,
+				Priority:   i + 1,
+			})
+		}
+		return out
+	case cfg.FallbackConfigFile != "":
+		return []controllerOverflowTierCfg{{
+			ConfigFile: cfg.FallbackConfigFile,
+			Priority:   1,
+		}}
+	default:
 		return nil
 	}
+}
+
+func (cfg controllerConfig) fallbackConfigPaths() []string {
+	tiers := cfg.resolvedFallbackTiers()
+	if len(tiers) == 0 {
+		return nil
+	}
+	paths := make([]string, len(tiers))
+	for i, t := range tiers {
+		paths[i] = t.ConfigFile
+	}
+	return paths
+}
+
+func (cfg controllerConfig) primaryFallbackConfigFile() string {
+	tiers := cfg.resolvedFallbackTiers()
+	if len(tiers) == 0 {
+		return ""
+	}
+	return tiers[0].ConfigFile
+}
+
+func validateFallbackConfigs(cfg *controllerConfig, depth int) error {
+	declared := 0
+	if cfg.FallbackConfigFile != "" {
+		declared++
+	}
+	if len(cfg.FallbackConfigFiles) > 0 {
+		declared++
+	}
+	if len(cfg.OverflowTiers) > 0 {
+		declared++
+	}
+	if declared == 0 {
+		return nil
+	}
+	if declared > 1 {
+		return errors.New("controller config may set only one of fallback_config_file, fallback_config_files, or overflow_tiers")
+	}
 	if depth > 0 {
-		return errors.New("controller fallback_config_file cannot itself declare a fallback_config_file")
+		return errors.New("controller fallback tier cannot itself declare fallback_config_file, fallback_config_files, or overflow_tiers")
 	}
-	if strings.TrimSpace(cfg.FallbackConfigFile) != cfg.FallbackConfigFile || !filepath.IsAbs(cfg.FallbackConfigFile) {
-		return errors.New("controller fallback_config_file must be a clean absolute path")
-	}
-	if err := privatefile.Check(cfg.FallbackConfigFile); err != nil {
-		return fmt.Errorf("controller fallback_config_file policy: %w", err)
-	}
-	fb, err := loadControllerConfigWithDepth(cfg.FallbackConfigFile, depth+1)
-	if err != nil {
-		return fmt.Errorf("load fallback_config_file %s: %w", cfg.FallbackConfigFile, err)
-	}
-	if fb.Policy.Repository != cfg.Policy.Repository {
-		return fmt.Errorf("fallback_config_file repository %q differs from primary repository %q",
-			fb.Policy.Repository, cfg.Policy.Repository)
+	tiers := cfg.resolvedFallbackTiers()
+	seenPaths := make(map[string]bool, len(tiers))
+	for i, tier := range tiers {
+		if tier.Priority < 0 {
+			return fmt.Errorf("controller overflow tier %d priority must be >= 0", i)
+		}
+		if tier.MaxConcurrentVMs < 0 || tier.MaxConcurrentVMs > 1000 {
+			return fmt.Errorf("controller overflow tier %d max_concurrent_vms must be between 0 and 1000", i)
+		}
+		path := tier.ConfigFile
+		if path == "" || strings.TrimSpace(path) != path || !filepath.IsAbs(path) {
+			return errors.New("controller fallback config path must be a clean absolute path")
+		}
+		clean := filepath.Clean(path)
+		if seenPaths[clean] {
+			return fmt.Errorf("duplicate controller fallback config path %s", path)
+		}
+		seenPaths[clean] = true
+		if err := privatefile.Check(path); err != nil {
+			return fmt.Errorf("controller fallback config policy (%s): %w", path, err)
+		}
+		fb, err := loadControllerConfigWithDepth(path, depth+1)
+		if err != nil {
+			return fmt.Errorf("load fallback config %s: %w", path, err)
+		}
+		if fb.Policy.Repository != cfg.Policy.Repository {
+			return fmt.Errorf("fallback config %s repository %q differs from primary repository %q",
+				path, fb.Policy.Repository, cfg.Policy.Repository)
+		}
 	}
 	return nil
 }

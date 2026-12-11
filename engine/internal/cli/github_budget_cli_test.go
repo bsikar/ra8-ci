@@ -426,3 +426,57 @@ func TestRunMonitorLoopWaitsForActiveVMsToDrain(t *testing.T) {
 		t.Fatal("expected session context to be cancelled after drain completed")
 	}
 }
+
+func TestRunControllerWithFailoverPreservesRemainingOverflowTiers(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	pvePath := "/etc/ra8-ci/pve.json"
+	hvPath := "/etc/ra8-ci/hv.json"
+	primary := controllerConfig{
+		Provider: "azure",
+		OverflowTiers: []controllerOverflowTierCfg{
+			{ConfigFile: pvePath, Priority: 10, MaxConcurrentVMs: 4},
+			{ConfigFile: hvPath, Priority: 20, MaxConcurrentVMs: 2},
+		},
+	}
+	configs := map[string]controllerConfig{
+		"/etc/ra8-ci/azure.json": primary,
+		pvePath:                  {Provider: "proxmox", MaxConcurrentVMs: 6},
+		hvPath:                   {Provider: "hyperv", MaxConcurrentVMs: 2},
+	}
+
+	var ranCfg controllerConfig
+	var out bytes.Buffer
+	deps := failoverDeps{
+		loadConfig: func(path string) (controllerConfig, error) {
+			cfg, ok := configs[path]
+			if !ok {
+				return controllerConfig{}, errors.New("missing config " + path)
+			}
+			return cfg, nil
+		},
+		checkBudget: func(context.Context, controllerConfig) (labsupply.BudgetSnapshot, error) {
+			return labsupply.BudgetSnapshot{LimitReached: true, LimitReason: "daily limit reached"}, nil
+		},
+		runSession: func(_ context.Context, cfg controllerConfig, _ *controllerMonitor, _ func(any)) error {
+			ranCfg = cfg
+			cancel()
+			return context.Canceled
+		},
+		now: time.Now,
+	}
+
+	if err := runControllerWithFailover(ctx, "/etc/ra8-ci/azure.json", primary, 5, &out, deps); err != nil {
+		t.Fatalf("runControllerWithFailover: %v", err)
+	}
+	if ranCfg.Provider != "proxmox" {
+		t.Fatalf("failover ran provider %q, want proxmox", ranCfg.Provider)
+	}
+	if ranCfg.MaxConcurrentVMs != 4 {
+		t.Fatalf("failover tier MaxConcurrentVMs = %d, want 4", ranCfg.MaxConcurrentVMs)
+	}
+	if len(ranCfg.OverflowTiers) != 1 || ranCfg.OverflowTiers[0].ConfigFile != hvPath || ranCfg.OverflowTiers[0].MaxConcurrentVMs != 2 {
+		t.Fatalf("failover did not preserve remaining hyperv overflow tier: %+v", ranCfg.OverflowTiers)
+	}
+}

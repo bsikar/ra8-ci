@@ -35,6 +35,7 @@ type budgetStatusOutput struct {
 	Provider              string                   `json:"provider"`
 	ConfigFile            string                   `json:"config_file"`
 	FallbackConfigFile    string                   `json:"fallback_config_file,omitempty"`
+	FallbackConfigFiles   []string                 `json:"fallback_config_files,omitempty"`
 	FallbackConfigured    bool                     `json:"fallback_configured"`
 	FallbackWouldTrigger  bool                     `json:"fallback_would_trigger"`
 	TriggerReason         string                   `json:"trigger_reason,omitempty"`
@@ -88,7 +89,8 @@ func writeBudgetStatus(ctx context.Context, cfgPath string, out io.Writer) error
 	if err != nil {
 		return err
 	}
-	fallbackConfigured := ctrlCfg.FallbackConfigFile != ""
+	fallbackPaths := ctrlCfg.fallbackConfigPaths()
+	fallbackConfigured := len(fallbackPaths) > 0
 	wouldTrigger := fallbackConfigured && snap.LimitReached
 	triggerReason := ""
 	if wouldTrigger {
@@ -97,7 +99,8 @@ func writeBudgetStatus(ctx context.Context, cfgPath string, out io.Writer) error
 	payload := budgetStatusOutput{
 		Provider:              ctrlCfg.Provider,
 		ConfigFile:            cfgPath,
-		FallbackConfigFile:    ctrlCfg.FallbackConfigFile,
+		FallbackConfigFile:    ctrlCfg.primaryFallbackConfigFile(),
+		FallbackConfigFiles:   fallbackPaths,
 		FallbackConfigured:    fallbackConfigured,
 		FallbackWouldTrigger:  wouldTrigger,
 		TriggerReason:         triggerReason,
@@ -238,7 +241,7 @@ func runControllerWithFailover(
 		_ = json.NewEncoder(out).Encode(payload)
 	}
 
-	if primaryCfg.FallbackConfigFile == "" {
+	if !primaryCfg.hasFallbackConfig() {
 		err := deps.runSession(ctx, primaryCfg, nil, encodeEvent)
 		if err != nil && ctx.Err() != nil && isOnlyContextCanceled(err) {
 			encodeEvent(map[string]any{"status": "stopped", "scale_set_id": scaleSetID})
@@ -260,10 +263,10 @@ func runControllerWithFailover(
 		}
 
 		if activePrimary {
-			if reloaded, err := deps.loadConfig(primaryPath); err == nil && reloaded.FallbackConfigFile != "" {
+			if reloaded, err := deps.loadConfig(primaryPath); err == nil && reloaded.hasFallbackConfig() {
 				primaryCfg = reloaded
 			}
-			fallbackCfg, err := deps.loadConfig(primaryCfg.FallbackConfigFile)
+			fallbackCfg, err := deps.loadConfig(primaryCfg.primaryFallbackConfigFile())
 			if err != nil {
 				return err
 			}
@@ -332,9 +335,16 @@ func runControllerWithFailover(
 			return runErr
 		}
 
-		fallbackCfg, err := deps.loadConfig(primaryCfg.FallbackConfigFile)
+		fallbackTiers := primaryCfg.resolvedFallbackTiers()
+		fallbackCfg, err := deps.loadConfig(fallbackTiers[0].ConfigFile)
 		if err != nil {
 			return err
+		}
+		if fallbackTiers[0].MaxConcurrentVMs > 0 && (fallbackCfg.MaxConcurrentVMs == 0 || fallbackTiers[0].MaxConcurrentVMs < fallbackCfg.MaxConcurrentVMs) {
+			fallbackCfg.MaxConcurrentVMs = fallbackTiers[0].MaxConcurrentVMs
+		}
+		if len(fallbackTiers) > 1 {
+			fallbackCfg.OverflowTiers = append([]controllerOverflowTierCfg(nil), fallbackTiers[1:]...)
 		}
 		var recoveredSnap labsupply.BudgetSnapshot
 		var recoveredMu sync.Mutex
@@ -347,7 +357,7 @@ func runControllerWithFailover(
 					return false, nil
 				}
 				fresh, err := deps.loadConfig(primaryPath)
-				if err != nil || fresh.FallbackConfigFile == "" {
+				if err != nil || !fresh.hasFallbackConfig() {
 					return false, nil
 				}
 				s, err := deps.checkBudget(checkCtx, fresh)
