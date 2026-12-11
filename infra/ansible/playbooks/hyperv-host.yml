@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+#
+# Reproducible provisioning playbook for a Windows Hyper-V runner host
+# (desktop_pro or windows_server) accessed over OpenSSH with PowerShell.
+#
+# Site-specific host IP, SSH public key, and expected template SHA-256 must
+# come from operator-private inventory or extra-vars — never commit them.
+---
+- name: Configure Windows Hyper-V host for ra8-ci ephemeral runners
+  hosts: "{{ target_hosts | default('hyperv_hosts') }}"
+  gather_facts: false
+  vars:
+    hyperv_root_dir: 'D:\Hyper-V'
+    hyperv_templates_dir: '{{ hyperv_root_dir }}\Templates'
+    hyperv_vhds_dir: '{{ hyperv_root_dir }}\VHDs'
+    hyperv_seeds_dir: '{{ hyperv_vhds_dir }}\seeds'
+    hyperv_vms_dir: '{{ hyperv_root_dir }}\VMs'
+    hyperv_scripts_dir: '{{ hyperv_root_dir }}\scripts'
+    hyperv_switch_name: 'Default Switch'
+    hyperv_template_path: '{{ hyperv_templates_dir }}\ra8-debian12-base.vhdx'
+    hyperv_template_expected_sha256: ''
+    hyperv_controller_ssh_public_key: ''
+    hyperv_authorized_keys_path: 'C:\ProgramData\ssh\administrators_authorized_keys'
+    hyperv_scripts_src_dir: '{{ playbook_dir }}/../../hyperv'
+    hyperv_script_files:
+      - check-desktop-drain.ps1
+      - new-nocloud-iso.ps1
+      - prepare-template.ps1
+      - smoke-test-e2e.ps1
+      - configure-default-switch-sandbox.ps1
+      - apply-guest-sandbox.ps1
+
+  tasks:
+    - name: Ensure Hyper-V runner directory hierarchy exists
+      ansible.windows.win_file:
+        path: '{{ item }}'
+        state: directory
+      loop:
+        - '{{ hyperv_root_dir }}'
+        - '{{ hyperv_templates_dir }}'
+        - '{{ hyperv_vhds_dir }}'
+        - '{{ hyperv_seeds_dir }}'
+        - '{{ hyperv_vms_dir }}'
+        - '{{ hyperv_scripts_dir }}'
+
+    - name: Deploy Hyper-V host PowerShell utilities
+      ansible.windows.win_copy:
+        src: '{{ hyperv_scripts_src_dir }}/{{ item }}'
+        dest: '{{ hyperv_scripts_dir }}\{{ item }}'
+      loop: '{{ hyperv_script_files }}'
+
+    - name: Ensure OpenSSH server service is running and set to automatic startup
+      ansible.windows.win_service:
+        name: sshd
+        state: started
+        start_mode: auto
+
+    - name: Authorize dedicated controller SSH public key while preserving ACLs
+      when: hyperv_controller_ssh_public_key | trim | length > 0
+      ansible.windows.win_powershell:
+        script: |
+          param($KeyPath, $PubKey)
+          $ErrorActionPreference = 'Stop'
+          $trimmed = $PubKey.Trim()
+          if (-not $trimmed.StartsWith('ssh-ed25519 ')) {
+            throw 'Only ssh-ed25519 controller public keys are accepted.'
+          }
+          $existing = @()
+          if (Test-Path -LiteralPath $KeyPath) {
+            $existing = @(Get-Content -LiteralPath $KeyPath -ErrorAction Stop | Where-Object { $_.Trim() -ne '' })
+          }
+          if ($existing -contains $trimmed) {
+            $Ansible.Changed = $false
+            return
+          }
+          $updated = @($existing + $trimmed)
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText($KeyPath, ($updated -join "`n") + "`n", $utf8NoBom)
+          & icacls.exe $KeyPath /inheritance:r /grant 'SYSTEM:(F)' /grant 'Administrators:(F)' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "icacls failed with exit code $LASTEXITCODE" }
+          $Ansible.Changed = $true
+        parameters:
+          KeyPath: '{{ hyperv_authorized_keys_path }}'
+          PubKey: '{{ hyperv_controller_ssh_public_key }}'
+
+    - name: Apply Layer 1 Default Switch host-port firewall isolation
+      ansible.windows.win_powershell:
+        script: |
+          param($ScriptPath, $SwitchName)
+          $ErrorActionPreference = 'Stop'
+          & $ScriptPath -SwitchName $SwitchName
+        parameters:
+          ScriptPath: '{{ hyperv_scripts_dir }}\configure-default-switch-sandbox.ps1'
+          SwitchName: '{{ hyperv_switch_name }}'
+      register: hyperv_firewall_result
+      changed_when: false
+
+    - name: Verify ReadOnly golden VHDX template integrity
+      when: hyperv_template_expected_sha256 | trim | length > 0
+      ansible.windows.win_powershell:
+        script: |
+          param($ScriptPath, $TemplatePath, $ExpectedSha)
+          $ErrorActionPreference = 'Stop'
+          & $ScriptPath -OutputPath $TemplatePath -VerifyOnly -ExpectedSha256 $ExpectedSha
+        parameters:
+          ScriptPath: '{{ hyperv_scripts_dir }}\prepare-template.ps1'
+          TemplatePath: '{{ hyperv_template_path }}'
+          ExpectedSha: '{{ hyperv_template_expected_sha256 }}'
+      changed_when: false
+
+    - name: Probe Hyper-V host drain and free resource status
+      ansible.windows.win_powershell:
+        script: |
+          param($ScriptPath)
+          $ErrorActionPreference = 'Stop'
+          & $ScriptPath
+        parameters:
+          ScriptPath: '{{ hyperv_scripts_dir }}\check-desktop-drain.ps1'
+      register: hyperv_probe_result
+      changed_when: false
+
+    - name: Report Hyper-V host readiness JSON
+      ansible.builtin.debug:
+        var: hyperv_probe_result.output

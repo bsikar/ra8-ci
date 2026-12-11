@@ -95,3 +95,41 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
   -File D:\Hyper-V\scripts\smoke-test-e2e.ps1 `
   -SwitchName "Default Switch"
 ```
+
+### `configure-default-switch-sandbox.ps1`
+
+Idempotently configures Layer 1 Windows Defender Firewall host-port isolation
+on `vEthernet (Default Switch)` (firewall group `RA8-CI-HyperV-Sandbox`),
+blocking guest access to all host TCP/UDP ports except DNS (`53`) and DHCP
+(`67`) and blocking ICMPv4 echo requests while preserving stateful host-to-guest
+SSH (`ssh -L`).
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+  -File D:\Hyper-V\scripts\configure-default-switch-sandbox.ps1
+```
+
+### `apply-guest-sandbox.ps1`
+
+Applies Layer 2 per-VM Hyper-V Extended Port ACLs inside `vmswitch.sys`
+(before WinNAT forwarding) right after `New-VM` and before `Start-VM`.
+Dynamically resolves the current `Default Switch` IPv4 gateway so Windows ICS
+subnet rotations never break isolation, blocks all RFC1918 (`10.0.0.0/8`,
+`192.168.0.0/16`, `172.16.0.0/12`), CGNAT (`100.64.0.0/10`), and link-local
+(`169.254.0.0/16`) egress, allows DHCP/DNS to the gateway and public internet
+TCP/UDP, and allows inbound SSH (`22`) only from the host gateway.
+
+```powershell
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+  -File D:\Hyper-V\scripts\apply-guest-sandbox.ps1 `
+  -VMName ra8-hv-01 `
+  -SwitchName "Default Switch"
+```
+
+## Ansible Provisioning
+
+Use `infra/ansible/playbooks/hyperv-host.yml` over Windows OpenSSH to create
+the directory tree, sync `infra/hyperv/*.ps1`, apply Layer 1 Default Switch
+firewall rules, verify the ReadOnly golden `.vhdx` template, optionally install
+the controller SSH public key into `C:\ProgramData\ssh\administrators_authorized_keys`,
+and validate `check-desktop-drain.ps1`.

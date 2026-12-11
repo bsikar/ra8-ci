@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -623,38 +624,79 @@ func runSingleControllerSession(
 		return st.CloudSpendSummary(callCtx, time.Time{})
 	}, stack.availableSlots, encodeEvent)
 
-	var (
-		overflowCfg   controllerConfig
-		overflowStack *controllerStack
-		overflowSlots int
-	)
-	if ctrlCfg.FallbackConfigFile != "" && primaryAvailableSlots != nil {
-		if loaded, loadErr := loadControllerConfig(ctrlCfg.FallbackConfigFile); loadErr == nil {
-			if ovStack, ovErr := openControllerStack(ctx, sessionCfg, st, loaded); ovErr == nil {
-				overflowCfg = loaded
-				overflowStack = ovStack
-				overflowSlots = len(loaded.topology.InstanceIDs)
-				if loaded.MaxConcurrentVMs > 0 && loaded.MaxConcurrentVMs < overflowSlots {
-					overflowSlots = loaded.MaxConcurrentVMs
-				}
-				sessionCfg.MaxRunners += overflowSlots
-				defer overflowStack.Close()
-			} else {
+	type loadedOverflowTier struct {
+		cfg      controllerConfig
+		stack    *controllerStack
+		slots    int
+		priority int
+		handler  *scaler.Handler
+	}
+	var overflowTiers []*loadedOverflowTier
+	fallbackSpecs := ctrlCfg.resolvedFallbackTiers()
+	if len(fallbackSpecs) > 0 && primaryAvailableSlots == nil {
+		primaryCap := len(ctrlCfg.topology.InstanceIDs)
+		if ctrlCfg.MaxConcurrentVMs > 0 && ctrlCfg.MaxConcurrentVMs < primaryCap {
+			primaryCap = ctrlCfg.MaxConcurrentVMs
+		}
+		if deps.maxConcurrentVMs > 0 && deps.maxConcurrentVMs < primaryCap {
+			primaryCap = deps.maxConcurrentVMs
+		}
+		primaryProv := ctrlCfg.Provider
+		primaryLoc := ctrlCfg.topology.Location
+		primaryAvailableSlots = func(callCtx context.Context) (int, error) {
+			return countAvailableOverflowSlots(callCtx, stack, ctrlCfg, primaryCap, st, primaryProv, primaryLoc)
+		}
+	}
+	if len(fallbackSpecs) > 0 && primaryAvailableSlots != nil {
+		for idx, spec := range fallbackSpecs {
+			loaded, loadErr := loadControllerConfig(spec.ConfigFile)
+			if loadErr != nil {
+				encodeEvent(map[string]any{
+					"event":       "overflow_init_skipped",
+					"config_file": spec.ConfigFile,
+					"tier":        idx + 1,
+					"error":       loadErr.Error(),
+				})
+				continue
+			}
+			if spec.MaxConcurrentVMs > 0 && (loaded.MaxConcurrentVMs == 0 || spec.MaxConcurrentVMs < loaded.MaxConcurrentVMs) {
+				loaded.MaxConcurrentVMs = spec.MaxConcurrentVMs
+			}
+			ovStack, ovErr := openControllerStack(ctx, sessionCfg, st, loaded)
+			if ovErr != nil {
 				encodeEvent(map[string]any{
 					"event":    "overflow_init_skipped",
 					"provider": loaded.Provider,
+					"tier":     idx + 1,
 					"error":    ovErr.Error(),
 				})
+				continue
 			}
+			ovSlots := len(loaded.topology.InstanceIDs)
+			if loaded.MaxConcurrentVMs > 0 && loaded.MaxConcurrentVMs < ovSlots {
+				ovSlots = loaded.MaxConcurrentVMs
+			}
+			prio := spec.Priority
+			if prio <= 0 {
+				prio = idx + 1
+			}
+			ovStackToClose := ovStack
+			defer ovStackToClose.Close()
+			sessionCfg.MaxRunners += ovSlots
+			overflowTiers = append(overflowTiers, &loadedOverflowTier{
+				cfg:      loaded,
+				stack:    ovStack,
+				slots:    ovSlots,
+				priority: prio,
+			})
 		}
 	}
 
 	var (
-		lifecycleMu     sync.RWMutex
-		activeSession   *github.Session
-		activeHandler   *scaler.Handler
-		overflowHandler *scaler.Handler
-		reapWake        = make(chan struct{}, 1)
+		lifecycleMu   sync.RWMutex
+		activeSession *github.Session
+		activeHandler *scaler.Handler
+		reapWake      = make(chan struct{}, 1)
 	)
 	wakeReaper := func() {
 		select {
@@ -707,54 +749,87 @@ func runSingleControllerSession(
 			}
 			activeSession = session
 			activeHandler = handler
-			if overflowStack != nil {
-				ovObserver, err := scaler.NewGitHubRunnerObserver(int64(sessionCfg.ScaleSetID), overflowCfg.instanceNames, overflowCfg.runnerNames, session)
-				if err != nil {
-					return nil, err
-				}
-				ovBootstrapper := &sshGuestBootstrapper{
-					cfg:             overflowCfg,
-					keys:            overflowStack.sshKeys,
-					store:           st,
-					session:         session,
-					prepareGuestSSH: overflowStack.prepareGuestSSH,
-					catalogManifest: deps.manifest,
-					catalogDigest:   deps.taskCatalog.Digest(),
-				}
-				ovHandler, err := scaler.NewHandler(scaler.Options{
-					Actor:                  overflowCfg.Actor,
-					ScaleSetID:             int64(sessionCfg.ScaleSetID),
-					Repository:             repoSlug,
-					Provider:               overflowCfg.Provider,
-					InstanceIDs:            overflowCfg.topology.InstanceIDs,
-					InstanceNames:          overflowCfg.instanceNames,
-					RunnerNames:            overflowCfg.runnerNames,
-					Location:               overflowCfg.topology.Location,
-					Scope:                  overflowCfg.topology.Scope,
-					Storage:                overflowCfg.topology.Storage,
-					TemplateID:             overflowCfg.topology.TemplateID,
-					TemplateName:           overflowCfg.topology.TemplateName,
-					TemplateDigest:         overflowStack.templateDigest,
-					CleanupApprovalID:      overflowCfg.CleanupApprovalID,
-					UnclaimedLease:         time.Duration(overflowCfg.UnclaimedLeaseSeconds) * time.Second,
-					PostBootIdleTimeout:    time.Duration(overflowCfg.PostBootIdleTimeoutSeconds) * time.Second,
-					HILAllowedWorkflowRefs: hilAllowedRefs,
-					OnUnclaimedExpired:     wakeReaper,
-				}, st, overflowStack.provisioner, deps.metadata, ovBootstrapper, ovObserver, policy)
-				if err != nil {
-					return nil, err
-				}
-				overflowHandler = ovHandler
-				ovProv := overflowCfg.Provider
-				ovLoc := overflowCfg.topology.Location
-				ovCap := overflowSlots
+			if len(overflowTiers) > 0 {
 				scaleSetID := int64(sessionCfg.ScaleSetID)
+				hybridTiers := make([]*overflowTier, 0, len(overflowTiers))
+				for _, tier := range overflowTiers {
+					ovCfg := tier.cfg
+					ovStack := tier.stack
+					ovObserver, err := scaler.NewGitHubRunnerObserver(scaleSetID, ovCfg.instanceNames, ovCfg.runnerNames, session)
+					if err != nil {
+						return nil, err
+					}
+					ovBootstrapper := &sshGuestBootstrapper{
+						cfg:             ovCfg,
+						keys:            ovStack.sshKeys,
+						store:           st,
+						session:         session,
+						prepareGuestSSH: ovStack.prepareGuestSSH,
+						catalogManifest: deps.manifest,
+						catalogDigest:   deps.taskCatalog.Digest(),
+					}
+					var ovHILRefs []string
+					if ovCfg.HILArtifactUpload != nil {
+						ovHILRefs = ovCfg.HILArtifactUpload.AllowedWorkflowRefs
+					}
+					ovPolicy, err := ovCfg.Policy.newPolicy(sessionCfg.Owner)
+					if err != nil {
+						return nil, err
+					}
+					ovPolicy.SetPullRequestBaseResolver(deps.metadata.ResolvePullRequestBaseBranch)
+					ovHandler, err := scaler.NewHandler(scaler.Options{
+						Actor:                  ovCfg.Actor,
+						ScaleSetID:             scaleSetID,
+						Repository:             repoSlug,
+						Provider:               ovCfg.Provider,
+						InstanceIDs:            ovCfg.topology.InstanceIDs,
+						InstanceNames:          ovCfg.instanceNames,
+						RunnerNames:            ovCfg.runnerNames,
+						Location:               ovCfg.topology.Location,
+						Scope:                  ovCfg.topology.Scope,
+						Storage:                ovCfg.topology.Storage,
+						TemplateID:             ovCfg.topology.TemplateID,
+						TemplateName:           ovCfg.topology.TemplateName,
+						TemplateDigest:         ovStack.templateDigest,
+						CleanupApprovalID:      ovCfg.CleanupApprovalID,
+						UnclaimedLease:         time.Duration(ovCfg.UnclaimedLeaseSeconds) * time.Second,
+						PostBootIdleTimeout:    time.Duration(ovCfg.PostBootIdleTimeoutSeconds) * time.Second,
+						HILAllowedWorkflowRefs: ovHILRefs,
+						OnUnclaimedExpired:     wakeReaper,
+					}, st, ovStack.provisioner, deps.metadata, ovBootstrapper, ovObserver, ovPolicy)
+					if err != nil {
+						return nil, err
+					}
+					tier.handler = ovHandler
+					ovProv := ovCfg.Provider
+					ovLoc := ovCfg.topology.Location
+					ovCap := tier.slots
+					ovStackRef := ovStack
+					ovCfgRef := ovCfg
+					var eligibleFn func(github.Job) bool
+					if len(hilAllowedRefs) > 0 && len(ovHILRefs) == 0 {
+						blockedHILRefs := append([]string(nil), hilAllowedRefs...)
+						eligibleFn = func(job github.Job) bool {
+							return job.WorkflowRef == "" || !slices.Contains(blockedHILRefs, job.WorkflowRef)
+						}
+					}
+					hybridTiers = append(hybridTiers, &overflowTier{
+						provider: ovProv,
+						priority: tier.priority,
+						slots:    ovCap,
+						handler:  ovHandler,
+						parallel: ovProv == "azure" || ovProv == "hyperv",
+						eligible: eligibleFn,
+						availableSlots: func(callCtx context.Context) (int, error) {
+							return countAvailableOverflowSlots(callCtx, ovStackRef, ovCfgRef, ovCap, st, ovProv, ovLoc)
+						},
+					})
+				}
 				return &hybridControllerHandler{
-					mu:               &lifecycleMu,
-					primaryProvider:  ctrlCfg.Provider,
-					overflowProvider: ovProv,
-					primary:          handler,
-					overflow:         ovHandler,
+					mu:              &lifecycleMu,
+					primaryProvider: ctrlCfg.Provider,
+					primary:         handler,
+					overflowTiers:   hybridTiers,
 					lookupExistingProvider: func(callCtx context.Context, job github.Job) (string, bool, error) {
 						vm, lookupErr := st.GetRunnerVMByRepoJob(callCtx, repoSlug, scaleSetID, job.JobID)
 						if errors.Is(lookupErr, store.ErrNotFound) {
@@ -766,10 +841,7 @@ func runSingleControllerSession(
 						return vm.Provider, true, nil
 					},
 					primaryAvailableSlots: primaryAvailableSlots,
-					overflowAvailableSlots: func(callCtx context.Context) (int, error) {
-						return countAvailableOverflowSlots(callCtx, overflowStack, overflowCfg, ovCap, st, ovProv, ovLoc)
-					},
-					encodeEvent: encodeEvent,
+					encodeEvent:           encodeEvent,
 				}, nil
 			}
 			return &serializedControllerHandler{mu: &lifecycleMu, parallelProcess: ctrlCfg.Provider == "azure", inner: handler}, nil
@@ -786,19 +858,23 @@ func runSingleControllerSession(
 			cancel()
 			return err
 		}
-		var ovReaper *scaler.UnclaimedReaper
-		if overflowHandler != nil {
-			ovReaper, err = newControllerUnclaimedReaper(overflowCfg.Actor, activeSession, overflowHandler, st)
-			if err != nil {
+		var ovReapers []*scaler.UnclaimedReaper
+		for _, tier := range overflowTiers {
+			if tier.handler == nil {
+				continue
+			}
+			ovReaper, rErr := newControllerUnclaimedReaper(tier.cfg.Actor, activeSession, tier.handler, st)
+			if rErr != nil {
 				closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				_ = activeSession.Close(closeCtx)
 				cancel()
-				return err
+				return rErr
 			}
+			ovReapers = append(ovReapers, ovReaper)
 		}
 		reapFn = func(callCtx context.Context) (scaler.UnclaimedReport, error) {
 			rep, rErr := reaper.Reap(callCtx)
-			if ovReaper != nil {
+			for _, ovReaper := range ovReapers {
 				ovRep, ovErr := ovReaper.Reap(callCtx)
 				rep = mergeUnclaimedReports(rep, ovRep)
 				rErr = errors.Join(rErr, ovErr)
@@ -809,14 +885,10 @@ func runSingleControllerSession(
 	var draining, switched atomic.Bool
 	provider := ctrlCfg.Provider
 	location := ctrlCfg.topology.Location
-	if deps.maxConcurrentVMs > 0 || monitor != nil || hasCloudGuardrailCaps(ctrlCfg) {
+	if deps.maxConcurrentVMs > 0 || monitor != nil || hasCloudGuardrailCaps(ctrlCfg) || len(overflowTiers) > 0 {
 		globalCap := deps.maxConcurrentVMs
 		scaleSetID := int64(sessionCfg.ScaleSetID)
 		maxRunners := sessionCfg.MaxRunners
-		ovProv := overflowCfg.Provider
-		ovLoc := overflowCfg.topology.Location
-		ovCap := overflowSlots
-		hasOverflow := overflowHandler != nil
 		controllerSession.SetCapacityFunc(func(callCtx context.Context) (int, error) {
 			if draining.Load() {
 				return 0, nil
@@ -841,9 +913,12 @@ func runSingleControllerSession(
 				}
 				capNow = effectiveScaleSetCapacity(maxRunners, globalCap, totalActive, myActive)
 			}
-			if hasOverflow && ovCap > 0 {
-				ovFree, ovErr := countAvailableOverflowSlots(callCtx, overflowStack, overflowCfg, ovCap, st, ovProv, ovLoc)
-				if ovErr == nil {
+			for _, tier := range overflowTiers {
+				if tier.slots <= 0 {
+					continue
+				}
+				ovFree, ovErr := countAvailableOverflowSlots(callCtx, tier.stack, tier.cfg, tier.slots, st, tier.cfg.Provider, tier.cfg.topology.Location)
+				if ovErr == nil && ovFree > 0 {
 					capNow = min(maxRunners, capNow+ovFree)
 				}
 			}
@@ -858,9 +933,18 @@ func runSingleControllerSession(
 		"scale_set_id": sessionCfg.ScaleSetID,
 		"max_runners":  sessionCfg.MaxRunners,
 	}
-	if overflowHandler != nil {
-		listening["overflow_provider"] = overflowCfg.Provider
-		listening["overflow_slots"] = overflowSlots
+	if len(overflowTiers) > 0 {
+		listening["overflow_provider"] = overflowTiers[0].cfg.Provider
+		listening["overflow_slots"] = overflowTiers[0].slots
+		tierSummaries := make([]map[string]any, 0, len(overflowTiers))
+		for _, tier := range overflowTiers {
+			tierSummaries = append(tierSummaries, map[string]any{
+				"provider": tier.cfg.Provider,
+				"priority": tier.priority,
+				"slots":    tier.slots,
+			})
+		}
+		listening["overflow_tiers"] = tierSummaries
 	}
 	if deps.maxConcurrentVMs > 0 {
 		listening["max_concurrent_vms"] = deps.maxConcurrentVMs
@@ -947,6 +1031,24 @@ func countAvailableOverflowSlots(
 	if ovCap <= 0 {
 		return 0, nil
 	}
+	dbFree := ovCap
+	if st != nil {
+		active, err := st.CountActiveRunnerVMs(ctx, ovProv, ovLoc)
+		if err != nil {
+			return 0, err
+		}
+		dbFree = max(0, ovCap-active)
+		if dbFree == 0 {
+			return 0, nil
+		}
+	}
+	if ovStack != nil && ovStack.availableSlots != nil {
+		avail, err := ovStack.availableSlots(ctx)
+		if err != nil {
+			return 0, err
+		}
+		return min(dbFree, max(0, avail)), nil
+	}
 	if ovStack != nil && ovStack.client != nil && len(ovCfg.topology.InstanceIDs) > 0 {
 		occupied, err := ovStack.client.OccupiedInstances(ctx)
 		if err == nil {
@@ -960,14 +1062,10 @@ func countAvailableOverflowSlots(
 					free++
 				}
 			}
-			return min(ovCap, free), nil
+			return min(dbFree, free), nil
 		}
 	}
-	active, err := st.CountActiveRunnerVMs(ctx, ovProv, ovLoc)
-	if err != nil {
-		return 0, err
-	}
-	return max(0, ovCap-active), nil
+	return dbFree, nil
 }
 
 func isOnlyContextCanceled(err error) bool {

@@ -89,6 +89,7 @@ type Client struct {
 	now            func() time.Time
 	ipPollInterval time.Duration
 	ipPollTimeout  time.Duration
+	openTunnel     func(ctx context.Context, host HostConfig, guestIP string, guestPort int) (int, func(), error)
 
 	mu           sync.Mutex
 	hostCooldown map[string]time.Time

@@ -1,0 +1,72 @@
+{
+  "actor": "{{ ra8_ci_controller_actor | default('ra8-ci-controller') }}",
+  "repository_root": "{{ ra8_ci_controller_repository_root }}",
+  "runtime_directory": "{{ item.runtime_directory | default(ra8_ci_controller_runtime_directory | default('/var/lib/ra8-ci/controller-ra8-firmware')) }}",
+  "provider": "hyperv",
+  "provider_config": {
+    "pool_name": "{{ item.hyperv_pool_name | default(ra8_ci_hyperv_pool_name | default('hyperv-pool')) }}",
+    "guest_os": "linux",
+    "template_name": "{{ item.hyperv_template_name | default(ra8_ci_hyperv_template_name | default('ra8-debian12-base')) }}",
+    "template_sha256": "{{ item.hyperv_template_sha256 | default(ra8_ci_hyperv_template_sha256) }}",
+    "name_prefix": "{{ item.hyperv_name_prefix | default('ra8-hv-fw-') }}",
+    "scale_set": "ra8-firmware",
+    "user_name": "{{ item.hyperv_guest_user | default(ra8_ci_hyperv_guest_user | default('ra8ci')) }}",
+    "guest_ssh_port": {{ item.hyperv_guest_ssh_port | default(22) | int }},
+    "cores": {{ item.hyperv_cores | default(ra8_ci_hyperv_cores | default(4)) | int }},
+    "memory_mb": {{ item.hyperv_memory_mb | default(ra8_ci_hyperv_memory_mb | default(8192)) | int }},
+    "vm_generation": 2,
+    "secure_boot_template": "Off",
+    "trusted_only": true,
+    "max_concurrent_vms": {{ item.hyperv_max_concurrent_vms | default(ra8_ci_hyperv_max_concurrent_vms | default(2)) | int }},
+    "max_total_vcpus": {{ item.hyperv_max_total_vcpus | default(ra8_ci_hyperv_max_total_vcpus | default(12)) | int }},
+    "allowed_slots": {{ (item.hyperv_allowed_slots | default(['hv-fw-01', 'hv-fw-02'])) | to_json }},
+    "hosts": {{ (item.hyperv_hosts | default(ra8_ci_hyperv_hosts)) | to_json }}
+  },
+  "cleanup_approval_id": "{{ ra8_ci_controller_cleanup_approval_id }}",
+  "openbao_address": "",
+  "openbao_kv_mount": "{{ ra8_ci_controller_openbao_kv_mount | default('secret') }}",
+  "openbao_secret_path": "{{ ra8_ci_controller_openbao_secret_path }}",
+  "terraform_binary_path": "{{ ra8_ci_controller_terraform_binary_path | default('/usr/local/bin/tofu') }}",
+  "terraform_version": "{{ ra8_ci_controller_terraform_version }}",
+  "wrapper_home": "{{ ra8_ci_controller_wrapper_home }}",
+  "unclaimed_lease_seconds": {{ item.hyperv_unclaimed_lease_seconds | default(ra8_ci_hyperv_unclaimed_lease_seconds | default(900)) | int }},
+  "post_boot_idle_timeout_seconds": {{ item.post_boot_idle_timeout_seconds | default(ra8_ci_controller_post_boot_idle_timeout_seconds | default(180)) | int }},
+  "max_runners": {{ item.hyperv_max_concurrent_vms | default(ra8_ci_hyperv_max_concurrent_vms | default(2)) | int }},
+  "max_concurrent_vms": {{ item.hyperv_max_concurrent_vms | default(ra8_ci_hyperv_max_concurrent_vms | default(2)) | int }},
+  "state_backend": {
+    "server_url": "{{ ra8_ci_controller_state_server_url }}",
+    "client_certificate_file": "{{ ra8_ci_controller_state_cert_file }}",
+    "client_private_key_file": "{{ ra8_ci_controller_state_key_file }}",
+    "server_ca_bundle_file": "{{ ra8_ci_controller_state_ca_file }}"
+  },
+  "policy": {
+    "repository": "ra8-firmware",
+    "labels": ["ra8-ci-linux"],
+    "workflow_rules": [
+      {
+        "workflow_ref": "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+        "events": ["pull_request", "push", "workflow_dispatch"],
+        "job_names": [
+          "regen-drift",
+          "host-builds",
+          "build-examples-pr",
+          "test-suites",
+          "test-suites (1)",
+          "test-suites (2)",
+          "test-suites (3)",
+          "test-suites (4)",
+          "eil-ek-ra8d2",
+          "eil-fpb-ra8e1",
+          "eil-fpb-ra4t1"
+        ]
+      }
+    ]
+  },
+  "runner_package": {
+    "archive_path": "{{ item.runner_archive_path | default(ra8_ci_controller_runner_archive_path) }}",
+    "archive_sha256": "{{ item.runner_archive_sha256 | default(ra8_ci_controller_runner_archive_sha256) }}",
+    "agent_binary_path": "{{ item.agent_binary_path | default(ra8_ci_controller_agent_binary_path | default('/usr/local/bin/ra8-ci')) }}",
+    "agent_binary_sha256": "{{ item.agent_binary_sha256 | default(ra8_ci_controller_agent_binary_sha256) }}",
+    "listener_version": "{{ item.listener_version | default(ra8_ci_controller_listener_version) }}"
+  }
+}

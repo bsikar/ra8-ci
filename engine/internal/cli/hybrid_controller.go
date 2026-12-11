@@ -12,25 +12,92 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/github"
 	"github.com/bsikar/ra8-ci/engine/internal/scaler"
 	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
 )
 
-// hybridControllerHandler routes assigned jobs to the primary provider (Azure)
-// until all primary slots are occupied, then bursts overflow jobs onto the
-// secondary provider (Proxmox) concurrently without tearing down primary.
+type overflowTier struct {
+	provider       string
+	priority       int
+	slots          int
+	handler        github.Handler
+	availableSlots func(ctx context.Context) (int, error)
+	eligible       func(job github.Job) bool
+	parallel       bool
+	mu             sync.Mutex
+	inflight       int
+}
+
+func (t *overflowTier) run(ctx context.Context, msg github.Message) error {
+	if !t.parallel {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+	}
+	err := t.handler.Process(ctx, msg)
+	if isTierCapacityError(err) {
+		return store.ErrCapacityReached
+	}
+	return err
+}
+
+func (t *overflowTier) runLifecycle(ctx context.Context, msg github.Message) error {
+	if !t.parallel {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+	}
+	return t.handler.Process(ctx, msg)
+}
+
+func isTierCapacityError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, store.ErrCapacityReached) ||
+		errors.Is(err, store.ErrCloudSpendCapReached) ||
+		errors.Is(err, labsupply.ErrQuotaExhausted) ||
+		errors.Is(err, labsupply.ErrBudgetExhausted) {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "no approved disposable instance is free") ||
+		strings.Contains(lower, "no hyperv host can currently accept") ||
+		strings.Contains(lower, "all configured hyperv hosts are unavailable")
+}
+
+// hybridControllerHandler routes assigned jobs across an ordered priority
+// chain of providers: primary first (for example Azure), then each configured
+// overflow tier in priority order (for example Proxmox, then Hyper-V).
 type hybridControllerHandler struct {
-	mu                     *sync.RWMutex
-	overflowMu             sync.Mutex
-	routeMu                sync.Mutex
-	inflightPrimary        int
-	inflightOverflow       int
-	primaryProvider        string
+	mu                    *sync.RWMutex
+	routeMu               sync.Mutex
+	inflightPrimary       int
+	primaryProvider       string
+	primary               github.Handler
+	primaryAvailableSlots func(ctx context.Context) (int, error)
+	overflowTiers         []*overflowTier
+	// Legacy single-tier fields kept for compatibility with existing callers/tests.
 	overflowProvider       string
-	primary                github.Handler
 	overflow               github.Handler
-	lookupExistingProvider func(ctx context.Context, job github.Job) (string, bool, error)
-	primaryAvailableSlots  func(ctx context.Context) (int, error)
 	overflowAvailableSlots func(ctx context.Context) (int, error)
+	lookupExistingProvider func(ctx context.Context, job github.Job) (string, bool, error)
 	encodeEvent            func(any)
+}
+
+func (h *hybridControllerHandler) tiersLocked() []*overflowTier {
+	if len(h.overflowTiers) == 0 && h.overflow != nil {
+		h.overflowTiers = []*overflowTier{{
+			provider:       h.overflowProvider,
+			priority:       1,
+			handler:        h.overflow,
+			availableSlots: h.overflowAvailableSlots,
+		}}
+	}
+	return h.overflowTiers
+}
+
+func (h *hybridControllerHandler) tiers() []*overflowTier {
+	h.routeMu.Lock()
+	defer h.routeMu.Unlock()
+	return h.tiersLocked()
 }
 
 func (h *hybridControllerHandler) Process(ctx context.Context, message github.Message) error {
@@ -55,91 +122,78 @@ func (h *hybridControllerHandler) Process(ctx context.Context, message github.Me
 		if err := h.primary.Process(ctx, lifecycle); err != nil {
 			return err
 		}
-		h.overflowMu.Lock()
-		err := h.overflow.Process(ctx, lifecycle)
-		h.overflowMu.Unlock()
-		if err != nil {
-			return err
+		for _, tier := range h.tiers() {
+			if err := tier.runLifecycle(ctx, lifecycle); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
 func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg github.Message, job github.Job) error {
+	tiers := h.tiers()
 	if h.lookupExistingProvider != nil {
 		prov, found, err := h.lookupExistingProvider(ctx, job)
 		if err != nil {
 			return err
 		}
 		if found {
-			if prov == h.overflowProvider {
-				return h.runOverflow(ctx, msg)
+			if prov == h.primaryProvider {
+				return h.primary.Process(ctx, msg)
+			}
+			for _, tier := range tiers {
+				if tier.provider == prov {
+					return tier.run(ctx, msg)
+				}
 			}
 			return h.primary.Process(ctx, msg)
 		}
 	}
 
-	useOverflow, err := h.chooseTarget(ctx)
-	if err != nil {
-		return err
-	}
-	if !useOverflow {
+	lastFrom := h.primaryProvider
+	lastReason := ""
+	if h.tryAcquirePrimary(ctx) {
 		err := h.primary.Process(ctx, msg)
 		h.releasePrimaryInflight()
-		if err == nil || (!errors.Is(err, store.ErrCloudSpendCapReached) && !errors.Is(err, store.ErrCapacityReached)) {
+		if err == nil || !isTierCapacityError(err) {
 			return err
 		}
-		acquired, ovErr := h.tryAcquireOverflow(ctx)
-		if ovErr != nil {
-			return ovErr
-		}
-		if !acquired {
-			return store.ErrCapacityReached
-		}
-		defer h.releaseOverflowInflight()
-		if h.encodeEvent != nil {
-			h.encodeEvent(map[string]any{
-				"event":  "overflow_dispatch",
-				"from":   h.primaryProvider,
-				"to":     h.overflowProvider,
-				"job_id": job.JobID,
-				"reason": err.Error(),
-			})
-		}
-		return h.runOverflow(ctx, msg)
+		lastReason = err.Error()
 	}
-	defer h.releaseOverflowInflight()
-	if h.encodeEvent != nil {
-		h.encodeEvent(map[string]any{
+
+	for idx, tier := range tiers {
+		if tier.eligible != nil && !tier.eligible(job) {
+			continue
+		}
+		if !h.tryAcquireTier(ctx, idx, tier) {
+			continue
+		}
+		ev := map[string]any{
 			"event":  "overflow_dispatch",
-			"from":   h.primaryProvider,
-			"to":     h.overflowProvider,
+			"from":   lastFrom,
+			"to":     tier.provider,
+			"tier":   idx + 1,
 			"job_id": job.JobID,
-		})
-	}
-	return h.runOverflow(ctx, msg)
-}
-
-func (h *hybridControllerHandler) tryAcquireOverflow(ctx context.Context) (bool, error) {
-	h.routeMu.Lock()
-	defer h.routeMu.Unlock()
-
-	overflowAvail := 0
-	if h.overflowAvailableSlots != nil {
-		avail, err := h.overflowAvailableSlots(ctx)
-		if err != nil {
-			return false, err
 		}
-		overflowAvail = avail
+		if lastReason != "" {
+			ev["reason"] = lastReason
+		}
+		if h.encodeEvent != nil {
+			h.encodeEvent(ev)
+		}
+		err := tier.run(ctx, msg)
+		h.releaseTierInflight(tier)
+		if err == nil || !isTierCapacityError(err) {
+			return err
+		}
+		lastFrom = tier.provider
+		lastReason = err.Error()
 	}
-	if overflowAvail-h.inflightOverflow > 0 {
-		h.inflightOverflow++
-		return true, nil
-	}
-	return false, nil
+	return store.ErrCapacityReached
 }
 
-func (h *hybridControllerHandler) chooseTarget(ctx context.Context) (bool, error) {
+func (h *hybridControllerHandler) tryAcquirePrimary(ctx context.Context) bool {
 	h.routeMu.Lock()
 	defer h.routeMu.Unlock()
 
@@ -158,22 +212,34 @@ func (h *hybridControllerHandler) chooseTarget(ctx context.Context) (bool, error
 	}
 	if primaryAvail-h.inflightPrimary > 0 {
 		h.inflightPrimary++
-		return false, nil
+		return true
 	}
+	return false
+}
 
-	overflowAvail := 0
-	if h.overflowAvailableSlots != nil {
-		avail, err := h.overflowAvailableSlots(ctx)
-		if err != nil {
-			return false, err
+func (h *hybridControllerHandler) tryAcquireTier(ctx context.Context, idx int, tier *overflowTier) bool {
+	h.routeMu.Lock()
+	defer h.routeMu.Unlock()
+
+	avail := 0
+	if tier.availableSlots != nil {
+		n, err := tier.availableSlots(ctx)
+		if err == nil {
+			avail = n
+		} else if h.encodeEvent != nil {
+			h.encodeEvent(map[string]any{
+				"event":    "overflow_slots_probe_error",
+				"provider": tier.provider,
+				"tier":     idx + 1,
+				"error":    err.Error(),
+			})
 		}
-		overflowAvail = avail
 	}
-	if overflowAvail-h.inflightOverflow > 0 {
-		h.inflightOverflow++
-		return true, nil
+	if avail-tier.inflight > 0 {
+		tier.inflight++
+		return true
 	}
-	return false, store.ErrCapacityReached
+	return false
 }
 
 func (h *hybridControllerHandler) releasePrimaryInflight() {
@@ -184,22 +250,12 @@ func (h *hybridControllerHandler) releasePrimaryInflight() {
 	h.routeMu.Unlock()
 }
 
-func (h *hybridControllerHandler) releaseOverflowInflight() {
+func (h *hybridControllerHandler) releaseTierInflight(tier *overflowTier) {
 	h.routeMu.Lock()
-	if h.inflightOverflow > 0 {
-		h.inflightOverflow--
+	if tier.inflight > 0 {
+		tier.inflight--
 	}
 	h.routeMu.Unlock()
-}
-
-func (h *hybridControllerHandler) runOverflow(ctx context.Context, msg github.Message) error {
-	h.overflowMu.Lock()
-	err := h.overflow.Process(ctx, msg)
-	h.overflowMu.Unlock()
-	if err != nil && strings.Contains(err.Error(), "no approved disposable instance is free") {
-		return store.ErrCapacityReached
-	}
-	return err
 }
 
 func (h *hybridControllerHandler) Reconcile(ctx context.Context, stats github.Statistics) error {
@@ -208,12 +264,15 @@ func (h *hybridControllerHandler) Reconcile(ctx context.Context, stats github.St
 	if err := h.primary.Reconcile(ctx, stats); err != nil {
 		return err
 	}
-	if err := h.overflow.Reconcile(ctx, stats); err != nil && h.encodeEvent != nil {
-		h.encodeEvent(map[string]any{
-			"event":    "overflow_reconcile_error",
-			"provider": h.overflowProvider,
-			"error":    err.Error(),
-		})
+	for idx, tier := range h.tiers() {
+		if err := tier.handler.Reconcile(ctx, stats); err != nil && h.encodeEvent != nil {
+			h.encodeEvent(map[string]any{
+				"event":    "overflow_reconcile_error",
+				"provider": tier.provider,
+				"tier":     idx + 1,
+				"error":    err.Error(),
+			})
+		}
 	}
 	return nil
 }

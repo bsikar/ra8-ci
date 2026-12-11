@@ -180,3 +180,106 @@ func TestFallbackConfigFileValidation(t *testing.T) {
 		t.Fatal("mismatched repository fallback_config_file was accepted")
 	}
 }
+
+func TestMultiTierFallbackConfigValidation(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pveFB := writeValidTestControllerConfig(t, dir, "fb-pve", "fake-test", "ra8-firmware", "")
+	hvFB := writeValidTestControllerConfig(t, dir, "fb-hv", "fake-test", "ra8-firmware", "")
+	otherRepoFB := writeValidTestControllerConfig(t, dir, "fb-other", "fake-test", "other-repo", "")
+
+	writePrimary := func(name string, extra map[string]any) string {
+		basePath := writeValidTestControllerConfig(t, dir, name, "fake-budget", "ra8-firmware", "")
+		raw, err := os.ReadFile(basePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		updated, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(basePath, updated, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return basePath
+	}
+
+	// 1. Ordered fallback_config_files loads cleanly in declared order.
+	listPrimary := writePrimary("primary-list", map[string]any{
+		"fallback_config_files": []string{pveFB, hvFB},
+	})
+	loaded, err := loadControllerConfig(listPrimary)
+	if err != nil {
+		t.Fatalf("valid fallback_config_files rejected: %v", err)
+	}
+	tiers := loaded.resolvedFallbackTiers()
+	if len(tiers) != 2 || tiers[0].ConfigFile != pveFB || tiers[1].ConfigFile != hvFB {
+		t.Fatalf("unexpected resolved fallback_config_files: %+v", tiers)
+	}
+
+	// 2. Prioritized overflow_tiers sorts stably by priority ascending and preserves per-tier caps.
+	prioPrimary := writePrimary("primary-prio", map[string]any{
+		"overflow_tiers": []map[string]any{
+			{"config_file": hvFB, "priority": 20, "max_concurrent_vms": 2},
+			{"config_file": pveFB, "priority": 10, "max_concurrent_vms": 4},
+		},
+	})
+	loadedPrio, err := loadControllerConfig(prioPrimary)
+	if err != nil {
+		t.Fatalf("valid overflow_tiers rejected: %v", err)
+	}
+	prioTiers := loadedPrio.resolvedFallbackTiers()
+	if len(prioTiers) != 2 ||
+		prioTiers[0].ConfigFile != pveFB || prioTiers[0].MaxConcurrentVMs != 4 ||
+		prioTiers[1].ConfigFile != hvFB || prioTiers[1].MaxConcurrentVMs != 2 {
+		t.Fatalf("unexpected priority-sorted overflow_tiers: %+v", prioTiers)
+	}
+
+	// 3. Combining fallback_config_file and overflow_tiers rejected.
+	conflictPrimary := writePrimary("primary-conflict", map[string]any{
+		"fallback_config_file": pveFB,
+		"overflow_tiers":       []map[string]any{{"config_file": hvFB}},
+	})
+	if _, err := loadControllerConfig(conflictPrimary); err == nil {
+		t.Fatal("conflicting fallback_config_file + overflow_tiers was accepted")
+	}
+
+	// 4. Duplicate fallback path rejected.
+	dupPrimary := writePrimary("primary-dup", map[string]any{
+		"fallback_config_files": []string{pveFB, pveFB},
+	})
+	if _, err := loadControllerConfig(dupPrimary); err == nil {
+		t.Fatal("duplicate fallback_config_files entry was accepted")
+	}
+
+	// 5. Negative priority and out-of-bounds max_concurrent_vms rejected.
+	badPrio := writePrimary("primary-bad-prio", map[string]any{
+		"overflow_tiers": []map[string]any{{"config_file": pveFB, "priority": -1}},
+	})
+	if _, err := loadControllerConfig(badPrio); err == nil {
+		t.Fatal("negative overflow tier priority was accepted")
+	}
+	badCap := writePrimary("primary-bad-cap", map[string]any{
+		"overflow_tiers": []map[string]any{{"config_file": pveFB, "max_concurrent_vms": 1001}},
+	})
+	if _, err := loadControllerConfig(badCap); err == nil {
+		t.Fatal("out-of-bounds overflow tier max_concurrent_vms was accepted")
+	}
+
+	// 6. Repository mismatch in secondary tier rejected.
+	mismatchTier := writePrimary("primary-tier-mismatch", map[string]any{
+		"fallback_config_files": []string{pveFB, otherRepoFB},
+	})
+	if _, err := loadControllerConfig(mismatchTier); err == nil {
+		t.Fatal("mismatched repository in tier 2 was accepted")
+	}
+}
