@@ -39,12 +39,17 @@ dependency.
 
 Three control transports were evaluated for federating standalone Hyper-V hosts:
 
-1. **Agentless OpenSSH + PowerShell (`-EncodedCommand`)**: Windows 11 Pro and
-   Windows Server ship built-in OpenSSH Server (`sshd`) and the `Hyper-V`
+1. **Agentless OpenSSH + PowerShell (zero-stdin `-EncodedCommand`)**: Windows 11
+   Pro and Windows Server ship built-in OpenSSH Server (`sshd`) and the `Hyper-V`
    PowerShell module. Zero custom host daemon is required on trusted personal or
-   dedicated lab hardware. Commands are passed as UTF-16LE Base64 via
-   `powershell.exe -NoProfile -NonInteractive -EncodedCommand`, eliminating
-   `cmd.exe` quoting ambiguity and shell injection vectors.
+   dedicated lab hardware. Commands run over `ssh -T -n` (zero stdin, avoiding
+   Windows OpenSSH `cmd.exe` stdin drop/EOF races) via
+   `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand`.
+   Small scripts are UTF-16LE Base64 encoded directly; large scripts (such as
+   `CreateDiffVM`) are automatically compressed with Go `compress/gzip` into a
+   compact PowerShell `GZipStream` decompression wrapper so the encoded command
+   line stays well below Windows `cmd.exe`'s 8,191-character limit while
+   eliminating quoting ambiguity and shell injection vectors.
 2. **Outbound Pull-Based Node Agent (`ra8-hyperv-agent`)**: A lightweight Go
    daemon running on the Hyper-V host makes outbound mTLS/token-authenticated
    long-polls to `ra8ci-plane` for VM leases, verifies local template digests,
@@ -173,15 +178,17 @@ its golden parent `.vhdx` locally under `Templates\`:
    - Pulls the versioned image (e.g., Debian 12 / Ubuntu 24.04 cloud image or
      prebuilt golden `.vhdx` from SeaweedFS / internal HTTP / GCS via
      `template_source_url`), verifies its SHA-256, converts to Gen-2 dynamic
-     `.vhdx` if needed, writes a `<template>.sha256` sidecar containing the
-     digest + file size + UTC last-write timestamp, and sets the **ReadOnly**
-     file attribute (`Set-ItemProperty -Name IsReadOnly -Value $true`) so
-     Hyper-V differencing disks can safely share the parent concurrently without
-     mutating it.
+     `.vhdx` if needed, writes a strict 3-field `<template>.sha256` sidecar in
+     the format `<64-hex-sha256> <size_bytes> <last_write_utc_ticks>`, and sets
+     the **ReadOnly** file attribute (`Set-ItemProperty -Name IsReadOnly -Value $true`)
+     so Hyper-V differencing disks can safely share the parent concurrently
+     without mutating it.
 3. **Runtime verification (`VerifyTemplate`)**:
    - `GetTemplate` verifies across enabled hosts that the golden `.vhdx` exists,
-     is marked `ReadOnly`, and matches `expectedSHA256` (using the validated
-     sidecar when size and mtime match, falling back to `Get-FileHash -Algorithm SHA256`).
+     is marked `ReadOnly`, and matches `expectedSHA256`. A `<template>.sha256`
+     sidecar is trusted **only** when all three fields (`<64-hex> <size_bytes> <last_write_utc_ticks>`)
+     are present and both size and UTC ticks match the live `.vhdx`; otherwise
+     the host falls back to computing `Get-FileHash -Algorithm SHA256`.
    - Returns `scaleset.Template` with `Status: "stopped"`, `Template: true`, and
      a deterministic 40-char lowercase hex `ConfigDigest` derived from
      `(templateName, templateSHA256, guestOS, vmGeneration, secureBootTemplate)`
@@ -206,14 +213,21 @@ seconds instead of minutes:
         `meta-data` (`instance-id`, `local-hostname`) and `user-data` (creates
         `user_name`, injects `ssh_authorized_keys`, enables `sshd`, disables
         password auth) using Windows built-in `IMAPI2FS.MsftFileSystemImage`
-        COM (or Windows unattend/SSH bootstrap ISO for `guest_os: "windows"`).
+        COM with a PowerShell 5.1-safe `Add-Type` C# `ComTypes.IStream` helper
+        (`Ra8CiIsoWriter`, matching `infra/hyperv/new-nocloud-iso.ps1` because
+        PowerShell 5.1 exposes `ImageStream` as an untyped `System.__ComObject`
+        without a callable `.Read` method), or a Windows unattend/SSH bootstrap
+        ISO for `guest_os: "windows"`.
      3. Create Gen-2 VM:
         `New-VM -Name <vm> -Generation <2> -MemoryStartupBytes <mem> -VHDPath <diff.vhdx> -Path <vm_dir> -SwitchName <vswitch>`
      4. Configure CPU, static memory, Secure Boot, and ownership metadata:
         - `Set-VMProcessor -VMName <vm> -Count <cores>`
         - `Set-VMMemory -VMName <vm> -DynamicMemoryEnabled $false -StartupBytes <mem>`
-        - `Set-VMFirmware -VMName <vm> -EnableSecureBoot Off` (or configured
-          `secure_boot_template` such as `MicrosoftUEFICertificateAuthority`)
+        - `Set-VMFirmware -VMName <vm> -EnableSecureBoot Off` or
+          `Set-VMFirmware -VMName <vm> -EnableSecureBoot On -SecureBootTemplate MicrosoftUEFICertificateAuthority`
+          (both `MicrosoftUEFICertificateAuthority` and `Off` are verified live
+          on Gen-2 Debian 12; `MicrosoftWindows` and `OpenSourceShieldedVM` are
+          also supported via `secure_boot_template`)
         - `Set-VM -VMName <vm> -AutomaticStartAction Nothing -AutomaticStopAction TurnOff -CheckpointType Disabled -Notes <json>`
         - `Add-VMDvdDrive -VMName <vm> -Path <seed.iso>`
    - Verify VM state is `Off` (`"stopped"`) and return `scaleset.Result`.
@@ -281,26 +295,31 @@ missing that marker returns `scaleset.ErrConflict` and is never mutated.
 Consumer `desktop_pro` hosts (such as `win`) must never cause frame-time drops
 or audio stutter during interactive gaming or Moonlight/Apollo game streaming.
 
-### Drain Detection Signals (`infra/hyperv/check-desktop-drain.ps1`)
+### Drain Detection Signals (`infra/hyperv/check-desktop-drain.ps1` & `buildInlineProbeScript`)
 
-The probe script evaluates five signals and sets `draining: true` if **any**
+Both the standalone host script (`infra/hyperv/check-desktop-drain.ps1`) and the
+driver's inline fallback (`buildInlineProbeScript` in `ssh_executor.go`) evaluate
+five signals and set `draining: true` with structured reason codes if **any**
 trigger fires:
 
-1. **Active Apollo / Moonlight Streaming Session**:
-   - Checks active UDP/TCP stream sockets owned by `apollo.exe` / `sunshine.exe`
-     (e.g., RTSP/video/audio stream ports `47984-48010` with active remote
-     sessions) and/or Apollo service session state logs.
-2. **Active Game Process**:
-   - Inspects running processes whose executable path resides under any
-     `SteamLibrary\steamapps\common\`, `Steam\steamapps\common\`, Epic/GOG game
-     directories, or matches `host.drain_processes` (case-insensitive).
-3. **Manual Operator Drain Sentinel**:
+1. **Manual Operator Drain Sentinel (`drain_sentinel`)**:
    - Presence of `D:\Hyper-V\.drain` (or `<vhd_dir>\..\.drain`) lets the user
      immediately pause new CI placements with a single command/file touch.
-4. **Memory Headroom Guard**:
+2. **Active Apollo / Moonlight Streaming Session (`apollo_streaming`)**:
+   - Queries Apollo's local XML endpoint (`http://127.0.0.1:47989/serverinfo`)
+     for `state == SUNSHINE_SERVER_BUSY` or non-zero `currentgame`, and checks
+     active `sunshine` / `apollo` UDP stream endpoints on ports `47998-48000`.
+3. **Active Game Process (`active_game`)**:
+   - Checks Steam's registry key `HKCU:\Software\Valve\Steam` (`RunningAppID > 0`)
+     and inspects running processes whose executable path resides under any
+     `\steamapps\common\` directory (e.g., `SteamLibrary\steamapps\common\`,
+     `Steam\steamapps\common\`) or matches `host.drain_processes`
+     (case-insensitive).
+4. **Memory Headroom Guard (`low_free_memory`)**:
    - Available physical RAM (`free_memory_mb`) below the host's configured
-     minimum reserve prevents host paging/stutter.
-5. **Disk Headroom Guard**:
+     minimum reserve (`MinFreeMemoryMB`, default `4096 MB`) prevents host
+     paging/stutter.
+5. **Disk Headroom Guard (`low_free_disk`)**:
    - Free space on the VHD volume (`free_disk_gb`) below `host.max_disk_gb`
      (default `20 GB`) prevents filling the host drive.
 
@@ -627,17 +646,28 @@ type HostExecutor interface {
 
 All commands emitted by `SSHPowerShellExecutor` MUST adhere to:
 
-1. **Transport framing**: Invoke `ssh -T -o BatchMode=yes -o ConnectTimeout=10 ...`
-   with `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <UTF16LE-Base64>`.
-2. **Strict input validation**: Reject any VM name failing `scaleset.ValidVMName`,
-   any Windows path containing shell/traversal characters (`..`, `;`, `|`, `&`,
-   `` ` ``, `$`, quotes, control characters), any SSH key failing
-   `validSSHPublicKey`, or any invalid switch/user/SHA-256 string before script
-   construction.
-3. **Single-quoted escaping & Base64 payloads**: Embed validated string values
-   only inside PowerShell single-quoted literals (`'` doubled to `''`), and pass
-   structured payloads (`NotesJSON`, cloud-init `user-data`) as Base64 decoded
-   inside PowerShell via `[System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(...))`.
+1. **Zero-stdin transport framing**: Invoke
+   `ssh -T -n -o BatchMode=yes -o ConnectTimeout=10 ...` with
+   `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <UTF16LE-Base64>`.
+   Passing `-n` avoids Windows OpenSSH `cmd.exe` stdin drop/EOF hangs; scripts
+   whose encoded length would exceed the direct threshold (such as `CreateDiffVM`
+   with the embedded `Ra8CiIsoWriter` C# `ComTypes.IStream` helper) are
+   automatically `compress/gzip` wrapped in a compact `IO.Compression.GZipStream`
+   + `[ScriptBlock]::Create(...)` stub so the final command stays well below
+   `cmd.exe`'s 8,191-character limit.
+2. **Strict input validation & path confinement**: Reject any VM name failing
+   `scaleset.ValidVMName`, any Windows path containing shell/traversal
+   characters (`..`, `;`, `|`, `&`, `` ` ``, `$`, quotes, control characters),
+   any SSH key failing `validSSHPublicKey`, or any invalid switch/user/SHA-256
+   string before script construction. `DestroyVM` and `RemoveFile` enforce
+   strict child-path confinement under `host.VHDDir\`, `host.SeedDir\`, and
+   `host.VMDir\` and refuse to touch `host.TemplatePath`.
+3. **Single-quoted escaping inside encoded scripts**: Embed validated string
+   values and structured payloads (`NotesJSON`, cloud-init `meta-data`, and
+   `user-data`) strictly inside PowerShell single-quoted literals (`'` doubled
+   to `''`) within the UTF-16LE Base64 (or gzip+Base64) encoded script body, so
+   no untrusted token is ever parsed by `cmd.exe` or PowerShell expression
+   expansion.
 4. **Deterministic JSON stdout**: Every PowerShell probe/mutation ends with
    `ConvertTo-Json -Compress -Depth 6` and sets `$ErrorActionPreference = 'Stop'`
    and `$ProgressPreference = 'SilentlyContinue'` so stdout contains clean JSON
@@ -812,4 +842,8 @@ All commands emitted by `SSHPowerShellExecutor` MUST adhere to:
 - `engine/labsupply/labsupply.go` -- `Driver`, `Runtime`, and `ResolvedTopology` seam
 - `engine/scaleset/controller.go` and `engine/scaleset/provider.go` -- `Controller` and `Provider` lifecycle contracts
 - `tools/ra8-ci-adapter/hyperv/` -- Go Hyper-V driver implementation
-- `infra/hyperv/` -- host template preparation, desktop drain probe, and live smoke-test scripts
+- `infra/hyperv/` -- Windows Hyper-V host scripts:
+  - `infra/hyperv/prepare-template.ps1` -- golden Gen-2 `.vhdx` download/conversion, ReadOnly protection, and 3-field `.sha256` sidecar generation
+  - `infra/hyperv/new-nocloud-iso.ps1` -- pure PowerShell IMAPI2FS + `ComTypes.IStream` NoCloud `cidata` seed ISO builder
+  - `infra/hyperv/check-desktop-drain.ps1` -- desktop gaming / Apollo streaming / sentinel / RAM & disk drain probe
+  - `infra/hyperv/smoke-test-e2e.ps1` -- live differencing-disk clone, boot, KVP IPv4 discovery, SSH, teardown, and cleanup verification script
