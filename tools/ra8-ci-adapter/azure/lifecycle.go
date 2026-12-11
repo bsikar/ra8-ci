@@ -494,13 +494,16 @@ func (c *Client) listRegionVMsParallel(ctx context.Context) (map[string][]armcom
 	type listResult struct {
 		loc string
 		vms []armcompute.VirtualMachine
-		err error
 	}
 	results := make([]listResult, len(c.cfg.Regions))
 	listCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	sem := make(chan struct{}, maxRegionQueryConcurrency)
-	var wg sync.WaitGroup
+	var (
+		wg       sync.WaitGroup
+		errOnce  sync.Once
+		firstErr error
+	)
 	for i, r := range c.cfg.Regions {
 		wg.Add(1)
 		go func(idx int, reg RegionConfig) {
@@ -513,22 +516,24 @@ func (c *Client) listRegionVMsParallel(ctx context.Context) (map[string][]armcom
 			}
 			vms, err := c.compute.ListVMs(listCtx, reg.ResourceGroup)
 			if err != nil {
-				results[idx] = listResult{loc: reg.Location, err: classifyAzureError(err)}
-				cancel()
+				errOnce.Do(func() {
+					firstErr = classifyAzureError(err)
+					cancel()
+				})
 				return
 			}
 			results[idx] = listResult{loc: reg.Location, vms: vms}
 		}(i, r)
 	}
 	wg.Wait()
-	for _, res := range results {
-		if res.err != nil {
-			return nil, res.err
-		}
-		byRegion[res.loc] = res.vms
+	if firstErr != nil {
+		return nil, firstErr
 	}
 	if ctx.Err() != nil {
 		return nil, classifyAzureError(ctx.Err())
+	}
+	for _, res := range results {
+		byRegion[res.loc] = res.vms
 	}
 	return byRegion, nil
 }
