@@ -314,6 +314,16 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 			return scaleset.Result{}, err
 		}
 		obs := c.toScalesetVM(identity, region, vm)
+		if obs.Status == "stopped" {
+			if _, startErr := c.compute.StartVM(ctx, region.ResourceGroup, identity.Name); startErr != nil {
+				return scaleset.Result{}, classifyAzureError(startErr)
+			}
+			if refreshed, getErr := c.Get(ctx, identity); getErr == nil {
+				obs = refreshed
+			} else {
+				obs.Status = "running"
+			}
+		}
 		if obs.Status != "running" {
 			return scaleset.Result{}, fmt.Errorf("%w: VM %q status is %q during start reconciliation", ErrSettling, identity.Name, obs.Status)
 		}
