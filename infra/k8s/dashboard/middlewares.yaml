@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ra8ci-dashboard-prefix
+  namespace: ra8ci-dashboard
+spec:
+  addPrefix:
+    prefix: /dashboard

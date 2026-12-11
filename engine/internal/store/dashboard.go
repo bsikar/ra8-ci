@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brighton Sikarskie
+
+package store
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// DashboardVM is a read-only projection of a runner_vms row for the fleet UI.
+type DashboardVM struct {
+	ID                 string     `json:"id"`
+	Provider           string     `json:"provider"`
+	InstanceID         string     `json:"instance_id"`
+	VMName             string     `json:"vm_name"`
+	Repository         string     `json:"repository"`
+	ScaleSetID         int64      `json:"scale_set_id"`
+	State              string     `json:"state"`
+	Location           string     `json:"location"`
+	Scope              string     `json:"scope"`
+	JobID              string     `json:"job_id"`
+	WorkflowRunID      int64      `json:"workflow_run_id"`
+	WorkflowAttempt    int        `json:"workflow_attempt"`
+	WorkflowRef        string     `json:"workflow_ref"`
+	CommitSHA          string     `json:"commit_sha"`
+	ExternalRunnerName string     `json:"external_runner_name,omitempty"`
+	UnknownOutcome     bool       `json:"unknown_outcome"`
+	CleanupRequested   bool       `json:"cleanup_requested"`
+	Claimed            bool       `json:"claimed"`
+	ClaimedAt          *time.Time `json:"claimed_at,omitempty"`
+	UnclaimedDeadline  time.Time  `json:"unclaimed_deadline"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+	EndedAt            *time.Time `json:"ended_at,omitempty"`
+	HourlyCostUSD      float64    `json:"hourly_cost_usd,omitempty"`
+	EstimatedCostUSD   float64    `json:"estimated_cost_usd,omitempty"`
+}
+
+// DashboardProviderStat holds dynamic per-provider aggregates computed from
+// runner_vms without hardcoding any provider names.
+type DashboardProviderStat struct {
+	Provider       string  `json:"provider"`
+	ActiveTotal    int     `json:"active_total"`
+	Running        int     `json:"running"`
+	Provisioning   int     `json:"provisioning"`
+	Registered     int     `json:"registered"`
+	Stopping       int     `json:"stopping"`
+	UnknownOutcome int     `json:"unknown_outcome"`
+	Completed24h   int     `json:"completed_24h"`
+	Spend24hUSD    float64 `json:"spend_24h_usd"`
+	Spend30dUSD    float64 `json:"spend_30d_usd"`
+}
+
+const dashboardVMColumns = `id::text, provider, instance_id, vm_name, repository, scale_set_id,
+	state, location, scope, job_id, workflow_run_id, workflow_attempt, workflow_ref,
+	commit_sha, COALESCE(external_runner_name, ''), unknown_outcome, cleanup_requested,
+	claimed_at, unclaimed_deadline, created_at, updated_at, ended_at,
+	hourly_cost_usd, estimated_cost_usd`
+
+func scanDashboardVM(rows pgx.Rows) (DashboardVM, error) {
+	var vm DashboardVM
+	var claimedAt, endedAt *time.Time
+	if err := rows.Scan(
+		&vm.ID, &vm.Provider, &vm.InstanceID, &vm.VMName, &vm.Repository, &vm.ScaleSetID,
+		&vm.State, &vm.Location, &vm.Scope, &vm.JobID, &vm.WorkflowRunID, &vm.WorkflowAttempt,
+		&vm.WorkflowRef, &vm.CommitSHA, &vm.ExternalRunnerName, &vm.UnknownOutcome,
+		&vm.CleanupRequested, &claimedAt, &vm.UnclaimedDeadline, &vm.CreatedAt,
+		&vm.UpdatedAt, &endedAt, &vm.HourlyCostUSD, &vm.EstimatedCostUSD,
+	); err != nil {
+		return DashboardVM{}, err
+	}
+	vm.ClaimedAt = claimedAt
+	vm.Claimed = claimedAt != nil
+	vm.EndedAt = endedAt
+	return vm, nil
+}
+
+// AuthorizeAnyRepositoryRead verifies that a verified client certificate holds
+// PermissionRead on at least one repository under ClientAPIGrantAllowed.
+func (s *Store) AuthorizeAnyRepositoryRead(ctx context.Context, certDER []byte) (string, error) {
+	if s == nil || s.pool == nil || ctx == nil || len(certDER) == 0 {
+		return "", ErrDenied
+	}
+	sum := sha256.Sum256(certDER)
+	var principal, kind, role string
+	err := s.pool.QueryRow(ctx, `SELECT p.principal_id, p.kind, g.role FROM api_principals p
+		JOIN api_grants g ON g.principal_id = p.principal_id
+		WHERE p.cert_sha256 = $1 AND p.revoked_at IS NULL AND p.expires_at > clock_timestamp()
+		AND p.kind = ANY($2) AND g.role = ANY($3)
+		LIMIT 1`, hex.EncodeToString(sum[:]),
+		PrincipalKindsForPermission(PermissionRead), GrantRolesForPermission(PermissionRead)).Scan(&principal, &kind, &role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrDenied
+	}
+	if err != nil {
+		return "", fmt.Errorf("%w: authorize dashboard certificate: %v", ErrUnavailable, err)
+	}
+	if !ClientAPIGrantAllowed(kind, role, PermissionRead) {
+		return "", ErrDenied
+	}
+	return principal, nil
+}
+
+// ListDashboardActiveVMs returns all active (non-released) runner VMs across
+// every provider and repository, newest first.
+func (s *Store) ListDashboardActiveVMs(ctx context.Context) ([]DashboardVM, error) {
+	if s == nil || s.pool == nil || ctx == nil {
+		return nil, ErrInvalid
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+dashboardVMColumns+`
+		FROM runner_vms
+		WHERE state <> 'released'
+		ORDER BY created_at DESC
+		LIMIT 500`)
+	if err != nil {
+		return nil, fmt.Errorf("%w: list active dashboard VMs: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+	out := make([]DashboardVM, 0, 32)
+	for rows.Next() {
+		vm, scanErr := scanDashboardVM(rows)
+		if scanErr != nil {
+			return nil, fmt.Errorf("%w: scan active dashboard VM: %v", ErrUnavailable, scanErr)
+		}
+		out = append(out, vm)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: iterate active dashboard VMs: %v", ErrUnavailable, err)
+	}
+	return out, nil
+}
+
+// ListDashboardRecentCompletedVMs returns the most recently released runner
+// VMs across every provider and repository.
+func (s *Store) ListDashboardRecentCompletedVMs(ctx context.Context, limit int) ([]DashboardVM, error) {
+	if s == nil || s.pool == nil || ctx == nil {
+		return nil, ErrInvalid
+	}
+	if limit <= 0 {
+		limit = 40
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+dashboardVMColumns+`
+		FROM runner_vms
+		WHERE state = 'released'
+		ORDER BY ended_at DESC NULLS LAST, updated_at DESC
+		LIMIT $1`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("%w: list recent completed dashboard VMs: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+	out := make([]DashboardVM, 0, limit)
+	for rows.Next() {
+		vm, scanErr := scanDashboardVM(rows)
+		if scanErr != nil {
+			return nil, fmt.Errorf("%w: scan completed dashboard VM: %v", ErrUnavailable, scanErr)
+		}
+		out = append(out, vm)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: iterate completed dashboard VMs: %v", ErrUnavailable, err)
+	}
+	return out, nil
+}
+
+// ListDashboardProviderStats returns dynamic per-provider counts and rolling
+// 24h/30d spend across every provider observed in runner_vms.
+func (s *Store) ListDashboardProviderStats(ctx context.Context) ([]DashboardProviderStat, error) {
+	if s == nil || s.pool == nil || ctx == nil {
+		return nil, ErrInvalid
+	}
+	var now time.Time
+	if err := s.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		return nil, fmt.Errorf("%w: dashboard clock: %v", ErrUnavailable, err)
+	}
+	now = now.UTC()
+	dayStart := now.Add(-cloudSpendWindowDay)
+	monthStart := now.Add(-cloudSpendWindowMonth)
+
+	rows, err := s.pool.Query(ctx, `SELECT
+		provider,
+		COUNT(*) FILTER (WHERE state <> 'released'),
+		COUNT(*) FILTER (WHERE state = 'running'),
+		COUNT(*) FILTER (WHERE state IN ('reserved', 'cloning', 'stopped', 'starting')),
+		COUNT(*) FILTER (WHERE state = 'registered'),
+		COUNT(*) FILTER (WHERE state IN ('draining', 'stopping', 'deleting')),
+		COUNT(*) FILTER (WHERE state <> 'released' AND unknown_outcome),
+		COUNT(*) FILTER (WHERE state = 'released' AND ended_at >= $2),
+		COALESCE(SUM(
+			CASE WHEN hourly_cost_usd > 0 AND COALESCE(ended_at, $1) > $2 AND created_at < $1 THEN
+				GREATEST(0::double precision,
+					EXTRACT(EPOCH FROM (LEAST(COALESCE(ended_at, $1), $1) - GREATEST(created_at, $2))))
+					* hourly_cost_usd / 3600.0
+			ELSE 0::double precision END
+		), 0::double precision),
+		COALESCE(SUM(
+			CASE WHEN hourly_cost_usd > 0 AND COALESCE(ended_at, $1) > $3 AND created_at < $1 THEN
+				GREATEST(0::double precision,
+					EXTRACT(EPOCH FROM (LEAST(COALESCE(ended_at, $1), $1) - GREATEST(created_at, $3))))
+					* hourly_cost_usd / 3600.0
+			ELSE 0::double precision END
+		), 0::double precision)
+		FROM runner_vms
+		WHERE state <> 'released' OR ended_at >= $3
+		GROUP BY provider
+		ORDER BY provider`, now, dayStart, monthStart)
+	if err != nil {
+		return nil, fmt.Errorf("%w: list dashboard provider stats: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+	out := make([]DashboardProviderStat, 0, 8)
+	for rows.Next() {
+		var st DashboardProviderStat
+		if err := rows.Scan(
+			&st.Provider, &st.ActiveTotal, &st.Running, &st.Provisioning,
+			&st.Registered, &st.Stopping, &st.UnknownOutcome, &st.Completed24h,
+			&st.Spend24hUSD, &st.Spend30dUSD,
+		); err != nil {
+			return nil, fmt.Errorf("%w: scan dashboard provider stats: %v", ErrUnavailable, err)
+		}
+		st.Spend24hUSD = roundUSD6(st.Spend24hUSD)
+		st.Spend30dUSD = roundUSD6(st.Spend30dUSD)
+		out = append(out, st)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: iterate dashboard provider stats: %v", ErrUnavailable, err)
+	}
+	return out, nil
+}

@@ -41,6 +41,13 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load deployment configuration: %w", err)
 	}
+	deployment.DashboardConfigDir = strings.TrimSpace(envnames.Get("DASHBOARD_CONFIG_DIR"))
+	deployment.DashboardGitHubOwner = strings.TrimSpace(envnames.Get("DASHBOARD_GITHUB_OWNER"))
+	if deployment.DashboardGitHubOwner == "" {
+		deployment.DashboardGitHubOwner = strings.TrimSpace(envnames.Get("GITHUB_OWNER"))
+	}
+	probeRaw := strings.TrimSpace(envnames.Get("DASHBOARD_ENABLE_PROBES"))
+	deployment.DashboardEnableProbes = strings.EqualFold(probeRaw, "true") || probeRaw == "1"
 	hilCfg, hilUploadListenAddr, hilUploadKey, hilUploadRefs, err := loadHILArtifactServerConfig()
 	if err != nil {
 		return err
