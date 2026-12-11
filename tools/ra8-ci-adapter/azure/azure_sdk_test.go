@@ -816,10 +816,13 @@ func TestNilClientAndReconcileNotFound(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := makeIdentity(c, "az-1", testResID1, testOpID1)
-	for _, kind := range []string{"clone", "start", "stop"} {
+	for _, kind := range []string{"clone", "start"} {
 		if _, err := c.Reconcile(ctx, testOpID1, id, kind, ""); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Reconcile(%s, missing) = %v, want ErrNotFound", kind, err)
 		}
+	}
+	if res, err := c.Reconcile(ctx, testOpID1, id, "stop", ""); err != nil || !res.AlreadySatisfied {
+		t.Errorf("Reconcile(stop, missing) = (%+v, %v), want AlreadySatisfied=true", res, err)
 	}
 	if _, err := c.ResolveGuestSSH(ctx, "unknown-slot", topo.Profiles["az-1"]); !errors.Is(err, ErrInvalid) {
 		t.Errorf("ResolveGuestSSH(unknown) = %v, want ErrInvalid", err)

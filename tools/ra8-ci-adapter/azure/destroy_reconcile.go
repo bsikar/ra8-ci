@@ -321,6 +321,9 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 	case "stop":
 		region, vm, err := c.findVM(ctx, identity.Name)
 		if err != nil {
+			if isNotFoundError(err) {
+				return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
+			}
 			return scaleset.Result{}, err
 		}
 		if err := checkReservationTags(vm.Tags, identity); err != nil {
