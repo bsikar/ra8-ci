@@ -86,6 +86,7 @@ type RepoExpiredUnclaimedLister interface {
 // UnclaimedReaperConfig is what a pass needs beyond its two collaborators.
 type UnclaimedReaperConfig struct {
 	Repository string
+	Provider   string
 	ScaleSetID int64
 	BatchSize  int
 	// Now is injectable so a test does not have to wait out a deadline.
@@ -192,6 +193,9 @@ func (r *UnclaimedReaper) Reap(ctx context.Context) (UnclaimedReport, error) {
 			return report, fmt.Errorf("%w: %s reservation %s belongs to repository %q, want %q",
 				ErrUnclaimedIncomplete, unclaimedQueueRead, candidate.ID, candidate.Repository, r.config.Repository)
 		}
+		if r.config.Provider != "" && candidate.Provider != "" && candidate.Provider != r.config.Provider {
+			continue
+		}
 		report.Scanned++
 		vm, err := r.queue.GetRunnerVM(ctx, candidate.ID)
 		if errors.Is(err, store.ErrNotFound) {
@@ -212,6 +216,9 @@ func (r *UnclaimedReaper) Reap(ctx context.Context) (UnclaimedReport, error) {
 		if r.config.Repository != "" && vm.Repository != r.config.Repository {
 			return report, fmt.Errorf("%w: %s reservation %s belongs to repository %q, want %q",
 				ErrUnclaimedIncomplete, unclaimedRereadRead, vm.ID, vm.Repository, r.config.Repository)
+		}
+		if r.config.Provider != "" && vm.Provider != "" && vm.Provider != r.config.Provider {
+			continue
 		}
 		if !store.UnclaimedReservation(vm) {
 			report.Claimed++

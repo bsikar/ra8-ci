@@ -36,6 +36,7 @@ func (h *Handler) UnclaimedReaper(revoker UnclaimedRevoker) (*UnclaimedReaper, e
 	}
 	return NewUnclaimedReaper(UnclaimedReaperConfig{
 		Repository: h.config.Repository,
+		Provider:   h.config.Provider,
 		ScaleSetID: h.config.ScaleSetID,
 		BatchSize:  h.unclaimedReapBatch(),
 	}, h.ledger, revoker)
