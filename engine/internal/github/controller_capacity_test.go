@@ -606,3 +606,123 @@ func TestControllerReconcilesPeriodicallyUnderContinuousMessages(t *testing.T) {
 		t.Fatalf("reconcile count under continuous non-nil polls = %d (events=%v), want >= 2", reconciles, handler.events)
 	}
 }
+
+type completedLookupInbox struct {
+	reconcileOrderInbox
+	completed map[string]struct{}
+}
+
+func (i *completedLookupInbox) CompletedJobIDs(_ context.Context, jobIDs []string) (map[string]struct{}, error) {
+	out := make(map[string]struct{})
+	for _, id := range jobIDs {
+		if _, ok := i.completed[id]; ok {
+			out[id] = struct{}{}
+		}
+	}
+	return out, nil
+}
+
+func TestControllerReplayPrunesCompletedJobsAcrossRestart(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	handler := &capacityBackpressureHandler{atCapacity: true}
+	inbox := &completedLookupInbox{
+		reconcileOrderInbox: reconcileOrderInbox{
+			pending: []Message{
+				{
+					ScaleSetID: 7,
+					SessionID:  uuid.New().String(),
+					MessageID:  245,
+					Assigned: []Job{
+						{Kind: scaleset.MessageTypeJobAssigned, JobID: "done-job-1", WorkflowRunID: 201, Owner: "bsikar", Repository: "ra8-firmware"},
+						{Kind: scaleset.MessageTypeJobAssigned, JobID: "done-job-2", WorkflowRunID: 202, Owner: "bsikar", Repository: "ra8-firmware"},
+					},
+				},
+			},
+		},
+		completed: map[string]struct{}{
+			"done-job-1": {},
+			"done-job-2": {},
+		},
+	}
+
+	var observedCaps []int
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(_ context.Context, _ int, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+			observedCaps = append(observedCaps, maxCapacity)
+			return nil, stopErr
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+	if !slices.Equal(inbox.marked, []int{245}) {
+		t.Fatalf("inbox.marked = %v, want [245]", inbox.marked)
+	}
+	if len(handler.processed) != 0 {
+		t.Fatalf("handler.processed = %v, want empty (all jobs already completed)", handler.processed)
+	}
+	if !slices.Equal(observedCaps, []int{4}) {
+		t.Fatalf("observed GetMessage maxCapacity = %v, want [4] (must not clamp to 0)", observedCaps)
+	}
+}
+
+func TestControllerReplayPrunesPartialCompletedJobsAcrossRestart(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	handler := &reconcileOrderHandler{}
+	inbox := &completedLookupInbox{
+		reconcileOrderInbox: reconcileOrderInbox{
+			pending: []Message{
+				{
+					ScaleSetID: 7,
+					SessionID:  uuid.New().String(),
+					MessageID:  246,
+					Assigned: []Job{
+						{Kind: scaleset.MessageTypeJobAssigned, JobID: "already-done", WorkflowRunID: 201, Owner: "bsikar", Repository: "ra8-firmware"},
+						{Kind: scaleset.MessageTypeJobAssigned, JobID: "still-active", WorkflowRunID: 202, Owner: "bsikar", Repository: "ra8-firmware"},
+					},
+				},
+			},
+		},
+		completed: map[string]struct{}{
+			"already-done": {},
+		},
+	}
+
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(context.Context, int, int) (*scaleset.RunnerScaleSetMessage, error) {
+			return nil, stopErr
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+	want := []string{"reconcile", "process:still-active"}
+	if !slices.Equal(handler.events, want) {
+		t.Fatalf("events = %v, want %v", handler.events, want)
+	}
+	if !slices.Equal(inbox.marked, []int{246}) {
+		t.Fatalf("inbox.marked = %v, want [246]", inbox.marked)
+	}
+}
