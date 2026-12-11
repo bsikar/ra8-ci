@@ -185,6 +185,7 @@ func (s *Store) ListDashboardProviderStats(ctx context.Context) ([]DashboardProv
 	now = now.UTC()
 	dayStart := now.Add(-cloudSpendWindowDay)
 	monthStart := now.Add(-cloudSpendWindowMonth)
+	staleBefore := now.Add(-5 * time.Minute)
 
 	rows, err := s.pool.Query(ctx, `SELECT
 		provider,
@@ -193,7 +194,7 @@ func (s *Store) ListDashboardProviderStats(ctx context.Context) ([]DashboardProv
 		COUNT(*) FILTER (WHERE state IN ('reserved', 'cloning', 'stopped', 'starting')),
 		COUNT(*) FILTER (WHERE state = 'registered'),
 		COUNT(*) FILTER (WHERE state IN ('draining', 'stopping', 'deleting')),
-		COUNT(*) FILTER (WHERE state <> 'released' AND unknown_outcome AND (state NOT IN ('cloning', 'starting', 'stopping', 'deleting') OR updated_at < ($1 - INTERVAL '5 minutes'))),
+		COUNT(*) FILTER (WHERE state <> 'released' AND unknown_outcome AND (state NOT IN ('cloning', 'starting', 'stopping', 'deleting') OR updated_at < $4)),
 		COUNT(*) FILTER (WHERE state = 'released' AND ended_at >= $2),
 		COALESCE(SUM(
 			CASE WHEN hourly_cost_usd > 0 AND COALESCE(ended_at, $1) > $2 AND created_at < $1 THEN
@@ -212,7 +213,7 @@ func (s *Store) ListDashboardProviderStats(ctx context.Context) ([]DashboardProv
 		FROM runner_vms
 		WHERE state <> 'released' OR ended_at >= $3
 		GROUP BY provider
-		ORDER BY provider`, now, dayStart, monthStart)
+		ORDER BY provider`, now, dayStart, monthStart, staleBefore)
 	if err != nil {
 		return nil, fmt.Errorf("%w: list dashboard provider stats: %v", ErrUnavailable, err)
 	}
