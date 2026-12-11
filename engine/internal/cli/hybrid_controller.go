@@ -161,7 +161,14 @@ func (h *hybridControllerHandler) Reconcile(ctx context.Context, stats github.St
 	if err := h.primary.Reconcile(ctx, stats); err != nil {
 		return err
 	}
-	return h.overflow.Reconcile(ctx, stats)
+	if err := h.overflow.Reconcile(ctx, stats); err != nil && h.encodeEvent != nil {
+		h.encodeEvent(map[string]any{
+			"event":    "overflow_reconcile_error",
+			"provider": h.overflowProvider,
+			"error":    err.Error(),
+		})
+	}
+	return nil
 }
 
 func mergeUnclaimedReports(a, b scaler.UnclaimedReport) scaler.UnclaimedReport {
