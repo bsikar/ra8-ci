@@ -82,6 +82,8 @@ func TestGuestSetupScriptInstallsBinaryAndAllowsSudo(t *testing.T) {
 		t.Fatalf("guestSetupScript must not set NoNewPrivileges=true (blocks sudo unshare in workflows):\n%s", script)
 	}
 	for _, want := range []string{
+		"dpkg -s ca-certificates git curl jq libfribidi0 libharfbuzz0b",
+		"libfribidi0 libharfbuzz0b",
 		"--default-toolchain 1.89.0",
 		"--component rust-docs",
 		"--target thumbv8m.main-none-eabihf",
