@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+# Dual LAN + external Authentik ForwardAuth Ingresses for the read-only fleet dashboard.
+# Replace hostnames and middleware names to match your cluster's Authentik outposts.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ra8ci-dashboard-lan
+  namespace: ra8ci-dashboard
+  annotations:
+    cert-manager.io/cluster-issuer: homelab-ca
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: >-
+      default-headers-secure@kubernetescrd,auth-authentik-forward-auth-local@kubernetescrd,ra8ci-dashboard-ra8ci-dashboard-prefix@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - ci.home.arpa
+      secretName: ra8ci-dashboard-lan-tls
+  rules:
+    - host: ci.home.arpa
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ra8ci-plane-api
+                port:
+                  number: 8443
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ra8ci-dashboard-public
+  namespace: ra8ci-dashboard
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: >-
+      default-headers-secure@kubernetescrd,auth-authentik-forward-auth@kubernetescrd,ra8ci-dashboard-ra8ci-dashboard-prefix@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - ci.example.com
+      secretName: ra8ci-dashboard-public-tls
+  rules:
+    - host: ci.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ra8ci-plane-api
+                port:
+                  number: 8443

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ra8-ci Fleet Dashboard</title>
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <span id="live-dot" class="live-dot" aria-hidden="true"></span>
+      <h1>ra8-ci Fleet</h1>
+      <span id="repo-count-badge" class="meta-chip">Loading...</span>
+    </div>
+    <div class="topbar-right">
+      <span id="last-updated" class="muted mono">Updated: --</span>
+      <button id="toggle-auto" class="btn btn-secondary" type="button" aria-pressed="true">Auto: 5s</button>
+      <button id="refresh-now" class="btn btn-primary" type="button">Refresh</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="alerts-section" class="alerts hidden" aria-live="polite"></section>
+
+    <section class="kpi-grid" aria-label="Fleet summary">
+      <div class="kpi-card">
+        <div class="kpi-label">Active VMs</div>
+        <div id="kpi-active" class="kpi-value mono">--</div>
+        <div id="kpi-capacity" class="kpi-sub muted mono">of -- capacity</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Running</div>
+        <div id="kpi-running" class="kpi-value mono accent-green">--</div>
+        <div class="kpi-sub muted">executing jobs</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Provisioning</div>
+        <div id="kpi-provisioning" class="kpi-value mono accent-blue">--</div>
+        <div class="kpi-sub muted">reserved / cloning / starting</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Registered</div>
+        <div id="kpi-registered" class="kpi-value mono accent-cyan">--</div>
+        <div class="kpi-sub muted">awaiting / active runner</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Stopping / Reaping</div>
+        <div id="kpi-stopping" class="kpi-value mono accent-amber">--</div>
+        <div class="kpi-sub muted">draining / deleting</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Completed (24h)</div>
+        <div id="kpi-completed" class="kpi-value mono">--</div>
+        <div id="kpi-unknown" class="kpi-sub muted mono">0 unresolved</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Providers</h2>
+        <span class="muted">Dynamically discovered from live fleet &amp; controller configs</span>
+      </div>
+      <div id="providers-grid" class="card-grid"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Priority Tier Chains</h2>
+        <span class="muted">Ordered overflow routing per controller</span>
+      </div>
+      <div id="repos-grid" class="repo-list"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header filters-bar">
+        <div class="filter-groups">
+          <div class="filter-group">
+            <span class="filter-label">Provider</span>
+            <div id="provider-filters" class="pill-row"></div>
+          </div>
+          <div class="filter-group">
+            <span class="filter-label">Repository</span>
+            <div id="repo-filters" class="pill-row"></div>
+          </div>
+        </div>
+        <div class="search-wrap">
+          <input id="search-input" class="search-input" type="search" placeholder="Filter instance, job, host, ref..." aria-label="Filter VMs">
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Active VMs <span id="active-count-pill" class="count-pill mono">0</span></h2>
+        <span class="muted">Non-released runner reservations across all providers</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Provider</th>
+              <th>Instance</th>
+              <th>Repository</th>
+              <th>State</th>
+              <th>Location / Scope</th>
+              <th>Run / Job</th>
+              <th>Status</th>
+              <th>Age</th>
+            </tr>
+          </thead>
+          <tbody id="active-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Recent Completed &amp; Reaped VMs <span id="recent-count-pill" class="count-pill mono">0</span></h2>
+        <span class="muted">Latest released runners with duration and estimated cost</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Provider</th>
+              <th>Instance</th>
+              <th>Repository</th>
+              <th>Location</th>
+              <th>Run / Job</th>
+              <th>Outcome</th>
+              <th>Duration</th>
+              <th>Cost</th>
+              <th>Ended</th>
+            </tr>
+          </thead>
+          <tbody id="recent-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
