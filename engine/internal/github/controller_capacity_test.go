@@ -726,3 +726,124 @@ func TestControllerReplayPrunesPartialCompletedJobsAcrossRestart(t *testing.T) {
 		t.Fatalf("inbox.marked = %v, want [246]", inbox.marked)
 	}
 }
+
+func TestControllerPollsGitHubBeforeDrainingDeferredFromReplay(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	handler := &capacityBackpressureHandler{atCapacity: true}
+	inbox := &reconcileOrderInbox{
+		pending: []Message{
+			{
+				ScaleSetID: 7,
+				SessionID:  uuid.New().String(),
+				MessageID:  248,
+				Assigned: []Job{
+					{Kind: scaleset.MessageTypeJobAssigned, JobID: "stale-deferred-job", WorkflowRunID: 301, Owner: "bsikar", Repository: "ra8-firmware"},
+				},
+			},
+		},
+	}
+
+	var observedCaps []int
+	poll := 0
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(_ context.Context, _ int, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+			poll++
+			observedCaps = append(observedCaps, maxCapacity)
+			// Capacity opens before the first GetMessage; if drainDeferred ran
+			// before GetMessage it would erroneously dispatch stale-deferred-job.
+			handler.mu.Lock()
+			handler.atCapacity = false
+			handler.mu.Unlock()
+			if poll == 1 {
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  249,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobCompletedMessages: []*scaleset.JobCompleted{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "stale-deferred-job", WorkflowRunID: 301, OwnerName: "bsikar", RepositoryName: "ra8-firmware", FinishTime: time.Now().UTC()}, Result: "canceled"},
+					},
+				}, nil
+			}
+			return nil, stopErr
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+	if !slices.Equal(observedCaps, []int{0, 4}) {
+		t.Fatalf("observed GetMessage maxCapacity = %v, want [0 4]", observedCaps)
+	}
+	if !slices.Equal(handler.processed, []string{"completed:stale-deferred-job"}) {
+		t.Fatalf("handler.processed = %v, want [completed:stale-deferred-job] (must not dispatch canceled deferred job)", handler.processed)
+	}
+	if !slices.Equal(inbox.marked, []int{248, 249}) {
+		t.Fatalf("inbox.marked = %v, want [248 249]", inbox.marked)
+	}
+}
+
+func TestControllerDrainsDeferredOnEmptyPollAfterCapacityOpens(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	handler := &capacityBackpressureHandler{atCapacity: true}
+	inbox := &trackingInbox{}
+
+	var observedCaps []int
+	poll := 0
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(_ context.Context, _ int, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+			poll++
+			observedCaps = append(observedCaps, maxCapacity)
+			switch poll {
+			case 1:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  1,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobAssignedMessages: []*scaleset.JobAssigned{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "deferred-until-reap", WorkflowRunID: 401, OwnerName: "bsikar", RepositoryName: "ra8-firmware"}},
+					},
+				}, nil
+			case 2:
+				// Simulate background unclaimed reaper freeing a slot while no
+				// new GitHub message is pending.
+				handler.mu.Lock()
+				handler.atCapacity = false
+				handler.mu.Unlock()
+				return nil, nil
+			default:
+				return nil, stopErr
+			}
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+	if !slices.Equal(observedCaps, []int{4, 0, 4}) {
+		t.Fatalf("observed GetMessage maxCapacity = %v, want [4 0 4]", observedCaps)
+	}
+	if !slices.Equal(handler.processed, []string{"assigned:deferred-until-reap"}) {
+		t.Fatalf("handler.processed = %v, want [assigned:deferred-until-reap]", handler.processed)
+	}
+	if !slices.Equal(inbox.marked, []int{1}) {
+		t.Fatalf("inbox.marked = %v, want [1]", inbox.marked)
+	}
+}

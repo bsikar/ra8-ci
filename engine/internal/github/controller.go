@@ -146,9 +146,6 @@ func (c *Controller) Run(ctx context.Context) error {
 			}
 			lastReconcile = time.Now()
 		}
-		if err := c.drainDeferred(ctx); err != nil {
-			return err
-		}
 		maxCap := c.maxRunners
 		if len(c.deferred) > 0 {
 			maxCap = 0
@@ -164,6 +161,14 @@ func (c *Controller) Run(ctx context.Context) error {
 			return fmt.Errorf("poll github scale set: %w", err)
 		}
 		if message == nil {
+			if len(c.deferred) > 0 {
+				if err := c.drainDeferred(ctx); err != nil {
+					return err
+				}
+				if len(c.deferred) == 0 {
+					continue
+				}
+			}
 			timer := time.NewTimer(500 * time.Millisecond)
 			select {
 			case <-ctx.Done():
@@ -186,11 +191,17 @@ func (c *Controller) Run(ctx context.Context) error {
 		if err := c.client.DeleteMessage(ctx, message.MessageID); err != nil {
 			return fmt.Errorf("acknowledge persisted github message: %w", err)
 		}
-		if _, err := c.processEntry(ctx, filtered, false); err != nil {
+		deferred, err := c.processEntry(ctx, filtered, false)
+		if err != nil {
 			return err
 		}
 		lastMessageID = message.MessageID
 		session.Statistics = message.Statistics
+		if !deferred && len(c.deferred) > 0 && len(entry.Completed) > 0 {
+			if err := c.drainDeferred(ctx); err != nil {
+				return err
+			}
+		}
 	}
 }
 
