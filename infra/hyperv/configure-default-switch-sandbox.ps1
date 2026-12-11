@@ -65,6 +65,9 @@ New-NetFirewallRule `
     -Enabled True | Out-Null
 
 $applied = @(Get-NetFirewallRule -Group $FirewallGroup)
+if ($applied.Count -ne 3) {
+    throw "Expected 3 Default Switch firewall rules in group '$FirewallGroup', got $($applied.Count)."
+}
 [ordered]@{
     ok                  = $true
     switch_name         = $SwitchName
