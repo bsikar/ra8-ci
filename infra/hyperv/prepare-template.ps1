@@ -7,9 +7,10 @@
     Supports three modes:
       1. Build from official Debian 12 genericcloud .tar.xz (default): downloads
          and verifies upstream SHA-512, converts raw -> fixed VHD -> dynamic VHDX
-         in pure PowerShell + Hyper-V Convert-VHD, optionally bakes hyperv-daemons
-         via a one-time NoCloud boot, optimizes, marks ReadOnly, and writes a
-         .sha256 sidecar.
+         in pure PowerShell + Hyper-V Convert-VHD, resizes to 50 GiB virtual size,
+         bakes the full RA8 CI toolchain (via bake-ci-toolchain.sh) and
+         hyperv-daemons inside a sandboxed one-time NoCloud boot, optimizes, marks
+         ReadOnly, and writes a .sha256 sidecar.
       2. Fetch prebuilt .vhdx (-PrebuiltVhdxUrl + -ExpectedSha256): downloads a
          prebuilt golden .vhdx, verifies SHA-256, marks ReadOnly, writes sidecar.
       3. Verify only (-VerifyOnly): confirms existing .vhdx is ReadOnly and
@@ -22,9 +23,16 @@ param(
     [string]$ArchiveName = 'debian-12-genericcloud-amd64.tar.xz',
     [string]$PrebuiltVhdxUrl = '',
     [string]$ExpectedSha256 = '',
-    [int]$VirtualSizeGB = 20,
+    [int]$VirtualSizeGB = 50,
     [string]$BuildSwitchName = 'Default Switch',
     [string]$SecureBootTemplate = 'MicrosoftUEFICertificateAuthority',
+    [string]$GuestUser = 'ra8ci',
+    [int]$BakeCores = 4,
+    [int]$BakeMemoryMB = 4096,
+    [int]$BakeTimeoutSeconds = 1800,
+    [string]$ToolchainScriptPath = '',
+    [switch]$SkipToolchain,
+    [switch]$SkipSandbox,
     [switch]$SkipBake,
     [switch]$VerifyOnly,
     [switch]$Force
@@ -36,6 +44,16 @@ $ProgressPreference = 'SilentlyContinue'
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+if ($VirtualSizeGB -lt 20) {
+    throw "VirtualSizeGB ($VirtualSizeGB) must be at least 20."
+}
+if ($GuestUser -notmatch '^[a-z_][a-z0-9_-]{0,31}$') {
+    throw "Invalid GuestUser '$GuestUser'."
+}
+if ($BakeCores -lt 1 -or $BakeMemoryMB -lt 1024 -or $BakeTimeoutSeconds -lt 60) {
+    throw "Invalid bake sizing: BakeCores=$BakeCores BakeMemoryMB=$BakeMemoryMB BakeTimeoutSeconds=$BakeTimeoutSeconds."
+}
 
 function Write-BEUInt16([byte[]]$buf, [int]$off, [uint16]$val) {
     $buf[$off] = [byte](($val -shr 8) -band 0xFF)
@@ -134,6 +152,73 @@ function Write-Sha256Sidecar([string]$Path, [string]$Sha256) {
     [System.IO.File]::WriteAllText("$Path.sha256", "$line`n", $utf8NoBom)
 }
 
+function Build-BakeUserData([string]$TargetGuestUser, [string]$ToolchainFile, [bool]$IncludeToolchain) {
+    if (-not $IncludeToolchain) {
+        return @"
+#cloud-config
+hostname: ra8-template-builder
+growpart:
+  mode: auto
+  devices: ['/']
+  ignore_growroot_disabled: false
+resize_rootfs: true
+package_update: true
+package_upgrade: false
+packages:
+  - hyperv-daemons
+  - ca-certificates
+  - curl
+  - jq
+runcmd:
+  - systemctl enable hv-kvp-daemon.service || true
+  - apt-get clean
+  - rm -rf /var/lib/apt/lists/*
+  - rm -f /etc/ssh/ssh_host_*
+  - cloud-init clean --logs --seed
+  - truncate -s 0 /etc/machine-id
+  - fstrim -av || true
+  - sync
+  - touch /run/ra8-bake-ok
+power_state:
+  delay: now
+  mode: poweroff
+  timeout: 120
+  condition: [test, -f, /run/ra8-bake-ok]
+"@
+    }
+
+    if (-not (Test-Path -LiteralPath $ToolchainFile)) {
+        throw "Missing toolchain bake script: $ToolchainFile"
+    }
+    $scriptText = (Get-Content -LiteralPath $ToolchainFile -Raw) -replace "`r`n", "`n"
+    $scriptB64 = [Convert]::ToBase64String($utf8NoBom.GetBytes($scriptText))
+
+    return @"
+#cloud-config
+hostname: ra8-template-builder
+growpart:
+  mode: auto
+  devices: ['/']
+  ignore_growroot_disabled: false
+resize_rootfs: true
+package_update: false
+package_upgrade: false
+write_files:
+  - path: /usr/local/sbin/ra8-bake-ci-toolchain.sh
+    owner: root:root
+    permissions: '0755'
+    encoding: b64
+    content: $scriptB64
+runcmd:
+  - ['/bin/bash', '-c', "/usr/local/sbin/ra8-bake-ci-toolchain.sh --guest-user '$TargetGuestUser' && rm -f /usr/local/sbin/ra8-bake-ci-toolchain.sh && touch /run/ra8-bake-ok"]
+power_state:
+  delay: now
+  mode: poweroff
+  timeout: 120
+  condition: [test, -f, /run/ra8-bake-ok]
+"@
+}
+
 $outFull = [System.IO.Path]::GetFullPath($OutputPath)
 $outDir = [System.IO.Path]::GetDirectoryName($outFull)
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
@@ -217,42 +302,28 @@ try {
             if (-not (Test-Path -LiteralPath $isoScript)) {
                 throw "Missing helper script: $isoScript"
             }
+            $resolvedToolchainScript = if ($ToolchainScriptPath) {
+                $ToolchainScriptPath
+            } else {
+                Join-Path $scriptDir 'bake-ci-toolchain.sh'
+            }
+
             $seedIso = Join-Path $stageDir 'bake-seed.iso'
             $vmDir = Join-Path $stageDir 'vm'
             New-Item -ItemType Directory -Force -Path $vmDir | Out-Null
             $vmName = 'ra8-hv-bake-' + [guid]::NewGuid().ToString('N').Substring(0, 6)
 
-            $bakeUserData = @"
-#cloud-config
-hostname: ra8-template-builder
-package_update: true
-package_upgrade: false
-packages:
-  - hyperv-daemons
-  - ca-certificates
-  - curl
-  - jq
-runcmd:
-  - systemctl enable hv-kvp-daemon.service || true
-  - apt-get clean
-  - rm -rf /var/lib/apt/lists/*
-  - rm -f /etc/ssh/ssh_host_*
-  - cloud-init clean --logs --seed
-  - truncate -s 0 /etc/machine-id
-  - fstrim -av || true
-  - sync
-power_state:
-  delay: now
-  mode: poweroff
-  timeout: 60
-  condition: true
-"@
+            $bakeUserData = Build-BakeUserData `
+                -TargetGuestUser $GuestUser `
+                -ToolchainFile $resolvedToolchainScript `
+                -IncludeToolchain (-not $SkipToolchain)
+
             & $isoScript -OutputPath $seedIso -InstanceId $vmName -LocalHostname 'ra8-template-builder' -UserDataContent $bakeUserData | Out-Null
 
             try {
-                New-VM -Name $vmName -Generation 2 -MemoryStartupBytes 2GB -VHDPath $workVhdx -Path $vmDir -SwitchName $BuildSwitchName | Out-Null
-                Set-VMProcessor -VMName $vmName -Count 4
-                Set-VMMemory -VMName $vmName -DynamicMemoryEnabled $false
+                New-VM -Name $vmName -Generation 2 -MemoryStartupBytes ([int64]$BakeMemoryMB * 1MB) -VHDPath $workVhdx -Path $vmDir -SwitchName $BuildSwitchName | Out-Null
+                Set-VMProcessor -VMName $vmName -Count $BakeCores
+                Set-VMMemory -VMName $vmName -DynamicMemoryEnabled $false -StartupBytes ([int64]$BakeMemoryMB * 1MB)
                 if ($SecureBootTemplate -eq 'Off') {
                     Set-VMFirmware -VMName $vmName -EnableSecureBoot Off
                 } else {
@@ -260,15 +331,24 @@ power_state:
                 }
                 Set-VM -VMName $vmName -AutomaticCheckpointsEnabled $false
                 Add-VMDvdDrive -VMName $vmName -Path $seedIso | Out-Null
+
+                if (-not $SkipSandbox -and ($BuildSwitchName -eq 'Default Switch')) {
+                    $sandboxScript = Join-Path $scriptDir 'apply-guest-sandbox.ps1'
+                    if (-not (Test-Path -LiteralPath $sandboxScript)) {
+                        throw "Missing sandbox helper script: $sandboxScript"
+                    }
+                    & $sandboxScript -VMName $vmName -SwitchName $BuildSwitchName | Out-Null
+                }
+
                 Start-VM -Name $vmName
 
-                $deadline = (Get-Date).AddSeconds(240)
+                $deadline = (Get-Date).AddSeconds($BakeTimeoutSeconds)
                 while ((Get-Date) -lt $deadline) {
                     if ((Get-VM -Name $vmName).State -eq 'Off') { break }
-                    Start-Sleep -Seconds 2
+                    Start-Sleep -Seconds 3
                 }
                 if ((Get-VM -Name $vmName).State -ne 'Off') {
-                    throw "Template bake VM $vmName did not power off within 240s."
+                    throw "Template bake VM $vmName did not power off cleanly within ${BakeTimeoutSeconds}s (bake script failed or timed out)."
                 }
             } finally {
                 $v = Get-VM -Name $vmName -ErrorAction SilentlyContinue

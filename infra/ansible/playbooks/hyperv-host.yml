@@ -20,12 +20,23 @@
     hyperv_switch_name: 'Default Switch'
     hyperv_template_path: '{{ hyperv_templates_dir }}\ra8-debian12-base.vhdx'
     hyperv_template_expected_sha256: ''
+    hyperv_template_virtual_size_gb: 50
+    hyperv_template_guest_user: 'ra8ci'
+    hyperv_template_bake_toolchain: true
+    hyperv_template_bake_cores: 4
+    hyperv_template_bake_memory_mb: 4096
+    hyperv_template_bake_timeout_seconds: 1800
+    hyperv_template_secure_boot: 'MicrosoftUEFICertificateAuthority'
+    hyperv_template_prebuilt_url: ''
+    hyperv_template_ensure: false
+    hyperv_template_force_rebuild: false
     hyperv_controller_ssh_public_key: ''
     hyperv_controller_ssh_source_ips: []
     hyperv_controller_ssh_interface: ''
     hyperv_authorized_keys_path: 'C:\ProgramData\ssh\administrators_authorized_keys'
     hyperv_scripts_src_dir: '{{ playbook_dir }}/../../hyperv'
     hyperv_script_files:
+      - bake-ci-toolchain.sh
       - check-desktop-drain.ps1
       - new-nocloud-iso.ps1
       - prepare-template.ps1
@@ -46,7 +57,7 @@
         - '{{ hyperv_vms_dir }}'
         - '{{ hyperv_scripts_dir }}'
 
-    - name: Deploy Hyper-V host PowerShell utilities
+    - name: Deploy Hyper-V host PowerShell utilities and guest toolchain baker
       ansible.windows.win_copy:
         src: '{{ hyperv_scripts_src_dir }}/{{ item }}'
         dest: '{{ hyperv_scripts_dir }}\{{ item }}'
@@ -119,24 +130,99 @@
         script: |
           param($ScriptPath, $SwitchName)
           $ErrorActionPreference = 'Stop'
-          & $ScriptPath -SwitchName $SwitchName
+          $json = & $ScriptPath -SwitchName $SwitchName
+          $parsed = $json | ConvertFrom-Json
+          if (-not $parsed.ok -or [int]$parsed.firewall_rule_count -ne 3) {
+            throw "Unexpected Layer 1 sandbox firewall result: $json"
+          }
+          $json
         parameters:
           ScriptPath: '{{ hyperv_scripts_dir }}\configure-default-switch-sandbox.ps1'
           SwitchName: '{{ hyperv_switch_name }}'
       register: hyperv_firewall_result
       changed_when: false
 
-    - name: Verify ReadOnly golden VHDX template integrity
+    - name: Ensure ReadOnly baked 50 GiB golden VHDX template exists
+      when: hyperv_template_ensure | bool
+      ansible.windows.win_powershell:
+        script: |
+          param(
+            $ScriptPath,
+            $TemplatePath,
+            $VirtualSizeGB,
+            $SwitchName,
+            $GuestUser,
+            $BakeCores,
+            $BakeMemoryMB,
+            $BakeTimeoutSeconds,
+            $SecureBootTemplate,
+            $PrebuiltUrl,
+            $ExpectedSha,
+            $BakeToolchain,
+            $ForceRebuild
+          )
+          $ErrorActionPreference = 'Stop'
+          $argsMap = @{
+            OutputPath         = $TemplatePath
+            VirtualSizeGB      = [int]$VirtualSizeGB
+            BuildSwitchName    = $SwitchName
+            GuestUser          = $GuestUser
+            BakeCores          = [int]$BakeCores
+            BakeMemoryMB       = [int]$BakeMemoryMB
+            BakeTimeoutSeconds = [int]$BakeTimeoutSeconds
+            SecureBootTemplate = $SecureBootTemplate
+          }
+          if ($PrebuiltUrl -and $PrebuiltUrl.Trim() -ne '') {
+            $argsMap['PrebuiltVhdxUrl'] = $PrebuiltUrl.Trim()
+          }
+          if ($ExpectedSha -and $ExpectedSha.Trim() -ne '') {
+            $argsMap['ExpectedSha256'] = $ExpectedSha.Trim()
+          }
+          if (-not [bool]$BakeToolchain) {
+            $argsMap['SkipToolchain'] = $true
+          }
+          if ([bool]$ForceRebuild) {
+            $argsMap['Force'] = $true
+          }
+          $existedBefore = Test-Path -LiteralPath $TemplatePath
+          $beforeWrite = if ($existedBefore) { (Get-Item -LiteralPath $TemplatePath).LastWriteTimeUtc.Ticks } else { 0 }
+          $json = & $ScriptPath @argsMap
+          $afterWrite = (Get-Item -LiteralPath $TemplatePath).LastWriteTimeUtc.Ticks
+          $Ansible.Changed = (-not $existedBefore) -or ($afterWrite -ne $beforeWrite)
+          $json
+        parameters:
+          ScriptPath: '{{ hyperv_scripts_dir }}\prepare-template.ps1'
+          TemplatePath: '{{ hyperv_template_path }}'
+          VirtualSizeGB: '{{ hyperv_template_virtual_size_gb | int }}'
+          SwitchName: '{{ hyperv_switch_name }}'
+          GuestUser: '{{ hyperv_template_guest_user }}'
+          BakeCores: '{{ hyperv_template_bake_cores | int }}'
+          BakeMemoryMB: '{{ hyperv_template_bake_memory_mb | int }}'
+          BakeTimeoutSeconds: '{{ hyperv_template_bake_timeout_seconds | int }}'
+          SecureBootTemplate: '{{ hyperv_template_secure_boot }}'
+          PrebuiltUrl: '{{ hyperv_template_prebuilt_url }}'
+          ExpectedSha: '{{ hyperv_template_expected_sha256 }}'
+          BakeToolchain: '{{ hyperv_template_bake_toolchain | bool }}'
+          ForceRebuild: '{{ hyperv_template_force_rebuild | bool }}'
+      register: hyperv_template_ensure_result
+
+    - name: Verify ReadOnly golden VHDX template integrity and virtual size
       when: hyperv_template_expected_sha256 | trim | length > 0
       ansible.windows.win_powershell:
         script: |
-          param($ScriptPath, $TemplatePath, $ExpectedSha)
+          param($ScriptPath, $TemplatePath, $ExpectedSha, $MinVirtualSizeGB)
           $ErrorActionPreference = 'Stop'
-          & $ScriptPath -OutputPath $TemplatePath -VerifyOnly -ExpectedSha256 $ExpectedSha
+          $json = & $ScriptPath -OutputPath $TemplatePath -VerifyOnly -ExpectedSha256 $ExpectedSha
+          $parsed = $json | ConvertFrom-Json
+          if ([double]$parsed.virtual_gb -lt [double]$MinVirtualSizeGB) {
+            throw "Template virtual size $($parsed.virtual_gb) GiB is below required ${MinVirtualSizeGB} GiB."
+          }
+          $json
         parameters:
           ScriptPath: '{{ hyperv_scripts_dir }}\prepare-template.ps1'
           TemplatePath: '{{ hyperv_template_path }}'
           ExpectedSha: '{{ hyperv_template_expected_sha256 }}'
+          MinVirtualSizeGB: '{{ hyperv_template_virtual_size_gb | int }}'
       changed_when: false
 
     - name: Probe Hyper-V host drain and free resource status
