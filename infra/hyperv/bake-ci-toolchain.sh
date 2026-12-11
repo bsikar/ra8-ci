@@ -24,6 +24,7 @@ SHELLCHECK_VERSION="0.11.0"
 SHELLCHECK_SHA256="8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
 SHFMT_VERSION="3.13.1"
 SHFMT_SHA256="fb096c5d1ac6beabbdbaa2874d025badb03ee07929f0c9ff67563ce8c75398b1"
+LLVM_VERSION="22"
 
 GUEST_USER="ra8ci"
 SKIP_GENERALIZE="0"
@@ -81,6 +82,7 @@ print_pinned_versions() {
 {
   "arm_gcc": "${ARM_GCC_RELEASE}",
   "arm_gcc_compat_symlink": "/opt/arm-gnu-toolchain-13.3",
+  "llvm": "${LLVM_VERSION}",
   "zig": "${ZIG_VERSION}",
   "go": "${GO_VERSION}",
   "rust": "${RUST_VERSION}",
@@ -141,8 +143,6 @@ install_apt_packages() {
     ca-certificates \
     catatonit \
     ccache \
-    clang \
-    clang-format \
     cloud-guest-utils \
     cmake \
     curl \
@@ -168,7 +168,6 @@ install_apt_packages() {
     libssl-dev \
     libssl3 \
     libusb-1.0-0 \
-    lld \
     locales \
     ninja-build \
     openssh-client \
@@ -247,6 +246,38 @@ driver = "overlay"
 mount_program = "/usr/bin/fuse-overlayfs"
 SCONF
   chmod 0644 /etc/containers/containers.conf /etc/containers/storage.conf
+}
+
+install_llvm() {
+  log "installing LLVM ${LLVM_VERSION} toolchain from apt.llvm.org"
+  local keyring="/usr/share/keyrings/llvm-snapshot.gpg"
+  local tmp_key="/tmp/llvm-snapshot.gpg.key"
+  local list_file="/etc/apt/sources.list.d/llvm-toolchain-bookworm-${LLVM_VERSION}.list"
+
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+    "https://apt.llvm.org/llvm-snapshot.gpg.key" \
+    -o "${tmp_key}"
+  mkdir -p /usr/share/keyrings
+  rm -f "${keyring}"
+  gpg --batch --dearmor -o "${keyring}" "${tmp_key}"
+  chmod 0644 "${keyring}"
+  rm -f "${tmp_key}"
+
+  printf 'deb [signed-by=%s] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-%s main\n' \
+    "${keyring}" "${LLVM_VERSION}" >"${list_file}"
+  chmod 0644 "${list_file}"
+
+  apt-get -o DPkg::Lock::Timeout=120 update
+  apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends \
+    "clang-${LLVM_VERSION}" \
+    "clang-format-${LLVM_VERSION}" \
+    "lld-${LLVM_VERSION}"
+
+  ln -sfn "/usr/bin/clang-${LLVM_VERSION}" /usr/bin/clang
+  ln -sfn "/usr/bin/clang++-${LLVM_VERSION}" /usr/bin/clang++
+  ln -sfn "/usr/bin/clang-format-${LLVM_VERSION}" /usr/bin/clang-format
+  ln -sfn "/usr/bin/lld-${LLVM_VERSION}" /usr/bin/lld
+  ln -sfn "/usr/bin/ld.lld-${LLVM_VERSION}" /usr/bin/ld.lld
 }
 
 install_arm_toolchain() {
@@ -359,6 +390,21 @@ PROFEOF
   chmod 0644 /etc/profile.d/ra8-toolchains.sh
 }
 
+assert_version_contains() {
+  local label="$1"
+  local pattern="$2"
+  shift 2
+  local output
+  output="$("$@")"
+  case "${output}" in
+    *"${pattern}"*) ;;
+    *)
+      log "expected ${label} matching '${pattern}', got: ${output}"
+      return 1
+      ;;
+  esac
+}
+
 verify_toolchain() {
   log "verifying baked CI toolchain and Hyper-V guest prerequisites"
   local tc_dir="/usr/local/rustup/toolchains/${RUST_VERSION}-x86_64-unknown-linux-gnu"
@@ -371,8 +417,14 @@ verify_toolchain() {
   test -d "${tc_dir}/lib/rustlib/${RUST_TARGET}"
   cmake --version >/dev/null
   ninja --version >/dev/null
-  clang --version >/dev/null
-  clang-format --version >/dev/null
+  assert_version_contains "clang" "clang version ${LLVM_VERSION}." clang --version
+  assert_version_contains "clang++" "clang version ${LLVM_VERSION}." clang++ --version
+  assert_version_contains "clang-format-${LLVM_VERSION}" "clang-format version ${LLVM_VERSION}." "clang-format-${LLVM_VERSION}" --version
+  assert_version_contains "clang-format" "clang-format version ${LLVM_VERSION}." clang-format --version
+  assert_version_contains "ld.lld-${LLVM_VERSION}" "LLD ${LLVM_VERSION}." "ld.lld-${LLVM_VERSION}" --version
+  assert_version_contains "ld.lld" "LLD ${LLVM_VERSION}." ld.lld --version
+  test -x "/usr/bin/lld-${LLVM_VERSION}"
+  test -x /usr/bin/lld
   /usr/local/bin/just --version >/dev/null
   /usr/local/bin/shellcheck --version >/dev/null
   /usr/local/bin/shfmt --version >/dev/null
@@ -417,6 +469,7 @@ main() {
   install_apt_packages
   configure_resolved
   configure_rootless_podman
+  install_llvm
   install_arm_toolchain
   install_zig
   install_go
