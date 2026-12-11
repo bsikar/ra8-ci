@@ -28,6 +28,21 @@ type RepoInboxStore interface {
 	ListPendingGitHubMessagesForRepoScaleSet(context.Context, string, string, int) ([]store.GitHubMessage, error)
 }
 
+// CompletedInboxStore optionally checks which job IDs already have durable
+// Completed events persisted in the inbox for a scale set.
+type CompletedInboxStore interface {
+	ListCompletedGitHubJobIDsForScaleSet(context.Context, string, []string) (map[string]struct{}, error)
+}
+
+// RepoCompletedInboxStore scopes durable Completed job-ID lookup by repository
+// and scale_set_id.
+type RepoCompletedInboxStore interface {
+	ListCompletedGitHubJobIDsForRepoScaleSet(context.Context, string, string, []string) (map[string]struct{}, error)
+}
+
+var _ CompletedInboxStore = (*store.Store)(nil)
+var _ RepoCompletedInboxStore = (*store.Store)(nil)
+
 // StoreInbox adapts the transactional store to the listener's replay contract.
 type StoreInbox struct {
 	backend    InboxStore
@@ -107,4 +122,25 @@ func (i *StoreInbox) MarkProcessed(ctx context.Context, message Message) error {
 		return i.repoStore.MarkGitHubMessageProcessedForRepository(ctx, i.repository, strconv.Itoa(i.scaleSetID), message.SessionID, strconv.Itoa(message.MessageID))
 	}
 	return i.backend.MarkGitHubMessageProcessed(ctx, strconv.Itoa(i.scaleSetID), message.SessionID, strconv.Itoa(message.MessageID))
+}
+
+// CompletedJobIDs returns the subset of jobIDs that already have durable
+// Completed events in this scale set's inbox, allowing replay to prune
+// completed jobs from pending deferred messages after a restart.
+func (i *StoreInbox) CompletedJobIDs(ctx context.Context, jobIDs []string) (map[string]struct{}, error) {
+	if i == nil || i.scaleSetID <= 0 {
+		return nil, errors.New("github inbox requires positive scale-set ID")
+	}
+	if len(jobIDs) == 0 {
+		return map[string]struct{}{}, nil
+	}
+	if i.repoStore != nil && i.repository != "" {
+		if lookup, ok := i.repoStore.(RepoCompletedInboxStore); ok {
+			return lookup.ListCompletedGitHubJobIDsForRepoScaleSet(ctx, i.repository, strconv.Itoa(i.scaleSetID), jobIDs)
+		}
+	}
+	if lookup, ok := i.backend.(CompletedInboxStore); ok {
+		return lookup.ListCompletedGitHubJobIDsForScaleSet(ctx, strconv.Itoa(i.scaleSetID), jobIDs)
+	}
+	return map[string]struct{}{}, nil
 }
