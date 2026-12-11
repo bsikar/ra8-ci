@@ -464,3 +464,152 @@ func TestHandlerAndReaperScopeScaleSetByRepository(t *testing.T) {
 		t.Fatalf("ListExpiredUnclaimedRunnerVMsForRepo calls = %v, want [bsikar/ra8-firmware]", ledger.expiredRepoCalls)
 	}
 }
+
+func TestHandlerAllowsUnprivilegedCrossPRDispatchWhileIsolatingHIL(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	mainRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
+	relRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/release"
+	prARef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/pull/4359/merge"
+	prBRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/pull/4368/merge"
+
+	t.Run("unprivileged PR runner claims and completes another PR job", func(t *testing.T) {
+		ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+		woke := 0
+		h, admin, prov := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", []string{mainRef}, &woke)
+
+		prVM := &store.RunnerVM{
+			ID:                 "0195a3f1-7b4d-7000-8000-000000005001",
+			State:              "running",
+			Generation:         3,
+			ExternalRunnerID:   8461,
+			ExternalRunnerName: "runner-9025",
+			UnclaimedDeadline:  now.Add(5 * time.Minute),
+			RunnerVMInput: store.RunnerVMInput{
+				ScaleSetID: 3, JobID: "actions:150000001", WorkflowRunID: 488000001,
+				Repository: "bsikar/ra8-firmware", WorkflowRef: prARef,
+				CommitSHA: strings.Repeat("a", 40), Provider: "proxmox", InstanceID: "9025",
+				Location: "pve1", Scope: "ra8-tf-lab", Storage: "ra8-tf-lab", Name: "ra8-lab-ci-9025",
+				TemplateID: "9001", TemplateName: "ra8-lab-debian-template", TemplateDigest: strings.Repeat("b", 40),
+			},
+		}
+		ledger.vms = append(ledger.vms, prVM)
+		prov.statuses[prVM.ID] = "running"
+		admin.exists[8461] = github.RunnerIdentity{ID: 8461, Name: "runner-9025"}
+
+		startedJob := github.Job{
+			Kind:          ghscaleset.MessageTypeJobStarted,
+			JobID:         "pr-b-job-1",
+			WorkflowRunID: 488000002,
+			Owner:         "bsikar",
+			Repository:    "ra8-firmware",
+			WorkflowRef:   prBRef,
+			DisplayName:   "test-suites",
+			EventName:     "pull_request",
+			RunnerID:      8461,
+			RunnerName:    "runner-9025",
+		}
+		if err := h.started(ctx, startedJob); err != nil {
+			t.Fatalf("started(unprivileged PR->PR) error = %v", err)
+		}
+		if prVM.State != "registered" || prVM.ClaimedAt == nil || woke != 0 {
+			t.Fatalf("prVM after cross-PR start: state=%q claimed=%v woke=%d, want registered/non-nil/0", prVM.State, prVM.ClaimedAt, woke)
+		}
+
+		completedJob := startedJob
+		completedJob.Kind = ghscaleset.MessageTypeJobCompleted
+		completedJob.StartTime = now.Add(-10 * time.Second)
+		completedJob.FinishTime = now
+		completedJob.Result = "succeeded"
+		if err := h.Process(ctx, github.Message{ScaleSetID: 3, Completed: []github.Job{completedJob}}); err != nil {
+			t.Fatalf("Process(cross-PR completed) error = %v", err)
+		}
+		if prVM.State != "released" {
+			t.Fatalf("prVM state after cross-PR completion = %q, want released", prVM.State)
+		}
+	})
+
+	t.Run("main HIL runner rejects unprivileged PR job", func(t *testing.T) {
+		ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+		woke := 0
+		h, _, _ := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", []string{mainRef, relRef}, &woke)
+
+		mainVM := &store.RunnerVM{
+			ID:                 "0195a3f1-7b4d-7000-8000-000000005002",
+			State:              "running",
+			Generation:         3,
+			ExternalRunnerID:   8462,
+			ExternalRunnerName: "runner-9025",
+			UnclaimedDeadline:  now.Add(5 * time.Minute),
+			RunnerVMInput: store.RunnerVMInput{
+				ScaleSetID: 3, JobID: "actions:150000002", WorkflowRunID: 488000003,
+				Repository: "bsikar/ra8-firmware", WorkflowRef: mainRef,
+				CommitSHA: strings.Repeat("a", 40), Provider: "proxmox", InstanceID: "9025",
+				Location: "pve1", Scope: "ra8-tf-lab", Storage: "ra8-tf-lab", Name: "ra8-lab-ci-9025",
+				TemplateID: "9001", TemplateName: "ra8-lab-debian-template", TemplateDigest: strings.Repeat("b", 40),
+			},
+		}
+		ledger.vms = append(ledger.vms, mainVM)
+
+		prClaim := github.Job{
+			Kind:          ghscaleset.MessageTypeJobStarted,
+			JobID:         "pr-claim-main",
+			WorkflowRunID: 488000004,
+			Owner:         "bsikar",
+			Repository:    "ra8-firmware",
+			WorkflowRef:   prBRef,
+			DisplayName:   "test-suites",
+			EventName:     "pull_request",
+			RunnerID:      8462,
+			RunnerName:    "runner-9025",
+		}
+		if err := h.started(ctx, prClaim); !errors.Is(err, github.ErrJobRejected) {
+			t.Fatalf("started(main HIL runner claiming PR job) = %v, want ErrJobRejected", err)
+		}
+		if mainVM.ClaimedAt != nil || !store.UnclaimedExpired(*mainVM, time.Now().UTC()) || woke != 1 {
+			t.Fatalf("mainVM should stay unclaimed and expire immediately: claimed=%v deadline=%s woke=%d", mainVM.ClaimedAt, mainVM.UnclaimedDeadline, woke)
+		}
+	})
+
+	t.Run("distinct HIL refs stay isolated from each other", func(t *testing.T) {
+		ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+		woke := 0
+		h, _, _ := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", []string{mainRef, relRef}, &woke)
+
+		mainVM := &store.RunnerVM{
+			ID:                 "0195a3f1-7b4d-7000-8000-000000005003",
+			State:              "running",
+			Generation:         3,
+			ExternalRunnerID:   8463,
+			ExternalRunnerName: "runner-9025",
+			UnclaimedDeadline:  now.Add(5 * time.Minute),
+			RunnerVMInput: store.RunnerVMInput{
+				ScaleSetID: 3, JobID: "actions:150000003", WorkflowRunID: 488000005,
+				Repository: "bsikar/ra8-firmware", WorkflowRef: mainRef,
+				CommitSHA: strings.Repeat("a", 40), Provider: "proxmox", InstanceID: "9025",
+				Location: "pve1", Scope: "ra8-tf-lab", Storage: "ra8-tf-lab", Name: "ra8-lab-ci-9025",
+				TemplateID: "9001", TemplateName: "ra8-lab-debian-template", TemplateDigest: strings.Repeat("b", 40),
+			},
+		}
+		ledger.vms = append(ledger.vms, mainVM)
+
+		relClaim := github.Job{
+			Kind:          ghscaleset.MessageTypeJobStarted,
+			JobID:         "rel-claim-main",
+			WorkflowRunID: 488000006,
+			Owner:         "bsikar",
+			Repository:    "ra8-firmware",
+			WorkflowRef:   relRef,
+			DisplayName:   "build-cross",
+			EventName:     "push",
+			RunnerID:      8463,
+			RunnerName:    "runner-9025",
+		}
+		if err := h.started(ctx, relClaim); !errors.Is(err, github.ErrJobRejected) {
+			t.Fatalf("started(main HIL runner claiming release HIL job) = %v, want ErrJobRejected", err)
+		}
+		if mainVM.ClaimedAt != nil || woke != 1 {
+			t.Fatalf("mainVM should stay unclaimed and wake reaper: claimed=%v woke=%d", mainVM.ClaimedAt, woke)
+		}
+	})
+}

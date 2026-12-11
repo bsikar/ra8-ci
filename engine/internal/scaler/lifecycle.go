@@ -517,7 +517,12 @@ func (h *Handler) checkRunnerBranchIsolation(ctx context.Context, vm store.Runne
 	if vm.WorkflowRef == "" || job.WorkflowRef == "" {
 		return nil
 	}
-	if vm.WorkflowRef == job.WorkflowRef && h.hilWorkflowAllowed(vm.WorkflowRef) == h.hilWorkflowAllowed(job.WorkflowRef) {
+	vmHIL := h.hilWorkflowAllowed(vm.WorkflowRef)
+	jobHIL := h.hilWorkflowAllowed(job.WorkflowRef)
+	if !vmHIL && !jobHIL {
+		return nil
+	}
+	if vmHIL && jobHIL && vm.WorkflowRef == job.WorkflowRef {
 		return nil
 	}
 	if store.UnclaimedReservation(vm) {
