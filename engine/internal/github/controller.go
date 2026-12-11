@@ -54,18 +54,21 @@ type CapacityFunc func(context.Context) (int, error)
 // Controller polls the official scale-set client while preserving an inbox
 // across acknowledgement and callback failures. It never runs workflow code.
 type Controller struct {
-	client         listener.Client
-	inbox          ReplayInbox
-	handler        Handler
-	admission      Admission
-	scaleSetID     int
-	maxRunners     int
-	processTimeout time.Duration
-	demand         DemandObserver
-	demandReport   func(ScaleSetReport, error)
-	capacity       CapacityFunc
-	deferred       []Message
+	client            listener.Client
+	inbox             ReplayInbox
+	handler           Handler
+	admission         Admission
+	scaleSetID        int
+	maxRunners        int
+	processTimeout    time.Duration
+	reconcileInterval time.Duration
+	demand            DemandObserver
+	demandReport      func(ScaleSetReport, error)
+	capacity          CapacityFunc
+	deferred          []Message
 }
+
+const defaultReconcileInterval = 15 * time.Second
 
 // NewController requires every safety dependency and a bounded callback time.
 func NewController(client listener.Client, inbox ReplayInbox, handler Handler, admission Admission, scaleSetID, maxRunners int, processTimeout time.Duration) (*Controller, error) {
@@ -76,7 +79,7 @@ func NewController(client listener.Client, inbox ReplayInbox, handler Handler, a
 	if err != nil {
 		return nil, err
 	}
-	return &Controller{client: guard, inbox: inbox, handler: handler, admission: admission, scaleSetID: scaleSetID, maxRunners: maxRunners, processTimeout: processTimeout}, nil
+	return &Controller{client: guard, inbox: inbox, handler: handler, admission: admission, scaleSetID: scaleSetID, maxRunners: maxRunners, processTimeout: processTimeout, reconcileInterval: defaultReconcileInterval}, nil
 }
 
 // ObserveDemand attaches the optional demand observer. Call it before Run.
@@ -100,24 +103,40 @@ func (c *Controller) SetCapacityFunc(fn CapacityFunc) {
 	c.capacity = fn
 }
 
-// Run replays acknowledged messages before fetching new ones. A failure stops
-// this listener so the supervisor can restart it without silently losing work.
+// Run reconciles unresolved reservations before replaying acknowledged messages
+// and polling for new ones, and keeps reconciling periodically even under
+// continuous message traffic. A failure stops this listener so the supervisor
+// can restart it without silently losing work.
 func (c *Controller) Run(ctx context.Context) error {
 	session := c.client.Session()
 	if session.Statistics == nil {
 		return errors.New("github session lacks statistics")
 	}
-	if err := c.replay(ctx); err != nil {
-		return err
-	}
 	if err := c.reconcile(ctx, stats(session.Statistics)); err != nil {
 		return err
 	}
 	lastReconcile := time.Now()
+	if err := c.replay(ctx); err != nil {
+		return err
+	}
+	reconcileInterval := c.reconcileInterval
+	if reconcileInterval <= 0 {
+		reconcileInterval = defaultReconcileInterval
+	}
 	lastMessageID := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if time.Since(lastReconcile) >= reconcileInterval {
+			current := session.Statistics
+			if current == nil {
+				return errors.New("github session lost statistics")
+			}
+			if err := c.reconcile(ctx, stats(current)); err != nil {
+				return err
+			}
+			lastReconcile = time.Now()
 		}
 		if err := c.drainDeferred(ctx); err != nil {
 			return err
@@ -145,16 +164,6 @@ func (c *Controller) Run(ctx context.Context) error {
 				}
 				return ctx.Err()
 			case <-timer.C:
-			}
-			if time.Since(lastReconcile) >= 15*time.Second {
-				current := session.Statistics
-				if current == nil {
-					return errors.New("github session lost statistics")
-				}
-				if err := c.reconcile(ctx, stats(current)); err != nil {
-					return err
-				}
-				lastReconcile = time.Now()
 			}
 			continue
 		}
