@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -118,7 +119,7 @@ func TestSSHPowerShellExecutorOperations(t *testing.T) {
 		if name != "ssh" {
 			t.Fatalf("binary = %q, want ssh", name)
 		}
-		if !strings.Contains(strings.Join(args, " "), "-p 2222 -i /tmp/fake-id ci-admin@198.51.100.12") {
+		if !strings.Contains(strings.Join(args, " "), "-p 2222 -i /tmp/fake-id -o IdentitiesOnly=yes ci-admin@198.51.100.12") {
 			t.Fatalf("unexpected ssh args: %v", args)
 		}
 		if !strings.Contains(script, "$ErrorActionPreference = 'Stop'") {
@@ -455,5 +456,182 @@ func TestDefaultExecutorFactoryAndCustomDrainScript(t *testing.T) {
 	}
 	if got, err := unmarshalArrayOrSingle[HostVM]([]byte(`[{"name":"a"},{"name":"b"}]`)); err != nil || len(got) != 2 {
 		t.Fatalf("unmarshal array = (%v, %v)", got, err)
+	}
+}
+
+func TestBuildSSHTunnelArgsAndKnownHosts(t *testing.T) {
+	host := sampleSSHHost()
+	host.SSHKnownHostsFile = "/var/lib/ra8-ci/controller-home/.ssh/known_hosts"
+	host.SSHTunnel = true
+
+	args := buildSSHTunnelArgs(host, 41234, "172.30.48.25", 22)
+	joined := strings.Join(args, " ")
+	for _, want := range []string{
+		"-N -T",
+		"-o ExitOnForwardFailure=yes",
+		"-L 127.0.0.1:41234:172.30.48.25:22",
+		"-p 2222",
+		"-i /tmp/fake-id -o IdentitiesOnly=yes",
+		"-o StrictHostKeyChecking=yes -o UserKnownHostsFile=/var/lib/ra8-ci/controller-home/.ssh/known_hosts",
+		"ci-admin@198.51.100.12",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("tunnel args %q missing %q", joined, want)
+		}
+	}
+}
+
+func TestCreateDiffVMAppliesDefaultSwitchSandboxACLs(t *testing.T) {
+	ctx := context.Background()
+	host := sampleSSHHost()
+	runner := &fakeCommandRunner{}
+	exec := &SSHPowerShellExecutor{Runner: runner}
+	var captured string
+	runner.fn = func(_ context.Context, _ string, _ []string, script string) ([]byte, []byte, error) {
+		captured = script
+		return []byte(`{"name":"ra8-hv-01","id":"vm-1","state":"Off","processor_count":4,"memory_mb":8192,"notes":"{}","vhd_paths":["D:\\Hyper-V\\VHDs\\ra8-hv-01.vhdx"],"dvd_paths":["D:\\Hyper-V\\VHDs\\seeds\\ra8-hv-01-seed.iso"],"ipv4_addresses":[]}`), nil, nil
+	}
+	req := CreateVMRequest{
+		Name:               "ra8-hv-01",
+		GuestOS:            "linux",
+		UserName:           "ra8ci",
+		SSHPublicKey:       testSSHPubKey,
+		Cores:              4,
+		MemoryMB:           8192,
+		Generation:         2,
+		SecureBootTemplate: "Off",
+		VSwitch:            "Default Switch",
+		ParentVHDPath:      `D:\Hyper-V\Templates\ra8-debian12-base.vhdx`,
+		DiffVHDPath:        `D:\Hyper-V\VHDs\ra8-hv-01.vhdx`,
+		SeedISOPath:        `D:\Hyper-V\VHDs\seeds\ra8-hv-01-seed.iso`,
+		VMDir:              `D:\Hyper-V\VMs\ra8-hv-01`,
+		NotesJSON:          `{"managed_by":"ra8-ci"}`,
+	}
+	if _, err := exec.CreateDiffVM(ctx, host, req); err != nil {
+		t.Fatalf("CreateDiffVM (inline ACL): %v", err)
+	}
+	for _, want := range []string{
+		"Add-VMNetworkAdapterExtendedAcl",
+		"10.0.0.0/8",
+		"192.168.0.0/16",
+		"172.16.0.0/12",
+		"100.64.0.0/10",
+		"169.254.0.0/16",
+	} {
+		if !strings.Contains(captured, want) {
+			t.Fatalf("CreateDiffVM Default Switch script missing %q", want)
+		}
+	}
+	if runner.calls[0].encodedLen > maxTotalEncodedCmdChars {
+		t.Fatalf("CreateDiffVM encoded command len %d exceeds cap %d", runner.calls[0].encodedLen, maxTotalEncodedCmdChars)
+	}
+
+	// Explicit sandbox_script invokes the host script fail-closed.
+	host.SandboxScript = `D:\Hyper-V\scripts\apply-guest-sandbox.ps1`
+	if _, err := exec.CreateDiffVM(ctx, host, req); err != nil {
+		t.Fatalf("CreateDiffVM (sandbox_script): %v", err)
+	}
+	if !strings.Contains(captured, `D:\Hyper-V\scripts\apply-guest-sandbox.ps1`) {
+		t.Fatalf("CreateDiffVM did not invoke configured sandbox_script: %s", captured)
+	}
+}
+
+func TestResolveGuestSSHUsesTunnelWhenEnabled(t *testing.T) {
+	ctx := context.Background()
+	hostCfg := sampleSSHHost()
+	hostCfg.SSHTunnel = true
+	hostCfg.SSHKnownHostsFile = "/tmp/fake-known-hosts"
+	cfg := ProviderConfig{
+		GuestOS:        "linux",
+		TemplateName:   "ra8-debian12-base",
+		TemplateSHA256: testTemplateSHA,
+		UserName:       "ra8ci",
+		AllowedSlots:   []string{"hv-1"},
+		Hosts:          []HostConfig{hostCfg},
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	topo, err := resolveProviderTopology(raw)
+	if err != nil {
+		t.Fatalf("resolveProviderTopology: %v", err)
+	}
+	fh := newFakeHost(hostCfg.Name)
+	fh.vms["ra8-hv-hv-1"] = HostVM{
+		Name:  "ra8-hv-hv-1",
+		State: "Running",
+		Notes: `{"managed_by":"ra8-ci","instance_id":"hv-1","scale_set":"ra8-firmware"}`,
+	}
+	fh.ipByVM["ra8-hv-hv-1"] = []string{"172.30.48.42"}
+	client, err := New(cfg, topo, func(HostConfig) (HostExecutor, error) { return fh, nil }, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	var gotHost, gotIP string
+	var gotPort int
+	closed := false
+	client.openTunnel = func(_ context.Context, host HostConfig, guestIP string, guestPort int) (int, func(), error) {
+		gotHost = host.Name
+		gotIP = guestIP
+		gotPort = guestPort
+		return 49123, func() { closed = true }, nil
+	}
+
+	target, err := client.ResolveGuestSSH(ctx, "hv-1", topo.Profiles["hv-1"])
+	if err != nil {
+		t.Fatalf("ResolveGuestSSH: %v", err)
+	}
+	if target.Host != "127.0.0.1" || target.Port != 49123 || target.User != "ra8ci" {
+		t.Fatalf("unexpected tunneled target: %+v", target)
+	}
+	if gotHost != hostCfg.Name || gotIP != "172.30.48.42" || gotPort != 22 {
+		t.Fatalf("openTunnel called with (%q, %q, %d)", gotHost, gotIP, gotPort)
+	}
+	target.Close()
+	if !closed {
+		t.Fatal("expected tunnel Close callback to run")
+	}
+}
+
+func TestHostSSHValidationKnownHostsTunnelAndSandbox(t *testing.T) {
+	base := func() ProviderConfig {
+		return ProviderConfig{
+			GuestOS:        "linux",
+			TemplateName:   "ra8-debian12-base",
+			TemplateSHA256: testTemplateSHA,
+			UserName:       "ra8ci",
+			AllowedSlots:   []string{"hv-1"},
+			Hosts:          []HostConfig{sampleSSHHost()},
+		}
+	}
+	cfg := base()
+	cfg.Hosts[0].SSHKnownHostsFile = "relative/known_hosts"
+	if err := validateAndNormalizeConfig(&cfg); err == nil {
+		t.Fatal("expected relative ssh_known_hosts_file to fail validation")
+	}
+
+	cfg2 := base()
+	cfg2.Hosts[0].SandboxScript = `C:\bad\script.bat`
+	if err := validateAndNormalizeConfig(&cfg2); err == nil {
+		t.Fatal("expected non-.ps1 sandbox_script to fail validation")
+	}
+
+	peerCfg := base()
+	peerCfg.TrustedOnly = false
+	peerCfg.Hosts = []HostConfig{{
+		Name:             "peer-1",
+		Role:             "peer",
+		Transport:        "pull_agent",
+		SSHTunnel:        true,
+		VSwitch:          "Default Switch",
+		TemplatePath:     `D:\Hyper-V\Templates\ra8-debian12-base.vhdx`,
+		VHDDir:           `D:\Hyper-V\VHDs`,
+		MaxVCPUs:         4,
+		MaxMemoryMB:      8192,
+		MaxConcurrentVMs: 1,
+	}}
+	if err := validateAndNormalizeConfig(&peerCfg); err == nil {
+		t.Fatal("expected ssh_tunnel on pull_agent host to fail validation")
 	}
 }

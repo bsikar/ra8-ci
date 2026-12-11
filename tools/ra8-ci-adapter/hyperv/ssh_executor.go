@@ -12,9 +12,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
 
 	"github.com/bsikar/ra8-ci/engine/scaleset"
@@ -107,10 +110,8 @@ func psSingleQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
-func buildSSHArgs(host HostConfig, encodedCmd string) []string {
+func buildCommonSSHOptions(host HostConfig) []string {
 	args := []string{
-		"-T",
-		"-n",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=10",
 		"-o", "ServerAliveInterval=15",
@@ -120,13 +121,25 @@ func buildSSHArgs(host HostConfig, encodedCmd string) []string {
 		args = append(args, "-p", strconv.Itoa(host.SSHPort))
 	}
 	if host.SSHIdentityFile != "" {
-		args = append(args, "-i", host.SSHIdentityFile)
+		args = append(args, "-i", host.SSHIdentityFile, "-o", "IdentitiesOnly=yes")
 	}
-	target := host.SSHHost
+	if host.SSHKnownHostsFile != "" {
+		args = append(args, "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile="+host.SSHKnownHostsFile)
+	}
+	return args
+}
+
+func sshTargetAddress(host HostConfig) string {
 	if host.SSHUser != "" {
-		target = host.SSHUser + "@" + host.SSHHost
+		return host.SSHUser + "@" + host.SSHHost
 	}
-	args = append(args, target,
+	return host.SSHHost
+}
+
+func buildSSHArgs(host HostConfig, encodedCmd string) []string {
+	args := []string{"-T", "-n"}
+	args = append(args, buildCommonSSHOptions(host)...)
+	args = append(args, sshTargetAddress(host),
 		"powershell.exe",
 		"-NoProfile",
 		"-NonInteractive",
@@ -134,6 +147,81 @@ func buildSSHArgs(host HostConfig, encodedCmd string) []string {
 		"-EncodedCommand", encodedCmd,
 	)
 	return args
+}
+
+func buildSSHTunnelArgs(host HostConfig, localPort int, guestIP string, guestPort int) []string {
+	args := []string{
+		"-N",
+		"-T",
+		"-o", "ExitOnForwardFailure=yes",
+		"-L", fmt.Sprintf("127.0.0.1:%d:%s:%d", localPort, guestIP, guestPort),
+	}
+	args = append(args, buildCommonSSHOptions(host)...)
+	args = append(args, sshTargetAddress(host))
+	return args
+}
+
+func reserveLoopbackPort() (int, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer ln.Close()
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok || addr.Port <= 0 {
+		return 0, errors.New("allocate local TCP tunnel port")
+	}
+	return addr.Port, nil
+}
+
+func openGuestSSHTunnel(ctx context.Context, host HostConfig, guestIP string, guestPort int) (int, func(), error) {
+	localPort, err := reserveLoopbackPort()
+	if err != nil {
+		return 0, nil, fmt.Errorf("reserve local SSH tunnel port: %w", err)
+	}
+	args := buildSSHTunnelArgs(host, localPort, guestIP, guestPort)
+	cmd := exec.Command("ssh", args...)
+	var stderr bytes.Buffer
+	cmd.Stdout = io.Discard
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		return 0, nil, fmt.Errorf("start SSH tunnel to %s via %s: %w", guestIP, host.Name, err)
+	}
+	exitCh := make(chan error, 1)
+	go func() { exitCh <- cmd.Wait() }()
+
+	closeFn := func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		<-exitCh
+	}
+
+	readyDeadline := time.NewTimer(15 * time.Second)
+	defer readyDeadline.Stop()
+	poll := time.NewTicker(100 * time.Millisecond)
+	defer poll.Stop()
+	tunnelAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(localPort))
+	for {
+		select {
+		case <-ctx.Done():
+			closeFn()
+			return 0, nil, ctx.Err()
+		case waitErr := <-exitCh:
+			return 0, nil, fmt.Errorf("SSH tunnel to %s via %s exited early: %v (%s)",
+				guestIP, host.Name, waitErr, strings.TrimSpace(stderr.String()))
+		case <-readyDeadline.C:
+			closeFn()
+			return 0, nil, fmt.Errorf("SSH tunnel to %s via %s did not bind %s in time",
+				guestIP, host.Name, tunnelAddr)
+		case <-poll.C:
+			conn, dialErr := net.DialTimeout("tcp", tunnelAddr, 200*time.Millisecond)
+			if dialErr == nil {
+				_ = conn.Close()
+				return localPort, closeFn, nil
+			}
+		}
+	}
 }
 
 func (e *SSHPowerShellExecutor) runner() CommandRunner {
@@ -470,6 +558,31 @@ Convert-Ra8VM $vm | ConvertTo-Json -Compress -Depth 5
 	return vm, nil
 }
 
+func buildGuestSandboxBlock(host HostConfig, req CreateVMRequest) string {
+	if host.SandboxScript != "" {
+		q := psSingleQuote(host.SandboxScript)
+		return fmt.Sprintf("if(-not(Test-Path -LiteralPath %s)){throw 'sandbox script missing'};& %s -VMName $vmName -SwitchName $vswitch|Out-Null", q, q)
+	}
+	if !strings.EqualFold(req.VSwitch, "Default Switch") {
+		return ""
+	}
+	return strings.Join([]string{
+		`$gw=(Get-NetIPAddress -InterfaceAlias ("vEthernet ("+$vswitch+")") -AddressFamily IPv4 -ErrorAction Stop|Select-Object -First 1).IPAddress`,
+		`if(-not $gw){throw 'Default Switch gateway IPv4 not found'}`,
+		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Inbound -Protocol UDP -RemoteIPAddress "$gw/32" -RemotePort 67 -LocalPort 68 -Stateful $false -Weight 510|Out-Null`,
+		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Inbound -Protocol TCP -RemoteIPAddress "$gw/32" -LocalPort 22 -Stateful $true -Weight 500|Out-Null`,
+		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Deny -Direction Inbound -RemoteIPAddress 'ANY' -Weight 1|Out-Null`,
+		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Outbound -Protocol UDP -RemoteIPAddress '255.255.255.255/32' -RemotePort 67 -Stateful $false -Weight 510|Out-Null`,
+		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Outbound -Protocol UDP -RemoteIPAddress "$gw/32" -RemotePort 67 -Stateful $false -Weight 509|Out-Null`,
+		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Outbound -Protocol UDP -RemoteIPAddress "$gw/32" -RemotePort 53 -Stateful $true -Weight 505|Out-Null`,
+		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Outbound -Protocol TCP -RemoteIPAddress "$gw/32" -RemotePort 53 -Stateful $true -Weight 504|Out-Null`,
+		`foreach($r in @(@('10.0.0.0/8',305),@('192.168.0.0/16',304),@('172.16.0.0/12',303),@('100.64.0.0/10',302),@('169.254.0.0/16',301))){Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Deny -Direction Outbound -RemoteIPAddress $r[0] -Weight $r[1]|Out-Null}`,
+		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Outbound -Protocol TCP -RemoteIPAddress 'ANY' -Stateful $true -Weight 100|Out-Null`,
+		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Outbound -Protocol UDP -RemoteIPAddress 'ANY' -Stateful $true -Weight 99|Out-Null`,
+		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Deny -Direction Outbound -RemoteIPAddress 'ANY' -Weight 1|Out-Null`,
+	}, "\n")
+}
+
 // CreateDiffVM creates a differencing VHDX, generates a NoCloud seed ISO using
 // Windows built-in IMAPI2FS COM, and defines a stopped Gen-2 Hyper-V VM.
 func (e *SSHPowerShellExecutor) CreateDiffVM(ctx context.Context, host HostConfig, req CreateVMRequest) (HostVM, error) {
@@ -528,6 +641,7 @@ Set-VMMemory -VMName $vmName -DynamicMemoryEnabled $false -StartupBytes (%d*1MB)
 %s
 Set-VM -VMName $vmName -AutomaticStartAction Nothing -AutomaticStopAction TurnOff -CheckpointType Disabled -Notes $notesJson
 Add-VMDvdDrive -VMName $vmName -Path $seedIso|Out-Null
+%s
 $vm=Get-VM -Name $vmName
 [pscustomobject]@{name=[string]$vm.Name;id=[string]$vm.Id;state=[string]$vm.State;processor_count=[int]$vm.ProcessorCount;memory_mb=[int]([math]::Round($vm.MemoryStartup/1MB));notes=[string]$vm.Notes;vhd_paths=@($diffVhd);dvd_paths=@($seedIso);ipv4_addresses=@()}|ConvertTo-Json -Compress -Depth 4
 `,
@@ -545,6 +659,7 @@ $vm=Get-VM -Name $vmName
 		req.Cores,
 		req.MemoryMB,
 		secureBootBlock,
+		buildGuestSandboxBlock(host, req),
 	)
 
 	raw, err := e.runPS(ctx, host, script)

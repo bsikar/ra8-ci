@@ -69,16 +69,24 @@ def _port(name: str, value: str) -> int:
     return port
 
 
-def _endpoints(value: str) -> list[tuple[ipaddress._BaseAddress, int]]:
+def _endpoints(
+    value: str, *, env_name: str = "PLANE_EGRESS_ENDPOINTS", default_port: int | None = None
+) -> list[tuple[ipaddress._BaseAddress, int]]:
     items: list[tuple[ipaddress._BaseAddress, int]] = []
     for raw_item in value.split():
-        host, sep, port_str = raw_item.rpartition(":")
-        if not sep or not host or not port_str:
-            message = f"PLANE_EGRESS_ENDPOINTS entry {raw_item!r} must be ip:port"
+        if ":" in raw_item:
+            host, _, port_str = raw_item.rpartition(":")
+            if not host or not port_str:
+                message = f"{env_name} entry {raw_item!r} must be ip:port"
+                raise ConfigError(message)
+            port = _port(env_name, port_str)
+        elif default_port is not None:
+            host = raw_item
+            port = default_port
+        else:
+            message = f"{env_name} entry {raw_item!r} must be ip:port"
             raise ConfigError(message)
-        items.append(
-            (ipaddress.ip_address(host), _port("PLANE_EGRESS_ENDPOINTS", port_str))
-        )
+        items.append((ipaddress.ip_address(host), port))
     return items
 
 
@@ -134,9 +142,20 @@ def load(path: Path) -> dict[str, object]:
             else None
         ),
         "egress_endpoints": (
-            _endpoints(raw["PLANE_EGRESS_ENDPOINTS"])
-            if raw.get("PLANE_EGRESS_ENDPOINTS")
-            else []
+            (
+                _endpoints(raw["PLANE_EGRESS_ENDPOINTS"])
+                if raw.get("PLANE_EGRESS_ENDPOINTS")
+                else []
+            )
+            + (
+                _endpoints(
+                    raw["PLANE_HYPERV_SSH_ENDPOINTS"],
+                    env_name="PLANE_HYPERV_SSH_ENDPOINTS",
+                    default_port=22,
+                )
+                if raw.get("PLANE_HYPERV_SSH_ENDPOINTS")
+                else []
+            )
         ),
         "runner_bridge": raw.get("PLANE_RUNNER_BRIDGE", ""),
         "hil_upload_port": (
@@ -227,6 +246,7 @@ def selftest() -> int:
             "CONTROLLER_IP=192.0.2.20\nCONTROLLER_PORTS=22 9000\n"
             "PLANE_HOST_SSH_PORT=22222\n"
             "PLANE_EGRESS_ENDPOINTS=192.0.2.20:32200\n"
+            "PLANE_HYPERV_SSH_ENDPOINTS=192.0.2.40 192.0.2.41:2222\n"
             "PLANE_RUNNER_BRIDGE=vmbr3998\n"
             "PLANE_HIL_UPLOAD_PORT=8445\n"
         )
@@ -249,6 +269,14 @@ def selftest() -> int:
         (
             'iifname "vmbr3999" oifname "vmbr1" ip saddr 198.51.100.10 '
             'ip daddr 192.0.2.20 tcp dport 32200 accept'
+        ),
+        (
+            'iifname "vmbr3999" oifname "vmbr1" ip saddr 198.51.100.10 '
+            'ip daddr 192.0.2.40 tcp dport 22 accept'
+        ),
+        (
+            'iifname "vmbr3999" oifname "vmbr1" ip saddr 198.51.100.10 '
+            'ip daddr 192.0.2.41 tcp dport 2222 accept'
         ),
         "udp dport { 53, 123 } accept",
         'iifname "vmbr3999" oifname "vmbr1" tcp dport { 22, 53, 80, 443 } accept',

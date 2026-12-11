@@ -128,6 +128,23 @@
     "server_ca_bundle_file": "{{ ra8_ci_controller_state_ca_file }}",
     "upload_key_file": "{{ ra8_ci_controller_hil_upload_key_file | default('/etc/ra8-ci/hil-upload.key') }}",
     "allowed_workflow_refs": {{ ra8_ci_controller_hil_upload_allowed_workflow_refs | default(['bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main']) | to_json }}
-  }{% endif %}{% if (item.fallback_provider | default('proxmox')) | length > 0 %},
+  }{% endif %}{% if item.overflow_tiers is defined and (item.overflow_tiers | length) > 0 %},
+  "overflow_tiers": [
+{% for tier in item.overflow_tiers %}
+    {
+      "config_file": "{{ tier.config_file | default('/etc/ra8-ci/controller-' ~ item.name ~ '-' ~ tier.provider ~ '.json') }}"{% if tier.priority is defined %},
+      "priority": {{ tier.priority | int }}{% endif %}{% if tier.max_concurrent_vms is defined %},
+      "max_concurrent_vms": {{ tier.max_concurrent_vms | int }}{% endif %}
+
+    }{% if not loop.last %},{% endif %}
+
+{% endfor %}
+  ]{% elif item.fallback_providers is defined and (item.fallback_providers | length) > 0 %},
+  "fallback_config_files": [
+{% for fb in item.fallback_providers %}
+    "/etc/ra8-ci/controller-{{ item.name }}-{{ fb }}.json"{% if not loop.last %},{% endif %}
+
+{% endfor %}
+  ]{% elif (item.fallback_provider | default('proxmox')) | length > 0 %},
   "fallback_config_file": "/etc/ra8-ci/controller-{{ item.name }}-{{ item.fallback_provider | default('proxmox') }}.json"{% endif %}
 }

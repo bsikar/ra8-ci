@@ -1,0 +1,106 @@
+{
+  "actor": "ra8-ci-controller",
+  "repository_root": "/opt/ra8-ci-repo",
+  "runtime_directory": "/var/lib/ra8-ci/controller-ra8-firmware",
+  "provider": "hyperv",
+  "provider_config": {
+    "pool_name": "hyperv-pool",
+    "guest_os": "linux",
+    "template_name": "ra8-debian12-base",
+    "template_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "name_prefix": "ra8-hv-fw-",
+    "scale_set": "ra8-firmware",
+    "user_name": "ra8ci",
+    "guest_ssh_port": 22,
+    "cores": 4,
+    "memory_mb": 8192,
+    "vm_generation": 2,
+    "secure_boot_template": "Off",
+    "trusted_only": true,
+    "max_concurrent_vms": 2,
+    "max_total_vcpus": 12,
+    "allowed_slots": [
+      "hv-fw-01",
+      "hv-fw-02"
+    ],
+    "hosts": [
+      {
+        "name": "win-desktop-01",
+        "role": "desktop_pro",
+        "transport": "ssh",
+        "ssh_host": "192.0.2.40",
+        "ssh_port": 22,
+        "ssh_user": "ci-admin",
+        "ssh_identity_file": "/var/lib/ra8-ci/controller-home/.ssh/hyperv_win_ed25519",
+        "ssh_known_hosts_file": "/var/lib/ra8-ci/controller-home/.ssh/known_hosts",
+        "ssh_tunnel": true,
+        "vswitch": "Default Switch",
+        "template_path": "D:\\Hyper-V\\Templates\\ra8-debian12-base.vhdx",
+        "vhd_dir": "D:\\Hyper-V\\VHDs",
+        "vm_dir": "D:\\Hyper-V\\VMs",
+        "seed_dir": "D:\\Hyper-V\\VHDs\\seeds",
+        "max_vcpus": 12,
+        "max_memory_mb": 16384,
+        "max_disk_gb": 40,
+        "max_concurrent_vms": 2,
+        "priority": 50,
+        "drain_check_script": "D:\\Hyper-V\\scripts\\check-desktop-drain.ps1",
+        "sandbox_script": "D:\\Hyper-V\\scripts\\apply-guest-sandbox.ps1",
+        "allow_privileged_hil": false
+      }
+    ]
+  },
+  "cleanup_approval_id": "00000000-0000-4000-8000-000000000001",
+  "openbao_address": "",
+  "openbao_kv_mount": "secret",
+  "openbao_secret_path": "terraform/proxmox-lab",
+  "terraform_binary_path": "/usr/local/bin/tofu",
+  "terraform_version": "1.13.0",
+  "wrapper_home": "/var/lib/ra8-ci/controller-home",
+  "unclaimed_lease_seconds": 900,
+  "post_boot_idle_timeout_seconds": 180,
+  "max_runners": 2,
+  "max_concurrent_vms": 2,
+  "state_backend": {
+    "server_url": "https://ra8ci-plane.lab.internal:8443",
+    "client_certificate_file": "/etc/ra8-ci/controller-state-client.crt",
+    "client_private_key_file": "/etc/ra8-ci/controller-state-client.key",
+    "server_ca_bundle_file": "/etc/ra8-ci/controller-server-ca.crt"
+  },
+  "policy": {
+    "repository": "ra8-firmware",
+    "labels": [
+      "ra8-ci-linux"
+    ],
+    "workflow_rules": [
+      {
+        "workflow_ref": "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+        "events": [
+          "pull_request",
+          "push",
+          "workflow_dispatch"
+        ],
+        "job_names": [
+          "regen-drift",
+          "host-builds",
+          "build-examples-pr",
+          "test-suites",
+          "test-suites (1)",
+          "test-suites (2)",
+          "test-suites (3)",
+          "test-suites (4)",
+          "eil-ek-ra8d2",
+          "eil-fpb-ra8e1",
+          "eil-fpb-ra4t1"
+        ]
+      }
+    ]
+  },
+  "runner_package": {
+    "archive_path": "/usr/local/share/ra8-ci/actions-runner-linux-x64.tar.gz",
+    "archive_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "agent_binary_path": "/usr/local/bin/ra8-ci",
+    "agent_binary_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "listener_version": "2.338.2"
+  }
+}
