@@ -64,6 +64,9 @@ Add-VMNetworkAdapterExtendedAcl -VMName $VMName -Action Allow -Direction Outboun
 Add-VMNetworkAdapterExtendedAcl -VMName $VMName -Action Deny -Direction Outbound -RemoteIPAddress 'ANY' -Weight 1 | Out-Null
 
 $count = @(Get-VMNetworkAdapterExtendedAcl -VMName $VMName).Count
+if ($count -ne 15) {
+    throw "Expected 15 Hyper-V Extended Port ACL rules on '$VMName', got $count."
+}
 [ordered]@{
     ok                 = $true
     vm_name            = $VMName
