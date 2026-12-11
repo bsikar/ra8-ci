@@ -619,12 +619,16 @@ func runSingleControllerSession(
 	}
 	defer stack.Close()
 
+	primaryAvailableSlots := wrapCloudAvailableSlots(ctrlCfg, func(callCtx context.Context) (store.CloudSpendSummary, error) {
+		return st.CloudSpendSummary(callCtx, time.Time{})
+	}, stack.availableSlots, encodeEvent)
+
 	var (
 		overflowCfg   controllerConfig
 		overflowStack *controllerStack
 		overflowSlots int
 	)
-	if ctrlCfg.FallbackConfigFile != "" && stack.availableSlots != nil {
+	if ctrlCfg.FallbackConfigFile != "" && primaryAvailableSlots != nil {
 		if loaded, loadErr := loadControllerConfig(ctrlCfg.FallbackConfigFile); loadErr == nil {
 			if ovStack, ovErr := openControllerStack(ctx, sessionCfg, st, loaded); ovErr == nil {
 				overflowCfg = loaded
@@ -674,24 +678,29 @@ func runSingleControllerSession(
 				catalogDigest:   deps.taskCatalog.Digest(),
 			}
 			handler, err := scaler.NewHandler(scaler.Options{
-				Actor:                  ctrlCfg.Actor,
-				ScaleSetID:             int64(sessionCfg.ScaleSetID),
-				Repository:             repoSlug,
-				Provider:               ctrlCfg.Provider,
-				InstanceIDs:            ctrlCfg.topology.InstanceIDs,
-				InstanceNames:          ctrlCfg.instanceNames,
-				RunnerNames:            ctrlCfg.runnerNames,
-				Location:               ctrlCfg.topology.Location,
-				Scope:                  ctrlCfg.topology.Scope,
-				Storage:                ctrlCfg.topology.Storage,
-				TemplateID:             ctrlCfg.topology.TemplateID,
-				TemplateName:           ctrlCfg.topology.TemplateName,
-				TemplateDigest:         stack.templateDigest,
-				CleanupApprovalID:      ctrlCfg.CleanupApprovalID,
-				UnclaimedLease:         time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,
-				PostBootIdleTimeout:    time.Duration(ctrlCfg.PostBootIdleTimeoutSeconds) * time.Second,
-				HILAllowedWorkflowRefs: hilAllowedRefs,
-				OnUnclaimedExpired:     wakeReaper,
+				Actor:                   ctrlCfg.Actor,
+				ScaleSetID:              int64(sessionCfg.ScaleSetID),
+				Repository:              repoSlug,
+				Provider:                ctrlCfg.Provider,
+				InstanceIDs:             ctrlCfg.topology.InstanceIDs,
+				InstanceNames:           ctrlCfg.instanceNames,
+				RunnerNames:             ctrlCfg.runnerNames,
+				Location:                ctrlCfg.topology.Location,
+				Scope:                   ctrlCfg.topology.Scope,
+				Storage:                 ctrlCfg.topology.Storage,
+				TemplateID:              ctrlCfg.topology.TemplateID,
+				TemplateName:            ctrlCfg.topology.TemplateName,
+				TemplateDigest:          stack.templateDigest,
+				CleanupApprovalID:       ctrlCfg.CleanupApprovalID,
+				UnclaimedLease:          time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,
+				PostBootIdleTimeout:     time.Duration(ctrlCfg.PostBootIdleTimeoutSeconds) * time.Second,
+				HILAllowedWorkflowRefs:  hilAllowedRefs,
+				OnUnclaimedExpired:      wakeReaper,
+				MaxCloudVMs:             ctrlCfg.MaxCloudVMs,
+				HourlyCostUSD:           ctrlCfg.HourlyCostUSD,
+				DailySpendCapUSD:        ctrlCfg.DailySpendCapUSD,
+				MonthlySpendCapUSD:      ctrlCfg.MonthlySpendCapUSD,
+				OnCloudGuardrailBlocked: func(ev map[string]any) { encodeEvent(ev) },
 			}, st, stack.provisioner, deps.metadata, bootstrapper, runnerObserver, policy)
 			if err != nil {
 				return nil, err
@@ -756,7 +765,7 @@ func runSingleControllerSession(
 						}
 						return vm.Provider, true, nil
 					},
-					primaryAvailableSlots: stack.availableSlots,
+					primaryAvailableSlots: primaryAvailableSlots,
 					overflowAvailableSlots: func(callCtx context.Context) (int, error) {
 						return countAvailableOverflowSlots(callCtx, overflowStack, overflowCfg, ovCap, st, ovProv, ovLoc)
 					},
@@ -800,7 +809,7 @@ func runSingleControllerSession(
 	var draining, switched atomic.Bool
 	provider := ctrlCfg.Provider
 	location := ctrlCfg.topology.Location
-	if deps.maxConcurrentVMs > 0 || monitor != nil {
+	if deps.maxConcurrentVMs > 0 || monitor != nil || hasCloudGuardrailCaps(ctrlCfg) {
 		globalCap := deps.maxConcurrentVMs
 		scaleSetID := int64(sessionCfg.ScaleSetID)
 		maxRunners := sessionCfg.MaxRunners
@@ -817,8 +826,8 @@ func runSingleControllerSession(
 				return 0, err
 			}
 			var capNow int
-			if stack.availableSlots != nil {
-				avail, availErr := stack.availableSlots(callCtx)
+			if primaryAvailableSlots != nil {
+				avail, availErr := primaryAvailableSlots(callCtx)
 				if availErr != nil {
 					return 0, availErr
 				}
@@ -855,6 +864,18 @@ func runSingleControllerSession(
 	}
 	if deps.maxConcurrentVMs > 0 {
 		listening["max_concurrent_vms"] = deps.maxConcurrentVMs
+	}
+	if ctrlCfg.MaxCloudVMs > 0 {
+		listening["max_cloud_vms"] = ctrlCfg.MaxCloudVMs
+	}
+	if ctrlCfg.HourlyCostUSD > 0 {
+		listening["hourly_cost_usd"] = ctrlCfg.HourlyCostUSD
+	}
+	if ctrlCfg.DailySpendCapUSD > 0 {
+		listening["daily_spend_cap_usd"] = ctrlCfg.DailySpendCapUSD
+	}
+	if ctrlCfg.MonthlySpendCapUSD > 0 {
+		listening["monthly_spend_cap_usd"] = ctrlCfg.MonthlySpendCapUSD
 	}
 	if deps.reapInterval > 0 {
 		listening["reap_interval"] = deps.reapInterval.String()

@@ -352,7 +352,7 @@ func (c *Controller) dispatchAssignedJobs(parent context.Context, entry Message,
 		if err == nil {
 			continue
 		}
-		if errors.Is(err, store.ErrCapacityReached) {
+		if errors.Is(err, store.ErrCapacityReached) || errors.Is(err, store.ErrCloudSpendCapReached) {
 			deferredJobs = append(deferredJobs, entry.Assigned[i])
 			continue
 		}

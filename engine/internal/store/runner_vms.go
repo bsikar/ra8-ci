@@ -54,6 +54,8 @@ type RunnerVM struct {
 	ExternalRunnerName  string
 	UnclaimedDeadline   time.Time
 	ClaimedAt           *time.Time
+	HourlyCostUSD       float64
+	EstimatedCostUSD    float64
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
 	EndedAt             *time.Time
@@ -243,7 +245,7 @@ const runnerVMColumns = `id::text,scale_set_id,job_id,runner_request_id,workflow
 	workflow_attempt,repository,workflow_ref,commit_sha,provider,instance_id,location,scope,storage,vm_name,
 	template_id,template_name,template_digest,creation_operation_id::text,state,generation,
 	unknown_outcome,cleanup_requested,current_operation_id::text,external_runner_id,external_runner_name,
-	unclaimed_deadline,claimed_at,created_at,updated_at,ended_at`
+	unclaimed_deadline,claimed_at,hourly_cost_usd,estimated_cost_usd,created_at,updated_at,ended_at`
 
 func scanRunnerVM(row pgx.Row) (RunnerVM, error) {
 	var vm RunnerVM
@@ -255,7 +257,7 @@ func scanRunnerVM(row pgx.Row) (RunnerVM, error) {
 		&vm.CommitSHA, &vm.Provider, &vm.InstanceID, &vm.Location, &vm.Scope, &vm.Storage, &vm.Name,
 		&vm.TemplateID, &vm.TemplateName, &templateDigest, &vm.CreationOperationID, &vm.State,
 		&vm.Generation, &vm.UnknownOutcome, &vm.CleanupRequested, &operation, &runnerID, &runnerName,
-		&vm.UnclaimedDeadline, &claimed, &vm.CreatedAt, &vm.UpdatedAt, &ended)
+		&vm.UnclaimedDeadline, &claimed, &vm.HourlyCostUSD, &vm.EstimatedCostUSD, &vm.CreatedAt, &vm.UpdatedAt, &ended)
 	vm.TemplateDigest = templateDigest.String
 	vm.CurrentOperationID, vm.ExternalRunnerID, vm.ExternalRunnerName = operation.String, runnerID.Int64, runnerName.String
 	if claimed.Valid {
@@ -290,7 +292,11 @@ func validRunnerVMInput(in RunnerVMInput) bool {
 // original row with its original deadline, so a repeated delivery can never
 // extend the life of a reservation nobody ever claimed.
 func (s *Store) ReserveRunnerVM(ctx context.Context, actor string, in RunnerVMInput, unclaimedLease time.Duration) (RunnerVM, bool, error) {
-	if s == nil || s.pool == nil || actor == "" || len(actor) > 256 || !validRunnerVMInput(in) {
+	return s.reserveRunnerVM(ctx, actor, in, unclaimedLease, CloudGuardrailOptions{})
+}
+
+func (s *Store) reserveRunnerVM(ctx context.Context, actor string, in RunnerVMInput, unclaimedLease time.Duration, guard CloudGuardrailOptions) (RunnerVM, bool, error) {
+	if s == nil || s.pool == nil || actor == "" || len(actor) > 256 || !validRunnerVMInput(in) || !guard.Valid() {
 		return RunnerVM{}, false, ErrInvalid
 	}
 	if !ValidUnclaimedLease(unclaimedLease) {
@@ -317,6 +323,27 @@ func (s *Store) ReserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return RunnerVM{}, false, fmt.Errorf("%w: reservation lookup: %v", ErrUnavailable, err)
 	}
+	if guard.HasCaps() && IsCloudProvider(in.Provider) {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, $2))", cloudGuardLockKey, cloudGuardLockSeed); err != nil {
+			return RunnerVM{}, false, fmt.Errorf("%w: cloud guardrail lock: %v", ErrUnavailable, err)
+		}
+		summary, err := queryCloudSpendSummary(ctx, tx, time.Time{})
+		if err != nil {
+			return RunnerVM{}, false, err
+		}
+		if guard.MaxCloudVMs > 0 && summary.ActiveCloudVMs >= guard.MaxCloudVMs {
+			return RunnerVM{}, false, fmt.Errorf("%w: active_cloud_vms=%d max_cloud_vms=%d",
+				ErrCapacityReached, summary.ActiveCloudVMs, guard.MaxCloudVMs)
+		}
+		if guard.DailySpendCapUSD > 0 && summary.Spend24hUSD >= guard.DailySpendCapUSD {
+			return RunnerVM{}, false, fmt.Errorf("%w: spend_24h_usd=%.4f daily_spend_cap_usd=%.2f",
+				ErrCloudSpendCapReached, summary.Spend24hUSD, guard.DailySpendCapUSD)
+		}
+		if guard.MonthlySpendCapUSD > 0 && summary.Spend30dUSD >= guard.MonthlySpendCapUSD {
+			return RunnerVM{}, false, fmt.Errorf("%w: spend_30d_usd=%.4f monthly_spend_cap_usd=%.2f",
+				ErrCloudSpendCapReached, summary.Spend30dUSD, guard.MonthlySpendCapUSD)
+		}
+	}
 	if s.maxActiveRunnerVMs > 0 {
 		capKey := fmt.Sprintf("runner-vm-cap:%s:%s", in.Provider, in.Location)
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 10))", capKey); err != nil {
@@ -340,27 +367,35 @@ func (s *Store) ReserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 	if err != nil {
 		return RunnerVM{}, false, fmt.Errorf("%w: creation operation ID: %v", ErrUnavailable, err)
 	}
+	hourlyCost := 0.0
+	if IsCloudProvider(in.Provider) {
+		hourlyCost = guard.HourlyCostUSD
+	}
 	var unclaimedDeadline time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO runner_vms
 		(id,scale_set_id,job_id,runner_request_id,workflow_run_id,workflow_attempt,
 		repository,workflow_ref,commit_sha,provider,instance_id,location,scope,storage,vm_name,
-		template_id,template_name,template_digest,creation_operation_id,state,created_at,unclaimed_deadline)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'reserved',
-			statement_timestamp(), statement_timestamp() + $20::bigint * interval '1 microsecond')
+		template_id,template_name,template_digest,creation_operation_id,state,hourly_cost_usd,created_at,unclaimed_deadline)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'reserved',$20,
+			statement_timestamp(), statement_timestamp() + $21::bigint * interval '1 microsecond')
 		RETURNING unclaimed_deadline`,
 		id, in.ScaleSetID, in.JobID, in.RunnerRequestID, in.WorkflowRunID,
 		in.WorkflowAttempt, in.Repository, in.WorkflowRef, in.CommitSHA, in.Provider, in.InstanceID,
 		in.Location, in.Scope, in.Storage, in.Name, in.TemplateID, in.TemplateName, in.TemplateDigest,
-		creationID, unclaimedLease.Microseconds()).Scan(&unclaimedDeadline)
+		creationID, hourlyCost, unclaimedLease.Microseconds()).Scan(&unclaimedDeadline)
 	if err != nil {
 		return RunnerVM{}, false, fmt.Errorf("%w: reserve exact VM: %v", ErrConflict, err)
 	}
+	auditReason := map[string]any{"scale_set_id": in.ScaleSetID,
+		"job_id": in.JobID, "workflow_attempt": in.WorkflowAttempt,
+		"provider": in.Provider, "location": in.Location, "instance_id": in.InstanceID,
+		"creation_operation_id": creationID,
+		"unclaimed_deadline":    unclaimedDeadline.UTC().Format(time.RFC3339Nano)}
+	if hourlyCost > 0 {
+		auditReason["hourly_cost_usd"] = hourlyCost
+	}
 	if err := appendAudit(ctx, tx, actor, "runner_vm.reserved", "runner_vm", id,
-		"ok", "", "reserved", "", map[string]any{"scale_set_id": in.ScaleSetID,
-			"job_id": in.JobID, "workflow_attempt": in.WorkflowAttempt,
-			"provider": in.Provider, "location": in.Location, "instance_id": in.InstanceID,
-			"creation_operation_id": creationID,
-			"unclaimed_deadline":    unclaimedDeadline.UTC().Format(time.RFC3339Nano)}); err != nil {
+		"ok", "", "reserved", "", auditReason); err != nil {
 		return RunnerVM{}, false, fmt.Errorf("%w: audit VM reservation: %v", ErrUnavailable, err)
 	}
 	if err := tx.Commit(ctx); err != nil {

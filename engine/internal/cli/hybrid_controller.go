@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 
@@ -83,8 +84,29 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 		return err
 	}
 	if !useOverflow {
-		defer h.releasePrimaryInflight()
-		return h.primary.Process(ctx, msg)
+		err := h.primary.Process(ctx, msg)
+		h.releasePrimaryInflight()
+		if err == nil || (!errors.Is(err, store.ErrCloudSpendCapReached) && !errors.Is(err, store.ErrCapacityReached)) {
+			return err
+		}
+		acquired, ovErr := h.tryAcquireOverflow(ctx)
+		if ovErr != nil {
+			return ovErr
+		}
+		if !acquired {
+			return store.ErrCapacityReached
+		}
+		defer h.releaseOverflowInflight()
+		if h.encodeEvent != nil {
+			h.encodeEvent(map[string]any{
+				"event":  "overflow_dispatch",
+				"from":   h.primaryProvider,
+				"to":     h.overflowProvider,
+				"job_id": job.JobID,
+				"reason": err.Error(),
+			})
+		}
+		return h.runOverflow(ctx, msg)
 	}
 	defer h.releaseOverflowInflight()
 	if h.encodeEvent != nil {
@@ -96,6 +118,25 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 		})
 	}
 	return h.runOverflow(ctx, msg)
+}
+
+func (h *hybridControllerHandler) tryAcquireOverflow(ctx context.Context) (bool, error) {
+	h.routeMu.Lock()
+	defer h.routeMu.Unlock()
+
+	overflowAvail := 0
+	if h.overflowAvailableSlots != nil {
+		avail, err := h.overflowAvailableSlots(ctx)
+		if err != nil {
+			return false, err
+		}
+		overflowAvail = avail
+	}
+	if overflowAvail-h.inflightOverflow > 0 {
+		h.inflightOverflow++
+		return true, nil
+	}
+	return false, nil
 }
 
 func (h *hybridControllerHandler) chooseTarget(ctx context.Context) (bool, error) {
