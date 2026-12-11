@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brighton Sikarskie
+// FILE-SIZE-OK: GitHub scale-set controller runtime session, multi-tier routing, and unclaimed reaper wiring
 
 package cli
 
@@ -858,7 +859,15 @@ func runSingleControllerSession(
 	}
 	var reapFn func(context.Context) (scaler.UnclaimedReport, error)
 	if deps.reapInterval > 0 || monitor != nil {
-		reaper, err := newControllerUnclaimedReaper(ctrlCfg.Actor, activeSession, activeHandler, st)
+		tierCfgs := make([]*controllerConfig, 0, 1+len(overflowTiers))
+		tierCfgs = append(tierCfgs, &ctrlCfg)
+		for _, tier := range overflowTiers {
+			if tier != nil {
+				tierCfgs = append(tierCfgs, &tier.cfg)
+			}
+		}
+		ownedRunnerNames := collectConfiguredRunnerNames(tierCfgs...)
+		reaper, err := newControllerUnclaimedReaper(ctrlCfg.Actor, activeSession, activeHandler, st, ownedRunnerNames...)
 		if err != nil {
 			closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			_ = activeSession.Close(closeCtx)
@@ -870,7 +879,7 @@ func runSingleControllerSession(
 			if tier.handler == nil {
 				continue
 			}
-			ovReaper, rErr := newControllerUnclaimedReaper(tier.cfg.Actor, activeSession, tier.handler, st)
+			ovReaper, rErr := newControllerUnclaimedReaper(tier.cfg.Actor, activeSession, tier.handler, st, ownedRunnerNames...)
 			if rErr != nil {
 				closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				_ = activeSession.Close(closeCtx)
@@ -1127,11 +1136,11 @@ type controllerRunner interface {
 	Run(context.Context) error
 }
 
-func newControllerUnclaimedReaper(actor string, session *github.Session, handler *scaler.Handler, st *store.Store) (*scaler.UnclaimedReaper, error) {
+func newControllerUnclaimedReaper(actor string, session *github.Session, handler *scaler.Handler, st *store.Store, ownedRunnerNames ...string) (*scaler.UnclaimedReaper, error) {
 	if session == nil || handler == nil || st == nil {
 		return nil, errors.New("controller unclaimed reaper requires session, handler, and store")
 	}
-	revoker, err := github.NewRegistrationRevoker(session)
+	revoker, err := github.NewRegistrationRevoker(session, github.WithOwnedRunnerNames(ownedRunnerNames...))
 	if err != nil {
 		return nil, err
 	}

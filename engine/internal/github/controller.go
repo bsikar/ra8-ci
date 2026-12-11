@@ -355,6 +355,11 @@ func (c *Controller) drainDeferred(ctx context.Context) error {
 func (c *Controller) processEntry(parent context.Context, entry Message, isDeferred bool) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), c.processTimeout)
 	defer cancel()
+	var err error
+	entry, err = c.pruneAlreadySettled(ctx, entry)
+	if err != nil {
+		return false, err
+	}
 	if !isDeferred && len(entry.Available) > 0 {
 		ids := make([]int64, 0, len(entry.Available))
 		for _, job := range entry.Available {
@@ -439,7 +444,24 @@ func (c *Controller) dispatchAssignedJobs(parent context.Context, entry Message,
 			deferredJobs = append(deferredJobs, entry.Assigned[i])
 			continue
 		}
-		return false, fmt.Errorf("process github message: %w", err)
+		if parent.Err() != nil {
+			return false, parent.Err()
+		}
+		if errors.Is(err, store.ErrUnavailable) {
+			return false, fmt.Errorf("process github message: %w", err)
+		}
+		job := entry.Assigned[i]
+		if line, mErr := json.Marshal(map[string]any{
+			"status":       "job_dispatch_failed",
+			"scale_set_id": entry.ScaleSetID,
+			"message_id":   entry.MessageID,
+			"job_id":       job.JobID,
+			"workflow_ref": job.WorkflowRef,
+			"display_name": job.DisplayName,
+			"error":        err.Error(),
+		}); mErr == nil {
+			_, _ = os.Stderr.Write(append(line, '\n'))
+		}
 	}
 	if len(deferredJobs) > 0 {
 		rem := entry
@@ -476,6 +498,71 @@ func singleAssignedMessage(entry Message, job Job) Message {
 
 func isCompletedJobEvent(job Job) bool {
 	return (job.Kind == "" || job.Kind == "JobCompleted") && job.JobID != ""
+}
+
+func isStartedJobEvent(job Job) bool {
+	return (job.Kind == "" || job.Kind == "JobStarted") && job.JobID != ""
+}
+
+// pruneAlreadySettled drops Available and Assigned entries for jobs that
+// already have a Started or Completed event in the same message, or a durable
+// Completed event in the inbox. Catch-up messages after a restart or delay can
+// bundle JobAssigned alongside JobStarted/JobCompleted for the same job;
+// pruning before dispatch avoids provisioning duplicate VMs for settled work
+// while keeping the Completed and active Started events intact for teardown
+// and claim tracking.
+func (c *Controller) pruneAlreadySettled(ctx context.Context, entry Message) (Message, error) {
+	completedIDs := make(map[string]struct{})
+	for _, job := range entry.Completed {
+		if isCompletedJobEvent(job) {
+			completedIDs[job.JobID] = struct{}{}
+		}
+	}
+	if lookup, ok := c.inbox.(CompletedJobLookup); ok {
+		candidateSet := make(map[string]struct{})
+		for _, list := range [][]Job{entry.Available, entry.Assigned, entry.Started} {
+			for _, job := range list {
+				if job.JobID == "" {
+					continue
+				}
+				if _, already := completedIDs[job.JobID]; !already {
+					candidateSet[job.JobID] = struct{}{}
+				}
+			}
+		}
+		if len(candidateSet) > 0 {
+			candidates := make([]string, 0, len(candidateSet))
+			for id := range candidateSet {
+				candidates = append(candidates, id)
+			}
+			durable, err := lookup.CompletedJobIDs(ctx, candidates)
+			if err != nil {
+				return Message{}, fmt.Errorf("lookup completed github inbox jobs: %w", err)
+			}
+			for id := range durable {
+				completedIDs[id] = struct{}{}
+			}
+		}
+	}
+
+	skipDispatchIDs := make(map[string]struct{}, len(completedIDs)+len(entry.Started))
+	for id := range completedIDs {
+		skipDispatchIDs[id] = struct{}{}
+	}
+	for _, job := range entry.Started {
+		if isStartedJobEvent(job) {
+			skipDispatchIDs[job.JobID] = struct{}{}
+		}
+	}
+
+	if len(skipDispatchIDs) > 0 {
+		entry.Available = filterJobsWithoutID(entry.Available, skipDispatchIDs)
+		entry.Assigned = filterJobsWithoutID(entry.Assigned, skipDispatchIDs)
+	}
+	if len(completedIDs) > 0 {
+		entry.Started = filterJobsWithoutID(entry.Started, completedIDs)
+	}
+	return entry, nil
 }
 
 func (c *Controller) pruneDeferredCompleted(ctx context.Context, completed []Job) error {

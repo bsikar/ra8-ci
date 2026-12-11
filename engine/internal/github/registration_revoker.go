@@ -50,7 +50,7 @@ func (r RunnerRef) Registered() bool {
 // removed from the scale set without it: the name is derived from demand
 // identity and carries the prefix, so a runner without it belongs to someone
 // else, whatever a stale reservation row says.
-var scalerVMRunnerName = regexp.MustCompile(`^runner-(90[0-9]{2}|az-[a-z0-9-]+|[0-9]{2})$`)
+var scalerVMRunnerName = regexp.MustCompile(`^runner-(9[0-9]{3}|az-[a-z0-9-]+|hv-[a-z0-9-]+|[0-9]{2})$`)
 
 func Minted(name string) bool {
 	if !runnerIdentityName.MatchString(name) {
@@ -69,19 +69,58 @@ type RunnerRegistry interface {
 
 var _ RunnerRegistry = (*Session)(nil)
 
+// RevokerOption customizes a RegistrationRevoker at construction time.
+type RevokerOption func(*RegistrationRevoker)
+
+// WithOwnedRunnerNames registers additional runner names configured on this
+// control plane's tiers (for example overflow provider slots) as owned and
+// eligible for unclaimed revocation alongside Minted names.
+func WithOwnedRunnerNames(names ...string) RevokerOption {
+	return func(r *RegistrationRevoker) {
+		for _, name := range names {
+			trimmed := strings.TrimSpace(name)
+			if trimmed == "" || !runnerIdentityName.MatchString(trimmed) {
+				continue
+			}
+			if r.ownedNames == nil {
+				r.ownedNames = make(map[string]struct{})
+			}
+			r.ownedNames[trimmed] = struct{}{}
+		}
+	}
+}
+
 // RegistrationRevoker removes the registration a reservation was issued, so
 // nothing can accept a job on a credential nobody took.
 type RegistrationRevoker struct {
-	runners RunnerRegistry
+	runners    RunnerRegistry
+	ownedNames map[string]struct{}
 }
 
 // NewRegistrationRevoker refuses a nil registry up front rather than at the
 // first expired reservation, which is the worst moment to discover it.
-func NewRegistrationRevoker(runners RunnerRegistry) (*RegistrationRevoker, error) {
+func NewRegistrationRevoker(runners RunnerRegistry, opts ...RevokerOption) (*RegistrationRevoker, error) {
 	if runners == nil {
 		return nil, errors.New("registration revoker requires a runner registry")
 	}
-	return &RegistrationRevoker{runners: runners}, nil
+	rev := &RegistrationRevoker{runners: runners}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(rev)
+		}
+	}
+	return rev, nil
+}
+
+func (r *RegistrationRevoker) owns(name string) bool {
+	if !runnerIdentityName.MatchString(name) {
+		return false
+	}
+	if Minted(name) {
+		return true
+	}
+	_, ok := r.ownedNames[name]
+	return ok
 }
 
 // Revoke removes the runner the reference names and reports whether there was
@@ -110,7 +149,7 @@ func (r *RegistrationRevoker) Revoke(ctx context.Context, ref RunnerRef) (bool, 
 	if !exists {
 		return false, nil
 	}
-	if !Minted(runner.Name) {
+	if !r.owns(runner.Name) {
 		return false, fmt.Errorf("%w: runner %d is named %q", ErrForeignRunner, runner.ID, runner.Name)
 	}
 	if ref.ID > 0 && runner.ID != ref.ID {
@@ -133,7 +172,7 @@ func (r *RegistrationRevoker) Revoke(ctx context.Context, ref RunnerRef) (bool, 
 // registration is already gone.
 func (r *RegistrationRevoker) lookup(ctx context.Context, ref RunnerRef) (RunnerIdentity, bool, error) {
 	if ref.Name != "" {
-		if !Minted(ref.Name) {
+		if !r.owns(ref.Name) {
 			return RunnerIdentity{}, false, fmt.Errorf("%w: reservation names %q", ErrForeignRunner, ref.Name)
 		}
 		runner, exists, err := r.runners.RunnerByName(ctx, ref.Name)
