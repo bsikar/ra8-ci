@@ -313,6 +313,11 @@ func (h *Handler) drainEvidence(ctx context.Context, vm store.RunnerVM, job gith
 		}
 		observed, err := h.vms.Get(ctx, identity)
 		if err != nil {
+			if errors.Is(err, scaleset.ErrNotFound) {
+				proof.ExpectedConfigDigest = "0000000000000000000000000000000000000000"
+				proof.ApprovalID = h.config.CleanupApprovalID
+				return proof, nil
+			}
 			return store.RunnerVMSafetyEvidence{}, err
 		}
 		if observed.Status != "stopped" || observed.Protected || observed.Locked || !digestPattern.MatchString(observed.ConfigDigest) {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
 // The concrete GuestDestroyer behind the unclaimed sequence's second step.
@@ -211,17 +212,23 @@ func (d *UnclaimedDestroyer) destroyProof(ctx context.Context, vm store.RunnerVM
 		return store.RunnerVMSafetyEvidence{}, err
 	}
 	observed, err := h.vms.Get(ctx, identity)
+	var expectedDigest string
 	if err != nil {
-		return store.RunnerVMSafetyEvidence{}, fmt.Errorf("observe unclaimed guest %s: %w", vm.InstanceID, err)
-	}
-	if observed.Status != "stopped" || observed.Protected || observed.Locked || !digestPattern.MatchString(observed.ConfigDigest) {
-		return store.RunnerVMSafetyEvidence{}, fmt.Errorf("unclaimed guest %s is not safe for cleanup", vm.InstanceID)
+		if !errors.Is(err, scaleset.ErrNotFound) {
+			return store.RunnerVMSafetyEvidence{}, fmt.Errorf("observe unclaimed guest %s: %w", vm.InstanceID, err)
+		}
+		expectedDigest = "0000000000000000000000000000000000000000"
+	} else {
+		if observed.Status != "stopped" || observed.Protected || observed.Locked || !digestPattern.MatchString(observed.ConfigDigest) {
+			return store.RunnerVMSafetyEvidence{}, fmt.Errorf("unclaimed guest %s is not safe for cleanup", vm.InstanceID)
+		}
+		expectedDigest = observed.ConfigDigest
 	}
 	proof, err := unclaimedSafety(vm, time.Now().UTC())
 	if err != nil {
 		return store.RunnerVMSafetyEvidence{}, err
 	}
 	proof.ApprovalID = h.config.CleanupApprovalID
-	proof.ExpectedConfigDigest = observed.ConfigDigest
+	proof.ExpectedConfigDigest = expectedDigest
 	return proof, nil
 }

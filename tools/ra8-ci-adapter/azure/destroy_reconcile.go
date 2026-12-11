@@ -55,13 +55,16 @@ func (c *Client) Stop(ctx context.Context, action scaleset.Action, identity scal
 		return scaleset.Result{}, fmt.Errorf("%w: stop requires fresh cooperative drain evidence", ErrDenied)
 	}
 	region, vm, err := c.findVM(ctx, identity.Name)
+	taskID := "az-stop-" + action.ID
 	if err != nil {
+		if isNotFoundError(err) {
+			return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
+		}
 		return scaleset.Result{}, err
 	}
 	if err := checkReservationTags(vm.Tags, identity); err != nil {
 		return scaleset.Result{}, err
 	}
-	taskID := "az-stop-" + action.ID
 	if resolveVMStatus(vm) == "stopped" {
 		obs := c.toScalesetVM(identity, region, vm)
 		return scaleset.Result{VM: &obs, ProviderTaskID: taskID, AlreadySatisfied: true}, nil
