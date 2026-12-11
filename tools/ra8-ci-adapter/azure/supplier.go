@@ -102,6 +102,13 @@ func (d Driver) Gather(_ context.Context, _ labsupply.GatherInput, topology labs
 			}
 			return state.budget.CheckBudget(ctx)
 		},
+		AvailableSlots: func(ctx context.Context) (int, error) {
+			c := state.getClient()
+			if c == nil {
+				return 0, errors.New("azure controller client not initialized")
+			}
+			return c.AvailableSlots(ctx)
+		},
 		InstanceAllowed: func(instanceID string) bool {
 			return allowed[instanceID]
 		},
