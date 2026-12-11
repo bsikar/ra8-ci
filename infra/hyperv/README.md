@@ -63,7 +63,11 @@ SHA-256-verifies, and generalizes the full Linux CI toolchain:
   `catatonit`, `dbus-user-session`, `/etc/subuid` & `/etc/subgid` ranges
   (`ra8ci:100000:65536`), systemd `user@.service` cgroup delegation, and
   `/etc/containers/{containers,storage}.conf`.
-- **Pinned Toolchains (SHA-256 verified):**
+- **Pinned Toolchains (SHA-256 / GPG verified):**
+  - LLVM `22` (`clang-22`, `clang-format-22`, `lld-22` from signed
+    `apt.llvm.org/bookworm/` `llvm-toolchain-bookworm-22`, symlinked to
+    `/usr/bin/{clang,clang++,clang-format,lld,ld.lld}` for C23 and
+    `clang-format-22` gate parity)
   - Zig `0.17.0` (`/usr/local/zig/zig` -> `/usr/local/bin/zig`)
   - Arm GNU Toolchain `15.2.rel1` (`/opt/arm-gnu-toolchain-15.2`, compatibility
     symlink `/opt/arm-gnu-toolchain-13.3`, `/usr/local/bin/arm-none-eabi-*`)
@@ -71,9 +75,9 @@ SHA-256-verifies, and generalizes the full Linux CI toolchain:
   - Rust `1.89.0` (`RUSTUP_HOME=/usr/local/rustup`, `CARGO_HOME=/usr/local/cargo`,
     `rust-docs`, `rustfmt`, `clippy`, target `thumbv8m.main-none-eabihf`)
   - `just 1.58.0`, `shellcheck 0.11.0`, `shfmt 3.13.1`
-  - C/C++/Python build stack: `build-essential`, `cmake`, `ninja-build`, `clang`,
-    `clang-format`, `lld`, `ccache`, `gdb-multiarch`, `python3`, `python3-full`,
-    `python3-pip`, `python3-venv`.
+  - C/C++/Python build stack: `build-essential`, `cmake`, `ninja-build`,
+    `ccache`, `gdb-multiarch`, `python3`, `python3-full`, `python3-pip`,
+    `python3-venv`.
 - **Generalization:** writes `/etc/ra8-ci-template-manifest.json`, cleans apt
   caches, strips SSH host keys and `/etc/machine-id`, runs `cloud-init clean`,
   and trims free blocks (`fstrim`) prior to `Optimize-VHD`.
