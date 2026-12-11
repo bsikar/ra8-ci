@@ -36,7 +36,6 @@
       "budget_limit_usd": 200.0,
       "max_spend_usd": 180.0,
       "max_budget_percent": 90.0,
-      "daily_spend_limit_usd": 25.0,
       "poll_interval_seconds": 300,
       "local_ledger_file": "/var/lib/ra8-ci/controller-ra8-firmware/azure-budget-ledger.json"
     }

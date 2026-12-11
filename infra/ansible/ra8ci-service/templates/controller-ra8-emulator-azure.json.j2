@@ -40,7 +40,9 @@
       "budget_limit_usd": {{ item.azure_budget_limit_usd | default(ra8_ci_azure_budget_limit_usd | default(200.0)) | float }},
       "max_spend_usd": {{ item.azure_max_spend_usd | default(ra8_ci_azure_max_spend_usd | default(180.0)) | float }},
       "max_budget_percent": {{ item.azure_max_budget_percent | default(ra8_ci_azure_max_budget_percent | default(90.0)) | float }},
-      "daily_spend_limit_usd": {{ item.azure_daily_spend_limit_usd | default(ra8_ci_azure_daily_spend_limit_usd | default(25.0)) | float }},
+{% if (item.azure_daily_spend_limit_usd | default(ra8_ci_azure_daily_spend_limit_usd | default(0)) | float) > 0 %}
+      "daily_spend_limit_usd": {{ item.azure_daily_spend_limit_usd | default(ra8_ci_azure_daily_spend_limit_usd) | float }},
+{% endif %}
       "poll_interval_seconds": {{ item.azure_budget_poll_seconds | default(ra8_ci_azure_budget_poll_seconds | default(300)) | int }},
       "local_ledger_file": "{{ item.runtime_directory | default('/var/lib/ra8-ci/controller-ra8-emulator') }}/azure-budget-ledger.json"
     }
