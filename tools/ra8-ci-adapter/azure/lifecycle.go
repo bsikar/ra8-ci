@@ -393,6 +393,43 @@ func (c *Client) releasePendingRegion(r RegionConfig) {
 	}
 }
 
+// AvailableSlots returns how many additional runner VMs can currently be
+// provisioned across non-cooled-down Azure regions within configured VM and
+// vCPU caps.
+func (c *Client) AvailableSlots(ctx context.Context) (int, error) {
+	if c == nil || ctx == nil {
+		return 0, fmt.Errorf("%w: invalid client or context", ErrInvalid)
+	}
+	regionUsage, totalVMs, totalVCPUs, err := c.measureClusterUsage(ctx)
+	if err != nil {
+		return 0, err
+	}
+	now := c.now()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	effectiveTotalVMs := totalVMs + c.pendingVMs
+	effectiveTotalVCPUs := totalVCPUs + c.pendingVCPUs
+	avail := 0
+	for _, r := range c.cfg.Regions {
+		if c.inCooldownLocked(r.Location, now) {
+			continue
+		}
+		used := regionUsage[r.Location] + c.pendingRegionVCPUs[r.Location]
+		for used+r.VCPUsPerVM <= r.MaxVCPUs {
+			if c.cfg.MaxConcurrentVMs > 0 && effectiveTotalVMs+avail+1 > c.cfg.MaxConcurrentVMs {
+				break
+			}
+			if c.cfg.MaxTotalVCPUs > 0 && effectiveTotalVCPUs+r.VCPUsPerVM > c.cfg.MaxTotalVCPUs {
+				break
+			}
+			used += r.VCPUsPerVM
+			effectiveTotalVCPUs += r.VCPUsPerVM
+			avail++
+		}
+	}
+	return avail, nil
+}
+
 func (c *Client) targetScaleSet() string {
 	if c.cfg.ScaleSet != "" {
 		return c.cfg.ScaleSet
