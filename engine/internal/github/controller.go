@@ -22,6 +22,14 @@ type ReplayInbox interface {
 	MarkProcessed(context.Context, Message) error
 }
 
+// CompletedJobLookup is an optional ReplayInbox extension that reports which
+// job IDs already have durable Completed events in the scale set's inbox.
+type CompletedJobLookup interface {
+	CompletedJobIDs(context.Context, []string) (map[string]struct{}, error)
+}
+
+var _ CompletedJobLookup = (*StoreInbox)(nil)
+
 // Handler must make its effects idempotent by scale-set/session/message ID.
 // Process records desired capacity and lifecycle events before returning; a
 // controller crash may cause the same message to be delivered again.
@@ -186,12 +194,62 @@ func (c *Controller) Run(ctx context.Context) error {
 	}
 }
 
+func (c *Controller) replayCompletedJobIDs(ctx context.Context, pending []Message) (map[string]struct{}, error) {
+	completed := make(map[string]struct{})
+	candidateSet := make(map[string]struct{})
+	for _, entry := range pending {
+		for _, job := range entry.Completed {
+			if isCompletedJobEvent(job) {
+				completed[job.JobID] = struct{}{}
+			}
+		}
+		for _, list := range [][]Job{entry.Available, entry.Assigned, entry.Started} {
+			for _, job := range list {
+				if job.JobID != "" {
+					candidateSet[job.JobID] = struct{}{}
+				}
+			}
+		}
+	}
+	if len(candidateSet) == 0 {
+		return completed, nil
+	}
+	lookup, ok := c.inbox.(CompletedJobLookup)
+	if !ok {
+		return completed, nil
+	}
+	candidates := make([]string, 0, len(candidateSet))
+	for id := range candidateSet {
+		if _, already := completed[id]; !already {
+			candidates = append(candidates, id)
+		}
+	}
+	if len(candidates) == 0 {
+		return completed, nil
+	}
+	durable, err := lookup.CompletedJobIDs(ctx, candidates)
+	if err != nil {
+		return nil, fmt.Errorf("lookup completed github inbox jobs: %w", err)
+	}
+	for id := range durable {
+		completed[id] = struct{}{}
+	}
+	return completed, nil
+}
+
 func (c *Controller) replay(ctx context.Context) error {
 	deferredKeys := make(map[string]struct{})
 	for {
 		pending, err := c.inbox.Pending(ctx, 64)
 		if err != nil {
 			return fmt.Errorf("read github inbox: %w", err)
+		}
+		if len(pending) == 0 {
+			return nil
+		}
+		completedIDs, err := c.replayCompletedJobIDs(ctx, pending)
+		if err != nil {
+			return err
 		}
 		progressed := false
 		for _, entry := range pending {
@@ -201,6 +259,11 @@ func (c *Controller) replay(ctx context.Context) error {
 			key := fmt.Sprintf("%s:%d", entry.SessionID, entry.MessageID)
 			if _, seen := deferredKeys[key]; seen {
 				continue
+			}
+			if len(completedIDs) > 0 {
+				entry.Available = filterJobsWithoutID(entry.Available, completedIDs)
+				entry.Assigned = filterJobsWithoutID(entry.Assigned, completedIDs)
+				entry.Started = filterJobsWithoutID(entry.Started, completedIDs)
 			}
 			filtered, err := c.filterAdmitted(ctx, entry)
 			if err != nil {
