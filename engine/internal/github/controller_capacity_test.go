@@ -475,3 +475,134 @@ func TestControllerDefersAssignedOnCloudSpendCapReached(t *testing.T) {
 		t.Fatalf("deferred message marked processed: %v", inbox.marked)
 	}
 }
+
+type reconcileOrderInbox struct {
+	pending []Message
+	marked  []int
+}
+
+func (i *reconcileOrderInbox) Save(context.Context, Message) error { return nil }
+
+func (i *reconcileOrderInbox) Pending(context.Context, int) ([]Message, error) {
+	remaining := make([]Message, 0, len(i.pending))
+	for _, msg := range i.pending {
+		if !slices.Contains(i.marked, msg.MessageID) {
+			remaining = append(remaining, msg)
+		}
+	}
+	return remaining, nil
+}
+
+func (i *reconcileOrderInbox) MarkProcessed(_ context.Context, msg Message) error {
+	i.marked = append(i.marked, msg.MessageID)
+	return nil
+}
+
+type reconcileOrderHandler struct {
+	mu     sync.Mutex
+	events []string
+}
+
+func (h *reconcileOrderHandler) Process(_ context.Context, msg Message) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, job := range msg.Assigned {
+		h.events = append(h.events, "process:"+job.JobID)
+	}
+	return nil
+}
+
+func (h *reconcileOrderHandler) Reconcile(context.Context, Statistics) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.events = append(h.events, "reconcile")
+	return nil
+}
+
+func TestControllerReconcilesBeforeReplayAtStartup(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	handler := &reconcileOrderHandler{}
+	inbox := &reconcileOrderInbox{
+		pending: []Message{
+			{
+				ScaleSetID: 7,
+				SessionID:  uuid.New().String(),
+				MessageID:  41,
+				Assigned: []Job{
+					{Kind: scaleset.MessageTypeJobAssigned, JobID: "replayed-job", WorkflowRunID: 101, Owner: "bsikar", Repository: "ra8-firmware"},
+				},
+			},
+		},
+	}
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(context.Context, int, int) (*scaleset.RunnerScaleSetMessage, error) {
+			return nil, stopErr
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+	want := []string{"reconcile", "process:replayed-job"}
+	if !slices.Equal(handler.events, want) {
+		t.Fatalf("startup event order = %v, want %v", handler.events, want)
+	}
+}
+
+func TestControllerReconcilesPeriodicallyUnderContinuousMessages(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	handler := &reconcileOrderHandler{}
+	inbox := &trackingInbox{}
+	poll := 0
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(context.Context, int, int) (*scaleset.RunnerScaleSetMessage, error) {
+			poll++
+			if poll > 3 {
+				return nil, stopErr
+			}
+			time.Sleep(12 * time.Millisecond)
+			return &scaleset.RunnerScaleSetMessage{
+				MessageID:  poll,
+				Statistics: &scaleset.RunnerScaleSetStatistic{},
+				JobAssignedMessages: []*scaleset.JobAssigned{
+					{JobMessageBase: scaleset.JobMessageBase{JobID: fmt.Sprintf("job-%d", poll), WorkflowRunID: int64(poll), OwnerName: "bsikar", RepositoryName: "ra8-firmware"}},
+				},
+			}, nil
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+	ctrl.reconcileInterval = 10 * time.Millisecond
+
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+	reconciles := 0
+	for _, ev := range handler.events {
+		if ev == "reconcile" {
+			reconciles++
+		}
+	}
+	if reconciles < 2 {
+		t.Fatalf("reconcile count under continuous non-nil polls = %d (events=%v), want >= 2", reconciles, handler.events)
+	}
+}
