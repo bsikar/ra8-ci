@@ -12,6 +12,26 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+const (
+	listActiveRegisteredSQL = `SELECT ` + runnerVMColumns + `
+		FROM runner_vms
+		WHERE scale_set_id=$1 AND state='registered' AND unknown_outcome=false
+			AND cleanup_requested=false AND claimed_at IS NOT NULL AND updated_at <= $2
+		ORDER BY updated_at ASC LIMIT $3`
+
+	listActiveRegisteredForRepoSQL = `SELECT ` + runnerVMColumns + `
+		FROM runner_vms
+		WHERE repository=$1 AND scale_set_id=$2 AND state='registered' AND unknown_outcome=false
+			AND cleanup_requested=false AND claimed_at IS NOT NULL AND updated_at <= $3
+		ORDER BY updated_at ASC LIMIT $4`
+
+	releaseOrphanedRegisteredSQL = `UPDATE runner_vms SET state='released',generation=generation+1,
+		updated_at=clock_timestamp(),ended_at=clock_timestamp(),
+		estimated_cost_usd=GREATEST(0::double precision, EXTRACT(EPOCH FROM (clock_timestamp() - created_at))) * hourly_cost_usd / 3600.0
+		WHERE id=$1 AND generation=$2 AND state='registered'
+			AND unknown_outcome=false AND cleanup_requested=false AND claimed_at IS NOT NULL`
+)
+
 func orphanRegisteredRelease(vm RunnerVM, expectedGeneration int64) (done bool, err error) {
 	switch {
 	case vm.State == "released":
@@ -55,17 +75,9 @@ func (s *Store) listActiveRegisteredRunnerVMs(ctx context.Context, repository st
 		err  error
 	)
 	if repository == "" {
-		rows, err = s.pool.Query(ctx, `SELECT `+runnerVMColumns+`
-			FROM runner_vms
-			WHERE scale_set_id=$1 AND state=registered AND unknown_outcome=false
-				AND cleanup_requested=false AND claimed_at IS NOT NULL AND updated_at <= $2
-			ORDER BY updated_at ASC LIMIT $3`, scaleSetID, olderThan.UTC(), limit)
+		rows, err = s.pool.Query(ctx, listActiveRegisteredSQL, scaleSetID, olderThan.UTC(), limit)
 	} else {
-		rows, err = s.pool.Query(ctx, `SELECT `+runnerVMColumns+`
-			FROM runner_vms
-			WHERE repository=$1 AND scale_set_id=$2 AND state=registered AND unknown_outcome=false
-				AND cleanup_requested=false AND claimed_at IS NOT NULL AND updated_at <= $3
-			ORDER BY updated_at ASC LIMIT $4`, repository, scaleSetID, olderThan.UTC(), limit)
+		rows, err = s.pool.Query(ctx, listActiveRegisteredForRepoSQL, repository, scaleSetID, olderThan.UTC(), limit)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: list active registered runner VMs: %v", ErrUnavailable, err)
@@ -112,11 +124,7 @@ func (s *Store) ReleaseOrphanedRegisteredRunnerVM(ctx context.Context, actor, re
 	if done {
 		return vm, nil
 	}
-	tag, err := tx.Exec(ctx, `UPDATE runner_vms SET state=released,generation=generation+1,
-		updated_at=clock_timestamp(),ended_at=clock_timestamp(),
-		estimated_cost_usd=GREATEST(0::double precision, EXTRACT(EPOCH FROM (clock_timestamp() - created_at))) * hourly_cost_usd / 3600.0
-		WHERE id=$1 AND generation=$2 AND state=registered
-			AND unknown_outcome=false AND cleanup_requested=false AND claimed_at IS NOT NULL`, vm.ID, vm.Generation)
+	tag, err := tx.Exec(ctx, releaseOrphanedRegisteredSQL, vm.ID, vm.Generation)
 	if err != nil || tag.RowsAffected() != 1 {
 		return RunnerVM{}, fmt.Errorf("%w: orphaned registered release CAS: %v", ErrConflict, err)
 	}

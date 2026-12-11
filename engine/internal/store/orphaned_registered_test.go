@@ -5,6 +5,7 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -48,5 +49,20 @@ func TestOrphanRegisteredReleaseGuards(t *testing.T) {
 				t.Fatalf("orphanRegisteredRelease() = (%v, %v), want (false, ErrConflict)", done, err)
 			}
 		})
+	}
+}
+
+func TestOrphanRegisteredSQLQuotesStateLiterals(t *testing.T) {
+	for name, query := range map[string]string{
+		"list":      listActiveRegisteredSQL,
+		"list_repo": listActiveRegisteredForRepoSQL,
+	} {
+		if !strings.Contains(query, "state='registered'") {
+			t.Fatalf("%s query missing quoted state='registered': %s", name, query)
+		}
+	}
+	if !strings.Contains(releaseOrphanedRegisteredSQL, "SET state='released'") ||
+		!strings.Contains(releaseOrphanedRegisteredSQL, "AND state='registered'") {
+		t.Fatalf("release query missing quoted state literals: %s", releaseOrphanedRegisteredSQL)
 	}
 }
