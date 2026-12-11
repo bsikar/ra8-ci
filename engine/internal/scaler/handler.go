@@ -407,6 +407,9 @@ func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
 		return err
 	}
 	for _, reservation := range pending {
+		if reservation.Provider != "" && reservation.Provider != h.config.Provider {
+			continue
+		}
 		if _, err := h.reconcileOne(ctx, reservation); err != nil {
 			return fmt.Errorf("reconcile reservation %s: %w", reservation.ID, err)
 		}
@@ -562,6 +565,12 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 	repo := h.effectiveRepository(job)
 	existing, err := h.getRunnerVMByJob(ctx, repo, job.JobID)
 	if err == nil {
+		if existing.Provider != "" && existing.Provider != h.config.Provider {
+			if !h.matchesMessage(existing, job) {
+				return store.RunnerVM{}, errors.New("replayed GitHub job changed immutable VM reservation")
+			}
+			return existing, nil
+		}
 		input, err := h.jobInput(ctx, job, existing.InstanceID)
 		if err != nil || input != existing.RunnerVMInput {
 			return store.RunnerVM{}, errors.New("replayed GitHub job changed immutable VM reservation")
