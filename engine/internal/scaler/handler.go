@@ -62,6 +62,22 @@ type Options struct {
 	// OnUnclaimedExpired is invoked non-blocking after a cancellation expires
 	// an unclaimed reservation so the controller can wake its reaper promptly.
 	OnUnclaimedExpired func()
+	// MaxCloudVMs optionally caps active (non-released) cloud VMs across all
+	// regions before reserving a new VM. Zero disables the cap.
+	MaxCloudVMs int
+	// HourlyCostUSD is the optional estimated hourly USD rate persisted on each
+	// newly reserved cloud VM for spend-ledger accounting. Zero disables rate
+	// recording for this handler.
+	HourlyCostUSD float64
+	// DailySpendCapUSD optionally blocks new cloud VM reservations when rolling
+	// 24h cloud spend reaches or exceeds this USD limit. Zero disables.
+	DailySpendCapUSD float64
+	// MonthlySpendCapUSD optionally blocks new cloud VM reservations when
+	// rolling 30d cloud spend reaches or exceeds this USD limit. Zero disables.
+	MonthlySpendCapUSD float64
+	// OnCloudGuardrailBlocked optionally receives structured log payloads when
+	// a cloud concurrency or spend cap blocks a new VM launch.
+	OnCloudGuardrailBlocked func(map[string]any)
 }
 
 // unclaimedLease is the configured provisioning lease or the default, never zero.
@@ -221,6 +237,9 @@ func NewHandler(cfg Options, ledger Ledger, vms Provisioner, metadata MetadataRe
 	}
 	if cfg.Repository != "" && (len(cfg.Repository) > 512 || !strings.Contains(cfg.Repository, "/") || strings.ContainsAny(cfg.Repository, " \t\r\n")) {
 		return nil, errors.New("scaler repository must be owner/repository")
+	}
+	if !cfg.cloudGuardrailOptions().Valid() {
+		return nil, errors.New("scaler cloud guardrail options are out of range")
 	}
 	cfg.InstanceIDs = append([]string(nil), cfg.InstanceIDs...)
 	cfg.InstanceNames = maps.Clone(cfg.InstanceNames)
@@ -587,11 +606,11 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 		if err != nil {
 			return store.RunnerVM{}, err
 		}
-		vm, _, err := h.ledger.ReserveRunnerVM(ctx, h.config.Actor, input, h.config.unclaimedLease())
+		vm, _, err := h.reserveWithGuardrails(ctx, job, input)
 		if err == nil {
 			return vm, nil
 		}
-		if errors.Is(err, store.ErrCapacityReached) {
+		if errors.Is(err, store.ErrCapacityReached) || errors.Is(err, store.ErrCloudSpendCapReached) {
 			capErr = err
 			break
 		}

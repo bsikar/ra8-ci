@@ -9,12 +9,13 @@ import (
 )
 
 var (
-	ErrInvalid         = errors.New("invalid argument")
-	ErrConflict        = errors.New("conflict")
-	ErrNotFound        = errors.New("not found")
-	ErrDenied          = errors.New("denied")
-	ErrUnavailable     = errors.New("database unavailable")
-	ErrCapacityReached = errors.New("global runner VM concurrency cap reached")
+	ErrInvalid              = errors.New("invalid argument")
+	ErrConflict             = errors.New("conflict")
+	ErrNotFound             = errors.New("not found")
+	ErrDenied               = errors.New("denied")
+	ErrUnavailable          = errors.New("database unavailable")
+	ErrCapacityReached      = errors.New("global runner VM concurrency cap reached")
+	ErrCloudSpendCapReached = errors.New("cloud spend cap reached")
 )
 
 // CreateRunInput is immutable admission data, not a claim that source or work

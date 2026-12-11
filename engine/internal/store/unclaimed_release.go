@@ -85,7 +85,8 @@ func (s *Store) ReleaseUnclaimedRunnerVM(ctx context.Context, actor, reservation
 	// written apart. The generation bump is what invalidates any operation
 	// CAS an in-flight caller is still holding.
 	tag, err := tx.Exec(ctx, `UPDATE runner_vms SET state='released',generation=generation+1,
-		updated_at=clock_timestamp(),ended_at=clock_timestamp()
+		updated_at=clock_timestamp(),ended_at=clock_timestamp(),
+		estimated_cost_usd=GREATEST(0::double precision, EXTRACT(EPOCH FROM (clock_timestamp() - created_at))) * hourly_cost_usd / 3600.0
 		WHERE id=$1 AND generation=$2 AND claimed_at IS NULL
 			AND unknown_outcome=false AND state<>'released'`, vm.ID, vm.Generation)
 	if err != nil || tag.RowsAffected() != 1 {
