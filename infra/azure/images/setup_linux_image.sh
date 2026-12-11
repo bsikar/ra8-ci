@@ -71,14 +71,14 @@ SUDOEOF
 
 install_apt_packages() {
   log "updating apt package index and installing base + build packages"
-  apt-get update
+  apt-get -o DPkg::Lock::Timeout=120 update
 
   local icu_pkg="libicu74"
   if apt-cache show libicu72 >/dev/null 2>&1; then
     icu_pkg="libicu72"
   fi
 
-  apt-get install -y --no-install-recommends \
+  apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends \
     acl \
     bison \
     build-essential \
@@ -288,8 +288,8 @@ install_tailscale() {
     -o /usr/share/keyrings/tailscale-archive-keyring.gpg
   curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list \
     -o /etc/apt/sources.list.d/tailscale.list
-  apt-get update
-  apt-get install -y --no-install-recommends tailscale
+  apt-get -o DPkg::Lock::Timeout=120 update
+  apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends tailscale
   systemctl disable --now tailscaled >/dev/null 2>&1 || true
 }
 

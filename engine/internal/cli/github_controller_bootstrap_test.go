@@ -83,6 +83,9 @@ func TestGuestSetupScriptInstallsBinaryAndAllowsSudo(t *testing.T) {
 	}
 	for _, want := range []string{
 		"dpkg -s ca-certificates git curl jq libfribidi0 libharfbuzz0b",
+		"fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock",
+		"apt-get -o DPkg::Lock::Timeout=120 update",
+		"apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends",
 		"libfribidi0 libharfbuzz0b",
 		"--default-toolchain 1.89.0",
 		"--component rust-docs",
