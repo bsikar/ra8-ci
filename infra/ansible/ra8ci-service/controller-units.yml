@@ -20,7 +20,7 @@
       ansible.builtin.set_fact:
         ra8_ci_azure_effective_linux_regions: >-
           {%- set out = [] -%}
-          {%- for loc in (ra8_ci_azure_linux_region_names | default(['centralus', 'eastus2', 'westus2', 'eastus'])) -%}
+          {%- for loc in (ra8_ci_azure_linux_region_names | default(['eastus', 'southcentralus', 'westus', 'westcentralus', 'canadacentral', 'canadaeast', 'ukwest', 'swedencentral', 'italynorth', 'brazilsouth', 'centralus', 'eastus2', 'northcentralus', 'westus2'])) -%}
             {%- set _ = out.append({
               'location': loc,
               'resource_group': 'rg-ra8ci-runners-' ~ loc,
@@ -30,13 +30,14 @@
               'vcpus_per_vm': ra8_ci_azure_linux_vcpus_per_vm | default(4) | int,
               'ephemeral_os_placement': ra8_ci_azure_linux_ephemeral_placement | default('NvmeDisk'),
               'public_ip': true,
-              'public_ip_sku': 'Standard'
+              'public_ip_sku': 'Standard',
+              'os_disk_size_gb': ra8_ci_azure_linux_os_disk_size_gb | default(128) | int
             }) -%}
           {%- endfor -%}
           {{ out }}
         ra8_ci_azure_effective_windows_regions: >-
           {%- set out = [] -%}
-          {%- for loc in (ra8_ci_azure_windows_region_names | default(['centralus', 'eastus2'])) -%}
+          {%- for loc in (ra8_ci_azure_windows_region_names | default(['northcentralus', 'centralus', 'eastus2'])) -%}
             {%- set _ = out.append({
               'location': loc,
               'resource_group': 'rg-ra8ci-runners-' ~ loc,
@@ -123,7 +124,7 @@
           RA8_CI_GITHUB_SCALE_SET_ID={{ item.github_scale_set_id }}
           RA8_CI_GITHUB_MAX_RUNNERS={{ item.github_max_runners | default(1) }}
           RA8_CI_ALLOW_MULTI_RUNNER={{ item.allow_multi_runner | default(1 if (item.github_max_runners | default(1) | int) > 1 else 0) }}
-          RA8_CI_MAX_CONCURRENT_VMS={{ item.max_concurrent_vms | default(ra8_ci_max_concurrent_vms | default(4)) }}
+          RA8_CI_MAX_CONCURRENT_VMS={{ item.max_concurrent_vms | default(ra8_ci_max_concurrent_vms | default(14)) }}
       loop: "{{ ra8_ci_controller_instances }}"
       loop_control:
         label: "{{ item.name }}"

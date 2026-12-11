@@ -66,3 +66,60 @@ API (`serviceName eq 'Virtual Machines'`, `armRegionName eq 'centralus'`,
 - Monthly consumption budget `ra8ci-free-trial-200` (`$200`, thresholds at
   `25%`, `50%`, `75%`, `90%`) is paired with subscription `spendingLimit: On`
   and the automated orphan reaper ([`reap_orphans.py`](reap_orphans.py)).
+
+## Provisioned International Expansion Regions (14 Live Total)
+
+Beyond the 8 baseline US regions (`10.241.0.0/24`–`10.241.7.0/24`), 6 additional
+international regions are provisioned and replicated on `ra8ci-linux-ubuntu2404/0.1.0`:
+
+| Region | Resource Group | VNet / Subnet | CIDR | NSG | Regional vCPU Cap | `D4alds_v7` |
+|---|---|---|---|---|---|---|
+| `canadacentral` | `rg-ra8ci-runners-canadacentral` | `vnet-ra8ci-canadacentral` / `snet-runners` | `10.242.0.0/24` | `nsg-ra8ci-runners-canadacentral` | `0 / 4` | Unrestricted |
+| `canadaeast` | `rg-ra8ci-runners-canadaeast` | `vnet-ra8ci-canadaeast` / `snet-runners` | `10.242.1.0/24` | `nsg-ra8ci-runners-canadaeast` | `0 / 4` | Unrestricted |
+| `ukwest` | `rg-ra8ci-runners-ukwest` | `vnet-ra8ci-ukwest` / `snet-runners` | `10.242.2.0/24` | `nsg-ra8ci-runners-ukwest` | `0 / 4` | Unrestricted |
+| `swedencentral` | `rg-ra8ci-runners-swedencentral` | `vnet-ra8ci-swedencentral` / `snet-runners` | `10.242.3.0/24` | `nsg-ra8ci-runners-swedencentral` | `0 / 4` | Unrestricted |
+| `italynorth` | `rg-ra8ci-runners-italynorth` | `vnet-ra8ci-italynorth` / `snet-runners` | `10.242.4.0/24` | `nsg-ra8ci-runners-italynorth` | `0 / 4` | Unrestricted |
+| `brazilsouth` | `rg-ra8ci-runners-brazilsouth` | `vnet-ra8ci-brazilsouth` / `snet-runners` | `10.242.5.0/24` | `nsg-ra8ci-runners-brazilsouth` | `0 / 4` | Unrestricted |
+
+- **Current live Azure capacity**: `14 regions * 4 vCPUs = 56 vCPUs` (`14` concurrent Linux runners max).
+
+## Verified Next-Wave Expansion Regions (14 -> 22 Regions, Owner Provisioning)
+
+Live SKU and quota probing across all 65 physical Azure regions confirmed 8
+additional verified-price regions with unrestricted `Standard_D4alds_v7` (`4 / 4`
+vCPUs, Gen2 `V2`, `220 GiB` local NVMe ephemeral OS, Accelerated Networking):
+
+| Region | Geography | Planned CIDR | Linux Retail (`D4alds_v7`) | Regional vCPU Cap |
+|---|---|---|---|---|
+| `westeurope` | Europe | `10.242.6.0/24` | `$0.230/hr` | `4` |
+| `francecentral` | Europe | `10.242.7.0/24` | `$0.224/hr` | `4` |
+| `spaincentral` | Europe | `10.242.8.0/24` | `$0.224/hr` | `4` |
+| `japaneast` | Asia Pacific | `10.242.9.0/24` | `$0.248/hr` | `4` |
+| `japanwest` | Asia Pacific | `10.242.10.0/24` | `$0.248/hr` | `4` |
+| `koreacentral` | Asia Pacific | `10.242.11.0/24` | `$0.235/hr` | `4` |
+| `australiaeast` | Asia Pacific | `10.242.12.0/24` | `$0.239/hr` | `4` |
+| `centralindia` | Asia Pacific | `10.242.13.0/24` | `$0.123/hr` | `4` |
+
+Provisioning these 8 regions requires a subscription Owner `az login` session
+(the runtime runner service principal intentionally lacks subscription-level
+`resourcegroups/write` and gallery write RBAC):
+
+```bash
+# 1. Provision RGs, VNets, NSGs, and least-privilege SP RBAC (keeps $200 budget intact)
+./infra/azure/bootstrap_regions.sh \
+  --regions westeurope,francecentral,spaincentral,japaneast,japanwest,koreacentral,australiaeast,centralindia \
+  --cidr-prefix 10.242 \
+  --cidr-start-octet 6 \
+  --skip-budget
+
+# 2. Replicate the Linux gallery image across all 22 target regions
+az sig image-version update \
+  --resource-group rg-ra8ci-images \
+  --gallery-name ra8ci_gallery \
+  --gallery-image-definition ra8ci-linux-ubuntu2404 \
+  --gallery-image-version 0.1.0 \
+  --target-regions \
+    centralus=1 eastus2=1 westus2=1 northcentralus=1 southcentralus=1 eastus=1 westus=1 westcentralus=1 \
+    canadacentral=1 canadaeast=1 ukwest=1 swedencentral=1 italynorth=1 brazilsouth=1 \
+    westeurope=1 francecentral=1 spaincentral=1 japaneast=1 japanwest=1 koreacentral=1 australiaeast=1 centralindia=1
+```

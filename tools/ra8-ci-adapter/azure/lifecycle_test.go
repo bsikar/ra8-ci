@@ -559,3 +559,167 @@ func TestConcurrentClonePicksDistinctRegions(t *testing.T) {
 		seen[r.loc] = true
 	}
 }
+
+func TestSplitQuotaAndAllocationCooldowns(t *testing.T) {
+	ctx := context.Background()
+	c, backend, advanceNow := openTestClient(t, "linux", func(cfg *ProviderConfig) {
+		cfg.MaxTotalVCPUs = 8
+		cfg.MaxConcurrentVMs = 2
+		cfg.CooldownSeconds = 0
+		cfg.AllocationCooldownSeconds = 0
+	})
+	if c.cfg.CooldownSeconds != defaultCooldownSeconds {
+		t.Fatalf("default CooldownSeconds = %d, want %d", c.cfg.CooldownSeconds, defaultCooldownSeconds)
+	}
+	if c.cfg.AllocationCooldownSeconds != defaultAllocationCooldownSeconds {
+		t.Fatalf("default AllocationCooldownSeconds = %d, want %d", c.cfg.AllocationCooldownSeconds, defaultAllocationCooldownSeconds)
+	}
+	tpl, err := c.GetTemplate(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// AllocationFailed in centralus triggers longer allocation_cooldown_seconds (120s).
+	backend.createVMErrByRG["rg-ra8ci-runners-centralus"] = &azcore.ResponseError{
+		StatusCode: http.StatusConflict,
+		ErrorCode:  "AllocationFailed",
+	}
+	id1 := makeIdentity(c, "az-1", testResID1, testOpID1)
+	if err := c.sshKeys.Set(id1.ReservationID, testSSHPubKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Clone(ctx, scaleset.Action{ID: testOpID1}, scaleset.CloneSpec{
+		Target: id1, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
+	}); err != nil {
+		t.Fatalf("Clone failover error = %v", err)
+	}
+	delete(backend.createVMErrByRG, "rg-ra8ci-runners-centralus")
+
+	// Still in allocation cooldown after 45s (past 30s quota cooldown, before 120s stockout cooldown).
+	advanceNow(c.now().Add(45 * time.Second))
+	if !c.inCooldown("centralus", c.now()) {
+		t.Fatal("expected centralus to remain in allocation cooldown at 45s")
+	}
+	// Clears after 120s total.
+	advanceNow(c.now().Add(80 * time.Second))
+	if c.inCooldown("centralus", c.now()) {
+		t.Fatal("expected centralus allocation cooldown to expire after 125s")
+	}
+
+	// Clean Destroy must not apply any cooldown to eastus2.
+	obs, err := c.Get(ctx, id1)
+	if err != nil {
+		t.Fatalf("Get before destroy: %v", err)
+	}
+	if _, err := c.Destroy(ctx, scaleset.Action{ID: testOpID2}, id1, scaleset.DestroyProof{
+		IdleProof: scaleset.IdleProof{
+			InstanceID:    id1.InstanceID,
+			ReservationID: id1.ReservationID,
+			EvidenceID:    testEvidenceID,
+			Drained:       true,
+			NoActiveJob:   true,
+			ObservedAt:    c.now(),
+		},
+		ApprovalID:           testApprovalID,
+		RunnerDeregistered:   true,
+		StateReconciled:      true,
+		ExpectedConfigDigest: obs.ConfigDigest,
+	}); err != nil {
+		t.Fatalf("Destroy error = %v", err)
+	}
+	if c.inCooldown("eastus2", c.now()) {
+		t.Fatal("clean Destroy must not put eastus2 into cooldown")
+	}
+
+	// HTTP 429 rate-limit triggers shorter quota cooldown (30s).
+	backend.createVMErrByRG["rg-ra8ci-runners-centralus"] = &azcore.ResponseError{
+		StatusCode: http.StatusTooManyRequests,
+		ErrorCode:  "TooManyRequests",
+	}
+	res2 := "01945000-0000-7000-8000-000000000021"
+	op2 := "01945000-0000-7000-8000-000000000022"
+	id2 := makeIdentity(c, "az-2", res2, op2)
+	if err := c.sshKeys.Set(res2, testSSHPubKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Clone(ctx, scaleset.Action{ID: op2}, scaleset.CloneSpec{
+		Target: id2, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
+	}); err != nil {
+		t.Fatalf("Clone 429 failover error = %v", err)
+	}
+	delete(backend.createVMErrByRG, "rg-ra8ci-runners-centralus")
+	if !c.inCooldown("centralus", c.now()) {
+		t.Fatal("expected centralus to be in cooldown immediately after 429")
+	}
+	advanceNow(c.now().Add(31 * time.Second))
+	if c.inCooldown("centralus", c.now()) {
+		t.Fatal("expected 429 cooldown to expire after 31s")
+	}
+}
+
+func TestParallelRegionListingAndFindVM(t *testing.T) {
+	ctx := context.Background()
+	extraRegions := []string{
+		"westus2", "eastus", "northcentralus", "southcentralus",
+		"westus", "westcentralus", "canadacentral", "canadaeast",
+		"ukwest", "swedencentral", "italynorth", "brazilsouth",
+	}
+	c, _, _ := openTestClient(t, "linux", func(cfg *ProviderConfig) {
+		cfg.MaxConcurrentVMs = 14
+		cfg.MaxTotalVCPUs = 56
+		cfg.AllowedSlots = nil
+		cfg.AutoSlots = true
+		cfg.SlotPrefix = "az-"
+		for _, loc := range extraRegions {
+			cfg.Regions = append(cfg.Regions, RegionConfig{
+				Location:             loc,
+				ResourceGroup:        "rg-ra8ci-runners-" + loc,
+				SubnetID:             testSubnetID(loc),
+				VMSize:               "Standard_D4alds_v7",
+				MaxVCPUs:             4,
+				VCPUsPerVM:           4,
+				EphemeralOSPlacement: "NvmeDisk",
+				PublicIP:             true,
+				PublicIPSKU:          "Standard",
+			})
+		}
+	})
+	tpl, err := c.GetTemplate(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id1 := makeIdentity(c, "az-1", testResID1, testOpID1)
+	if err := c.sshKeys.Set(id1.ReservationID, testSSHPubKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Clone(ctx, scaleset.Action{ID: testOpID1}, scaleset.CloneSpec{
+		Target: id1, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
+	}); err != nil {
+		t.Fatalf("Clone across 14 regions: %v", err)
+	}
+
+	avail, err := c.AvailableSlots(ctx)
+	if err != nil {
+		t.Fatalf("AvailableSlots: %v", err)
+	}
+	if avail != 13 {
+		t.Fatalf("AvailableSlots = %d, want 13", avail)
+	}
+	occupied, err := c.OccupiedInstances(ctx)
+	if err != nil {
+		t.Fatalf("OccupiedInstances: %v", err)
+	}
+	if len(occupied) != 1 || occupied[0] != "az-1" {
+		t.Fatalf("OccupiedInstances = %v, want [az-1]", occupied)
+	}
+
+	// Clear cached VM region so findVM performs parallel cross-region lookup.
+	c.clearVMRegion(id1.Name)
+	foundRegion, foundVM, err := c.findVM(ctx, id1.Name)
+	if err != nil {
+		t.Fatalf("findVM after cache clear: %v", err)
+	}
+	if foundRegion.Location != "centralus" || ptrStr(foundVM.Name) != id1.Name {
+		t.Fatalf("unexpected findVM result: region=%s name=%s", foundRegion.Location, ptrStr(foundVM.Name))
+	}
+}
