@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/github"
 	"github.com/bsikar/ra8-ci/engine/internal/scaler"
@@ -317,3 +318,197 @@ func TestCountAvailableOverflowSlotsRespectsDriverAvailableSlotsAndCap(t *testin
 		t.Fatalf("probe error = (%d, %v), want (0, err)", got, err)
 	}
 }
+
+type concurrentTierHandler struct {
+	mu        sync.Mutex
+	active    int
+	maxActive int
+	assigned  []string
+	slots     *atomic.Int32
+	enterCh   chan struct{}
+	releaseCh <-chan struct{}
+	notifyRes bool
+}
+
+func (c *concurrentTierHandler) Process(ctx context.Context, msg github.Message) error {
+	if c.slots != nil {
+		c.slots.Add(-1)
+	}
+	if c.notifyRes {
+		// Mirror scaler.Handler committing ReserveRunnerVM and releasing the
+		// pre-reservation pending counter immediately.
+		scaler.NotifySlotReserved(ctx)
+	}
+	c.mu.Lock()
+	c.active++
+	if c.active > c.maxActive {
+		c.maxActive = c.active
+	}
+	for _, j := range msg.Assigned {
+		c.assigned = append(c.assigned, j.JobID)
+	}
+	c.mu.Unlock()
+
+	if c.enterCh != nil {
+		c.enterCh <- struct{}{}
+	}
+	if c.releaseCh != nil {
+		<-c.releaseCh
+	}
+
+	c.mu.Lock()
+	c.active--
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *concurrentTierHandler) Reconcile(context.Context, github.Statistics) error { return nil }
+
+func TestHybridControllerReleasesPendingOnReservationNoDoubleCount(t *testing.T) {
+	var mu sync.RWMutex
+	var azureSlots, proxmoxSlots, hypervSlots atomic.Int32
+	azureSlots.Store(2)
+	proxmoxSlots.Store(2)
+	hypervSlots.Store(2)
+
+	releaseAll := make(chan struct{})
+	entered := make(chan struct{}, 6)
+
+	azRec := &concurrentTierHandler{slots: &azureSlots, enterCh: entered, releaseCh: releaseAll, notifyRes: true}
+	pveRec := &concurrentTierHandler{slots: &proxmoxSlots, enterCh: entered, releaseCh: releaseAll, notifyRes: true}
+	hvRec := &concurrentTierHandler{slots: &hypervSlots, enterCh: entered, releaseCh: releaseAll, notifyRes: true}
+
+	h := &hybridControllerHandler{
+		mu:              &mu,
+		primaryProvider: "azure",
+		primary:         azRec,
+		primaryAvailableSlots: func(context.Context) (int, error) {
+			return int(azureSlots.Load()), nil
+		},
+		overflowTiers: []*overflowTier{
+			{
+				provider: "proxmox",
+				priority: 10,
+				slots:    2,
+				handler:  pveRec,
+				parallel: true,
+				availableSlots: func(context.Context) (int, error) {
+					return int(proxmoxSlots.Load()), nil
+				},
+			},
+			{
+				provider: "hyperv",
+				priority: 20,
+				slots:    2,
+				handler:  hvRec,
+				parallel: true,
+				availableSlots: func(context.Context) (int, error) {
+					return int(hypervSlots.Load()), nil
+				},
+			},
+		},
+	}
+
+	// Dispatch jobs sequentially into concurrent goroutines, waiting for each to
+	// reserve its slot while still blocked in provisioning. Without the
+	// reservation hook, job 2 would see azureSlots=1 and pendingPrimary=1 (1-1=0)
+	// and spill prematurely to Proxmox, and job 4 would spill prematurely to Hyper-V.
+	var wg sync.WaitGroup
+	errs := make([]error, 6)
+	for i := 0; i < 6; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			errs[idx] = h.Process(context.Background(), github.Message{
+				ScaleSetID: 5,
+				Assigned:   []github.Job{{JobID: "burst-job-" + string(rune('1'+idx))}},
+			})
+		}(i)
+		select {
+		case <-entered:
+		case <-time.After(3 * time.Second):
+			close(releaseAll)
+			t.Fatalf("timed out waiting for job %d to enter handler", i+1)
+		}
+	}
+
+	close(releaseAll)
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("burst job %d failed: %v", i+1, err)
+		}
+	}
+	if len(azRec.assigned) != 2 || len(pveRec.assigned) != 2 || len(hvRec.assigned) != 2 {
+		t.Fatalf("expected strict 2/2/2 fill without double-counting, got az=%v pve=%v hv=%v",
+			azRec.assigned, pveRec.assigned, hvRec.assigned)
+	}
+	if pveRec.maxActive != 2 {
+		t.Fatalf("expected parallel Proxmox execution (maxActive=2), got %d", pveRec.maxActive)
+	}
+	if h.pendingPrimary != 0 || h.overflowTiers[0].pending != 0 || h.overflowTiers[1].pending != 0 {
+		t.Fatalf("pending counters leaked: primary=%d pve=%d hv=%d",
+			h.pendingPrimary, h.overflowTiers[0].pending, h.overflowTiers[1].pending)
+	}
+}
+
+func TestHybridControllerPendingReleasedOnErrorBeforeReservation(t *testing.T) {
+	var mu sync.RWMutex
+	failOnce := true
+	var pveMu sync.Mutex
+	pveH := &recordingHandler{}
+
+	h := &hybridControllerHandler{
+		mu:              &mu,
+		primaryProvider: "azure",
+		primary:         &recordingHandler{},
+		primaryAvailableSlots: func(context.Context) (int, error) {
+			return 0, nil
+		},
+		overflowTiers: []*overflowTier{
+			{
+				provider: "proxmox",
+				priority: 10,
+				slots:    1,
+				parallel: true,
+				handler: githubHandlerFunc(func(ctx context.Context, msg github.Message) error {
+					pveMu.Lock()
+					defer pveMu.Unlock()
+					if failOnce {
+						failOnce = false
+						return errors.New("transient admission failure")
+					}
+					return pveH.Process(ctx, msg)
+				}),
+				availableSlots: func(context.Context) (int, error) {
+					return 1, nil
+				},
+			},
+		},
+	}
+
+	if err := h.Process(context.Background(), github.Message{
+		ScaleSetID: 5,
+		Assigned:   []github.Job{{JobID: "j-fail"}},
+	}); err == nil {
+		t.Fatal("expected first dispatch to fail")
+	}
+	if h.overflowTiers[0].pending != 0 {
+		t.Fatalf("pending leaked after error: got %d, want 0", h.overflowTiers[0].pending)
+	}
+	if err := h.Process(context.Background(), github.Message{
+		ScaleSetID: 5,
+		Assigned:   []github.Job{{JobID: "j-ok"}},
+	}); err != nil {
+		t.Fatalf("second dispatch failed after prior error: %v", err)
+	}
+	if len(pveH.assigned) != 1 || pveH.assigned[0] != "j-ok" {
+		t.Fatalf("expected j-ok on proxmox, got %v", pveH.assigned)
+	}
+}
+
+type githubHandlerFunc func(context.Context, github.Message) error
+
+func (f githubHandlerFunc) Process(ctx context.Context, msg github.Message) error { return f(ctx, msg) }
+func (f githubHandlerFunc) Reconcile(context.Context, github.Statistics) error    { return nil }

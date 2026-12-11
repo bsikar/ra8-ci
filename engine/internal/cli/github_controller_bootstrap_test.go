@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"github.com/bsikar/ra8-ci/engine/internal/provision"
 	"github.com/bsikar/ra8-ci/engine/internal/store"
@@ -561,4 +562,44 @@ exit 0
 			t.Fatalf("Proxmox main unexpectedly ran %q:\n%s", forbidden, pveCalls)
 		}
 	}
+}
+
+func TestRunConcurrentStepsRunsInParallelAndCancelsOnError(t *testing.T) {
+	// Verify steps overlap concurrently using a two-party barrier.
+	started := make(chan struct{}, 2)
+	release := make(chan struct{})
+	err := runConcurrentSteps(context.Background(),
+		func(context.Context) error {
+			started <- struct{}{}
+			<-release
+			return nil
+		},
+		func(context.Context) error {
+			started <- struct{}{}
+			<-started
+			close(release)
+			return nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("runConcurrentSteps parallel success failed: %v", err)
+	}
+
+	// Verify a failing step cancels sibling contexts and propagates the error.
+	wantErr := errors.New("upload failed")
+	canceled := make(chan struct{})
+	err = runConcurrentSteps(context.Background(),
+		func(ctx context.Context) error {
+			<-ctx.Done()
+			close(canceled)
+			return ctx.Err()
+		},
+		func(context.Context) error {
+			return wantErr
+		},
+	)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("runConcurrentSteps error = %v, want %v", err, wantErr)
+	}
+	<-canceled
 }

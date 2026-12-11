@@ -295,7 +295,7 @@ fi
 sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
 sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq \
   podman git git-lfs python3 python3-venv curl ca-certificates fuse-overlayfs \
-  gdb-multiarch libicu72 jq cmake ninja-build pkg-config build-essential ccache \
+  gdb-multiarch libicu72 libfribidi0 libharfbuzz0b jq cmake ninja-build pkg-config build-essential ccache \
   gnupg xz-utils poppler-utils
 
 # LLVM 22 toolchain (matches host C23 + clang-format-22 gate expectations)

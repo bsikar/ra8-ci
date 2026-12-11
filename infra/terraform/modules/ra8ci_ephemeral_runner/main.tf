@@ -25,9 +25,10 @@ resource "proxmox_virtual_environment_vm" "runner" {
   # shutdown it ignores during early boot, which hangs apply for 30 minutes.
   reboot_after_update = false
 
-  # Fail a stuck power operation in minutes, not the provider's 30-minute default.
+  # Fail a stuck power operation quickly; drained disposable guests fall back
+  # from ACPI shutdown to hard stop after 30s instead of stalling for 5 minutes.
   timeout_start_vm    = 300
-  timeout_shutdown_vm = 300
+  timeout_shutdown_vm = 30
   timeout_stop_vm     = 300
   timeout_reboot      = 300
 
@@ -68,7 +69,7 @@ resource "proxmox_virtual_environment_vm" "runner" {
     bridge       = var.bridge
     firewall     = true
     disconnected = !var.network_enabled
-    rate_limit   = 10
+    rate_limit   = 100
   }
 
   initialization {

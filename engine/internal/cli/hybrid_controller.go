@@ -24,7 +24,7 @@ type overflowTier struct {
 	eligible       func(job github.Job) bool
 	parallel       bool
 	mu             sync.Mutex
-	inflight       int
+	pending        int
 }
 
 func (t *overflowTier) run(ctx context.Context, msg github.Message) error {
@@ -69,7 +69,7 @@ func isTierCapacityError(err error) bool {
 type hybridControllerHandler struct {
 	mu                    *sync.RWMutex
 	routeMu               sync.Mutex
-	inflightPrimary       int
+	pendingPrimary        int
 	primaryProvider       string
 	primary               github.Handler
 	primaryAvailableSlots func(ctx context.Context) (int, error)
@@ -154,8 +154,12 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 	lastFrom := h.primaryProvider
 	lastReason := ""
 	if h.tryAcquirePrimary(ctx) {
-		err := h.primary.Process(ctx, msg)
-		h.releasePrimaryInflight()
+		var releaseOnce sync.Once
+		releasePrimary := func() {
+			releaseOnce.Do(h.releasePrimaryPending)
+		}
+		err := h.primary.Process(scaler.WithOnReserved(ctx, releasePrimary), msg)
+		releasePrimary()
 		if err == nil || !isTierCapacityError(err) {
 			return err
 		}
@@ -168,6 +172,12 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 		}
 		if !h.tryAcquireTier(ctx, idx, tier) {
 			continue
+		}
+		var releaseOnce sync.Once
+		releaseTier := func() {
+			releaseOnce.Do(func() {
+				h.releaseTierPending(tier)
+			})
 		}
 		ev := map[string]any{
 			"event":  "overflow_dispatch",
@@ -182,8 +192,8 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 		if h.encodeEvent != nil {
 			h.encodeEvent(ev)
 		}
-		err := tier.run(ctx, msg)
-		h.releaseTierInflight(tier)
+		err := tier.run(scaler.WithOnReserved(ctx, releaseTier), msg)
+		releaseTier()
 		if err == nil || !isTierCapacityError(err) {
 			return err
 		}
@@ -210,8 +220,8 @@ func (h *hybridControllerHandler) tryAcquirePrimary(ctx context.Context) bool {
 			})
 		}
 	}
-	if primaryAvail-h.inflightPrimary > 0 {
-		h.inflightPrimary++
+	if primaryAvail-h.pendingPrimary > 0 {
+		h.pendingPrimary++
 		return true
 	}
 	return false
@@ -235,25 +245,25 @@ func (h *hybridControllerHandler) tryAcquireTier(ctx context.Context, idx int, t
 			})
 		}
 	}
-	if avail-tier.inflight > 0 {
-		tier.inflight++
+	if avail-tier.pending > 0 {
+		tier.pending++
 		return true
 	}
 	return false
 }
 
-func (h *hybridControllerHandler) releasePrimaryInflight() {
+func (h *hybridControllerHandler) releasePrimaryPending() {
 	h.routeMu.Lock()
-	if h.inflightPrimary > 0 {
-		h.inflightPrimary--
+	if h.pendingPrimary > 0 {
+		h.pendingPrimary--
 	}
 	h.routeMu.Unlock()
 }
 
-func (h *hybridControllerHandler) releaseTierInflight(tier *overflowTier) {
+func (h *hybridControllerHandler) releaseTierPending(tier *overflowTier) {
 	h.routeMu.Lock()
-	if tier.inflight > 0 {
-		tier.inflight--
+	if tier.pending > 0 {
+		tier.pending--
 	}
 	h.routeMu.Unlock()
 }
@@ -294,4 +304,33 @@ func mergeUnclaimedReports(a, b scaler.UnclaimedReport) scaler.UnclaimedReport {
 		}
 	}
 	return out
+}
+
+func providerSupportsParallel(provider string) bool {
+	return provider == "azure" || provider == "proxmox" || provider == "hyperv"
+}
+
+func boundPrimaryAvailableSlots(
+	primaryCap int,
+	countActive func(context.Context) (int, error),
+	base func(context.Context) (int, error),
+) func(context.Context) (int, error) {
+	if primaryCap <= 0 || countActive == nil || base == nil {
+		return base
+	}
+	return func(ctx context.Context) (int, error) {
+		active, err := countActive(ctx)
+		if err != nil {
+			return 0, err
+		}
+		dbFree := max(0, primaryCap-active)
+		if dbFree == 0 {
+			return 0, nil
+		}
+		avail, err := base(ctx)
+		if err != nil {
+			return 0, err
+		}
+		return min(dbFree, max(0, avail)), nil
+	}
 }

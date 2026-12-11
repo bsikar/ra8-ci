@@ -475,6 +475,22 @@ func (s *Store) CountActiveRunnerVMsForRepoScaleSet(ctx context.Context, reposit
 	return s.countActiveRunnerVMsForScaleSet(ctx, repository, scaleSetID)
 }
 
+// CountActiveRunnerVMsForRepoScaleSetProvider counts durable reservations for
+// one repository, scale set, and provider whose state is not 'released'.
+func (s *Store) CountActiveRunnerVMsForRepoScaleSetProvider(ctx context.Context, repository string, scaleSetID int64, provider string) (int, error) {
+	if s == nil || s.pool == nil || ctx == nil || repository == "" || len(repository) > 512 ||
+		scaleSetID <= 0 || !scaleset.ValidProviderName(provider) {
+		return 0, ErrInvalid
+	}
+	var active int
+	if err := s.pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM runner_vms WHERE repository=$1 AND scale_set_id=$2 AND provider=$3 AND state <> 'released'`,
+		repository, scaleSetID, provider).Scan(&active); err != nil {
+		return 0, fmt.Errorf("%w: count active runner VMs for repo scale set provider: %v", ErrUnavailable, err)
+	}
+	return active, nil
+}
+
 func (s *Store) countActiveRunnerVMsForScaleSet(ctx context.Context, repository string, scaleSetID int64) (int, error) {
 	if s == nil || s.pool == nil || ctx == nil || scaleSetID <= 0 {
 		return 0, ErrInvalid
