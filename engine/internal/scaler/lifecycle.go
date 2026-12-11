@@ -23,6 +23,7 @@ func (h *Handler) assigned(ctx context.Context, job github.Job) error {
 	if err != nil {
 		return err
 	}
+	NotifySlotReserved(ctx)
 	if vm.Provider != "" && vm.Provider != h.config.Provider {
 		return nil // reservation belongs to another provider from before/after failover
 	}

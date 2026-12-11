@@ -889,3 +889,51 @@ func TestApplyControllerLimitsOverridesEnvDefaults(t *testing.T) {
 		t.Fatalf("zero override got (%d, %d), want (14, 14)", sess2.MaxRunners, deps2.maxConcurrentVMs)
 	}
 }
+
+func TestProviderSupportsParallel(t *testing.T) {
+	for _, provider := range []string{"azure", "proxmox", "hyperv"} {
+		if !providerSupportsParallel(provider) {
+			t.Fatalf("providerSupportsParallel(%q) = false, want true", provider)
+		}
+	}
+	for _, provider := range []string{"", "container", "unknown"} {
+		if providerSupportsParallel(provider) {
+			t.Fatalf("providerSupportsParallel(%q) = true, want false", provider)
+		}
+	}
+}
+
+func TestBoundPrimaryAvailableSlots(t *testing.T) {
+	ctx := context.Background()
+	baseCalls := 0
+	active := 14
+	baseAvail := 10
+
+	wrapped := boundPrimaryAvailableSlots(14,
+		func(context.Context) (int, error) { return active, nil },
+		func(context.Context) (int, error) {
+			baseCalls++
+			return baseAvail, nil
+		},
+	)
+
+	// When DB active reaches primaryCap, short-circuit to 0 without probing base.
+	got, err := wrapped(ctx)
+	if err != nil || got != 0 || baseCalls != 0 {
+		t.Fatalf("full DB cap: got=(%d, %v) baseCalls=%d, want (0, nil) baseCalls=0", got, err, baseCalls)
+	}
+
+	// When DB has 5 free and base has 10 free, return min(5, 10) = 5.
+	active = 9
+	got, err = wrapped(ctx)
+	if err != nil || got != 5 || baseCalls != 1 {
+		t.Fatalf("DB-bounded: got=(%d, %v) baseCalls=%d, want (5, nil) baseCalls=1", got, err, baseCalls)
+	}
+
+	// When base reports fewer slots (e.g. cooldowns), return min(5, 2) = 2.
+	baseAvail = 2
+	got, err = wrapped(ctx)
+	if err != nil || got != 2 || baseCalls != 2 {
+		t.Fatalf("base-bounded: got=(%d, %v) baseCalls=%d, want (2, nil) baseCalls=2", got, err, baseCalls)
+	}
+}

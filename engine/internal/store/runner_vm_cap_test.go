@@ -42,6 +42,9 @@ func TestCountActiveRunnerVMsValidation(t *testing.T) {
 	if _, err := s.CountActiveRunnerVMsForScaleSet(ctx, 1); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("CountActiveRunnerVMsForScaleSet with nil pool = %v, want ErrInvalid", err)
 	}
+	if _, err := s.CountActiveRunnerVMsForRepoScaleSetProvider(ctx, "owner/repo", 1, "azure"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("CountActiveRunnerVMsForRepoScaleSetProvider with nil pool = %v, want ErrInvalid", err)
+	}
 }
 
 func TestReservationRunID(t *testing.T) {

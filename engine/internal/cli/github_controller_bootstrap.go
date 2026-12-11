@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -226,21 +227,65 @@ func readLinuxJITSHA(ctx context.Context, userHost string, port int, identityFil
 	return ""
 }
 
+func runConcurrentSteps(ctx context.Context, steps ...func(context.Context) error) error {
+	stepCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		wg       sync.WaitGroup
+		errMu    sync.Mutex
+		firstErr error
+	)
+	for _, step := range steps {
+		if step == nil {
+			continue
+		}
+		wg.Add(1)
+		go func(fn func(context.Context) error) {
+			defer wg.Done()
+			if err := fn(stepCtx); err != nil {
+				errMu.Lock()
+				if firstErr == nil {
+					firstErr = err
+					cancel()
+				}
+				errMu.Unlock()
+			}
+		}(step)
+	}
+	wg.Wait()
+	return firstErr
+}
+
 func (b *sshGuestBootstrapper) provisionLinuxGuest(ctx context.Context, instanceID, serviceUser, userHost string,
 	port int, identityFile, knownHosts string) error {
-	if err := guestUploadFile(ctx, userHost, port, identityFile, knownHosts,
-		b.cfg.RunnerPackage.AgentBinaryPath, "/var/tmp/ra8-ci.bin"); err != nil {
-		return fmt.Errorf("upload ra8-ci binary to instance %s: %w", instanceID, err)
-	}
-	if err := guestUploadFile(ctx, userHost, port, identityFile, knownHosts,
-		b.cfg.RunnerPackage.ArchivePath, "/var/tmp/actions-runner.tar.gz"); err != nil {
-		return fmt.Errorf("upload actions-runner archive to instance %s: %w", instanceID, err)
+	uploads := []func(context.Context) error{
+		func(uploadCtx context.Context) error {
+			if err := guestUploadFile(uploadCtx, userHost, port, identityFile, knownHosts,
+				b.cfg.RunnerPackage.AgentBinaryPath, "/var/tmp/ra8-ci.bin"); err != nil {
+				return fmt.Errorf("upload ra8-ci binary to instance %s: %w", instanceID, err)
+			}
+			return nil
+		},
+		func(uploadCtx context.Context) error {
+			if err := guestUploadFile(uploadCtx, userHost, port, identityFile, knownHosts,
+				b.cfg.RunnerPackage.ArchivePath, "/var/tmp/actions-runner.tar.gz"); err != nil {
+				return fmt.Errorf("upload actions-runner archive to instance %s: %w", instanceID, err)
+			}
+			return nil
+		},
 	}
 	if b.catalogManifest != nil {
-		if _, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, bytes.NewReader(b.catalogManifest),
-			"sudo -n /bin/sh -c 'install -d -m 0755 /etc/ra8-ci && install -m 0644 /dev/stdin /etc/ra8-ci/tasks.json'"); err != nil {
-			return fmt.Errorf("install guest task catalog: %w", err)
-		}
+		manifest := b.catalogManifest
+		uploads = append(uploads, func(uploadCtx context.Context) error {
+			if _, err := guestSSHRun(uploadCtx, userHost, port, identityFile, knownHosts, bytes.NewReader(manifest),
+				"sudo -n /bin/sh -c 'install -d -m 0755 /etc/ra8-ci && install -m 0644 /dev/stdin /etc/ra8-ci/tasks.json'"); err != nil {
+				return fmt.Errorf("install guest task catalog: %w", err)
+			}
+			return nil
+		})
+	}
+	if err := runConcurrentSteps(ctx, uploads...); err != nil {
+		return err
 	}
 	setupScript := guestSetupScript(b.cfg.RunnerPackage.ListenerVersion, serviceUser, b.catalogDigest)
 	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, strings.NewReader(setupScript),
@@ -441,7 +486,7 @@ func waitWindowsSSHReady(ctx context.Context, userHost string, port int, keyFile
 		if err == nil {
 			return nil
 		}
-		timer := time.NewTimer(2 * time.Second)
+		timer := time.NewTimer(1 * time.Second)
 		select {
 		case <-readyCtx.Done():
 			timer.Stop()
