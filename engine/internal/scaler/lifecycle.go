@@ -152,7 +152,7 @@ func (h *Handler) started(ctx context.Context, job github.Job) error {
 	}
 	if vm.State == "registered" {
 		if int64(job.RunnerID) != vm.ExternalRunnerID || job.RunnerName != vm.ExternalRunnerName {
-			return errors.New("started message disagrees with durable runner identity")
+			return fmt.Errorf("%w: started message disagrees with durable runner identity", github.ErrJobRejected)
 		}
 		if vm.ClaimedAt == nil {
 			_, err = h.ledger.MarkRunnerVMClaimed(ctx, h.config.Actor, vm.ID)
@@ -166,7 +166,7 @@ func (h *Handler) started(ctx context.Context, job github.Job) error {
 	runnerID, runnerName := int64(job.RunnerID), job.RunnerName
 	if vm.ExternalRunnerID > 0 {
 		if runnerID != vm.ExternalRunnerID || runnerName != vm.ExternalRunnerName {
-			return errors.New("started message disagrees with minted runner identity")
+			return fmt.Errorf("%w: started message disagrees with minted runner identity", github.ErrJobRejected)
 		}
 	} else {
 		evidence, err := h.runners.Registered(ctx, vm, job)
