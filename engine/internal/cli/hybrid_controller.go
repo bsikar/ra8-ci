@@ -107,6 +107,12 @@ func (h *hybridControllerHandler) chooseTarget(ctx context.Context) (bool, error
 		avail, err := h.primaryAvailableSlots(ctx)
 		if err == nil {
 			primaryAvail = avail
+		} else if h.encodeEvent != nil {
+			h.encodeEvent(map[string]any{
+				"event":    "primary_slots_probe_error",
+				"provider": h.primaryProvider,
+				"error":    err.Error(),
+			})
 		}
 	}
 	if primaryAvail-h.inflightPrimary > 0 {
