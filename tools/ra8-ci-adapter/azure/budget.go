@@ -493,6 +493,10 @@ func (t *budgetTracker) RecordVMEnd(vmName, vmSize string, createdAtHint, endedA
 }
 
 func (t *budgetTracker) FinalizeIfTracked(vmName string, endedAt time.Time) error {
+	return t.FinalizeIfTrackedForReservation(vmName, "", endedAt)
+}
+
+func (t *budgetTracker) FinalizeIfTrackedForReservation(vmName, reservationID string, endedAt time.Time) error {
 	if t == nil || t.cfg.Budget == nil || strings.TrimSpace(vmName) == "" {
 		return nil
 	}
@@ -509,6 +513,9 @@ func (t *budgetTracker) FinalizeIfTracked(vmName string, endedAt time.Time) erro
 	t.reconcileRolloversLocked(endedAt)
 	usage, exists := t.ledger.ActiveVMs[vmName]
 	if !exists {
+		return nil
+	}
+	if reservationID != "" && usage.ReservationID != "" && usage.ReservationID != reservationID {
 		return nil
 	}
 	delete(t.ledger.ActiveVMs, vmName)

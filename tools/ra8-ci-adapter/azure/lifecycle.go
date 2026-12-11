@@ -149,6 +149,10 @@ func (c *Client) Get(ctx context.Context, identity scaleset.Identity) (scaleset.
 	}
 	region, vm, err := c.findVM(ctx, identity.Name)
 	if err != nil {
+		if isNotFoundError(err) && identity.ReservationID != "" {
+			_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+			c.clearVMRegion(identity.Name)
+		}
 		return scaleset.VM{}, err
 	}
 	if err := checkReservationTags(vm.Tags, identity); err != nil {
