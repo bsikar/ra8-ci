@@ -800,12 +800,20 @@ DNSCONF
 chmod 0644 /etc/systemd/resolved.conf.d/lab-dns.conf
 systemctl restart systemd-resolved
 if ! (dpkg -s libicu74 >/dev/null 2>&1 || dpkg -s libicu72 >/dev/null 2>&1) || ! dpkg -s ca-certificates git curl jq libfribidi0 libharfbuzz0b >/dev/null 2>&1; then
-  DEBIAN_FRONTEND=noninteractive apt-get update
+  if command -v fuser >/dev/null 2>&1; then
+    apt_wait=0
+    while fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock >/dev/null 2>&1; do
+      [ "$apt_wait" -ge 120 ] && break
+      sleep 2
+      apt_wait=$((apt_wait + 2))
+    done
+  fi
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 update
   icu_pkg="libicu72"
   if apt-cache show libicu74 >/dev/null 2>&1; then
     icu_pkg="libicu74"
   fi
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${icu_pkg}" ca-certificates git curl jq libfribidi0 libharfbuzz0b
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends "${icu_pkg}" ca-certificates git curl jq libfribidi0 libharfbuzz0b
 fi
 # test-suites fixtures build with the pinned Rust toolchain (see RA8FW docs/TOOLCHAIN.md).
 # Install the official rustup distribution the same way the devcontainer does, with real

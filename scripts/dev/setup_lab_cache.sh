@@ -108,8 +108,8 @@ cleanup_stage() { rm -rf -- "$stage_dir"; }
 trap cleanup_stage EXIT
 
 # 1. Install apt-cacher-ng, nginx, WebDAV extension module, and python3
-apt-get update -qq
-apt-get install -qq -y --no-install-recommends \
+apt-get -o DPkg::Lock::Timeout=120 update -qq
+apt-get -o DPkg::Lock::Timeout=120 install -qq -y --no-install-recommends \
   apt-cacher-ng nginx libnginx-mod-http-dav-ext curl ca-certificates python3 >/dev/null
 
 # 2. Configure apt-cacher-ng

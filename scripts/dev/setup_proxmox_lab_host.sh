@@ -114,8 +114,8 @@ storage_id="$2"
 
 # 1. Host packages
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -qq -y --no-install-recommends \
+apt-get -o DPkg::Lock::Timeout=120 update -qq
+apt-get -o DPkg::Lock::Timeout=120 install -qq -y --no-install-recommends \
   socat jq genisoimage curl wget ca-certificates >/dev/null
 
 # 2. Kernel IP Forwarding (required for lab NAT / egress)
