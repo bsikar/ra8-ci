@@ -142,7 +142,7 @@ func TestDashboardProviderAgnosticOverviewAndRedaction(t *testing.T) {
 				ID: "vm-tart-1", Provider: "tart", InstanceID: "tart-mac-1", VMName: "ra8-tart-1",
 				Repository: "bsikar/ra8-macos", ScaleSetID: 9, State: "starting",
 				Location: "mac-mini-1", JobID: "actions:202", WorkflowRunID: 9002,
-				UnknownOutcome: true, CreatedAt: now.Add(-1 * time.Minute), UpdatedAt: now,
+				UnknownOutcome: true, CreatedAt: now.Add(-7 * time.Minute), UpdatedAt: now.Add(-6 * time.Minute),
 			},
 		},
 		recent: []store.DashboardVM{
@@ -272,5 +272,105 @@ func TestDashboardProviderAgnosticOverviewAndRedaction(t *testing.T) {
 		if tc.path == "/" && strings.Contains(r.Body.String(), "<script>") {
 			t.Fatal("index.html must not contain inline <script> tags")
 		}
+	}
+}
+
+func TestDashboardIgnoresFreshInFlightUnknownOutcomeAlerts(t *testing.T) {
+	now := time.Date(2026, 12, 11, 21, 30, 0, 0, time.UTC)
+	st := &fakeStoreReader{
+		active: []store.DashboardVM{
+			{
+				ID: "vm-fresh-del", Provider: "azure", InstanceID: "az-fw-5", VMName: "ra8-azfw-az-fw-5",
+				Repository: "bsikar/ra8-firmware", ScaleSetID: 5, State: "deleting",
+				UnknownOutcome: true, CreatedAt: now.Add(-4 * time.Minute), UpdatedAt: now.Add(-20 * time.Second),
+			},
+			{
+				ID: "vm-stale-del", Provider: "proxmox", InstanceID: "9022", VMName: "ra8-pve-9022",
+				Repository: "bsikar/ra8-firmware", ScaleSetID: 5, State: "deleting",
+				UnknownOutcome: true, CreatedAt: now.Add(-10 * time.Minute), UpdatedAt: now.Add(-6 * time.Minute),
+			},
+			{
+				ID: "vm-non-trans", Provider: "hyperv", InstanceID: "hv-fw-01", VMName: "ra8-hv-fw-01",
+				Repository: "bsikar/ra8-firmware", ScaleSetID: 5, State: "running",
+				UnknownOutcome: true, CreatedAt: now.Add(-2 * time.Minute), UpdatedAt: now.Add(-10 * time.Second),
+			},
+		},
+	}
+	h, err := NewHandler(st, Config{Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	ov, err := h.BuildOverview(context.Background())
+	if err != nil {
+		t.Fatalf("BuildOverview: %v", err)
+	}
+	if len(ov.Alerts) != 2 {
+		t.Fatalf("expected 2 alerts (stale deleting + non-transitional running), got %d: %+v", len(ov.Alerts), ov.Alerts)
+	}
+	for _, a := range ov.Alerts {
+		if a.InstanceID == "az-fw-5" {
+			t.Fatalf("fresh in-flight deleting VM az-fw-5 should not raise critical alert: %+v", a)
+		}
+	}
+	if ov.ActiveVMs[0].UnknownOutcome {
+		t.Fatal("fresh in-flight deleting VM should report UnknownOutcome=false in view")
+	}
+	if !ov.ActiveVMs[1].UnknownOutcome || !ov.ActiveVMs[2].UnknownOutcome {
+		t.Fatalf("stale/non-transitional VMs should report UnknownOutcome=true: %+v", ov.ActiveVMs)
+	}
+}
+
+func TestDashboardReadsLiveAzureBudgetLedgerSchema(t *testing.T) {
+	now := time.Date(2026, 12, 11, 21, 30, 0, 0, time.UTC)
+	dir := t.TempDir()
+	ledgerPath := filepath.Join(dir, "azure-budget-ledger.json")
+	if err := os.WriteFile(ledgerPath, []byte(`{
+		"version": 1,
+		"period_start": "2026-12-01T00:00:00Z",
+		"period_end": "2027-01-31T00:00:00Z",
+		"period_spend_usd": 26.77,
+		"daily_date": "2026-12-11",
+		"daily_spend_usd": 23.95,
+		"active_vms": {
+			"ra8-azfw-az-fw-1": {
+				"hourly_rate_usd": 0.20,
+				"started_at": "2026-12-11T21:00:00Z"
+			}
+		}
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(dir, "controller-ra8-firmware-azure.json")
+	if err := os.WriteFile(cfgPath, []byte(`{
+		"provider": "azure",
+		"max_concurrent_vms": 14,
+		"policy": {"repository": "ra8-firmware"},
+		"provider_config": {
+			"guest_os": "linux",
+			"budget": {
+				"budget_name": "ra8ci-free-trial-200",
+				"budget_limit_usd": 200,
+				"max_spend_usd": 180,
+				"daily_spend_limit_usd": 25,
+				"local_ledger_file": "`+ledgerPath+`"
+			}
+		}
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewHandler(&fakeStoreReader{}, Config{ConfigDir: dir, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov, err := h.BuildOverview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ov.Providers) != 1 || ov.Providers[0].Budget == nil {
+		t.Fatalf("expected 1 azure provider with budget, got %+v", ov.Providers)
+	}
+	b := ov.Providers[0].Budget
+	if b.DailySpendUSD != 24.05 || b.EffectiveSpendUSD != 26.87 {
+		t.Fatalf("unexpected azure ledger spend: daily=%.2f effective=%.2f (want 24.05, 26.87)", b.DailySpendUSD, b.EffectiveSpendUSD)
 	}
 }

@@ -85,13 +85,21 @@ type rawHyperVHost struct {
 	Disabled           bool   `json:"disabled"`
 }
 
+type rawActiveVMUsage struct {
+	HourlyRateUSD float64   `json:"hourly_rate_usd"`
+	StartedAt     time.Time `json:"started_at"`
+}
+
 type rawAzureLedger struct {
-	Date             string             `json:"date"`
-	DailySpendUSD    float64            `json:"daily_spend_usd"`
-	DailySpendByDate map[string]float64 `json:"daily_spend_by_date"`
-	TotalTrackedUSD  float64            `json:"total_tracked_usd"`
-	AzureReportedUSD float64            `json:"azure_reported_usd"`
-	LastUpdated      time.Time          `json:"last_updated"`
+	Date             string                      `json:"date"`
+	DailyDate        string                      `json:"daily_date"`
+	DailySpendUSD    float64                     `json:"daily_spend_usd"`
+	DailySpendByDate map[string]float64          `json:"daily_spend_by_date"`
+	PeriodSpendUSD   float64                     `json:"period_spend_usd"`
+	TotalTrackedUSD  float64                     `json:"total_tracked_usd"`
+	AzureReportedUSD float64                     `json:"azure_reported_usd"`
+	ActiveVMs        map[string]rawActiveVMUsage `json:"active_vms"`
+	LastUpdated      time.Time                   `json:"last_updated"`
 }
 
 type hostProbeTarget struct {
@@ -372,16 +380,40 @@ func loadSanitizedBudget(cfg rawControllerConfig, now time.Time) *BudgetView {
 				var ledger rawAzureLedger
 				if json.Unmarshal(raw, &ledger) == nil {
 					today := now.UTC().Format("2006-01-02")
+					dayStart := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 0, 0, 0, 0, time.UTC)
+					accruedTotal := 0.0
+					accruedToday := 0.0
+					for _, vm := range ledger.ActiveVMs {
+						if vm.HourlyRateUSD <= 0 || vm.StartedAt.IsZero() || !now.UTC().After(vm.StartedAt) {
+							continue
+						}
+						accruedTotal += now.UTC().Sub(vm.StartedAt).Hours() * vm.HourlyRateUSD
+						startToday := vm.StartedAt
+						if startToday.Before(dayStart) {
+							startToday = dayStart
+						}
+						if now.UTC().After(startToday) {
+							accruedToday += now.UTC().Sub(startToday).Hours() * vm.HourlyRateUSD
+						}
+					}
 					if v, ok := ledger.DailySpendByDate[today]; ok {
-						view.DailySpendUSD = v
-					} else if ledger.Date == today {
-						view.DailySpendUSD = ledger.DailySpendUSD
+						view.DailySpendUSD = v + accruedToday
+					} else if ledger.DailyDate == today || ledger.Date == today {
+						view.DailySpendUSD = ledger.DailySpendUSD + accruedToday
+					} else if accruedToday > 0 {
+						view.DailySpendUSD = accruedToday
 					}
+					tracked := ledger.PeriodSpendUSD
+					if ledger.TotalTrackedUSD > tracked {
+						tracked = ledger.TotalTrackedUSD
+					}
+					tracked += accruedTotal
 					eff := ledger.AzureReportedUSD
-					if ledger.TotalTrackedUSD > eff {
-						eff = ledger.TotalTrackedUSD
+					if tracked > eff {
+						eff = tracked
 					}
-					view.EffectiveSpendUSD = eff
+					view.DailySpendUSD = math.Round(view.DailySpendUSD*100) / 100
+					view.EffectiveSpendUSD = math.Round(eff*100) / 100
 					view.UpdatedAt = ledger.LastUpdated
 				}
 			}
