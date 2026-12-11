@@ -23,6 +23,9 @@ func (h *Handler) assigned(ctx context.Context, job github.Job) error {
 	if err != nil {
 		return err
 	}
+	if vm.Provider != "" && vm.Provider != h.config.Provider {
+		return nil // reservation belongs to another provider from before/after failover
+	}
 	if vm.CleanupRequested || vm.State == "released" || store.UnclaimedExpired(vm, time.Now().UTC()) {
 		return nil // a late/replayed assignment never revives an expired or completed reservation
 	}
@@ -122,6 +125,12 @@ func (h *Handler) started(ctx context.Context, job github.Job) error {
 	vm, matchedByRunner, err := h.lookupRunnerVMForEvent(ctx, job)
 	if err != nil {
 		return err
+	}
+	if vm.Provider != "" && vm.Provider != h.config.Provider {
+		if !h.matchesEvent(vm, job, matchedByRunner) {
+			return errors.New("started event does not match durable GitHub job")
+		}
+		return nil
 	}
 	if _, err := h.identity(vm); err != nil {
 		return err
@@ -225,6 +234,12 @@ func (h *Handler) completed(ctx context.Context, job github.Job) error {
 		vm = jobVM
 	default:
 		return nil // no VM was ever reserved for this job
+	}
+	if vm.Provider != "" && vm.Provider != h.config.Provider {
+		if !h.matchesEvent(vm, job, matchedByRunner) {
+			return errors.New("completed event does not match durable GitHub job")
+		}
+		return nil
 	}
 	if _, err := h.identity(vm); err != nil {
 		return err
