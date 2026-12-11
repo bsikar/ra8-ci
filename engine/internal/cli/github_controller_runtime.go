@@ -633,7 +633,7 @@ func runSingleControllerSession(
 	}
 	var overflowTiers []*loadedOverflowTier
 	fallbackSpecs := ctrlCfg.resolvedFallbackTiers()
-	if len(fallbackSpecs) > 0 && primaryAvailableSlots == nil {
+	if len(fallbackSpecs) > 0 {
 		primaryCap := len(ctrlCfg.topology.InstanceIDs)
 		if ctrlCfg.MaxConcurrentVMs > 0 && ctrlCfg.MaxConcurrentVMs < primaryCap {
 			primaryCap = ctrlCfg.MaxConcurrentVMs
@@ -643,8 +643,15 @@ func runSingleControllerSession(
 		}
 		primaryProv := ctrlCfg.Provider
 		primaryLoc := ctrlCfg.topology.Location
-		primaryAvailableSlots = func(callCtx context.Context) (int, error) {
-			return countAvailableOverflowSlots(callCtx, stack, ctrlCfg, primaryCap, st, primaryProv, primaryLoc)
+		if primaryAvailableSlots == nil {
+			primaryAvailableSlots = func(callCtx context.Context) (int, error) {
+				return countAvailableOverflowSlots(callCtx, stack, ctrlCfg, primaryCap, st, primaryProv, primaryLoc)
+			}
+		} else if primaryCap > 0 && st != nil {
+			primaryScaleSetID := int64(sessionCfg.ScaleSetID)
+			primaryAvailableSlots = boundPrimaryAvailableSlots(primaryCap, func(callCtx context.Context) (int, error) {
+				return st.CountActiveRunnerVMsForRepoScaleSetProvider(callCtx, repoSlug, primaryScaleSetID, primaryProv)
+			}, primaryAvailableSlots)
 		}
 	}
 	if len(fallbackSpecs) > 0 && primaryAvailableSlots != nil {
@@ -818,7 +825,7 @@ func runSingleControllerSession(
 						priority: tier.priority,
 						slots:    ovCap,
 						handler:  ovHandler,
-						parallel: ovProv == "azure" || ovProv == "hyperv",
+						parallel: providerSupportsParallel(ovProv),
 						eligible: eligibleFn,
 						availableSlots: func(callCtx context.Context) (int, error) {
 							return countAvailableOverflowSlots(callCtx, ovStackRef, ovCfgRef, ovCap, st, ovProv, ovLoc)
@@ -844,7 +851,7 @@ func runSingleControllerSession(
 					encodeEvent:           encodeEvent,
 				}, nil
 			}
-			return &serializedControllerHandler{mu: &lifecycleMu, parallelProcess: ctrlCfg.Provider == "azure", inner: handler}, nil
+			return &serializedControllerHandler{mu: &lifecycleMu, parallelProcess: providerSupportsParallel(ctrlCfg.Provider), inner: handler}, nil
 		})
 	if err != nil {
 		return err

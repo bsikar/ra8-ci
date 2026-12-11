@@ -19,6 +19,7 @@ import (
 	"regexp"
 	goruntime "runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/store"
@@ -67,6 +68,7 @@ type TerraformConfig struct {
 // TerraformRuntime verifies the pinned executable before allowing a session.
 type TerraformRuntime struct {
 	config TerraformConfig
+	initMu sync.Mutex
 }
 
 func (runtime *TerraformRuntime) runnerConfig() TerraformConfig {
@@ -232,13 +234,97 @@ func (runtime *TerraformRuntime) WithSession(ctx context.Context, reservationID 
 	return result
 }
 
+const terraformInitMarkerName = ".ra8ci-init-sha256"
+
 // Init initializes only the fixed environment using the committed provider
 // lockfile. Backend settings arrive from the reservation-bound environment.
+// Concurrent Init calls serialize on initMu to protect the shared plugin cache,
+// and repeat calls on an already-initialized reservation workspace skip init.
 func (session *TerraformSession) Init(ctx context.Context) error {
 	if err := session.validate(ctx); err != nil {
 		return err
 	}
-	return session.run(ctx, nil, "init", "-input=false", "-lockfile=readonly", "-no-color")
+	session.runtime.initMu.Lock()
+	defer session.runtime.initMu.Unlock()
+
+	digest, canCache := session.initCacheDigest()
+	tfDataDir := filepath.Join(session.workspace, "tfdata")
+	markerPath := filepath.Join(tfDataDir, terraformInitMarkerName)
+	if canCache && terraformWorkspaceInitialized(tfDataDir, markerPath, digest) {
+		return nil
+	}
+	_ = os.Remove(markerPath)
+	if err := session.run(ctx, nil, "init", "-input=false", "-lockfile=readonly", "-no-color"); err != nil {
+		return err
+	}
+	if canCache && terraformDataDirPopulated(tfDataDir) {
+		_ = writePrivateInitMarker(markerPath, digest)
+	}
+	return nil
+}
+
+func (session *TerraformSession) initCacheDigest() (string, bool) {
+	cfg := session.runtime.config
+	lockSHA, err := fileSHA256(filepath.Join(cfg.EnvironmentDirectory, ".terraform.lock.hcl"), 1<<20)
+	if err != nil {
+		return "", false
+	}
+	h := sha256.New()
+	_, _ = io.WriteString(h, cfg.Version+"\n")
+	_, _ = io.WriteString(h, filepath.Clean(cfg.EnvironmentDirectory)+"\n")
+	_, _ = io.WriteString(h, lockSHA+"\n")
+	_, _ = io.WriteString(h, session.reservationID+"\n")
+	_, _ = io.WriteString(h, cfg.Backend.ServerURL+"\n")
+	return hex.EncodeToString(h.Sum(nil)), true
+}
+
+func terraformDataDirPopulated(tfDataDir string) bool {
+	providersInfo, err := os.Lstat(filepath.Join(tfDataDir, "providers"))
+	if err != nil || !providersInfo.IsDir() || providersInfo.Mode()&os.ModeSymlink != 0 {
+		return false
+	}
+	stateInfo, err := os.Lstat(filepath.Join(tfDataDir, "terraform.tfstate"))
+	if err != nil || !stateInfo.Mode().IsRegular() || stateInfo.Mode()&os.ModeSymlink != 0 {
+		return false
+	}
+	return true
+}
+
+func terraformWorkspaceInitialized(tfDataDir, markerPath, expectedDigest string) bool {
+	if !terraformDataDirPopulated(tfDataDir) {
+		return false
+	}
+	info, err := os.Lstat(markerPath)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 256 {
+		return false
+	}
+	data, err := os.ReadFile(markerPath)
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(data)) == expectedDigest
+}
+
+func writePrivateInitMarker(path, digest string) error {
+	handle, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := privatefile.RestrictFile(handle); err != nil {
+		_ = handle.Close()
+		_ = os.Remove(path)
+		return err
+	}
+	if _, err := io.WriteString(handle, digest+"\n"); err != nil {
+		_ = handle.Close()
+		_ = os.Remove(path)
+		return err
+	}
+	if err := handle.Close(); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
 }
 
 // Plan creates one immutable operation-specific saved plan from a private
