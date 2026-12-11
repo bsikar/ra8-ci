@@ -128,5 +128,19 @@ func (o *GitHubRunnerObserver) DrainAndDeregister(ctx context.Context, vm store.
 		RunnerDeregistered: true}, nil
 }
 
+// RunnerExists reports whether GitHub still has the given runner ID registered
+// in this scale set.
+func (o *GitHubRunnerObserver) RunnerExists(ctx context.Context, runnerID int64) (bool, error) {
+	if o == nil || o.admin == nil || ctx == nil || ctx.Err() != nil || runnerID <= 0 {
+		return false, errors.New("invalid GitHub runner existence lookup")
+	}
+	_, exists, err := o.admin.RunnerByID(ctx, int(runnerID))
+	if err != nil {
+		return false, fmt.Errorf("query GitHub runner existence: %w", err)
+	}
+	return exists, nil
+}
+
 var _ RunnerObserver = (*GitHubRunnerObserver)(nil)
+var _ RunnerExistenceChecker = (*GitHubRunnerObserver)(nil)
 var _ runnerAdmin = (*github.Session)(nil)

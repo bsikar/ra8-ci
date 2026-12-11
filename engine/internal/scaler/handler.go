@@ -56,6 +56,10 @@ type Options struct {
 	// bootstrapped/registered without picking up its job. Zero means
 	// store.DefaultPostBootIdleTimeout (2m).
 	PostBootIdleTimeout time.Duration
+	// OrphanRegisteredGracePeriod is the minimum age since last update before
+	// Reconcile probes a claimed registered reservation for absence on both
+	// GitHub and the provider. Zero means 5m.
+	OrphanRegisteredGracePeriod time.Duration
 	// HILAllowedWorkflowRefs optionally lists workflow refs authorized for
 	// privileged HIL upload credentials (e.g. refs/heads/main).
 	HILAllowedWorkflowRefs []string
@@ -433,7 +437,7 @@ func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
 			return fmt.Errorf("reconcile reservation %s: %w", reservation.ID, err)
 		}
 	}
-	return nil
+	return h.reconcileOrphanedRegistered(ctx)
 }
 
 func (h *Handler) identity(vm store.RunnerVM) (scaleset.Identity, error) {

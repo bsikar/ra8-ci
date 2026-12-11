@@ -497,3 +497,77 @@ func TestReapOrphansRecordsBudgetSpend(t *testing.T) {
 		t.Fatalf("after ReapOrphans, spend = (%v, daily=%v), want (0.1, 0.1)", snap.LocalTrackedUSD, snap.DailySpendUSD)
 	}
 }
+
+func TestClientGetFinalizesStaleBudgetLedgerEntryWhenVMAbsent(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "budget-ledger.json")
+	var cfg ProviderConfig
+	if err := json.Unmarshal(baseTestConfigJSON("linux"), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Budget = &BudgetConfig{
+		BudgetLimitUSD:    200.0,
+		LocalLedgerFile:   ledgerPath,
+		SKUHourlyRatesUSD: map[string]float64{"Standard_D4alds_v7": 0.20},
+	}
+	rawCfg, _ := json.Marshal(cfg)
+	topo, err := resolveProviderTopology(rawCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := newFakeAzureBackend()
+	client, err := New(*topo.ProviderParsed.(*ProviderConfig), topo, backend, backend, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 9, 14, 0, 0, 0, time.UTC)
+	client.now = func() time.Time { return now }
+
+	vmName := topo.Profiles["az-1"].Name
+	if err := client.budget.RecordVMStart(vmName, testResID1, "centralus", "Standard_D4alds_v7", now); err != nil {
+		t.Fatalf("RecordVMStart() error = %v", err)
+	}
+
+	// Mismatched reservation ID must not evict an active VM tracked for another reservation.
+	now = now.Add(30 * time.Minute)
+	if _, err := client.Get(context.Background(), scaleset.Identity{
+		InstanceID:    "az-1",
+		Location:      topo.Location,
+		Scope:         topo.Scope,
+		Storage:       topo.Storage,
+		Name:          vmName,
+		ReservationID: "0195a3f1-7b4d-7000-8000-000000000099",
+	}); !errors.Is(err, scaleset.ErrNotFound) {
+		t.Fatalf("Get(mismatched res) err = %v, want ErrNotFound", err)
+	}
+	if err := client.budget.loadLedgerLocked(now); err != nil {
+		t.Fatal(err)
+	}
+	if _, stillTracked := client.budget.ledger.ActiveVMs[vmName]; !stillTracked {
+		t.Fatal("mismatched reservation ID evicted active VM from budget ledger")
+	}
+
+	// Matching reservation ID finalizes and removes the absent VM from active_vms.
+	if _, err := client.Get(context.Background(), scaleset.Identity{
+		InstanceID:    "az-1",
+		Location:      topo.Location,
+		Scope:         topo.Scope,
+		Storage:       topo.Storage,
+		Name:          vmName,
+		ReservationID: testResID1,
+	}); !errors.Is(err, scaleset.ErrNotFound) {
+		t.Fatalf("Get(matching res) err = %v, want ErrNotFound", err)
+	}
+	if err := client.budget.loadLedgerLocked(now); err != nil {
+		t.Fatal(err)
+	}
+	if _, stillTracked := client.budget.ledger.ActiveVMs[vmName]; stillTracked {
+		t.Fatal("absent VM remained in active_vms after matching Get ErrNotFound")
+	}
+	snap, err := client.CheckBudget(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.LocalTrackedUSD != 0.1 || snap.DailySpendUSD != 0.1 {
+		t.Fatalf("after Get finalize, spend = (%v, daily=%v), want (0.1, 0.1)", snap.LocalTrackedUSD, snap.DailySpendUSD)
+	}
+}
