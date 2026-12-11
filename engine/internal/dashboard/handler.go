@@ -159,14 +159,14 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 		activeByRepoProv[shortRepoName(row.Repository)+"|"+row.Provider]++
 		v := h.toVMView(row, now)
 		activeViews = append(activeViews, v)
-		if row.UnknownOutcome {
+		if isStaleUnknownOutcome(row, now) {
 			alerts = append(alerts, AlertItem{
 				Severity:   "critical",
 				Category:   "unknown_outcome",
 				Provider:   row.Provider,
 				Repository: row.Repository,
 				InstanceID: row.InstanceID,
-				Message:    fmt.Sprintf("%s instance %s has an unresolved operation (unknown_outcome=true)", row.Provider, row.InstanceID),
+				Message:    fmt.Sprintf("%s instance %s has a stale unresolved operation in state %s", row.Provider, row.InstanceID, row.State),
 			})
 		}
 	}
@@ -411,7 +411,7 @@ func (h *Handler) toVMView(row store.DashboardVM, now time.Time) VMView {
 		CommitSHA:          row.CommitSHA,
 		GitHubRunURL:       buildGitHubRunURL(h.githubOwner, row.Repository, row.WorkflowRunID),
 		ExternalRunnerName: row.ExternalRunnerName,
-		UnknownOutcome:     row.UnknownOutcome,
+		UnknownOutcome:     isStaleUnknownOutcome(row, now),
 		CleanupRequested:   row.CleanupRequested,
 		Claimed:            row.Claimed,
 		AgeSeconds:         age,
@@ -458,4 +458,28 @@ func buildGitHubRunURL(defaultOwner, repo string, runID int64) string {
 		return ""
 	}
 	return "https://github.com/" + parts[0] + "/" + parts[1] + "/actions/runs/" + strconv.FormatInt(runID, 10)
+}
+
+const staleUnknownOutcomeThreshold = 5 * time.Minute
+
+func isTransitionalVMState(state string) bool {
+	switch state {
+	case "cloning", "starting", "stopping", "deleting":
+		return true
+	default:
+		return false
+	}
+}
+
+// isStaleUnknownOutcome distinguishes normal in-flight provider mutations
+// (which hold current_operation_id / unknown_outcome=true while executing)
+// from operations that are genuinely stuck or unresolved.
+func isStaleUnknownOutcome(row store.DashboardVM, now time.Time) bool {
+	if !row.UnknownOutcome || row.State == "released" {
+		return false
+	}
+	if !isTransitionalVMState(row.State) {
+		return true
+	}
+	return now.Sub(row.UpdatedAt) >= staleUnknownOutcomeThreshold
 }

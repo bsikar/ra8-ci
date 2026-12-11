@@ -193,7 +193,7 @@ func (s *Store) ListDashboardProviderStats(ctx context.Context) ([]DashboardProv
 		COUNT(*) FILTER (WHERE state IN ('reserved', 'cloning', 'stopped', 'starting')),
 		COUNT(*) FILTER (WHERE state = 'registered'),
 		COUNT(*) FILTER (WHERE state IN ('draining', 'stopping', 'deleting')),
-		COUNT(*) FILTER (WHERE state <> 'released' AND unknown_outcome),
+		COUNT(*) FILTER (WHERE state <> 'released' AND unknown_outcome AND (state NOT IN ('cloning', 'starting', 'stopping', 'deleting') OR updated_at < ($1 - INTERVAL '5 minutes'))),
 		COUNT(*) FILTER (WHERE state = 'released' AND ended_at >= $2),
 		COALESCE(SUM(
 			CASE WHEN hourly_cost_usd > 0 AND COALESCE(ended_at, $1) > $2 AND created_at < $1 THEN
