@@ -6,6 +6,7 @@ package dashboard
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -372,5 +373,81 @@ func TestDashboardReadsLiveAzureBudgetLedgerSchema(t *testing.T) {
 	b := ov.Providers[0].Budget
 	if b.DailySpendUSD != 24.05 || b.EffectiveSpendUSD != 26.87 {
 		t.Fatalf("unexpected azure ledger spend: daily=%.2f effective=%.2f (want 24.05, 26.87)", b.DailySpendUSD, b.EffectiveSpendUSD)
+	}
+}
+
+func TestDashboardAzureBudgetWithoutDailyCap(t *testing.T) {
+	now := time.Date(2026, 12, 11, 22, 0, 0, 0, time.UTC)
+
+	build := func(periodSpend, dailySpend float64) Overview {
+		t.Helper()
+		dir := t.TempDir()
+		ledgerPath := filepath.Join(dir, "azure-budget-ledger.json")
+		ledgerJSON := fmt.Sprintf(`{
+			"version": 1,
+			"period_spend_usd": %.2f,
+			"daily_date": "2026-12-11",
+			"daily_spend_usd": %.2f
+		}`, periodSpend, dailySpend)
+		if err := os.WriteFile(ledgerPath, []byte(ledgerJSON), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfgPath := filepath.Join(dir, "controller-ra8-firmware-azure.json")
+		if err := os.WriteFile(cfgPath, []byte(`{
+			"provider": "azure",
+			"max_concurrent_vms": 14,
+			"policy": {"repository": "ra8-firmware"},
+			"provider_config": {
+				"guest_os": "linux",
+				"budget": {
+					"budget_name": "ra8ci-free-trial-200",
+					"budget_limit_usd": 200,
+					"max_spend_usd": 180,
+					"local_ledger_file": "`+ledgerPath+`"
+				}
+			}
+		}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h, err := NewHandler(&fakeStoreReader{}, Config{ConfigDir: dir, Now: func() time.Time { return now }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ov, err := h.BuildOverview(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ov
+	}
+
+	ovUnder := build(42.50, 35.00)
+	if len(ovUnder.Providers) != 1 || ovUnder.Providers[0].Budget == nil {
+		t.Fatalf("expected azure budget view, got %+v", ovUnder.Providers)
+	}
+	b := ovUnder.Providers[0].Budget
+	if b.DailyLimitUSD != 0 {
+		t.Fatalf("DailyLimitUSD = %.2f, want 0", b.DailyLimitUSD)
+	}
+	if b.LimitReached {
+		t.Fatalf("expected LimitReached=false with no daily cap and total $42.50/$200, got %+v", b)
+	}
+	for _, a := range ovUnder.Alerts {
+		if a.Category == "budget_limit" {
+			t.Fatalf("unexpected budget_limit alert when under total cap: %+v", a)
+		}
+	}
+
+	ovOver := build(181.00, 35.00)
+	if !ovOver.Providers[0].Budget.LimitReached {
+		t.Fatalf("expected LimitReached=true when total spend reaches max_spend_usd, got %+v", ovOver.Providers[0].Budget)
+	}
+	foundAlert := false
+	for _, a := range ovOver.Alerts {
+		if a.Category == "budget_limit" && strings.Contains(a.Message, "total budget limit reached") {
+			foundAlert = true
+		}
+	}
+	if !foundAlert {
+		t.Fatalf("expected total budget_limit alert, got %+v", ovOver.Alerts)
 	}
 }
