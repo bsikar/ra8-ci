@@ -17,6 +17,7 @@ VNET_PREFIX="${AZURE_VNET_PREFIX:-vnet-ra8ci-}"
 NSG_PREFIX="${AZURE_NSG_PREFIX:-nsg-ra8ci-runners-}"
 SUBNET_NAME="${AZURE_SUBNET_NAME:-snet-runners}"
 CIDR_PREFIX="${AZURE_CIDR_PREFIX:-10.241}"
+CIDR_START_OCTET="${AZURE_CIDR_START_OCTET:-0}"
 SSH_SOURCE_CIDRS="${AZURE_SSH_SOURCE_CIDRS:-auto}"
 SP_NAME="${AZURE_SP_NAME:-ra8-ci-azure-runner}"
 SP_FILE="${AZURE_SP_FILE:-/home/bsikar/.config/ra8-ci/azure-sp.json}"
@@ -37,6 +38,7 @@ Options:
   --regions <csv>            Comma-separated Azure regions
   --image-region <region>    Region for rg-ra8ci-images (default: centralus)
   --cidr-prefix <a.b>        /16 prefix for per-region /24 subnets (default: 10.241)
+  --cidr-start-octet <n>     Starting third octet for /24 subnets (default: 0)
   --ssh-source-cidrs <csv>   Comma-separated CIDRs for inbound 22/TCP, 'auto', or 'none'
   --sp-name <name>           Service principal display name (default: ra8-ci-azure-runner)
   --sp-file <path>           Mode-0600 output path for SP credentials JSON
@@ -67,6 +69,10 @@ while (($# > 0)); do
       ;;
     --cidr-prefix)
       CIDR_PREFIX="${2:?missing value for --cidr-prefix}"
+      shift 2
+      ;;
+    --cidr-start-octet)
+      CIDR_START_OCTET="${2:?missing value for --cidr-start-octet}"
       shift 2
       ;;
     --ssh-source-cidrs)
@@ -311,7 +317,12 @@ for idx in "${!REGIONS[@]}"; do
   rg="${RUNNER_RG_PREFIX}${region}"
   vnet="${VNET_PREFIX}${region}"
   nsg="${NSG_PREFIX}${region}"
-  cidr="${CIDR_PREFIX}.${idx}.0/24"
+  octet=$((CIDR_START_OCTET + idx))
+  if ((octet < 0 || octet > 255)); then
+    printf 'error: computed subnet third octet %d out of range [0,255]\n' "$octet" >&2
+    exit 2
+  fi
+  cidr="${CIDR_PREFIX}.${octet}.0/24"
   RUNNER_RGS+=("$rg")
 
   run_az group create \

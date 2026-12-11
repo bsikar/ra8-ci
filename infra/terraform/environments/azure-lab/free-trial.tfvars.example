@@ -43,4 +43,14 @@ regions = {
   swedencentral  = { cidr = "10.242.3.0/24" }
   italynorth     = { cidr = "10.242.4.0/24" }
   brazilsouth    = { cidr = "10.242.5.0/24" }
+  # Verified Standard_D4alds_v7 expansion regions (uncomment after Owner az login
+  # and gallery image replication to raise Azure capacity from 14 -> 22 regions):
+  # westeurope     = { cidr = "10.242.6.0/24" }
+  # francecentral  = { cidr = "10.242.7.0/24" }
+  # spaincentral   = { cidr = "10.242.8.0/24" }
+  # japaneast      = { cidr = "10.242.9.0/24" }
+  # japanwest      = { cidr = "10.242.10.0/24" }
+  # koreacentral   = { cidr = "10.242.11.0/24" }
+  # australiaeast  = { cidr = "10.242.12.0/24" }
+  # centralindia   = { cidr = "10.242.13.0/24" }
 }

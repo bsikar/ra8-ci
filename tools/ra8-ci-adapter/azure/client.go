@@ -87,6 +87,12 @@ func (s *reservationSSHKeyStore) Delete(reservationID string) {
 	delete(s.keys, reservationID)
 }
 
+type localVMUsage struct {
+	location string
+	vcpus    int
+	gen      uint64
+}
+
 // Client implements scaleset.Controller and orphan reaping for Azure VMs.
 type Client struct {
 	cfg         ProviderConfig
@@ -105,6 +111,8 @@ type Client struct {
 	pendingRegionVCPUs map[string]int
 	pendingVMs         int
 	pendingVCPUs       int
+	commitGen          uint64
+	activeLocalVMs     map[string]localVMUsage
 }
 
 var _ scaleset.Controller = (*Client)(nil)
@@ -131,6 +139,7 @@ func New(cfg ProviderConfig, topology labsupply.ResolvedTopology, compute Comput
 		regionCooldown:     make(map[string]time.Time),
 		vmRegion:           make(map[string]string),
 		pendingRegionVCPUs: make(map[string]int),
+		activeLocalVMs:     make(map[string]localVMUsage),
 		nsgSync:            newNSGSyncer(),
 	}
 	if cfg.Budget != nil {
@@ -211,25 +220,46 @@ func isNotFoundError(err error) bool {
 	return strings.Contains(msg, "resourcenotfound") || strings.Contains(msg, "resourcegroupnotfound")
 }
 
-func isQuotaOrAllocationError(err error) bool {
+func isAllocationStockoutError(err error) bool {
 	if err == nil {
 		return false
 	}
-	var code, msg string
+	var code string
+	var respErr *azcore.ResponseError
+	if errors.As(err, &respErr) {
+		code = strings.ToLower(respErr.ErrorCode)
+	}
+	switch code {
+	case "allocationfailed", "zonalallocationfailed",
+		"overconstrainedallocationrequest", "overconstrainedzonalallocationrequest",
+		"skunotavailable":
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "allocationfailed") ||
+		strings.Contains(msg, "zonalallocationfailed") ||
+		strings.Contains(msg, "overconstrainedallocationrequest") ||
+		strings.Contains(msg, "overconstrainedzonalallocationrequest") ||
+		strings.Contains(msg, "skunotavailable")
+}
+
+func isQuotaOrRateLimitError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var code string
 	var status int
 	var respErr *azcore.ResponseError
 	if errors.As(err, &respErr) {
 		code = strings.ToLower(respErr.ErrorCode)
 		status = respErr.StatusCode
 	}
-	msg = strings.ToLower(err.Error())
 	if status == http.StatusTooManyRequests {
 		return true
 	}
+	msg := strings.ToLower(err.Error())
 	switch code {
-	case "quotaexceeded", "allocationfailed", "zonalallocationfailed",
-		"overconstrainedallocationrequest", "overconstrainedzonalallocationrequest",
-		"skunotavailable":
+	case "quotaexceeded":
 		return true
 	case "operationnotallowed":
 		if strings.Contains(msg, "quota") || strings.Contains(msg, "vcpu") || strings.Contains(msg, "exceed") {
@@ -237,10 +267,11 @@ func isQuotaOrAllocationError(err error) bool {
 		}
 	}
 	return strings.Contains(msg, "quotaexceeded") ||
-		strings.Contains(msg, "allocationfailed") ||
-		strings.Contains(msg, "zonalallocationfailed") ||
-		strings.Contains(msg, "skunotavailable") ||
 		strings.Contains(msg, "exceeded") && strings.Contains(msg, "quota")
+}
+
+func isQuotaOrAllocationError(err error) bool {
+	return isQuotaOrRateLimitError(err) || isAllocationStockoutError(err)
 }
 
 func classifyAzureError(err error) error {
@@ -269,12 +300,26 @@ func classifyAzureError(err error) error {
 }
 
 func (c *Client) setCooldown(location string) {
+	c.setCooldownDuration(location, c.cfg.cooldownDuration())
+}
+
+func (c *Client) setCooldownForError(location string, err error) {
 	d := c.cfg.cooldownDuration()
+	if isAllocationStockoutError(err) {
+		d = c.cfg.allocationCooldownDuration()
+	}
+	c.setCooldownDuration(location, d)
+}
+
+func (c *Client) setCooldownDuration(location string, d time.Duration) {
 	if d <= 0 {
 		return
 	}
 	c.mu.Lock()
-	c.regionCooldown[location] = c.now().Add(d)
+	until := c.now().Add(d)
+	if prev, ok := c.regionCooldown[location]; !ok || until.After(prev) {
+		c.regionCooldown[location] = until
+	}
 	c.mu.Unlock()
 }
 
@@ -308,6 +353,28 @@ func (c *Client) setVMRegion(vmName, location string) {
 func (c *Client) clearVMRegion(vmName string) {
 	c.mu.Lock()
 	delete(c.vmRegion, vmName)
+	delete(c.activeLocalVMs, vmName)
+	c.mu.Unlock()
+}
+
+func (c *Client) currentCommitGen() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.commitGen
+}
+
+func (c *Client) commitPendingRegion(vmName string, region RegionConfig) {
+	c.mu.Lock()
+	c.commitGen++
+	if vmName != "" && region.Location != "" {
+		c.vmRegion[vmName] = region.Location
+		c.activeLocalVMs[vmName] = localVMUsage{
+			location: region.Location,
+			vcpus:    region.VCPUsPerVM,
+			gen:      c.commitGen,
+		}
+	}
+	c.releasePendingRegionLocked(region)
 	c.mu.Unlock()
 }
 
@@ -367,15 +434,69 @@ func (c *Client) findVM(ctx context.Context, vmName string) (RegionConfig, armco
 		}
 		c.clearVMRegion(vmName)
 	}
-	for _, r := range c.cfg.Regions {
-		vm, err := c.compute.GetVM(ctx, r.ResourceGroup, vmName, true)
-		if err == nil {
-			c.setVMRegion(vmName, r.Location)
-			return r, vm, nil
+	if len(c.cfg.Regions) <= 1 {
+		for _, r := range c.cfg.Regions {
+			vm, err := c.compute.GetVM(ctx, r.ResourceGroup, vmName, true)
+			if err == nil {
+				c.setVMRegion(vmName, r.Location)
+				return r, vm, nil
+			}
+			if !isNotFoundError(err) {
+				return RegionConfig{}, armcompute.VirtualMachine{}, classifyAzureError(err)
+			}
 		}
-		if !isNotFoundError(err) {
-			return RegionConfig{}, armcompute.VirtualMachine{}, classifyAzureError(err)
+		return RegionConfig{}, armcompute.VirtualMachine{}, fmt.Errorf("%w: azure VM %q not found in any configured region", ErrNotFound, vmName)
+	}
+
+	type probeResult struct {
+		region RegionConfig
+		vm     armcompute.VirtualMachine
+		found  bool
+		err    error
+	}
+	results := make([]probeResult, len(c.cfg.Regions))
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	sem := make(chan struct{}, maxRegionQueryConcurrency)
+	var wg sync.WaitGroup
+	for i, r := range c.cfg.Regions {
+		wg.Add(1)
+		go func(idx int, reg RegionConfig) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-probeCtx.Done():
+				return
+			}
+			vm, err := c.compute.GetVM(probeCtx, reg.ResourceGroup, vmName, true)
+			if err == nil {
+				results[idx] = probeResult{region: reg, vm: vm, found: true}
+				cancel()
+				return
+			}
+			if !isNotFoundError(err) && probeCtx.Err() == nil {
+				results[idx] = probeResult{err: classifyAzureError(err)}
+				cancel()
+			}
+		}(i, r)
+	}
+	wg.Wait()
+	var firstErr error
+	for _, res := range results {
+		if res.found {
+			c.setVMRegion(vmName, res.region.Location)
+			return res.region, res.vm, nil
 		}
+		if firstErr == nil && res.err != nil {
+			firstErr = res.err
+		}
+	}
+	if firstErr != nil {
+		return RegionConfig{}, armcompute.VirtualMachine{}, firstErr
+	}
+	if ctx.Err() != nil {
+		return RegionConfig{}, armcompute.VirtualMachine{}, classifyAzureError(ctx.Err())
 	}
 	return RegionConfig{}, armcompute.VirtualMachine{}, fmt.Errorf("%w: azure VM %q not found in any configured region", ErrNotFound, vmName)
 }

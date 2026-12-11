@@ -652,6 +652,8 @@ func TestConfigEdgeValidationAndControllerSP(t *testing.T) {
 		mutate(func(cfg *ProviderConfig) { cfg.MemoryMB = 100 }),
 		mutate(func(cfg *ProviderConfig) { cfg.SSHPort = 99999 }),
 		mutate(func(cfg *ProviderConfig) { cfg.CooldownSeconds = -1 }),
+		mutate(func(cfg *ProviderConfig) { cfg.AllocationCooldownSeconds = -1 }),
+		mutate(func(cfg *ProviderConfig) { cfg.AllocationCooldownSeconds = 3601 }),
 		mutate(func(cfg *ProviderConfig) { cfg.OperationTimeoutSeconds = 5 }),
 		mutate(func(cfg *ProviderConfig) { cfg.MaxTotalVCPUs = 0 }),
 		mutate(func(cfg *ProviderConfig) { cfg.Regions = nil }),

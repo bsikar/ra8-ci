@@ -18,7 +18,8 @@
     "cores": 4,
     "memory_mb": 8192,
     "ssh_port": 22,
-    "cooldown_seconds": 120,
+    "cooldown_seconds": 30,
+    "allocation_cooldown_seconds": 120,
     "operation_timeout_seconds": 600,
     "use_spot": false,
     "labels": {
