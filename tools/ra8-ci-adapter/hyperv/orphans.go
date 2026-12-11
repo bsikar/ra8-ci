@@ -119,8 +119,8 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 }
 
 // ReapByJobID immediately stops and destroys any ra8-ci-managed Hyper-V VM
-// across all enabled hosts whose VM.Notes job_id matches jobID (RA8CI-266
-// mid-provision / cancelled-job reaping).
+// across all enabled hosts whose VM.Notes job_id matches jobID (mid-provision
+// and cancelled-job reaping).
 func (c *Client) ReapByJobID(ctx context.Context, jobID string) (ReapReport, error) {
 	trimmedJobID := strings.TrimSpace(jobID)
 	if c == nil || ctx == nil || trimmedJobID == "" {

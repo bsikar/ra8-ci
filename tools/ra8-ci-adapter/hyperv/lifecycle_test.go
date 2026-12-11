@@ -723,7 +723,7 @@ func TestReapOrphansAndReapByJobID(t *testing.T) {
 		t.Fatal("active VM's VHDX was deleted by ReapOrphans")
 	}
 
-	// RA8CI-266 job_id cancel reaping removes ONLY job-cancel-me.
+	// Cancelled-job reaping by job_id removes ONLY job-cancel-me.
 	jobReport, err := client.ReapByJobID(ctx, "job-cancel-me")
 	if err != nil {
 		t.Fatalf("ReapByJobID: %v", err)

@@ -1,7 +1,7 @@
 # Distributed Windows Hyper-V Runner Backing (`hyperv`)
 
 Architecture, configuration contract, host-pool scheduling design, and security
-model for the `hyperv` infrastructure driver in `ra8-ci` (`RA8CI-291`).
+model for the `hyperv` infrastructure driver in `ra8-ci`.
 
 Deployment-specific host addresses, SSH identities, and vault paths belong in
 the operator's private configuration, never in this public repository. Examples
@@ -378,10 +378,10 @@ never expand the blast radius of `ra8ci-plane` or expose production/HIL secrets.
   configured `vhd_dir`/`vm_dir`, and verifies golden `.vhdx` SHA-256 digests
   pinned by `ra8-ci` before cloning.
 
-### Credential & Workload Isolation (`RA8CI-267`)
+### Credential & Workload Isolation
 
-`RA8CI-267` established repo-scoped scale sets (`0034_repo_scoped_scale_sets.sql`)
-and workflow-ref HIL credential scrubbing (`/run/ra8-ci-hil` and
+Repo-scoped scale sets (`0034_repo_scoped_scale_sets.sql`) established
+repository isolation alongside workflow-ref HIL credential scrubbing (`/run/ra8-ci-hil` and
 `/etc/ra8-ci/hil-upload-ca.crt`) in `engine/internal/cli/github_controller_bootstrap.go`.
 The `hyperv` driver enforces two additional defense-in-depth guards:
 
@@ -407,11 +407,11 @@ The `hyperv` driver enforces two additional defense-in-depth guards:
 
 ---
 
-## 7. Failure Modes, Cancel Reaping (`RA8CI-266`), & Reconciliation
+## 7. Failure Modes, Cancel Reaping, & Reconciliation
 
-### Mid-Provision Cancel Reaping (`RA8CI-266`)
+### Mid-Provision Cancel Reaping
 
-`RA8CI-266` tightened engine cancellation handling so `JobCompleted(cancelled)`
+Engine cancellation handling ensures `JobCompleted(cancelled)`
 immediately expires in-flight unclaimed reservations matched by `job_id`
 (including runner-bound stolen cancellations) and enforced a short post-boot
 online-idle timeout (`DefaultPostBootIdleTimeout = 2m`).
@@ -436,7 +436,7 @@ The `hyperv` driver complements this at the hypervisor layer:
     `creation_operation_id`; turns it off if left running; returns
     `AlreadySatisfied: true`.
   - `"start"`: If VM is `"stopped"` (e.g., after an unexpected Windows Update
-    reboot), starts it idempotently (matching `RA8CI-288`); returns `ErrSettling`
+    reboot), starts it idempotently; returns `ErrSettling`
     if transitioning.
   - `"stop"`: Returns `AlreadySatisfied: true` if VM is absent or `"stopped"`;
     turns it off idempotently when interrupted without a provider task ID.
