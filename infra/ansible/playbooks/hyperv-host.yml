@@ -21,6 +21,8 @@
     hyperv_template_path: '{{ hyperv_templates_dir }}\ra8-debian12-base.vhdx'
     hyperv_template_expected_sha256: ''
     hyperv_controller_ssh_public_key: ''
+    hyperv_controller_ssh_source_ips: []
+    hyperv_controller_ssh_interface: ''
     hyperv_authorized_keys_path: 'C:\ProgramData\ssh\administrators_authorized_keys'
     hyperv_scripts_src_dir: '{{ playbook_dir }}/../../hyperv'
     hyperv_script_files:
@@ -83,6 +85,34 @@
         parameters:
           KeyPath: '{{ hyperv_authorized_keys_path }}'
           PubKey: '{{ hyperv_controller_ssh_public_key }}'
+
+    - name: Allow narrow inbound TCP/22 from authorized controller source IPs
+      when: (hyperv_controller_ssh_source_ips | default([])) | length > 0
+      ansible.windows.win_powershell:
+        script: |
+          param($SourceIPs, $InterfaceAlias)
+          $ErrorActionPreference = 'Stop'
+          Get-NetFirewallRule -Name 'RA8-CI-Controller-SSH-In' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop
+          $params = @{
+            Name          = 'RA8-CI-Controller-SSH-In'
+            DisplayName   = 'RA8-CI Controller SSH Inbound'
+            Group         = 'RA8-CI-HyperV-Controller'
+            Direction     = 'Inbound'
+            Protocol      = 'TCP'
+            LocalPort     = 22
+            RemoteAddress = @($SourceIPs)
+            Action        = 'Allow'
+            Profile       = 'Any'
+            Enabled       = 'True'
+          }
+          if ($InterfaceAlias -and $InterfaceAlias.Trim() -ne '') {
+            $params['InterfaceAlias'] = $InterfaceAlias.Trim()
+          }
+          New-NetFirewallRule @params | Out-Null
+        parameters:
+          SourceIPs: '{{ hyperv_controller_ssh_source_ips }}'
+          InterfaceAlias: '{{ hyperv_controller_ssh_interface }}'
+      changed_when: false
 
     - name: Apply Layer 1 Default Switch host-port firewall isolation
       ansible.windows.win_powershell:

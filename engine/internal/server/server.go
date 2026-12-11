@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/dashboard"
 	"github.com/bsikar/ra8-ci/engine/internal/hilstore"
 	"github.com/bsikar/ra8-ci/engine/internal/runapi"
 	"github.com/bsikar/ra8-ci/engine/internal/store"
@@ -74,6 +75,7 @@ type Server struct {
 	hilStore             *hilstore.Store
 	hilUploadKey         []byte
 	hilUploadAllowedRefs []string
+	dashboard            *dashboard.Handler
 	readinessChecks      []func(context.Context) error
 }
 
@@ -200,6 +202,9 @@ func NewWithDeployment(st *store.Store, cat *catalog.Catalog, verifier store.Neu
 	s.mux.HandleFunc("POST /v1/attempts/{attempt_id}/artifacts/manifest", s.agentArtifactManifest)
 	s.mux.HandleFunc("POST /v1/agents/me/heartbeat", s.agentHeartbeat)
 	s.registerHILArtifactRoutes()
+	if err := s.registerDashboardRoutes(deployment); err != nil {
+		return nil, fmt.Errorf("register dashboard routes: %w", err)
+	}
 	// The yield budget is wired only when the store behind this server can
 	// actually answer one. A test double that cannot leaves the door closed
 	// at 503, which is the documented behaviour, rather than open with the

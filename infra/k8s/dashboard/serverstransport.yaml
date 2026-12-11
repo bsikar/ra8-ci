@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: ra8ci-plane-mtls
+  namespace: ra8ci-dashboard
+spec:
+  serverName: ra8ci-plane.lab.internal
+  rootCAsSecrets:
+    - ra8ci-plane-ca
+  certificatesSecrets:
+    - ra8ci-dashboard-client-tls

@@ -1,0 +1,461 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brighton Sikarskie
+
+package dashboard
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"math"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/bsikar/ra8-ci/engine/internal/store"
+)
+
+//go:embed static/*
+var staticFiles embed.FS
+
+// Handler serves the strictly read-only fleet dashboard HTML, static assets,
+// and JSON overview API.
+type Handler struct {
+	store       StoreReader
+	configDir   string
+	recentLimit int
+	githubOwner string
+	prober      *cachedHostProber
+	now         func() time.Time
+	mux         *http.ServeMux
+}
+
+// NewHandler builds a read-only dashboard HTTP handler backed by st and cfg.
+func NewHandler(st StoreReader, cfg Config) (*Handler, error) {
+	if st == nil {
+		return nil, fmt.Errorf("dashboard requires a store reader")
+	}
+	recentLimit := cfg.RecentLimit
+	if recentLimit <= 0 {
+		recentLimit = 40
+	}
+	if recentLimit > 200 {
+		recentLimit = 200
+	}
+	nowFn := cfg.Now
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
+	var prober *cachedHostProber
+	if cfg.HostProber != nil {
+		prober = newCachedHostProber(cfg.HostProber, 15*time.Second, nowFn)
+	} else if cfg.EnableProbing {
+		prober = newCachedHostProber(sshDrainProber{}, 15*time.Second, nowFn)
+	}
+	h := &Handler{
+		store:       st,
+		configDir:   strings.TrimSpace(cfg.ConfigDir),
+		recentLimit: recentLimit,
+		githubOwner: strings.TrimSpace(cfg.GitHubOwner),
+		prober:      prober,
+		now:         nowFn,
+		mux:         http.NewServeMux(),
+	}
+	staticFS, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		return nil, err
+	}
+	fileServer := http.FileServer(http.FS(staticFS))
+
+	h.mux.HandleFunc("/healthz", h.handleHealthz)
+	h.mux.HandleFunc("/api/overview", h.handleOverview)
+	h.mux.Handle("/app.css", fileServer)
+	h.mux.Handle("/app.js", fileServer)
+	h.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && r.URL.Path != "" {
+			http.NotFound(w, r)
+			return
+		}
+		data, err := staticFiles.ReadFile("static/index.html")
+		if err != nil {
+			http.Error(w, "dashboard UI unavailable", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	})
+	return h, nil
+}
+
+// ServeHTTP enforces strict read-only methods and defense-in-depth headers.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	h.mux.ServeHTTP(w, r)
+}
+
+func (h *Handler) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+func (h *Handler) handleOverview(w http.ResponseWriter, r *http.Request) {
+	overview, err := h.BuildOverview(r.Context())
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "fleet data temporarily unavailable"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(overview)
+}
+
+// BuildOverview assembles the live, provider-agnostic fleet overview snapshot.
+func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
+	now := h.now().UTC()
+	activeRows, err := h.store.ListDashboardActiveVMs(ctx)
+	if err != nil {
+		return Overview{}, err
+	}
+	recentRows, err := h.store.ListDashboardRecentCompletedVMs(ctx, h.recentLimit)
+	if err != nil {
+		return Overview{}, err
+	}
+	providerStats, err := h.store.ListDashboardProviderStats(ctx)
+	if err != nil {
+		return Overview{}, err
+	}
+
+	discovered := discoverControllers(h.configDir, now)
+
+	// Index active VMs by repo+provider and by provider.
+	activeByRepoProv := make(map[string]int)
+	activeByProv := make(map[string]int)
+	seenRepos := make(map[string]bool)
+	var alerts []AlertItem
+
+	activeViews := make([]VMView, 0, len(activeRows))
+	for _, row := range activeRows {
+		seenRepos[row.Repository] = true
+		activeByProv[row.Provider]++
+		activeByRepoProv[row.Repository+"|"+row.Provider]++
+		activeByRepoProv[shortRepoName(row.Repository)+"|"+row.Provider]++
+		v := h.toVMView(row, now)
+		activeViews = append(activeViews, v)
+		if row.UnknownOutcome {
+			alerts = append(alerts, AlertItem{
+				Severity:   "critical",
+				Category:   "unknown_outcome",
+				Provider:   row.Provider,
+				Repository: row.Repository,
+				InstanceID: row.InstanceID,
+				Message:    fmt.Sprintf("%s instance %s has an unresolved operation (unknown_outcome=true)", row.Provider, row.InstanceID),
+			})
+		}
+	}
+
+	recentViews := make([]VMView, 0, len(recentRows))
+	for _, row := range recentRows {
+		seenRepos[row.Repository] = true
+		recentViews = append(recentViews, h.toVMView(row, now))
+	}
+
+	// Build provider map dynamically from DB stats + discovered controller configs.
+	provMap := make(map[string]*ProviderView)
+	ensureProv := func(name string) *ProviderView {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			name = "unknown"
+		}
+		pv, ok := provMap[name]
+		if !ok {
+			pv = &ProviderView{Provider: name, LowestPriority: math.MaxInt}
+			provMap[name] = pv
+		}
+		return pv
+	}
+
+	var summary FleetSummary
+	for _, st := range providerStats {
+		pv := ensureProv(st.Provider)
+		pv.ActiveVMs = st.ActiveTotal
+		pv.Running = st.Running
+		pv.Provisioning = st.Provisioning
+		pv.Registered = st.Registered
+		pv.Stopping = st.Stopping
+		pv.UnknownOutcome = st.UnknownOutcome
+		pv.Completed24h = st.Completed24h
+		pv.Spend24hUSD = st.Spend24hUSD
+		pv.Spend30dUSD = st.Spend30dUSD
+		summary.ActiveTotal += st.ActiveTotal
+		summary.Running += st.Running
+		summary.Provisioning += st.Provisioning
+		summary.Registered += st.Registered
+		summary.Stopping += st.Stopping
+		summary.UnknownOutcome += st.UnknownOutcome
+		summary.Completed24h += st.Completed24h
+	}
+
+	// Track per-provider capacity (deduplicating shared local pools like hyperv/proxmox
+	// by taking the max cap per provider+config scope, while summing distinct primary caps).
+	provMaxCap := make(map[string]int)
+	seenHostProbes := make(map[string]HostProbeResult)
+	seenProviderHosts := make(map[string]map[string]bool)
+	seenBudgetAlert := make(map[string]bool)
+	seenHostAlert := make(map[string]bool)
+	configuredRepoNames := make(map[string]bool)
+
+	repoViews := make([]RepoView, 0, len(discovered))
+	for _, ctrl := range discovered {
+		configuredRepoNames[ctrl.Repository] = true
+		rv := RepoView{
+			Name:       ctrl.Name,
+			Repository: ctrl.Repository,
+			GuestOS:    ctrl.GuestOS,
+			Tiers:      make([]TierView, 0, len(ctrl.Tiers)),
+		}
+		for idx, tier := range ctrl.Tiers {
+			pv := ensureProv(tier.Provider)
+			if tier.Priority < pv.LowestPriority {
+				pv.LowestPriority = tier.Priority
+			}
+			activeCount := activeByRepoProv[ctrl.Repository+"|"+tier.Provider]
+			tv := TierView{
+				TierIndex:        idx + 1,
+				Priority:         tier.Priority,
+				Role:             tier.Role,
+				Provider:         tier.Provider,
+				ActiveVMs:        activeCount,
+				MaxConcurrentVMs: tier.MaxConcurrentVMs,
+				ConfiguredSlots:  tier.ConfiguredSlots,
+				AllowsHIL:        tier.AllowsHIL,
+				Regions:          tier.Regions,
+				Budget:           tier.Budget,
+			}
+			if tier.MaxConcurrentVMs > provMaxCap[tier.Provider] {
+				provMaxCap[tier.Provider] = tier.MaxConcurrentVMs
+			}
+			rv.ConfiguredCapacity += tier.MaxConcurrentVMs
+			if tier.Budget != nil {
+				if pv.Budget == nil || tier.Budget.DailySpendUSD > pv.Budget.DailySpendUSD {
+					bCopy := *tier.Budget
+					pv.Budget = &bCopy
+				}
+				if tier.Budget.LimitReached && !seenBudgetAlert[ctrl.Name+"|"+tier.Provider] {
+					seenBudgetAlert[ctrl.Name+"|"+tier.Provider] = true
+					alerts = append(alerts, AlertItem{
+						Severity:   "warning",
+						Category:   "budget_limit",
+						Provider:   tier.Provider,
+						Repository: ctrl.Name,
+						Message:    fmt.Sprintf("%s %s budget limit reached ($%.2f daily / $%.2f total)", ctrl.Name, tier.Provider, tier.Budget.DailySpendUSD, tier.Budget.EffectiveSpendUSD),
+					})
+				}
+			}
+			for _, ht := range tier.HostTargets {
+				hKey := tier.Provider + "|" + ht.Name
+				probeRes, cached := seenHostProbes[hKey]
+				if !cached {
+					if h.prober != nil {
+						probeRes = h.prober.Probe(ctx, ht)
+					} else {
+						probeRes = HostProbeResult{
+							Host:          ht.Name,
+							Role:          ht.Role,
+							VSwitch:       ht.VSwitch,
+							MaxConcurrent: ht.MaxConcurrentVMs,
+							MaxVCPUs:      ht.MaxVCPUs,
+							MaxMemoryMB:   ht.MaxMemoryMB,
+							AllowHIL:      ht.AllowPrivilegedHIL,
+							Disabled:      ht.Disabled,
+						}
+					}
+					seenHostProbes[hKey] = probeRes
+				}
+				tv.Hosts = append(tv.Hosts, probeRes)
+				if seenProviderHosts[tier.Provider] == nil {
+					seenProviderHosts[tier.Provider] = make(map[string]bool)
+				}
+				if !seenProviderHosts[tier.Provider][ht.Name] {
+					seenProviderHosts[tier.Provider][ht.Name] = true
+					pv.Hosts = append(pv.Hosts, probeRes)
+				}
+				if probeRes.Draining && !seenHostAlert[hKey] {
+					seenHostAlert[hKey] = true
+					alerts = append(alerts, AlertItem{
+						Severity: "info",
+						Category: "host_draining",
+						Provider: tier.Provider,
+						Message:  fmt.Sprintf("%s host %s is draining (%s)", tier.Provider, ht.Name, strings.Join(probeRes.Reasons, ", ")),
+					})
+				}
+			}
+			rv.Tiers = append(rv.Tiers, tv)
+		}
+		for _, row := range activeRows {
+			if matchesControllerRepo(row, ctrl) {
+				rv.ActiveTotal++
+			}
+		}
+		repoViews = append(repoViews, rv)
+	}
+
+	// Include any repository observed in DB that did not have a local controller JSON file.
+	var extraRepos []string
+	for repo := range seenRepos {
+		short := shortRepoName(repo)
+		if !configuredRepoNames[repo] && !configuredRepoNames[short] {
+			extraRepos = append(extraRepos, repo)
+		}
+	}
+	sort.Strings(extraRepos)
+	for _, repo := range extraRepos {
+		rv := RepoView{Name: shortRepoName(repo), Repository: repo}
+		seenTierProv := make(map[string]int)
+		for _, row := range activeRows {
+			if row.Repository == repo {
+				rv.ActiveTotal++
+				seenTierProv[row.Provider]++
+			}
+		}
+		var provNames []string
+		for p := range seenTierProv {
+			provNames = append(provNames, p)
+		}
+		sort.Strings(provNames)
+		for i, p := range provNames {
+			rv.Tiers = append(rv.Tiers, TierView{
+				TierIndex: i + 1,
+				Priority:  i * 10,
+				Role:      "observed",
+				Provider:  p,
+				ActiveVMs: seenTierProv[p],
+			})
+		}
+		repoViews = append(repoViews, rv)
+	}
+
+	providers := make([]ProviderView, 0, len(provMap))
+	for _, pv := range provMap {
+		pv.ConfiguredCapacity = provMaxCap[pv.Provider]
+		if pv.ActiveVMs > pv.ConfiguredCapacity && pv.ConfiguredCapacity == 0 {
+			// Unconfigured observed provider: leave capacity as 0 so UI displays active count cleanly.
+		}
+		summary.TotalConfiguredCapacity += pv.ConfiguredCapacity
+		if pv.LowestPriority == math.MaxInt {
+			pv.LowestPriority = 999
+		}
+		providers = append(providers, *pv)
+	}
+	sort.Slice(providers, func(i, j int) bool {
+		if providers[i].LowestPriority != providers[j].LowestPriority {
+			return providers[i].LowestPriority < providers[j].LowestPriority
+		}
+		return providers[i].Provider < providers[j].Provider
+	})
+
+	summary.ActiveProviders = len(providers)
+	summary.ConfiguredRepositories = len(repoViews)
+	if alerts == nil {
+		alerts = []AlertItem{}
+	}
+
+	return Overview{
+		GeneratedAt:  now,
+		Summary:      summary,
+		Alerts:       alerts,
+		Repositories: repoViews,
+		Providers:    providers,
+		ActiveVMs:    activeViews,
+		RecentVMs:    recentViews,
+	}, nil
+}
+
+func (h *Handler) toVMView(row store.DashboardVM, now time.Time) VMView {
+	age := int64(math.Max(0, now.Sub(row.CreatedAt).Seconds()))
+	var dur int64
+	if row.EndedAt != nil {
+		dur = int64(math.Max(0, row.EndedAt.Sub(row.CreatedAt).Seconds()))
+	}
+	return VMView{
+		ID:                 row.ID,
+		Provider:           row.Provider,
+		InstanceID:         row.InstanceID,
+		VMName:             row.VMName,
+		Repository:         row.Repository,
+		ScaleSetID:         row.ScaleSetID,
+		State:              row.State,
+		Location:           row.Location,
+		Scope:              row.Scope,
+		JobID:              row.JobID,
+		WorkflowRunID:      row.WorkflowRunID,
+		WorkflowAttempt:    row.WorkflowAttempt,
+		WorkflowRef:        row.WorkflowRef,
+		CommitSHA:          row.CommitSHA,
+		GitHubRunURL:       buildGitHubRunURL(h.githubOwner, row.Repository, row.WorkflowRunID),
+		ExternalRunnerName: row.ExternalRunnerName,
+		UnknownOutcome:     row.UnknownOutcome,
+		CleanupRequested:   row.CleanupRequested,
+		Claimed:            row.Claimed,
+		AgeSeconds:         age,
+		DurationSeconds:    dur,
+		EstimatedCostUSD:   row.EstimatedCostUSD,
+		CreatedAt:          row.CreatedAt,
+		UpdatedAt:          row.UpdatedAt,
+		EndedAt:            row.EndedAt,
+	}
+}
+
+func shortRepoName(repo string) string {
+	if idx := strings.LastIndex(repo, "/"); idx >= 0 && idx+1 < len(repo) {
+		return repo[idx+1:]
+	}
+	return repo
+}
+
+func matchesControllerRepo(row store.DashboardVM, ctrl discoveredController) bool {
+	if row.Repository == ctrl.Repository || shortRepoName(row.Repository) == ctrl.Repository {
+		if strings.Contains(ctrl.Name, "windows") {
+			return strings.Contains(strings.ToLower(row.VMName), "win") ||
+				strings.Contains(strings.ToLower(row.Scope), "win") ||
+				strings.Contains(strings.ToLower(row.Location), "win")
+		}
+		return true
+	}
+	return false
+}
+
+func buildGitHubRunURL(defaultOwner, repo string, runID int64) string {
+	if runID <= 0 || strings.TrimSpace(repo) == "" {
+		return ""
+	}
+	slug := strings.TrimSpace(repo)
+	if !strings.Contains(slug, "/") {
+		if defaultOwner == "" {
+			return ""
+		}
+		slug = defaultOwner + "/" + slug
+	}
+	parts := strings.Split(slug, "/")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return ""
+	}
+	return "https://github.com/" + parts[0] + "/" + parts[1] + "/actions/runs/" + strconv.FormatInt(runID, 10)
+}
