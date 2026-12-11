@@ -46,6 +46,7 @@ API_VERSIONS = {
 KIND_ORDER = ("vm", "nic", "disk", "pip")
 HTTP_OK_MIN = 200
 HTTP_OK_MAX = 299
+HTTP_NOT_FOUND = 404
 
 
 class ReaperError(RuntimeError):
@@ -211,6 +212,20 @@ def evaluate_resource(
         )
     age_min = max(0.0, (now - created).total_seconds() / 60.0)
     if age_min > policy.max_age_minutes:
+        if kind != "vm" and attached:
+            return ReapCandidate(
+                kind=kind,
+                resource_id=res_id,
+                name=name,
+                resource_group=resource_group,
+                age_minutes=age_min,
+                attached=True,
+                reason=(
+                    f"attached child deferred until parent VM delete completes "
+                    f"(age {age_min:.1f}m > {policy.max_age_minutes}m)"
+                ),
+                should_delete=False,
+            )
         return ReapCandidate(
             kind=kind,
             resource_id=res_id,
@@ -281,6 +296,8 @@ class ArmClient:
             conn.request(method, path, body=body, headers=headers or {})
             resp = conn.getresponse()
             raw = resp.read().decode("utf-8", errors="replace")
+            if method == "DELETE" and resp.status == HTTP_NOT_FOUND:
+                return resp.status, {}
             if not (HTTP_OK_MIN <= resp.status <= HTTP_OK_MAX):
                 msg = f"ARM {method} {url} returned HTTP {resp.status}: {raw[:400]}"
                 raise ReaperError(msg)
@@ -459,8 +476,31 @@ def run_selftest() -> int:
         now=now,
         policy=policy,
     )
+    stale_attached_nic = evaluate_resource(
+        kind="nic",
+        resource_group="rg-ra8ci-runners-centralus",
+        resource={
+            "id": "/sub/rg/nic2",
+            "name": "nic-stale-attached",
+            "tags": {"managed-by": "ra8-ci", "created-at": "2026-12-09T16:00:00Z"},
+            "properties": {"virtualMachine": {"id": "/sub/rg/vm2"}},
+        },
+        now=now,
+        policy=policy,
+    )
+    if stale_attached_nic.should_delete:
+        print("selftest: expected stale attached NIC to be deferred", file=sys.stderr)
+        return 1
     ordered = sort_for_deletion(
-        [orphan_pip, fresh_vm, orphan_nic, stale_vm, attached_pip, untagged_disk]
+        [
+            orphan_pip,
+            fresh_vm,
+            orphan_nic,
+            stale_vm,
+            attached_pip,
+            stale_attached_nic,
+            untagged_disk,
+        ]
     )
     if [item.kind for item in ordered] != ["vm", "nic", "pip"]:
         print(
