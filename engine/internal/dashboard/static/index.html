@@ -3,97 +3,91 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ra8-ci Fleet Dashboard</title>
+  <title>ra8-ci Fleet Console</title>
   <link rel="stylesheet" href="./app.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="topbar-left">
-      <span id="live-dot" class="live-dot" aria-hidden="true"></span>
-      <h1>ra8-ci Fleet</h1>
-      <span id="repo-count-badge" class="meta-chip">Loading...</span>
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <span id="live-dot" class="status-dot dot-ok" aria-hidden="true"></span>
+        <h1>ra8-ci Fleet</h1>
+        <span id="repo-count-badge" class="topbar-meta num">Loading...</span>
+      </div>
+      <div class="topbar-right">
+        <span id="last-updated" class="topbar-meta num">Updated --</span>
+        <button id="toggle-auto" class="btn" type="button" aria-pressed="true">Auto 5s</button>
+        <button id="refresh-now" class="btn btn-primary" type="button">Refresh</button>
+      </div>
     </div>
-    <div class="topbar-right">
-      <span id="last-updated" class="muted mono">Updated: --</span>
-      <button id="toggle-auto" class="btn btn-secondary" type="button" aria-pressed="true">Auto: 5s</button>
-      <button id="refresh-now" class="btn btn-primary" type="button">Refresh</button>
+    <div class="summary-strip" aria-label="Fleet summary">
+      <div class="summary-cell">
+        <span class="summary-label">Active VMs</span>
+        <span class="summary-val num"><strong id="kpi-active">--</strong><span id="kpi-capacity" class="summary-sub"> / --</span></span>
+      </div>
+      <div class="summary-cell">
+        <span class="summary-label"><span class="status-dot dot-ok"></span>Running</span>
+        <span id="kpi-running" class="summary-val num">--</span>
+      </div>
+      <div class="summary-cell">
+        <span class="summary-label"><span class="status-dot dot-info"></span>Provisioning</span>
+        <span id="kpi-provisioning" class="summary-val num">--</span>
+      </div>
+      <div class="summary-cell">
+        <span class="summary-label"><span class="status-dot dot-info"></span>Registered</span>
+        <span id="kpi-registered" class="summary-val num">--</span>
+      </div>
+      <div class="summary-cell">
+        <span class="summary-label"><span class="status-dot dot-warn"></span>Stopping</span>
+        <span id="kpi-stopping" class="summary-val num">--</span>
+      </div>
+      <div class="summary-cell">
+        <span class="summary-label">Completed 24h</span>
+        <span id="kpi-completed" class="summary-val num">--</span>
+      </div>
+      <div class="summary-cell">
+        <span class="summary-label">Unresolved</span>
+        <span id="kpi-unknown" class="summary-val num">--</span>
+      </div>
     </div>
   </header>
 
   <main class="container">
     <section id="alerts-section" class="alerts hidden" aria-live="polite"></section>
 
-    <section class="kpi-grid" aria-label="Fleet summary">
-      <div class="kpi-card">
-        <div class="kpi-label">Active VMs</div>
-        <div id="kpi-active" class="kpi-value mono">--</div>
-        <div id="kpi-capacity" class="kpi-sub muted mono">of -- capacity</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Running</div>
-        <div id="kpi-running" class="kpi-value mono accent-green">--</div>
-        <div class="kpi-sub muted">executing jobs</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Provisioning</div>
-        <div id="kpi-provisioning" class="kpi-value mono accent-blue">--</div>
-        <div class="kpi-sub muted">reserved / cloning / starting</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Registered</div>
-        <div id="kpi-registered" class="kpi-value mono accent-cyan">--</div>
-        <div class="kpi-sub muted">awaiting / active runner</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Stopping / Reaping</div>
-        <div id="kpi-stopping" class="kpi-value mono accent-amber">--</div>
-        <div class="kpi-sub muted">draining / deleting</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Completed (24h)</div>
-        <div id="kpi-completed" class="kpi-value mono">--</div>
-        <div id="kpi-unknown" class="kpi-sub muted mono">0 unresolved</div>
-      </div>
-    </section>
-
-    <section class="panel">
-      <div class="panel-header">
+    <section class="section">
+      <div class="section-head">
         <h2>Providers</h2>
-        <span class="muted">Dynamically discovered from live fleet &amp; controller configs</span>
+        <span class="section-note">Configured pools &amp; live utilization</span>
       </div>
-      <div id="providers-grid" class="card-grid"></div>
+      <div id="providers-grid" class="provider-grid"></div>
     </section>
 
-    <section class="panel">
-      <div class="panel-header">
-        <h2>Priority Tier Chains</h2>
-        <span class="muted">Ordered overflow routing per controller</span>
+    <section class="section">
+      <div class="section-head">
+        <h2>Repository Priority Tiers</h2>
+        <span class="section-note">Overflow routing order per controller</span>
       </div>
       <div id="repos-grid" class="repo-list"></div>
     </section>
 
-    <section class="panel">
-      <div class="panel-header filters-bar">
-        <div class="filter-groups">
-          <div class="filter-group">
-            <span class="filter-label">Provider</span>
-            <div id="provider-filters" class="pill-row"></div>
-          </div>
-          <div class="filter-group">
-            <span class="filter-label">Repository</span>
-            <div id="repo-filters" class="pill-row"></div>
-          </div>
-        </div>
-        <div class="search-wrap">
-          <input id="search-input" class="search-input" type="search" placeholder="Filter instance, job, host, ref..." aria-label="Filter VMs">
-        </div>
+    <section class="toolbar" aria-label="VM filters">
+      <div class="toolbar-group">
+        <div id="provider-filters" class="tab-bar" role="tablist" aria-label="Filter by provider"></div>
+      </div>
+      <div class="toolbar-right">
+        <div id="repo-filters" class="tab-bar tab-bar-subtle" role="tablist" aria-label="Filter by repository"></div>
+        <input id="search-input" class="search-input" type="search" placeholder="Filter instance, job, region, ref..." aria-label="Filter VMs">
       </div>
     </section>
 
     <section class="panel">
-      <div class="panel-header">
-        <h2>Active VMs <span id="active-count-pill" class="count-pill mono">0</span></h2>
-        <span class="muted">Non-released runner reservations across all providers</span>
+      <div class="panel-head">
+        <div class="panel-title">
+          <h2>Active VMs</h2>
+          <span id="active-count-pill" class="count-num num">0</span>
+        </div>
+        <span class="section-note">Non-released reservations across all providers</span>
       </div>
       <div class="table-wrap">
         <table class="data-table">
@@ -103,10 +97,10 @@
               <th>Instance</th>
               <th>Repository</th>
               <th>State</th>
-              <th>Location / Scope</th>
+              <th>Location</th>
               <th>Run / Job</th>
-              <th>Status</th>
-              <th>Age</th>
+              <th>Claim</th>
+              <th class="col-num">Age</th>
             </tr>
           </thead>
           <tbody id="active-tbody"></tbody>
@@ -115,9 +109,12 @@
     </section>
 
     <section class="panel">
-      <div class="panel-header">
-        <h2>Recent Completed &amp; Reaped VMs <span id="recent-count-pill" class="count-pill mono">0</span></h2>
-        <span class="muted">Latest released runners with duration and estimated cost</span>
+      <div class="panel-head">
+        <div class="panel-title">
+          <h2>Recent Completed</h2>
+          <span id="recent-count-pill" class="count-num num">0</span>
+        </div>
+        <span class="section-note">Recently released &amp; reaped runners</span>
       </div>
       <div class="table-wrap">
         <table class="data-table">
@@ -129,9 +126,9 @@
               <th>Location</th>
               <th>Run / Job</th>
               <th>Outcome</th>
-              <th>Duration</th>
-              <th>Cost</th>
-              <th>Ended</th>
+              <th class="col-num">Duration</th>
+              <th class="col-num">Est. Cost</th>
+              <th class="col-num">Ended</th>
             </tr>
           </thead>
           <tbody id="recent-tbody"></tbody>
