@@ -545,7 +545,7 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("open store for GitHub controller: %w", err)
 	}
 	defer st.Close()
-	if maxConcurrentVMs > 0 && ctrlCfg.Provider != "azure" {
+	if maxConcurrentVMs > 0 && ctrlCfg.Provider != "azure" && ctrlCfg.Provider != "gcp" {
 		if err := st.SetMaxActiveRunnerVMs(maxConcurrentVMs); err != nil {
 			return err
 		}
@@ -598,7 +598,7 @@ func runSingleControllerSession(
 	// Proxmox overflow slots are bounded by allowed_vmids. Applying a per-scale-set
 	// max_concurrent_vms (e.g. 3 for Windows) to the global (provider, location)
 	// SQL cap would starve Windows whenever Linux scale sets hold >=3 VMs.
-	if ctrlCfg.Provider == "azure" {
+	if ctrlCfg.Provider == "azure" || ctrlCfg.Provider == "gcp" {
 		_ = st.SetMaxActiveRunnerVMs(0)
 	} else if deps.maxConcurrentVMs > 0 {
 		if err := st.SetMaxActiveRunnerVMs(deps.maxConcurrentVMs); err != nil {

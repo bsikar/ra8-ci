@@ -307,7 +307,7 @@ func mergeUnclaimedReports(a, b scaler.UnclaimedReport) scaler.UnclaimedReport {
 }
 
 func providerSupportsParallel(provider string) bool {
-	return provider == "azure" || provider == "proxmox" || provider == "hyperv"
+	return provider == "azure" || provider == "gcp" || provider == "proxmox" || provider == "hyperv"
 }
 
 func boundPrimaryAvailableSlots(

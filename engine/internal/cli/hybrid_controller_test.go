@@ -512,3 +512,96 @@ type githubHandlerFunc func(context.Context, github.Message) error
 
 func (f githubHandlerFunc) Process(ctx context.Context, msg github.Message) error { return f(ctx, msg) }
 func (f githubHandlerFunc) Reconcile(context.Context, github.Statistics) error    { return nil }
+
+func TestHybridControllerFourTierWithGCPPriorityChain(t *testing.T) {
+	if !providerSupportsParallel("gcp") {
+		t.Fatal("expected providerSupportsParallel(\"gcp\") = true")
+	}
+
+	var mu sync.RWMutex
+	azureH := &recordingHandler{}
+	gcpH := &recordingHandler{}
+	proxmoxH := &recordingHandler{}
+	hypervH := &recordingHandler{}
+	var azSlots, gcpSlots, pveSlots, hvSlots atomic.Int32
+	azSlots.Store(1)
+	gcpSlots.Store(1)
+	pveSlots.Store(1)
+	hvSlots.Store(1)
+
+	h := &hybridControllerHandler{
+		mu:              &mu,
+		primaryProvider: "azure",
+		primary:         azureH,
+		primaryAvailableSlots: func(context.Context) (int, error) {
+			return int(azSlots.Load()), nil
+		},
+		overflowTiers: []*overflowTier{
+			{
+				provider: "gcp",
+				priority: 5,
+				parallel: providerSupportsParallel("gcp"),
+				handler:  gcpH,
+				availableSlots: func(context.Context) (int, error) {
+					return int(gcpSlots.Load()), nil
+				},
+			},
+			{
+				provider: "proxmox",
+				priority: 10,
+				parallel: providerSupportsParallel("proxmox"),
+				handler:  proxmoxH,
+				availableSlots: func(context.Context) (int, error) {
+					return int(pveSlots.Load()), nil
+				},
+			},
+			{
+				provider: "hyperv",
+				priority: 20,
+				parallel: providerSupportsParallel("hyperv"),
+				handler:  hypervH,
+				availableSlots: func(context.Context) (int, error) {
+					return int(hvSlots.Load()), nil
+				},
+			},
+		},
+	}
+
+	ctx := context.Background()
+	// Priority 0: Azure primary handles first job.
+	if err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{{JobID: "j1"}}}); err != nil {
+		t.Fatalf("azure dispatch: %v", err)
+	}
+	if len(azureH.assigned) != 1 || azureH.assigned[0] != "j1" {
+		t.Fatalf("expected j1 on azure, got az=%v gcp=%v pve=%v hv=%v", azureH.assigned, gcpH.assigned, proxmoxH.assigned, hypervH.assigned)
+	}
+
+	// Azure full -> GCP Spot (Priority 5) handles next job before Proxmox/Hyper-V.
+	azSlots.Store(0)
+	if err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{{JobID: "j2"}}}); err != nil {
+		t.Fatalf("gcp dispatch: %v", err)
+	}
+	if len(gcpH.assigned) != 1 || gcpH.assigned[0] != "j2" || len(proxmoxH.assigned) != 0 {
+		t.Fatalf("expected j2 on gcp, got az=%v gcp=%v pve=%v hv=%v", azureH.assigned, gcpH.assigned, proxmoxH.assigned, hypervH.assigned)
+	}
+
+	// GCP hits billing/budget exhaustion -> cascades automatically to Proxmox (Priority 10).
+	gcpH.err = labsupply.ErrBudgetExhausted
+	if err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{{JobID: "j3"}}}); err != nil {
+		t.Fatalf("gcp->proxmox cascade: %v", err)
+	}
+	gcpH.err = nil
+	if len(proxmoxH.assigned) != 1 || proxmoxH.assigned[0] != "j3" {
+		t.Fatalf("expected j3 cascaded to proxmox, got pve=%v hv=%v", proxmoxH.assigned, hypervH.assigned)
+	}
+
+	// GCP & Proxmox full -> cascades to Hyper-V (Priority 20).
+	gcpSlots.Store(0)
+	pveSlots.Store(0)
+	if err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{{JobID: "j4"}}}); err != nil {
+		t.Fatalf("hyperv cascade: %v", err)
+	}
+	if len(hypervH.assigned) != 1 || hypervH.assigned[0] != "j4" {
+		t.Fatalf("expected j4 on hyperv, got hv=%v", hypervH.assigned)
+	}
+}

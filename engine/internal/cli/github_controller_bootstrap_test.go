@@ -246,6 +246,7 @@ func TestHILReverseTunnelHelpersAndArgs(t *testing.T) {
 		want     bool
 	}{
 		{"azure", true},
+		{"gcp", true},
 		{"aws", true},
 		{"proxmox", false},
 		{"container", false},
