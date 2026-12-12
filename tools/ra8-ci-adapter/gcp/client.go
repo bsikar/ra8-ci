@@ -520,6 +520,42 @@ func generateEphemeralWindowsPassword() (string, error) {
 	return string(buf), nil
 }
 
+const linuxEnsureSSHHostKeysScript = `#!/usr/bin/env bash
+set -eu
+need_ssh_restart=0
+if ! ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1; then
+  ssh-keygen -A
+  need_ssh_restart=1
+fi
+if [ "${need_ssh_restart}" -eq 1 ] || { ! systemctl is-active --quiet ssh.service && ! systemctl is-active --quiet ssh.socket; }; then
+  systemctl reset-failed ssh.service ssh.socket 2>/dev/null || true
+  systemctl restart ssh.service 2>/dev/null || systemctl restart ssh.socket 2>/dev/null || true
+fi
+`
+
+func buildLinuxStartupScript(custom string) string {
+	trimmed := strings.TrimSpace(custom)
+	if trimmed == "" {
+		return linuxEnsureSSHHostKeysScript
+	}
+	if !strings.HasPrefix(trimmed, "#!") {
+		return linuxEnsureSSHHostKeysScript + "\n" + trimmed + "\n"
+	}
+	firstLine, rest, _ := strings.Cut(trimmed, "\n")
+	if strings.Contains(firstLine, "bash") || strings.HasSuffix(strings.TrimSpace(firstLine), "/sh") {
+		return linuxEnsureSSHHostKeysScript + "\n" + strings.TrimSpace(rest) + "\n"
+	}
+	return fmt.Sprintf(`%s
+tmp_custom=$(mktemp)
+trap 'rm -f "$tmp_custom"' EXIT
+cat <<'RA8_CUSTOM_STARTUP' >"$tmp_custom"
+%s
+RA8_CUSTOM_STARTUP
+chmod +x "$tmp_custom"
+"$tmp_custom"
+`, linuxEnsureSSHHostKeysScript, trimmed)
+}
+
 func buildWindowsSSHStartupScript(userName, sshPubKey string) string {
 	return fmt.Sprintf(`$ErrorActionPreference = 'Stop'
 $key = '%s'

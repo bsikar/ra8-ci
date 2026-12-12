@@ -633,3 +633,34 @@ func TestReconcileAndOrphanReapAndDriver(t *testing.T) {
 		t.Fatalf("Reconcile(destroy) = (%+v, %v)", recDestroy, err)
 	}
 }
+
+func TestBuildResourceLabelsAndMetadataLinuxAlwaysEnsuresSSHHostKeys(t *testing.T) {
+	now := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	profile := labsupply.RunnerProfile{UserName: "ra8ci", RunnerName: "runner-gcp-fw-1"}
+	id := scaleset.Identity{
+		Name:                "ra8-gcp-fw-1",
+		InstanceID:          "gcp-fw-1",
+		ReservationID:       "res-1",
+		CreationOperationID: "op-1",
+		RunID:               "run-1",
+	}
+
+	cDefault := &Client{cfg: ProviderConfig{GuestOS: "linux", MachineType: "e2-standard-4", SourceImageFamily: "ra8ci-linux-ubuntu2404"}}
+	_, metaDefault := cDefault.buildResourceLabelsAndMetadata(id, profile, "us-central1-a", "ssh-ed25519 AAAA", now)
+	defaultScript := metadataValue(metaDefault, "startup-script")
+	if !strings.Contains(defaultScript, "ssh-keygen -A") || !strings.Contains(defaultScript, "ssh_host_*_key") {
+		t.Fatalf("expected Linux startup-script to ensure ssh host keys, got %q", defaultScript)
+	}
+
+	cCustom := &Client{cfg: ProviderConfig{
+		GuestOS:           "linux",
+		MachineType:       "e2-standard-4",
+		SourceImageFamily: "ra8ci-linux-ubuntu2404",
+		StartupScript:     "#!/usr/bin/env bash\necho custom-hook\n",
+	}}
+	_, metaCustom := cCustom.buildResourceLabelsAndMetadata(id, profile, "us-central1-a", "ssh-ed25519 AAAA", now)
+	customScript := metadataValue(metaCustom, "startup-script")
+	if !strings.Contains(customScript, "ssh-keygen -A") || !strings.Contains(customScript, "echo custom-hook") {
+		t.Fatalf("expected combined Linux startup-script with ssh-keygen -A and custom hook, got %q", customScript)
+	}
+}

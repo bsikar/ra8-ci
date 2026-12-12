@@ -607,17 +607,23 @@ func (c *Client) buildResourceLabelsAndMetadata(id scaleset.Identity, profile la
 			Key:   "windows-startup-script-ps1",
 			Value: ptr(buildWindowsSSHStartupScript(profile.UserName, sshPubKey)),
 		})
+		if strings.TrimSpace(c.cfg.StartupScript) != "" {
+			items = append(items, &compute.MetadataItems{
+				Key:   "startup-script",
+				Value: ptr(c.cfg.StartupScript),
+			})
+		}
 	} else {
-		items = append(items, &compute.MetadataItems{
-			Key:   "ssh-keys",
-			Value: ptr(fmt.Sprintf("%s:%s", profile.UserName, sshPubKey)),
-		})
-	}
-	if strings.TrimSpace(c.cfg.StartupScript) != "" {
-		items = append(items, &compute.MetadataItems{
-			Key:   "startup-script",
-			Value: ptr(c.cfg.StartupScript),
-		})
+		items = append(items,
+			&compute.MetadataItems{
+				Key:   "ssh-keys",
+				Value: ptr(fmt.Sprintf("%s:%s", profile.UserName, sshPubKey)),
+			},
+			&compute.MetadataItems{
+				Key:   "startup-script",
+				Value: ptr(buildLinuxStartupScript(c.cfg.StartupScript)),
+			},
+		)
 	}
 	return labels, &compute.Metadata{Items: items}
 }
