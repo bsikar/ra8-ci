@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+[Unit]
+Description=Reap orphaned ra8-ci GCP Spot runner instances and unattached disks
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ra8ci_service
+Group=ra8ci_service
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/ra8ci-gcp-reap.py --project ra8-ci-burst-example --credentials-file /etc/ra8-ci/gcp-sa.json --max-age-minutes 90 --apply
+NoNewPrivileges=yes
+PrivateTmp=yes
