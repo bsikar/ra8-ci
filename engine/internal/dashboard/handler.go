@@ -519,15 +519,17 @@ func shortRepoName(repo string) string {
 }
 
 func matchesControllerRepo(row store.DashboardVM, ctrl discoveredController) bool {
-	if row.Repository == ctrl.Repository || shortRepoName(row.Repository) == ctrl.Repository {
-		if strings.Contains(ctrl.Name, "windows") {
-			return strings.Contains(strings.ToLower(row.VMName), "win") ||
-				strings.Contains(strings.ToLower(row.Scope), "win") ||
-				strings.Contains(strings.ToLower(row.Location), "win")
-		}
-		return true
+	if row.Repository != ctrl.Repository && shortRepoName(row.Repository) != ctrl.Repository {
+		return false
 	}
-	return false
+	isWindowsVM := strings.Contains(strings.ToLower(row.VMName), "win") ||
+		strings.Contains(strings.ToLower(row.Scope), "win")
+	isWindowsCtrl := strings.EqualFold(ctrl.GuestOS, "windows") ||
+		strings.Contains(strings.ToLower(ctrl.Name), "windows")
+	if isWindowsCtrl {
+		return isWindowsVM
+	}
+	return !isWindowsVM
 }
 
 func buildGitHubRunURL(defaultOwner, repo string, runID int64) string {

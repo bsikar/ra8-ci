@@ -56,10 +56,24 @@ try {
   $sshdConfig = 'C:\ProgramData\ssh\sshd_config'
   if (Test-Path $sshdConfig) {
     $rawCfg = Get-Content -Raw $sshdConfig
-    $rawCfg = $rawCfg -replace '(?m)^#?PubkeyAuthentication\s+.*$', 'PubkeyAuthentication yes'
-    $rawCfg = $rawCfg -replace '(?m)^#\s*Match Group administrators(\r?)$', 'Match Group administrators$1'
-    $rawCfg = $rawCfg -replace '(?m)^#\s*AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys(\r?)$', '       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys$1'
-    Set-Content -Path $sshdConfig -Value $rawCfg -Encoding ascii
+    $nl = [Environment]::NewLine
+    $newCfg = $rawCfg -replace '(?m)^#?PubkeyAuthentication\s+.*$', 'PubkeyAuthentication yes'
+    $newCfg = $newCfg -replace '(?m)^#\s*Subsystem\s+sftp\s+.*$', 'Subsystem sftp C:/Windows/System32/OpenSSH/sftp-server.exe'
+    $newCfg = $newCfg -replace '(?m)^#\s*Match Group administrators(\r?)$', 'Match Group administrators$1'
+    $newCfg = $newCfg -replace '(?m)^#\s*AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys(\r?)$', '       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys$1'
+    if ($newCfg -notmatch '(?m)^Subsystem\s+sftp\b') {
+      if ($newCfg -match '(?m)^Match\s+') {
+        $newCfg = [regex]::Replace($newCfg, '(?m)^Match\s+', ('Subsystem sftp C:/Windows/System32/OpenSSH/sftp-server.exe' + $nl + 'Match '), 1)
+      } else {
+        $newCfg = $newCfg.TrimEnd() + $nl + 'Subsystem sftp C:/Windows/System32/OpenSSH/sftp-server.exe' + $nl
+      }
+    }
+    if ($newCfg -notmatch '(?m)^Match Group administrators\b') {
+      $newCfg = $newCfg.TrimEnd() + $nl + 'Match Group administrators' + $nl + '       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys' + $nl
+    }
+    $sshdConfigTmp = $sshdConfig + '.tmp'
+    [IO.File]::WriteAllText($sshdConfigTmp, $newCfg, [Text.Encoding]::ASCII)
+    Move-Item -Path $sshdConfigTmp -Destination $sshdConfig -Force
   }
 
   New-Item -ItemType Directory -Force -Path 'HKLM:\SOFTWARE\OpenSSH' | Out-Null

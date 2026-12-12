@@ -527,13 +527,86 @@ func sshBaseArgs(portFlag, keyFile string, port, timeoutSec int, knownHosts stri
 	}
 }
 
-func guestSCPFile(ctx context.Context, userHost string, port int, keyFile, knownHosts, localPath, remotePath string) error {
-	args := append(sshBaseArgs("-P", keyFile, port, 15, knownHosts), localPath, userHost+":"+remotePath)
+var windowsUploadRetryDelay = time.Second
+
+func runSCPTransfer(ctx context.Context, legacySCP bool, userHost string, port int, keyFile, knownHosts, localPath, remotePath string) error {
+	args := sshBaseArgs("-P", keyFile, port, 15, knownHosts)
+	if legacySCP {
+		args = append(args, "-O")
+	}
+	args = append(args, localPath, userHost+":"+remotePath)
 	out, err := exec.CommandContext(ctx, "scp", args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+func guestStreamWindowsFile(ctx context.Context, userHost string, port int, keyFile, knownHosts, localPath, remotePath string) error {
+	if strings.ContainsAny(remotePath, "'\r\n\x00") {
+		return errors.New("invalid Windows remote upload path")
+	}
+	info, err := os.Stat(localPath)
+	if err != nil {
+		return err
+	}
+	handle, err := os.Open(localPath)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+	winPath := strings.ReplaceAll(remotePath, "/", "\\")
+	tmpPath := winPath + ".part"
+	script := fmt.Sprintf(`$ErrorActionPreference = 'Stop'
+$tmp = '%s'
+$dst = '%s'
+$dir = Split-Path -Parent $dst
+if (-not [string]::IsNullOrWhiteSpace($dir)) {
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+}
+$in = [Console]::OpenStandardInput()
+$out = [IO.File]::Create($tmp)
+try {
+  $in.CopyTo($out)
+} finally {
+  $out.Dispose()
+}
+$actual = (Get-Item -LiteralPath $tmp).Length
+if ($actual -ne %d) {
+  Remove-Item -Force -LiteralPath $tmp -ErrorAction SilentlyContinue
+  throw "uploaded byte count mismatch: got $actual, expected %d"
+}
+Move-Item -Force -LiteralPath $tmp -Destination $dst`, tmpPath, winPath, info.Size(), info.Size())
+	out, err := guestPowerShellRun(ctx, userHost, port, keyFile, knownHosts, handle, script)
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
+func guestSCPFile(ctx context.Context, userHost string, port int, keyFile, knownHosts, localPath, remotePath string) error {
+	legacyErr := runSCPTransfer(ctx, true, userHost, port, keyFile, knownHosts, localPath, remotePath)
+	if legacyErr == nil {
+		return nil
+	}
+	sftpErr := runSCPTransfer(ctx, false, userHost, port, keyFile, knownHosts, localPath, remotePath)
+	if sftpErr == nil {
+		return nil
+	}
+	if windowsUploadRetryDelay > 0 {
+		timer := time.NewTimer(windowsUploadRetryDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	streamErr := guestStreamWindowsFile(ctx, userHost, port, keyFile, knownHosts, localPath, remotePath)
+	if streamErr == nil {
+		return nil
+	}
+	return fmt.Errorf("scp -O (%v); scp (%v); ssh stream (%w)", legacyErr, sftpErr, streamErr)
 }
 
 func readWindowsBootstrapDigests(ctx context.Context, userHost string, port int, keyFile, knownHosts string) (string, string, string, error) {
