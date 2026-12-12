@@ -486,6 +486,12 @@ generalize_image() {
   log "cleaning caches and generalizing guest for GCE image capture"
   apt-get clean
   rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+  mkdir -p /etc/systemd/system/ssh.service.d
+  cat >/etc/systemd/system/ssh.service.d/10-ensure-hostkeys.conf <<'SSHCONF'
+[Service]
+ExecStartPre=/bin/sh -c 'ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1 || ssh-keygen -A'
+SSHCONF
+  chmod 0644 /etc/systemd/system/ssh.service.d/10-ensure-hostkeys.conf
   rm -f /etc/ssh/ssh_host_*
   systemctl enable ssh >/dev/null 2>&1 || true
   truncate -s 0 /etc/machine-id

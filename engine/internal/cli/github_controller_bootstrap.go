@@ -673,12 +673,22 @@ func waitGuestSSHReady(ctx context.Context, userHost string, port int, keyFile, 
 	// Cold clones can take longer than two minutes to start SSH.
 	readyCtx, cancelReady := context.WithTimeout(ctx, 6*time.Minute)
 	defer cancelReady()
+	var lastDetail string
 	for readyCtx.Err() == nil {
 		probeCtx, cancelProbe := context.WithTimeout(readyCtx, 8*time.Second)
-		_, err := guestSSHRun(probeCtx, userHost, port, keyFile, knownHosts, nil, "sudo -n /bin/true")
+		out, err := guestSSHRun(probeCtx, userHost, port, keyFile, knownHosts, nil, "sudo -n /bin/true")
 		cancelProbe()
 		if err == nil {
 			return nil
+		}
+		detail := strings.TrimSpace(strings.ReplaceAll(strings.TrimSpace(out), "\n", " "))
+		if detail != "" {
+			lastDetail = fmt.Sprintf("%v: %s", err, detail)
+		} else {
+			lastDetail = err.Error()
+		}
+		if len(lastDetail) > 300 {
+			lastDetail = lastDetail[:300]
 		}
 		timer := time.NewTimer(2 * time.Second)
 		select {
@@ -689,6 +699,9 @@ func waitGuestSSHReady(ctx context.Context, userHost string, port int, keyFile, 
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if lastDetail != "" {
+		return fmt.Errorf("timed out waiting for disposable guest SSH and passwordless sudo readiness (%s)", lastDetail)
 	}
 	return errors.New("timed out waiting for disposable guest SSH and passwordless sudo readiness")
 }
