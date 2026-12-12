@@ -21,7 +21,7 @@ git-ignored `infra/ansible/private/` or OpenBao; there is no runner pool to join
 - **Control plane & lab (`ra8ci-service/`, `proxmox/plane/`, `terraform/`)** --
   provisions and tracks `VM 9100`, `CT 9102` SeaweedFS state storage, the
   `vmbr20` firewall, and disposable Proxmox runner VMs from templates `9001` and `9012`.
-- **Cloud runners (`azure/`)** --
+- **Cloud runners (`azure/`, `gcp/`)** --
   provisions Azure runner VNets/NSGs/images/budgets, reaps orphan resources,
   and switches active scale-set providers via `azure/switch_provider.sh`.
   Controller configs use explicit provider suffixes
@@ -49,10 +49,11 @@ ansible/     configures machines (dev_box, k3s_node, openbao, hil_bench,
              c6_toolchain, ad2_tools) and the ra8ci control VM (ra8ci-service/)
 azure/       Azure runner provisioning, image builds, orphan reaper, example
              controller configs, and switch_provider.sh
+gcp/         GCP burst runner guardrails and net-zero Cloud Run kill-switch
 bench/       neutral-profile fixtures and forced-SSH custodian helpers
 network/     the FortiGate-managed trusted, DMZ, WiFi-IoT, and Star-IoT zones
 proxmox/     ra8ci plane bridge firewall, state store, and lock hardening
-terraform/   OpenTofu modules for disposable lab runners and VM 9100 tracking
+terraform/   OpenTofu environments (`azure-lab`, `gcp-burst`) and lab runner modules
 ```
 
 `ansible/inventory/hosts.ini` is **generated** from `fleet.yml` on every
