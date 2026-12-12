@@ -5,8 +5,12 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/bsikar/ra8-ci/engine/internal/dashboard"
@@ -53,7 +57,22 @@ func (emptyDashboardReader) ListDashboardProviderStats(context.Context) ([]store
 }
 
 func TestServerDashboardAuthorizationAndReadOnly(t *testing.T) {
-	dh, err := dashboard.NewHandler(emptyDashboardReader{}, dashboard.Config{})
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "controller-ra8-firmware-gcp.json"), []byte(`{
+		"provider": "gcp",
+		"max_concurrent_vms": 6,
+		"policy": {"repository": "ra8-firmware"},
+		"provider_config": {
+			"project_id": "ra8-ci-burst-example",
+			"region": "us-central1",
+			"machine_type": "c3d-standard-8",
+			"provisioning_model": "SPOT"
+		}
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	dh, err := dashboard.NewHandler(emptyDashboardReader{}, dashboard.Config{ConfigDir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,5 +115,28 @@ func TestServerDashboardAuthorizationAndReadOnly(t *testing.T) {
 	s.Handler().ServeHTTP(recOK, httptest.NewRequest(http.MethodGet, "/dashboard/api/overview", nil))
 	if recOK.Code != http.StatusOK {
 		t.Fatalf("authorized GET /dashboard/api/overview = %d, want 200", recOK.Code)
+	}
+	var ov dashboard.Overview
+	if err := json.Unmarshal(recOK.Body.Bytes(), &ov); err != nil {
+		t.Fatalf("decode /dashboard/api/overview: %v", err)
+	}
+	if len(ov.Providers) != 1 || ov.Providers[0].Provider != "gcp" || ov.Providers[0].ConfiguredCapacity != 6 {
+		t.Fatalf("unexpected providers from /dashboard/api/overview: %+v", ov.Providers)
+	}
+
+	// Embedded UI HTML/CSS/JS serve cleanly under /dashboard/.
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"/dashboard/", "ra8-ci Fleet"},
+		{"/dashboard/app.css", "--bg: #0d1117"},
+		{"/dashboard/app.js", "providerLabel"},
+	} {
+		r := httptest.NewRecorder()
+		s.Handler().ServeHTTP(r, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), tc.want) {
+			t.Fatalf("GET %s = (%d, missing %q)", tc.path, r.Code, tc.want)
+		}
 	}
 }

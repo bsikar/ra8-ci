@@ -32,6 +32,7 @@ type HostProbeResult struct {
 	Disabled        bool      `json:"disabled,omitempty"`
 	Reachable       bool      `json:"reachable"`
 	Draining        bool      `json:"draining"`
+	DrainNote       string    `json:"drain_note,omitempty"`
 	Reasons         []string  `json:"reasons,omitempty"`
 	ApolloStreaming bool      `json:"apollo_streaming,omitempty"`
 	ActiveGames     []string  `json:"active_games,omitempty"`
@@ -82,7 +83,7 @@ type FleetSummary struct {
 	ConfiguredRepositories  int `json:"configured_repositories"`
 }
 
-// AlertItem highlights actionable fleet conditions (unknown outcome, budget cap, draining host).
+// AlertItem highlights actionable fleet conditions (unknown outcome, budget cap, draining host, kill-switch).
 type AlertItem struct {
 	Severity   string `json:"severity"`
 	Category   string `json:"category"`
@@ -104,17 +105,21 @@ type RepoView struct {
 
 // TierView describes one priority tier inside a repository's provider chain.
 type TierView struct {
-	TierIndex        int               `json:"tier_index"`
-	Priority         int               `json:"priority"`
-	Role             string            `json:"role"`
-	Provider         string            `json:"provider"`
-	ActiveVMs        int               `json:"active_vms"`
-	MaxConcurrentVMs int               `json:"max_concurrent_vms"`
-	ConfiguredSlots  int               `json:"configured_slots"`
-	AllowsHIL        bool              `json:"allows_hil"`
-	Regions          []string          `json:"regions,omitempty"`
-	Budget           *BudgetView       `json:"budget,omitempty"`
-	Hosts            []HostProbeResult `json:"hosts,omitempty"`
+	TierIndex         int               `json:"tier_index"`
+	Priority          int               `json:"priority"`
+	Role              string            `json:"role"`
+	Provider          string            `json:"provider"`
+	ActiveVMs         int               `json:"active_vms"`
+	MaxConcurrentVMs  int               `json:"max_concurrent_vms"`
+	ConfiguredSlots   int               `json:"configured_slots"`
+	AllowsHIL         bool              `json:"allows_hil"`
+	ProjectLabel      string            `json:"project_label,omitempty"`
+	Regions           []string          `json:"regions,omitempty"`
+	MachineType       string            `json:"machine_type,omitempty"`
+	ProvisioningModel string            `json:"provisioning_model,omitempty"`
+	Budget            *BudgetView       `json:"budget,omitempty"`
+	KillSwitch        *KillSwitchView   `json:"kill_switch,omitempty"`
+	Hosts             []HostProbeResult `json:"hosts,omitempty"`
 }
 
 // ProviderView aggregates state, capacity, spend, and host health for one provider.
@@ -131,8 +136,22 @@ type ProviderView struct {
 	Completed24h       int               `json:"completed_24h"`
 	Spend24hUSD        float64           `json:"spend_24h_usd,omitempty"`
 	Spend30dUSD        float64           `json:"spend_30d_usd,omitempty"`
+	ProjectLabel       string            `json:"project_label,omitempty"`
+	Regions            []string          `json:"regions,omitempty"`
+	MachineType        string            `json:"machine_type,omitempty"`
+	ProvisioningModel  string            `json:"provisioning_model,omitempty"`
 	Budget             *BudgetView       `json:"budget,omitempty"`
+	KillSwitch         *KillSwitchView   `json:"kill_switch,omitempty"`
 	Hosts              []HostProbeResult `json:"hosts,omitempty"`
+}
+
+// KillSwitchView exposes sanitized billing and kill-switch status for cloud providers.
+type KillSwitchView struct {
+	Enabled        bool    `json:"enabled"`
+	BillingEnabled *bool   `json:"billing_enabled,omitempty"`
+	Triggered      bool    `json:"triggered,omitempty"`
+	State          string  `json:"state,omitempty"`
+	ThresholdUSD   float64 `json:"threshold_usd,omitempty"`
 }
 
 // BudgetView exposes sanitized budget/spend figures without any credentials.

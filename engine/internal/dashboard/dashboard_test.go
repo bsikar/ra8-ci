@@ -451,3 +451,320 @@ func TestDashboardAzureBudgetWithoutDailyCap(t *testing.T) {
 		t.Fatalf("expected total budget_limit alert, got %+v", ovOver.Alerts)
 	}
 }
+
+func TestDashboardGCPProviderAndKillSwitch(t *testing.T) {
+	now := time.Date(2026, 12, 12, 18, 30, 0, 0, time.UTC)
+	dir := t.TempDir()
+
+	gcpLedger := filepath.Join(dir, "gcp-budget-ledger.json")
+	if err := os.WriteFile(gcpLedger, []byte(`{
+		"date": "2026-12-12",
+		"daily_spend_by_date": {"2026-12-12": 1.45},
+		"total_tracked_usd": 12.80,
+		"gcp_reported_usd": 12.80,
+		"billing_enabled": true,
+		"kill_switch_triggered": false,
+		"last_updated": "2026-12-12T18:25:00Z"
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	gcpPath := filepath.Join(dir, "controller-ra8-firmware-gcp.json")
+	if err := os.WriteFile(gcpPath, []byte(`{
+		"provider": "gcp",
+		"max_concurrent_vms": 8,
+		"policy": {"repository": "ra8-firmware"},
+		"provider_config": {
+			"guest_os": "linux",
+			"project_id": "ra8-ci-burst-example",
+			"region": "us-central1",
+			"zones": ["us-central1-a", "us-central1-b"],
+			"machine_type": "c3d-standard-8",
+			"provisioning_model": "SPOT",
+			"credentials_file": "/etc/ra8-ci/SECRET_GCP_SA.json",
+			"service_account_email": "runner-bot@example.iam.gserviceaccount.com",
+			"unknown_future_field": {"nested": [1, 2, 3]},
+			"budget": {
+				"budget_name": "gcp-burst-credits",
+				"budget_limit_usd": 100,
+				"max_spend_usd": 80,
+				"kill_switch_enabled": true,
+				"kill_switch_threshold_usd": 1.0,
+				"local_ledger_file": "`+gcpLedger+`"
+			}
+		}
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	azPath := filepath.Join(dir, "controller-ra8-firmware-azure.json")
+	if err := os.WriteFile(azPath, []byte(`{
+		"provider": "azure",
+		"max_concurrent_vms": 14,
+		"policy": {"repository": "ra8-firmware"},
+		"provider_config": {
+			"guest_os": "linux",
+			"regions": ["centralus"]
+		},
+		"provider_tiers": [
+			{"config_file": "controller-ra8-firmware-gcp.json", "priority": 5, "max_concurrent_vms": 8}
+		]
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	st := &fakeStoreReader{
+		active: []store.DashboardVM{
+			{
+				ID: "vm-gcp-1", Provider: "gcp", InstanceID: "gcp-spot-01", VMName: "ra8-gcp-01",
+				Repository: "bsikar/ra8-firmware", ScaleSetID: 7, State: "running",
+				Location: "us-central1-a", JobID: "actions:777", WorkflowRunID: 9501,
+				Claimed: true, CreatedAt: now.Add(-3 * time.Minute), UpdatedAt: now,
+			},
+		},
+		stats: []store.DashboardProviderStat{
+			{Provider: "azure", ActiveTotal: 0, Completed24h: 12},
+			{Provider: "gcp", ActiveTotal: 1, Running: 1, Completed24h: 4, Spend24hUSD: 1.45, Spend30dUSD: 12.80},
+		},
+	}
+
+	h, err := NewHandler(st, Config{ConfigDir: dir, GitHubOwner: "bsikar", Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/overview", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/overview = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, secret := range []string{"SECRET_GCP_SA.json", "runner-bot@example.iam.gserviceaccount.com"} {
+		if strings.Contains(body, secret) {
+			t.Fatalf("overview JSON leaked GCP sensitive field %q", secret)
+		}
+	}
+
+	var ov Overview
+	if err := json.Unmarshal(rec.Body.Bytes(), &ov); err != nil {
+		t.Fatalf("unmarshal overview: %v", err)
+	}
+	if len(ov.Providers) != 2 {
+		t.Fatalf("expected 2 providers (azure, gcp), got %d: %+v", len(ov.Providers), ov.Providers)
+	}
+	gcp := ov.Providers[1]
+	if gcp.Provider != "gcp" || gcp.LowestPriority != 5 || gcp.ConfiguredCapacity != 8 || gcp.ActiveVMs != 1 {
+		t.Fatalf("unexpected gcp provider view: %+v", gcp)
+	}
+	if gcp.ProjectLabel != "ra8-ci-burst-example" || gcp.MachineType != "c3d-standard-8" || gcp.ProvisioningModel != "SPOT" {
+		t.Fatalf("unexpected gcp metadata: %+v", gcp)
+	}
+	if len(gcp.Regions) != 1 || gcp.Regions[0] != "us-central1" {
+		t.Fatalf("unexpected gcp regions: %+v", gcp.Regions)
+	}
+	if gcp.Budget == nil || gcp.Budget.EffectiveSpendUSD != 12.80 || gcp.Budget.DailySpendUSD != 1.45 {
+		t.Fatalf("unexpected gcp budget: %+v", gcp.Budget)
+	}
+	if gcp.KillSwitch == nil || !gcp.KillSwitch.Enabled || gcp.KillSwitch.Triggered || gcp.KillSwitch.State != "armed" {
+		t.Fatalf("unexpected gcp kill-switch: %+v", gcp.KillSwitch)
+	}
+	if len(ov.Repositories) != 1 || len(ov.Repositories[0].Tiers) != 2 {
+		t.Fatalf("expected 1 merged repo with 2 tiers via provider_tiers, got %+v", ov.Repositories)
+	}
+	if ov.Repositories[0].Tiers[1].Provider != "gcp" || ov.Repositories[0].Tiers[1].Priority != 5 {
+		t.Fatalf("unexpected gcp tier in repo chain: %+v", ov.Repositories[0].Tiers[1])
+	}
+	for _, a := range ov.Alerts {
+		if a.Category == "kill_switch" {
+			t.Fatalf("unexpected kill_switch alert when billing is enabled: %+v", a)
+		}
+	}
+}
+
+func TestDashboardGCPBillingUnlinkedAlertAndResilientConfigShapes(t *testing.T) {
+	now := time.Date(2026, 12, 12, 19, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+
+	ledgerPath := filepath.Join(dir, "gcp-ledger.json")
+	if err := os.WriteFile(ledgerPath, []byte(`{
+		"period_spend_usd": 0.05,
+		"billing_enabled": false,
+		"kill_switch_triggered": true
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Include unusual field shape (allowed_slots as a number instead of array)
+	// plus zones-only region derivation and inline provider_config.max_concurrent_vms.
+	gcpPath := filepath.Join(dir, "controller-ra8-emulator-gcp.json")
+	if err := os.WriteFile(gcpPath, []byte(`{
+		"provider": "gcp",
+		"policy": {"repository": "ra8-emulator"},
+		"provider_config": {
+			"project_label": "ra8-burst",
+			"zones": ["us-central1-a", "us-central1-b"],
+			"machine_type": "c3d-standard-4",
+			"provisioning_model": "spot",
+			"max_concurrent_vms": 4,
+			"allowed_slots": 4,
+			"budget": {
+				"budget_name": "net-zero",
+				"kill_switch_enabled": true,
+				"local_ledger_file": "gcp-ledger.json"
+			}
+		}
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h, err := NewHandler(&fakeStoreReader{}, Config{ConfigDir: dir, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	ov, err := h.BuildOverview(context.Background())
+	if err != nil {
+		t.Fatalf("BuildOverview: %v", err)
+	}
+	if len(ov.Providers) != 1 {
+		t.Fatalf("expected 1 gcp provider despite malformed allowed_slots field, got %+v", ov.Providers)
+	}
+	gcp := ov.Providers[0]
+	if gcp.ConfiguredCapacity != 4 || gcp.ProjectLabel != "ra8-burst" || gcp.ProvisioningModel != "SPOT" {
+		t.Fatalf("unexpected gcp resilient parse: %+v", gcp)
+	}
+	if len(gcp.Regions) != 1 || gcp.Regions[0] != "us-central1" {
+		t.Fatalf("expected region derived from zones, got %+v", gcp.Regions)
+	}
+	if gcp.KillSwitch == nil || !gcp.KillSwitch.Triggered || gcp.KillSwitch.State != "billing_unlinked" {
+		t.Fatalf("expected billing_unlinked kill-switch state, got %+v", gcp.KillSwitch)
+	}
+	foundKS := false
+	for _, a := range ov.Alerts {
+		if a.Category == "kill_switch" && a.Severity == "critical" && a.Provider == "gcp" {
+			foundKS = true
+		}
+	}
+	if !foundKS {
+		t.Fatalf("expected critical kill_switch alert, got %+v", ov.Alerts)
+	}
+}
+
+func TestDashboardSanitizedHyperVHostDrainPresentation(t *testing.T) {
+	now := time.Date(2026, 12, 12, 19, 15, 0, 0, time.UTC)
+	dir := t.TempDir()
+	hvPath := filepath.Join(dir, "controller-ra8-firmware-hyperv.json")
+	if err := os.WriteFile(hvPath, []byte(`{
+		"provider": "hyperv",
+		"max_concurrent_vms": 2,
+		"policy": {"repository": "ra8-firmware"},
+		"provider_config": {
+			"hosts": [{
+				"name": "win",
+				"role": "desktop_pro",
+				"transport": "ssh",
+				"ssh_host": "192.0.2.50",
+				"vswitch": "Default Switch",
+				"max_vcpus": 12,
+				"max_memory_mb": 16384,
+				"max_concurrent_vms": 2
+			}]
+		}
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	prober := &fakeHostProber{
+		res: HostProbeResult{
+			Reachable:       true,
+			Draining:        true,
+			Reasons:         []string{"apollo_streaming", "active_game"},
+			ApolloStreaming: true,
+			ActiveGames:     []string{"steam_appid:12345"},
+			FreeMemoryMB:    7373,
+			FreeDiskGB:      277,
+			RunningVMCount:  2,
+		},
+	}
+	h, err := NewHandler(&fakeStoreReader{}, Config{ConfigDir: dir, HostProber: prober, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov, err := h.BuildOverview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ov.Providers) != 1 || len(ov.Providers[0].Hosts) != 1 {
+		t.Fatalf("expected 1 hyperv host, got %+v", ov.Providers)
+	}
+	host := ov.Providers[0].Hosts[0]
+	if host.DrainNote != "Host busy with local session" {
+		t.Fatalf("DrainNote = %q, want %q", host.DrainNote, "Host busy with local session")
+	}
+	if host.RunningVMCount != 2 || host.FreeMemoryMB != 7373 || host.FreeDiskGB != 277 {
+		t.Fatalf("unexpected host metrics: %+v", host)
+	}
+	if len(ov.Alerts) != 1 || strings.Contains(ov.Alerts[0].Message, "apollo_streaming") {
+		t.Fatalf("expected sanitized host_draining alert without raw apollo_streaming token, got %+v", ov.Alerts)
+	}
+}
+
+func TestDashboardGCPAdapterDefaultsAndBillingRedaction(t *testing.T) {
+	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+
+	gcpPath := filepath.Join(dir, "controller-ra8-firmware-gcp.json")
+	if err := os.WriteFile(gcpPath, []byte(`{
+		"provider": "gcp",
+		"policy": {"repository": "ra8-firmware"},
+		"provider_config": {
+			"project_id": "ra8-ci-burst-example",
+			"machine_type": "c3d-standard-8",
+			"user_name": "ra8ci",
+			"guest_os": "linux",
+			"source_image_family": "ra8ci-linux-ubuntu2404",
+			"auto_slots": true,
+			"max_concurrent_vms": 6,
+			"budget": {
+				"require_billing_enabled": true,
+				"billing_account_name": "billingAccounts/SECRET_BILLING_ACCT",
+				"budget_name": "ra8-ci-burst-net-zero",
+				"budget_limit_usd": 100,
+				"max_spend_usd": 80
+			}
+		}
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	h, err := NewHandler(&fakeStoreReader{}, Config{ConfigDir: dir, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/overview", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/overview = %d, want 200", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "SECRET_BILLING_ACCT") {
+		t.Fatal("overview JSON leaked billing_account_name")
+	}
+
+	var ov Overview
+	if err := json.Unmarshal(rec.Body.Bytes(), &ov); err != nil {
+		t.Fatalf("unmarshal overview: %v", err)
+	}
+	if len(ov.Providers) != 1 {
+		t.Fatalf("expected 1 gcp provider, got %+v", ov.Providers)
+	}
+	gcp := ov.Providers[0]
+	if gcp.ConfiguredCapacity != 6 || gcp.ProvisioningModel != "SPOT" || gcp.MachineType != "c3d-standard-8" {
+		t.Fatalf("unexpected gcp defaults: %+v", gcp)
+	}
+	if len(gcp.Regions) != 1 || gcp.Regions[0] != "us-central1" {
+		t.Fatalf("expected default us-central1 region, got %+v", gcp.Regions)
+	}
+	if gcp.KillSwitch == nil || !gcp.KillSwitch.Enabled || gcp.KillSwitch.State != "armed" {
+		t.Fatalf("expected armed kill-switch from require_billing_enabled=true, got %+v", gcp.KillSwitch)
+	}
+}
