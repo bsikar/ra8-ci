@@ -222,10 +222,18 @@ func TestWindowsCustomDataSSHInjectionAndManagedDiskDestroy(t *testing.T) {
 	decoded, err := base64.StdEncoding.DecodeString(ptrStr(vm.Properties.OSProfile.CustomData))
 	script := string(decoded)
 	if err != nil || !strings.Contains(script, testSSHPubKey) ||
+		!strings.Contains(script, "Subsystem sftp C:/Windows/System32/OpenSSH/sftp-server.exe") ||
+		!strings.Contains(script, "sshd_config.tmp") ||
+		!strings.Contains(script, "if ($cfgChanged)") ||
 		!strings.Contains(script, "administrators_authorized_keys") ||
 		!strings.Contains(script, "Match Group administrators") ||
 		!strings.Contains(script, "if (Test-Path $userProfileDir)") {
 		t.Fatalf("unexpected Windows CustomData: %q, err=%v", script, err)
+	}
+	cfgIdx := strings.Index(script, "Restart-Service sshd")
+	keyIdx := strings.Index(script, "administrators_authorized_keys.tmp")
+	if cfgIdx < 0 || keyIdx < 0 || keyIdx < cfgIdx {
+		t.Fatalf("expected SSH authorized_keys to be written after sshd_config/restart (cfgIdx=%d keyIdx=%d)", cfgIdx, keyIdx)
 	}
 	if len(backend.disks) != 1 {
 		t.Fatalf("expected 1 managed disk for non-ephemeral test, got %d", len(backend.disks))

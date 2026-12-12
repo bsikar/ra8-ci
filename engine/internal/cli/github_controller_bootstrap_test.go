@@ -604,3 +604,128 @@ func TestRunConcurrentStepsRunsInParallelAndCancelsOnError(t *testing.T) {
 	}
 	<-canceled
 }
+
+func writeFakeToolScript(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestGuestSCPFileLegacySCPAndFallbacks(t *testing.T) {
+	origDelay := windowsUploadRetryDelay
+	windowsUploadRetryDelay = 0
+	defer func() { windowsUploadRetryDelay = origDelay }()
+
+	payload := []byte("MZ\x00\x01windows-binary-payload\r\n")
+	srcFile := filepath.Join(t.TempDir(), "ra8-ci.exe")
+	if err := os.WriteFile(srcFile, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	idFile := filepath.Join(t.TempDir(), "id")
+	khFile := filepath.Join(t.TempDir(), "kh")
+	if err := os.WriteFile(idFile, []byte("k"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 1: scp -O succeeds immediately.
+	bin1 := t.TempDir()
+	log1 := filepath.Join(bin1, "calls.log")
+	writeFakeToolScript(t, bin1, "scp", fmt.Sprintf(`printf 'scp %%s
+' "$*" >> %q
+exit 0
+`, log1))
+	t.Setenv("PATH", bin1+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := guestSCPFile(context.Background(), "ra8ci@203.0.113.10", 22, idFile, khFile, srcFile, "C:/Windows/Temp/ra8-ci.exe"); err != nil {
+		t.Fatalf("guestSCPFile(-O ok) error = %v", err)
+	}
+	got1, _ := os.ReadFile(log1)
+	if !strings.Contains(string(got1), " -O ") {
+		t.Fatalf("expected -O flag on first scp attempt, got: %s", string(got1))
+	}
+
+	// Case 2: scp -O fails, SFTP scp succeeds.
+	bin2 := t.TempDir()
+	log2 := filepath.Join(bin2, "calls.log")
+	writeFakeToolScript(t, bin2, "scp", fmt.Sprintf(`printf 'scp %%s\n' "$*" >> %q
+for a in "$@"; do
+  if [ "$a" = "-O" ]; then
+    echo "unknown option -- O" >&2
+    exit 1
+  fi
+done
+exit 0
+`, log2))
+	t.Setenv("PATH", bin2+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := guestSCPFile(context.Background(), "ra8ci@203.0.113.10", 22, idFile, khFile, srcFile, "C:/Windows/Temp/ra8-ci.exe"); err != nil {
+		t.Fatalf("guestSCPFile(sftp fallback) error = %v", err)
+	}
+	got2, _ := os.ReadFile(log2)
+	if strings.Count(string(got2), "\n") != 2 {
+		t.Fatalf("expected 2 scp calls (-O then SFTP), got: %s", string(got2))
+	}
+
+	// Case 3: both scp -O and SFTP scp fail (subsystem request failed); ssh PowerShell stream succeeds with exact bytes.
+	bin3 := t.TempDir()
+	sshOut := filepath.Join(bin3, "stdin.bin")
+	sshCmdLog := filepath.Join(bin3, "ssh.cmd")
+	writeFakeToolScript(t, bin3, "scp", "echo 'subsystem request failed on channel 0' >&2\nexit 255\n")
+	writeFakeToolScript(t, bin3, "ssh", fmt.Sprintf(`printf '%%s
+' "$*" > %q
+cat > %q
+exit 0
+`, sshCmdLog, sshOut))
+	t.Setenv("PATH", bin3+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := guestSCPFile(context.Background(), "ra8ci@203.0.113.10", 22, idFile, khFile, srcFile, "C:/Windows/Temp/ra8-ci.exe"); err != nil {
+		t.Fatalf("guestSCPFile(ssh stream fallback) error = %v", err)
+	}
+	streamed, err := os.ReadFile(sshOut)
+	if err != nil || !bytes.Equal(streamed, payload) {
+		t.Fatalf("streamed bytes mismatch: err=%v got=%q want=%q", err, streamed, payload)
+	}
+	cmdRaw, err := os.ReadFile(sshCmdLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const encFlag = "-EncodedCommand "
+	idx := strings.Index(string(cmdRaw), encFlag)
+	if idx < 0 {
+		t.Fatalf("ssh fallback missing -EncodedCommand: %s", string(cmdRaw))
+	}
+	encoded := strings.TrimSpace(string(cmdRaw)[idx+len(encFlag):])
+	rawUTF16, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(rawUTF16)%2 != 0 {
+		t.Fatalf("decode ssh fallback script: err=%v len=%d", err, len(rawUTF16))
+	}
+	units := make([]uint16, len(rawUTF16)/2)
+	for i := range units {
+		units[i] = uint16(rawUTF16[2*i]) | uint16(rawUTF16[2*i+1])<<8
+	}
+	ps := string(utf16.Decode(units))
+	for _, want := range []string{
+		"[Console]::OpenStandardInput()",
+		"C:\\Windows\\Temp\\ra8-ci.exe.part",
+		fmt.Sprintf("$actual -ne %d", len(payload)),
+		"Move-Item -Force -LiteralPath $tmp -Destination $dst",
+	} {
+		if !strings.Contains(ps, want) {
+			t.Fatalf("ssh stream PowerShell script missing %q:\n%s", want, ps)
+		}
+	}
+
+	// Case 4: invalid remotePath with quote is rejected cleanly.
+	if err := guestStreamWindowsFile(context.Background(), "ra8ci@203.0.113.10", 22, idFile, khFile, srcFile, "C:/bad'path.exe"); err == nil {
+		t.Fatal("expected invalid remotePath error")
+	}
+
+	// Case 5: all 3 transfer mechanisms fail -> combined error reported.
+	bin4 := t.TempDir()
+	writeFakeToolScript(t, bin4, "scp", "echo 'scp boom' >&2\nexit 1\n")
+	writeFakeToolScript(t, bin4, "ssh", "echo 'ssh boom' >&2\nexit 255\n")
+	t.Setenv("PATH", bin4+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := guestSCPFile(context.Background(), "ra8ci@203.0.113.10", 22, idFile, khFile, srcFile, "C:/Windows/Temp/ra8-ci.exe"); err == nil || !strings.Contains(err.Error(), "ssh stream") {
+		t.Fatalf("expected combined upload error, got %v", err)
+	}
+}
