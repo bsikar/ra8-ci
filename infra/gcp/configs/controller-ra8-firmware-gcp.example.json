@@ -1,0 +1,143 @@
+{
+  "actor": "ra8-ci-controller",
+  "repository_root": "/srv/ra8ci-data/ra8ci",
+  "runtime_directory": "/var/lib/ra8-ci/controller-ra8-firmware",
+  "provider": "gcp",
+  "provider_config": {
+    "project_id": "ra8-ci-burst-example",
+    "region": "us-central1",
+    "zones": [
+      "us-central1-a",
+      "us-central1-b",
+      "us-central1-c"
+    ],
+    "machine_type": "c3d-standard-8",
+    "source_image_family": "ra8ci-linux-ubuntu2404",
+    "template_name": "ra8ci-linux-ubuntu2404",
+    "user_name": "ra8ci",
+    "guest_os": "linux",
+    "provisioning_model": "SPOT",
+    "instance_termination_action": "DELETE",
+    "max_run_duration_seconds": 5400,
+    "boot_disk_size_gb": 80,
+    "boot_disk_type": "pd-balanced",
+    "network": "default",
+    "assign_external_ip": true,
+    "service_account_email": "ra8-ci-runner@ra8-ci-burst-example.iam.gserviceaccount.com",
+    "credentials_file": "/etc/ra8-ci/gcp-sa.json",
+    "max_concurrent_vms": 4,
+    "max_total_vcpus": 32,
+    "name_prefix": "ra8-gcp-fw-",
+    "scale_set": "ra8-ci-linux",
+    "cores": 8,
+    "memory_mb": 32768,
+    "ssh_port": 22,
+    "cooldown_seconds": 30,
+    "allocation_cooldown_seconds": 120,
+    "operation_timeout_seconds": 600,
+    "labels": {
+      "managed-by": "ra8-ci",
+      "provider": "gcp",
+      "workload": "ra8-firmware"
+    },
+    "allowed_slots": [
+      "gcp-fw-01",
+      "gcp-fw-02",
+      "gcp-fw-03",
+      "gcp-fw-04"
+    ],
+    "budget": {
+      "require_billing_enabled": true,
+      "billing_account_name": "billingAccounts/000000-000000-000000",
+      "budget_name": "ra8-ci-burst-net-zero-killswitch",
+      "budget_limit_usd": 100.0,
+      "max_spend_usd": 80.0,
+      "max_budget_percent": 80.0,
+      "poll_interval_seconds": 60,
+      "local_ledger_file": "/var/lib/ra8-ci/controller-ra8-firmware/gcp-budget-ledger.json"
+    }
+  },
+  "cleanup_approval_id": "00000000-0000-4000-8000-000000000001",
+  "openbao_address": "",
+  "openbao_kv_mount": "secret",
+  "openbao_secret_path": "ra8-ci/gcp-runner",
+  "terraform_binary_path": "/usr/local/bin/tofu",
+  "terraform_version": "1.13.0",
+  "wrapper_home": "/var/lib/ra8-ci/controller-home",
+  "unclaimed_lease_seconds": 900,
+  "post_boot_idle_timeout_seconds": 120,
+  "max_runners": 4,
+  "max_concurrent_vms": 4,
+  "state_backend": {
+    "server_url": "https://ra8ci-plane.lab.internal:8443",
+    "client_certificate_file": "/etc/ra8-ci/state-client.crt",
+    "client_private_key_file": "/etc/ra8-ci/state-client.key",
+    "server_ca_bundle_file": "/etc/ra8-ci/ca.crt"
+  },
+  "policy": {
+    "repository": "ra8-firmware",
+    "labels": [
+      "ra8-ci-linux"
+    ],
+    "workflow_rules": [
+      {
+        "workflow_ref": "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+        "events": [
+          "pull_request",
+          "push",
+          "workflow_dispatch"
+        ],
+        "job_names": [
+          "regen-drift",
+          "host-builds",
+          "build-examples-pr",
+          "test-suites",
+          "test-suites (1)",
+          "test-suites (2)",
+          "test-suites (3)",
+          "test-suites (4)",
+          "eil-ek-ra8d2",
+          "eil-fpb-ra8e1",
+          "eil-fpb-ra4t1"
+        ]
+      },
+      {
+        "workflow_ref": "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main",
+        "events": [
+          "push",
+          "workflow_dispatch"
+        ],
+        "job_names": [
+          "build-cross",
+          "test-suites",
+          "test-suites (1)",
+          "test-suites (2)",
+          "test-suites (3)",
+          "test-suites (4)",
+          "eil-ek-ra8d2",
+          "eil-fpb-ra8e1",
+          "eil-fpb-ra4t1",
+          "hil-ek-ra8d2",
+          "hil-fpb-ra8e1",
+          "hil-fpb-ra4t1"
+        ]
+      }
+    ]
+  },
+  "runner_package": {
+    "archive_path": "/srv/ra8ci-data/packages/actions-runner-linux-x64.tar.gz",
+    "archive_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "agent_binary_path": "/usr/local/bin/ra8-ci",
+    "agent_binary_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "listener_version": "2.336.0"
+  },
+  "hil_artifact_upload": {
+    "server_url": "https://ra8ci-plane.lab.internal:8445",
+    "server_ca_bundle_file": "/etc/ra8-ci/ca.crt",
+    "upload_key_file": "/etc/ra8-ci/hil-upload.key",
+    "allowed_workflow_refs": [
+      "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
+    ]
+  },
+  "fallback_config_file": "/etc/ra8-ci/controller-ra8-firmware-proxmox.json"
+}

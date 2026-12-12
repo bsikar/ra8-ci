@@ -88,5 +88,7 @@ CI_POLICY_ROWS: tuple[ShellPolicyRow, ...] = (
     ("infra/azure/images/build_windows_image.sh", "portable", "entry", "bash", True, False),
     ("infra/azure/images/setup_linux_image.sh", "portable", "entry", "bash", True, False),
     ("infra/azure/switch_provider.sh", "portable", "entry", "bash", True, False),
+    ("infra/gcp/images/build_linux_image.sh", "portable", "entry", "bash", True, False),
+    ("infra/gcp/images/setup_linux_image.sh", "portable", "entry", "bash", True, False),
     ("infra/hyperv/bake-ci-toolchain.sh", "portable", "entry", "bash", True, False),
 )
