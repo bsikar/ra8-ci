@@ -763,20 +763,46 @@ func buildWindowsSSHCustomData(userName, sshPubKey string) string {
 $key = '%s'
 $sshDir = 'C:\ProgramData\ssh'
 New-Item -ItemType Directory -Force -Path $sshDir | Out-Null
-$adminAuth = Join-Path $sshDir 'administrators_authorized_keys'
-Set-Content -Path $adminAuth -Value $key -Encoding Ascii -Force
-icacls $adminAuth /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
 $sshdCfgPath = Join-Path $sshDir 'sshd_config'
+$cfgChanged = $false
 if (Test-Path $sshdCfgPath) {
   $rawCfg = Get-Content -Raw $sshdCfgPath
-  $rawCfg = $rawCfg -replace '(?m)^#\s*Match Group administrators(\r?)$', 'Match Group administrators$1'
-  $rawCfg = $rawCfg -replace '(?m)^#\s*AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys(\r?)$', '       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys$1'
-  if ($rawCfg -notmatch '(?m)^Match Group administrators\b') {
-    $nl = [Environment]::NewLine
-    $rawCfg = $rawCfg.TrimEnd() + $nl + 'Match Group administrators' + $nl + '       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys' + $nl
+  $nl = [Environment]::NewLine
+  $newCfg = $rawCfg -replace '(?m)^#?PubkeyAuthentication\s+.*$', 'PubkeyAuthentication yes'
+  $newCfg = $newCfg -replace '(?m)^#\s*Subsystem\s+sftp\s+.*$', 'Subsystem sftp C:/Windows/System32/OpenSSH/sftp-server.exe'
+  $newCfg = $newCfg -replace '(?m)^#\s*Match Group administrators(\r?)$', 'Match Group administrators$1'
+  $newCfg = $newCfg -replace '(?m)^#\s*AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys(\r?)$', '       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys$1'
+  if ($newCfg -notmatch '(?m)^Subsystem\s+sftp\b') {
+    if ($newCfg -match '(?m)^Match\s+') {
+      $newCfg = [regex]::Replace($newCfg, '(?m)^Match\s+', ('Subsystem sftp C:/Windows/System32/OpenSSH/sftp-server.exe' + $nl + 'Match '), 1)
+    } else {
+      $newCfg = $newCfg.TrimEnd() + $nl + 'Subsystem sftp C:/Windows/System32/OpenSSH/sftp-server.exe' + $nl
+    }
   }
-  Set-Content -Path $sshdCfgPath -Value $rawCfg -Encoding Ascii -NoNewline
+  if ($newCfg -notmatch '(?m)^Match Group administrators\b') {
+    $newCfg = $newCfg.TrimEnd() + $nl + 'Match Group administrators' + $nl + '       AuthorizedKeysFile __PROGRAMDATA__/ssh/administrators_authorized_keys' + $nl
+  }
+  if ($newCfg -ne $rawCfg) {
+    $sshdCfgTmp = Join-Path $sshDir 'sshd_config.tmp'
+    [IO.File]::WriteAllText($sshdCfgTmp, $newCfg, [Text.Encoding]::ASCII)
+    Move-Item -Path $sshdCfgTmp -Destination $sshdCfgPath -Force
+    $cfgChanged = $true
+  }
 }
+if ($cfgChanged) {
+  Restart-Service sshd -ErrorAction SilentlyContinue
+} else {
+  $sshdSvc = Get-Service sshd -ErrorAction SilentlyContinue
+  if ($null -ne $sshdSvc -and $sshdSvc.Status -ne 'Running') {
+    Start-Service sshd -ErrorAction SilentlyContinue
+  }
+}
+$adminAuth = Join-Path $sshDir 'administrators_authorized_keys'
+$adminAuthTmp = Join-Path $sshDir 'administrators_authorized_keys.tmp'
+[IO.File]::WriteAllText($adminAuthTmp, $key + [Environment]::NewLine, [Text.Encoding]::ASCII)
+icacls $adminAuthTmp /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+Move-Item -Path $adminAuthTmp -Destination $adminAuth -Force
+icacls $adminAuth /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
 $userProfileDir = 'C:\Users\%s'
 if (Test-Path $userProfileDir) {
   $userSshDir = Join-Path $userProfileDir '.ssh'
@@ -786,7 +812,6 @@ if (Test-Path $userProfileDir) {
   Set-Content -Path $userAuth -Value $key -Encoding Ascii -Force
   icacls $userAuth /inheritance:r /grant '%s:F' /grant 'SYSTEM:F' | Out-Null
 }
-Restart-Service sshd -ErrorAction SilentlyContinue
 `, sshPubKey, userName, userName, userName)
 }
 

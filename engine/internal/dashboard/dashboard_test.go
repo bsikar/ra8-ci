@@ -768,3 +768,53 @@ func TestDashboardGCPAdapterDefaultsAndBillingRedaction(t *testing.T) {
 		t.Fatalf("expected armed kill-switch from require_billing_enabled=true, got %+v", gcp.KillSwitch)
 	}
 }
+
+func TestDashboardIsolatesWindowsAndLinuxControllersSharingRepository(t *testing.T) {
+	now := time.Date(2026, 12, 12, 22, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	linuxCfg := filepath.Join(dir, "controller-ra8-emulator-azure.json")
+	winCfg := filepath.Join(dir, "controller-ra8-emulator-windows-azure.json")
+	if err := os.WriteFile(linuxCfg, []byte(`{
+		"provider": "azure",
+		"max_concurrent_vms": 14,
+		"policy": {"repository": "ra8-emulator"},
+		"provider_config": {"guest_os": "linux", "regions": [{"location": "eastus", "max_vcpus": 4, "vcpus_per_vm": 4}]}
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(winCfg, []byte(`{
+		"provider": "azure",
+		"max_concurrent_vms": 3,
+		"policy": {"repository": "ra8-emulator"},
+		"provider_config": {"guest_os": "windows", "regions": [{"location": "centralus", "max_vcpus": 4, "vcpus_per_vm": 4}]}
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := &fakeStoreReader{
+		active: []store.DashboardVM{
+			{ID: "l1", Provider: "azure", InstanceID: "az-emu-1", VMName: "ra8-azemu-az-emu-1", Repository: "bsikar/ra8-emulator", ScaleSetID: 3, State: "running", Location: "azure-us", CreatedAt: now, UpdatedAt: now},
+			{ID: "l2", Provider: "azure", InstanceID: "az-emu-2", VMName: "ra8-azemu-az-emu-2", Repository: "bsikar/ra8-emulator", ScaleSetID: 3, State: "running", Location: "azure-us", CreatedAt: now, UpdatedAt: now},
+			{ID: "w1", Provider: "azure", InstanceID: "01", VMName: "ra8azwin-01", Repository: "bsikar/ra8-emulator", ScaleSetID: 4, State: "running", Location: "azure-us", CreatedAt: now, UpdatedAt: now},
+		},
+	}
+	h, err := NewHandler(st, Config{ConfigDir: dir, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ov, err := h.BuildOverview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := make(map[string]RepoView, len(ov.Repositories))
+	for _, r := range ov.Repositories {
+		byName[r.Name] = r
+	}
+	linuxRepo := byName["ra8-emulator"]
+	winRepo := byName["ra8-emulator-windows"]
+	if linuxRepo.ActiveTotal != 2 || len(linuxRepo.Tiers) != 1 || linuxRepo.Tiers[0].ActiveVMs != 2 {
+		t.Fatalf("linux ra8-emulator counts = %+v, want ActiveTotal=2 Tier[0].ActiveVMs=2", linuxRepo)
+	}
+	if winRepo.ActiveTotal != 1 || len(winRepo.Tiers) != 1 || winRepo.Tiers[0].ActiveVMs != 1 {
+		t.Fatalf("windows ra8-emulator-windows counts = %+v, want ActiveTotal=1 Tier[0].ActiveVMs=1", winRepo)
+	}
+}
