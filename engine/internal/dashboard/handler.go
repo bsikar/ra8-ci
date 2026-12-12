@@ -145,18 +145,12 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 
 	discovered := discoverControllers(h.configDir, now)
 
-	// Index active VMs by repo+provider and by provider.
-	activeByRepoProv := make(map[string]int)
-	activeByProv := make(map[string]int)
 	seenRepos := make(map[string]bool)
 	var alerts []AlertItem
 
 	activeViews := make([]VMView, 0, len(activeRows))
 	for _, row := range activeRows {
 		seenRepos[row.Repository] = true
-		activeByProv[row.Provider]++
-		activeByRepoProv[row.Repository+"|"+row.Provider]++
-		activeByRepoProv[shortRepoName(row.Repository)+"|"+row.Provider]++
 		v := h.toVMView(row, now)
 		activeViews = append(activeViews, v)
 		if isStaleUnknownOutcome(row, now) {
@@ -213,12 +207,14 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 		summary.Completed24h += st.Completed24h
 	}
 
-	// Track per-provider capacity (deduplicating shared local pools like hyperv/proxmox
-	// by taking the max cap per provider+config scope, while summing distinct primary caps).
+	// Track per-provider capacity and deduplicated metadata across controllers.
 	provMaxCap := make(map[string]int)
 	seenHostProbes := make(map[string]HostProbeResult)
 	seenProviderHosts := make(map[string]map[string]bool)
+	seenProviderRegions := make(map[string]map[string]bool)
+	seenProviderMachines := make(map[string]map[string]bool)
 	seenBudgetAlert := make(map[string]bool)
+	seenKillSwitchAlert := make(map[string]bool)
 	seenHostAlert := make(map[string]bool)
 	configuredRepoNames := make(map[string]bool)
 
@@ -236,23 +232,81 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 			if tier.Priority < pv.LowestPriority {
 				pv.LowestPriority = tier.Priority
 			}
-			activeCount := activeByRepoProv[ctrl.Repository+"|"+tier.Provider]
+			activeCount := 0
+			for _, row := range activeRows {
+				if row.Provider == tier.Provider && matchesControllerRepo(row, ctrl) {
+					activeCount++
+				}
+			}
 			tv := TierView{
-				TierIndex:        idx + 1,
-				Priority:         tier.Priority,
-				Role:             tier.Role,
-				Provider:         tier.Provider,
-				ActiveVMs:        activeCount,
-				MaxConcurrentVMs: tier.MaxConcurrentVMs,
-				ConfiguredSlots:  tier.ConfiguredSlots,
-				AllowsHIL:        tier.AllowsHIL,
-				Regions:          tier.Regions,
-				Budget:           tier.Budget,
+				TierIndex:         idx + 1,
+				Priority:          tier.Priority,
+				Role:              tier.Role,
+				Provider:          tier.Provider,
+				ActiveVMs:         activeCount,
+				MaxConcurrentVMs:  tier.MaxConcurrentVMs,
+				ConfiguredSlots:   tier.ConfiguredSlots,
+				AllowsHIL:         tier.AllowsHIL,
+				ProjectLabel:      tier.ProjectLabel,
+				Regions:           tier.Regions,
+				MachineType:       tier.MachineType,
+				ProvisioningModel: tier.ProvisioningModel,
+				Budget:            tier.Budget,
+				KillSwitch:        tier.KillSwitch,
 			}
 			if tier.MaxConcurrentVMs > provMaxCap[tier.Provider] {
 				provMaxCap[tier.Provider] = tier.MaxConcurrentVMs
 			}
 			rv.ConfiguredCapacity += tier.MaxConcurrentVMs
+
+			if pv.ProjectLabel == "" && tier.ProjectLabel != "" {
+				pv.ProjectLabel = tier.ProjectLabel
+			}
+			if pv.ProvisioningModel == "" && tier.ProvisioningModel != "" {
+				pv.ProvisioningModel = tier.ProvisioningModel
+			}
+			for _, reg := range tier.Regions {
+				if seenProviderRegions[tier.Provider] == nil {
+					seenProviderRegions[tier.Provider] = make(map[string]bool)
+				}
+				if !seenProviderRegions[tier.Provider][reg] {
+					seenProviderRegions[tier.Provider][reg] = true
+					pv.Regions = append(pv.Regions, reg)
+				}
+			}
+			if tier.MachineType != "" {
+				if seenProviderMachines[tier.Provider] == nil {
+					seenProviderMachines[tier.Provider] = make(map[string]bool)
+				}
+				if !seenProviderMachines[tier.Provider][tier.MachineType] {
+					seenProviderMachines[tier.Provider][tier.MachineType] = true
+					if pv.MachineType == "" {
+						pv.MachineType = tier.MachineType
+					} else {
+						pv.MachineType += ", " + tier.MachineType
+					}
+				}
+			}
+
+			if tier.KillSwitch != nil {
+				pv.KillSwitch = mergeKillSwitch(pv.KillSwitch, tier.KillSwitch)
+				billingDisabled := tier.KillSwitch.BillingEnabled != nil && !*tier.KillSwitch.BillingEnabled
+				if (tier.KillSwitch.Triggered || billingDisabled) && !seenKillSwitchAlert[ctrl.Name+"|"+tier.Provider] {
+					seenKillSwitchAlert[ctrl.Name+"|"+tier.Provider] = true
+					msg := fmt.Sprintf("%s %s kill-switch triggered; provisioning halted", ctrl.Name, tier.Provider)
+					if billingDisabled {
+						msg = fmt.Sprintf("%s %s billing unlinked by kill-switch; provisioning halted", ctrl.Name, tier.Provider)
+					}
+					alerts = append(alerts, AlertItem{
+						Severity:   "critical",
+						Category:   "kill_switch",
+						Provider:   tier.Provider,
+						Repository: ctrl.Name,
+						Message:    msg,
+					})
+				}
+			}
+
 			if tier.Budget != nil {
 				if pv.Budget == nil ||
 					tier.Budget.EffectiveSpendUSD > pv.Budget.EffectiveSpendUSD ||
@@ -297,6 +351,9 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 							Disabled:      ht.Disabled,
 						}
 					}
+					if probeRes.DrainNote == "" && probeRes.Draining {
+						probeRes.DrainNote = sanitizeDrainNote(probeRes.Draining, probeRes.Reasons)
+					}
 					seenHostProbes[hKey] = probeRes
 				}
 				tv.Hosts = append(tv.Hosts, probeRes)
@@ -309,11 +366,15 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 				}
 				if probeRes.Draining && !seenHostAlert[hKey] {
 					seenHostAlert[hKey] = true
+					note := probeRes.DrainNote
+					if note == "" {
+						note = sanitizeDrainNote(true, probeRes.Reasons)
+					}
 					alerts = append(alerts, AlertItem{
 						Severity: "info",
 						Category: "host_draining",
 						Provider: tier.Provider,
-						Message:  fmt.Sprintf("%s host %s is draining (%s)", tier.Provider, ht.Name, strings.Join(probeRes.Reasons, ", ")),
+						Message:  fmt.Sprintf("%s host %s is draining (%s)", tier.Provider, ht.Name, note),
 					})
 				}
 			}
@@ -365,9 +426,6 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 	providers := make([]ProviderView, 0, len(provMap))
 	for _, pv := range provMap {
 		pv.ConfiguredCapacity = provMaxCap[pv.Provider]
-		if pv.ActiveVMs > pv.ConfiguredCapacity && pv.ConfiguredCapacity == 0 {
-			// Unconfigured observed provider: leave capacity as 0 so UI displays active count cleanly.
-		}
 		summary.TotalConfiguredCapacity += pv.ConfiguredCapacity
 		if pv.LowestPriority == math.MaxInt {
 			pv.LowestPriority = 999
@@ -396,6 +454,26 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 		ActiveVMs:    activeViews,
 		RecentVMs:    recentViews,
 	}, nil
+}
+
+func mergeKillSwitch(existing, incoming *KillSwitchView) *KillSwitchView {
+	if incoming == nil {
+		return existing
+	}
+	copyIn := *incoming
+	if incoming.BillingEnabled != nil {
+		v := *incoming.BillingEnabled
+		copyIn.BillingEnabled = &v
+	}
+	if existing == nil {
+		return &copyIn
+	}
+	existingDisabled := existing.BillingEnabled != nil && !*existing.BillingEnabled
+	incomingDisabled := copyIn.BillingEnabled != nil && !*copyIn.BillingEnabled
+	if (copyIn.Triggered || incomingDisabled) && !(existing.Triggered || existingDisabled) {
+		return &copyIn
+	}
+	return existing
 }
 
 func (h *Handler) toVMView(row store.DashboardVM, now time.Time) VMView {

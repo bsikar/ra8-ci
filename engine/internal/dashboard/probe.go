@@ -84,6 +84,9 @@ func (p *cachedHostProber) Probe(ctx context.Context, target hostProbeTarget) Ho
 	res.MaxMemoryMB = base.MaxMemoryMB
 	res.AllowHIL = base.AllowHIL
 	res.Disabled = base.Disabled
+	if res.DrainNote == "" {
+		res.DrainNote = sanitizeDrainNote(res.Draining, res.Reasons)
+	}
 	if res.CheckedAt.IsZero() {
 		res.CheckedAt = now
 	}
@@ -161,10 +164,50 @@ func (sshDrainProber) Probe(ctx context.Context, target hostProbeTarget) HostPro
 	res.Reachable = true
 	res.Draining = payload.Draining
 	res.Reasons = payload.Reasons
+	res.DrainNote = sanitizeDrainNote(payload.Draining, payload.Reasons)
 	res.ApolloStreaming = payload.ApolloStreaming
 	res.ActiveGames = payload.ActiveGames
 	res.FreeMemoryMB = payload.FreeMemoryMB
 	res.FreeDiskGB = payload.FreeDiskGB
 	res.RunningVMCount = payload.RunningVMCount
 	return res
+}
+
+func sanitizeDrainNote(draining bool, reasons []string) string {
+	if !draining {
+		return ""
+	}
+	seen := make(map[string]bool, len(reasons))
+	out := make([]string, 0, len(reasons))
+	for _, raw := range reasons {
+		norm := strings.ToLower(strings.TrimSpace(raw))
+		if norm == "" {
+			continue
+		}
+		var label string
+		switch norm {
+		case "drain_sentinel":
+			label = "Maintenance drain active"
+		case "apollo_streaming", "active_game", "active_games":
+			label = "Host busy with local session"
+		case "low_free_memory":
+			label = "Low free memory"
+		case "low_free_disk":
+			label = "Low free disk space"
+		case "memory_probe_failed":
+			label = "Memory check failed"
+		case "disk_probe_failed":
+			label = "Disk check failed"
+		default:
+			label = strings.ReplaceAll(strings.TrimSpace(raw), "_", " ")
+		}
+		if !seen[label] {
+			seen[label] = true
+			out = append(out, label)
+		}
+	}
+	if len(out) == 0 {
+		return "Draining"
+	}
+	return strings.Join(out, "; ")
 }
