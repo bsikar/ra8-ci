@@ -1,0 +1,17 @@
+# Example variable file for infra/terraform/environments/gcp-burst.
+# Copy to git-ignored gcp-burst.tfvars and populate with real values.
+# NEVER commit *.tfvars or service account JSON keys.
+
+project_id         = "ra8-ci-burst-example"
+project_name       = "RA8 CI Dev Burst"
+create_project     = false
+billing_account_id = "000000-000000-000000"
+region             = "us-central1"
+
+enable_killswitch            = true
+enable_budgets               = true
+net_killswitch_budget_amount = 1
+gross_warning_budget_amount  = 80
+
+enable_cache_bucket  = false
+cache_retention_days = 7

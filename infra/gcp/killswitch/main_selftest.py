@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+"""Standalone selftest for ``infra/gcp/killswitch/main.py``."""
+
+from __future__ import annotations
+
+import importlib
+import sys
+import types
+from pathlib import Path
+
+
+def _noop_build(*_args: object, **_kwargs: object) -> None:
+    return None
+
+
+def _install_google_stubs() -> None:
+    if "functions_framework" not in sys.modules:
+        ff = types.ModuleType("functions_framework")
+        ff.cloud_event = lambda fn: fn  # type: ignore[attr-defined]
+        sys.modules["functions_framework"] = ff
+
+    if "googleapiclient" not in sys.modules:
+        ga = types.ModuleType("googleapiclient")
+        disc = types.ModuleType("googleapiclient.discovery")
+        errs = types.ModuleType("googleapiclient.errors")
+
+        class HttpError(Exception):
+            pass
+
+        disc.build = _noop_build  # type: ignore[attr-defined]
+        errs.HttpError = HttpError  # type: ignore[attr-defined]
+        ga.discovery = disc  # type: ignore[attr-defined]
+        ga.errors = errs  # type: ignore[attr-defined]
+        sys.modules["googleapiclient"] = ga
+        sys.modules["googleapiclient.discovery"] = disc
+        sys.modules["googleapiclient.errors"] = errs
+
+
+class _Exec:
+    def __init__(self, result: dict[str, object]) -> None:
+        self._result = result
+
+    def execute(self) -> dict[str, object]:
+        return self._result
+
+
+class _FakeInstances:
+    def __init__(self) -> None:
+        self.deleted: list[tuple[str, str, str]] = []
+
+    def aggregatedList(self, *, project: str) -> _Exec:  # noqa: N802
+        _ = project
+        return _Exec(
+            {
+                "items": {
+                    "zones/us-central1-a": {
+                        "instances": [{"name": "runner-1"}, {"name": "runner-2"}]
+                    },
+                    "zones/us-central1-b": {"instances": []},
+                }
+            }
+        )
+
+    def aggregatedList_next(  # noqa: N802
+        self,
+        *,
+        previous_request: _Exec,
+        previous_response: dict[str, object],
+    ) -> None:
+        _ = (previous_request, previous_response)
+
+    def delete(self, *, project: str, zone: str, instance: str) -> _Exec:
+        self.deleted.append((project, zone, instance))
+        return _Exec({"status": "DONE"})
+
+
+class _FakeCompute:
+    def __init__(self) -> None:
+        self.instances_api = _FakeInstances()
+
+    def instances(self) -> _FakeInstances:
+        return self.instances_api
+
+
+class _FakeBillingProjects:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def updateBillingInfo(  # noqa: N802
+        self, *, name: str, body: dict[str, object]
+    ) -> _Exec:
+        self.calls.append((name, body))
+        return _Exec({"billingAccountName": "", "billingEnabled": False})
+
+
+class _FakeBilling:
+    def __init__(self) -> None:
+        self.projects_api = _FakeBillingProjects()
+
+    def projects(self) -> _FakeBillingProjects:
+        return self.projects_api
+
+
+def _expect(cond: bool, msg: str) -> None:
+    if not cond:
+        raise AssertionError(msg)
+
+
+def main() -> int:
+    """Exercise dryRun, active credits, and net-spend kill-switch paths."""
+    _install_google_stubs()
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    ks = importlib.import_module("main")
+
+    compute = _FakeCompute()
+    billing = _FakeBilling()
+
+    res_dry = ks.process_budget_payload(
+        {"dryRun": True, "costAmount": 99.0, "budgetAmount": 1.0},
+        "ra8-ci-burst-example",
+        compute_client=compute,
+        billing_client=billing,
+    )
+    _expect(res_dry == "dry_run", f"unexpected dryRun result: {res_dry}")
+    _expect(compute.instances_api.deleted == [], "dryRun should not delete VMs")
+    _expect(billing.projects_api.calls == [], "dryRun should not disable billing")
+
+    res_ok = ks.process_budget_payload(
+        {"costAmount": 0.0, "budgetAmount": 1.0},
+        "ra8-ci-burst-example",
+        compute_client=compute,
+        billing_client=billing,
+    )
+    _expect(res_ok == "credits_active", f"unexpected credits_active result: {res_ok}")
+    _expect(compute.instances_api.deleted == [], "0 cost should not delete VMs")
+    _expect(billing.projects_api.calls == [], "0 cost should not disable billing")
+
+    res_kill = ks.process_budget_payload(
+        {"costAmount": 0.02, "budgetAmount": 1.0},
+        "ra8-ci-burst-example",
+        compute_client=compute,
+        billing_client=billing,
+    )
+    _expect(res_kill == "killed", f"unexpected killed result: {res_kill}")
+    _expect(
+        compute.instances_api.deleted
+        == [
+            ("ra8-ci-burst-example", "us-central1-a", "runner-1"),
+            ("ra8-ci-burst-example", "us-central1-a", "runner-2"),
+        ],
+        f"unexpected deleted instances: {compute.instances_api.deleted}",
+    )
+    _expect(
+        billing.projects_api.calls
+        == [("projects/ra8-ci-burst-example", {"billingAccountName": ""})],
+        f"unexpected billing calls: {billing.projects_api.calls}",
+    )
+
+    print("killswitch selftest: PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
