@@ -14,6 +14,7 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/github"
 	"github.com/bsikar/ra8-ci/engine/internal/scaler"
 	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/labsupply"
 )
 
 type recordingHandler struct {

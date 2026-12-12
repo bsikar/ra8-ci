@@ -6,6 +6,7 @@ package gcp
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -209,5 +210,30 @@ func TestSanitizeHelpers(t *testing.T) {
 	}
 	if got := sanitizeLabelValue("Actions:Run/123"); got != "actions-run-123" {
 		t.Fatalf("sanitizeLabelValue = %q, want actions-run-123", got)
+	}
+}
+
+func TestRepoExampleConfigsValidateCleanly(t *testing.T) {
+	for _, rel := range []string{
+		"../../../infra/gcp/configs/controller-ra8-firmware-gcp.example.json",
+		"../../../infra/gcp/configs/controller-ra8-emulator-gcp.example.json",
+	} {
+		data, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatalf("ReadFile(%s): %v", rel, err)
+		}
+		var doc struct {
+			Provider       string          `json:"provider"`
+			ProviderConfig json.RawMessage `json:"provider_config"`
+		}
+		if err := json.Unmarshal(data, &doc); err != nil {
+			t.Fatalf("Unmarshal(%s): %v", rel, err)
+		}
+		if doc.Provider != "gcp" {
+			t.Fatalf("%s provider = %q, want gcp", rel, doc.Provider)
+		}
+		if _, err := (Driver{}).ResolveConfig(doc.ProviderConfig); err != nil {
+			t.Fatalf("%s ResolveConfig failed: %v", rel, err)
+		}
 	}
 }
