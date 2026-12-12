@@ -1,0 +1,458 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brighton Sikarskie
+
+package gcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bsikar/ra8-ci/engine/labsupply"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
+)
+
+const (
+	maxBudgetLedgerBytes         = 1 << 20
+	defaultLinuxSpotVCPUHourly   = 0.015
+	defaultWindowsSpotVCPUHourly = 0.060
+)
+
+var defaultLinuxSpotRatesUSD = map[string]float64{
+	"e2-standard-4":   0.041,
+	"c3-standard-4":   0.056,
+	"c3d-standard-4":  0.050,
+	"c3d-standard-8":  0.100,
+	"c3d-standard-16": 0.200,
+}
+
+var defaultWindowsSpotRatesUSD = map[string]float64{
+	"e2-standard-4":   0.225,
+	"c3-standard-4":   0.240,
+	"c3d-standard-4":  0.234,
+	"c3d-standard-8":  0.468,
+	"c3d-standard-16": 0.936,
+}
+
+type activeVMUsage struct {
+	Zone          string    `json:"zone"`
+	MachineType   string    `json:"machine_type"`
+	ReservationID string    `json:"reservation_id,omitempty"`
+	HourlyRateUSD float64   `json:"hourly_rate_usd"`
+	StartedAt     time.Time `json:"started_at"`
+}
+
+type budgetLedger struct {
+	Date             string                   `json:"date"`
+	PeriodStart      time.Time                `json:"period_start"`
+	PeriodEnd        time.Time                `json:"period_end"`
+	PeriodSpendUSD   float64                  `json:"period_spend_usd"`
+	DailyDate        string                   `json:"daily_date"`
+	DailySpendUSD    float64                  `json:"daily_spend_usd"`
+	DailySpendByDate map[string]float64       `json:"daily_spend_by_date,omitempty"`
+	ActiveVMs        map[string]activeVMUsage `json:"active_vms,omitempty"`
+	LastUpdated      time.Time                `json:"last_updated"`
+}
+
+type budgetTracker struct {
+	cfg           ProviderConfig
+	api           BillingAPI
+	now           func() time.Time
+	mu            sync.Mutex
+	lastPollAt    time.Time
+	hasCached     bool
+	cachedBilling ProjectBillingInfo
+	ledgerLoaded  bool
+	ledger        budgetLedger
+}
+
+func newBudgetTracker(cfg ProviderConfig, api BillingAPI, nowFn func() time.Time) *budgetTracker {
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
+	return &budgetTracker{
+		cfg: cfg,
+		api: api,
+		now: nowFn,
+	}
+}
+
+func (t *budgetTracker) hourlyRateUSD(machineType string) float64 {
+	mt := strings.ToLower(strings.TrimSpace(machineType))
+	if t.cfg.Budget != nil {
+		for k, v := range t.cfg.Budget.MachineHourlyRatesUSD {
+			if strings.EqualFold(k, mt) && v > 0 {
+				return v
+			}
+		}
+	}
+	if t.cfg.GuestOS == "windows" {
+		if r, ok := defaultWindowsSpotRatesUSD[mt]; ok {
+			return r
+		}
+		vcpus, _ := inferMachineResources(mt)
+		return float64(vcpus) * defaultWindowsSpotVCPUHourly
+	}
+	if r, ok := defaultLinuxSpotRatesUSD[mt]; ok {
+		return r
+	}
+	vcpus, _ := inferMachineResources(mt)
+	return float64(vcpus) * defaultLinuxSpotVCPUHourly
+}
+
+func monthBounds(ts time.Time) (time.Time, time.Time) {
+	u := ts.UTC()
+	start := time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return start, start.AddDate(0, 1, 0)
+}
+
+func dayBounds(ts time.Time) (string, time.Time, time.Time) {
+	u := ts.UTC()
+	start := time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
+	return u.Format("2006-01-02"), start, start.Add(24 * time.Hour)
+}
+
+func overlapDuration(aStart, aEnd, bStart, bEnd time.Time) time.Duration {
+	if !aEnd.After(aStart) || !bEnd.After(bStart) {
+		return 0
+	}
+	start := aStart
+	if bStart.After(start) {
+		start = bStart
+	}
+	end := aEnd
+	if bEnd.Before(end) {
+		end = bEnd
+	}
+	if !end.After(start) {
+		return 0
+	}
+	return end.Sub(start)
+}
+
+func (t *budgetTracker) ledgerPath() string {
+	if t == nil || t.cfg.Budget == nil {
+		return ""
+	}
+	return strings.TrimSpace(t.cfg.Budget.LocalLedgerFile)
+}
+
+func (t *budgetTracker) loadLedgerLocked(now time.Time) error {
+	if t.ledgerLoaded {
+		return nil
+	}
+	pStart, pEnd := monthBounds(now)
+	dayKey, _, _ := dayBounds(now)
+	t.ledger = budgetLedger{
+		Date:             dayKey,
+		PeriodStart:      pStart,
+		PeriodEnd:        pEnd,
+		DailyDate:        dayKey,
+		DailySpendByDate: make(map[string]float64),
+		ActiveVMs:        make(map[string]activeVMUsage),
+		LastUpdated:      now.UTC(),
+	}
+	path := t.ledgerPath()
+	if path != "" {
+		if err := privatefile.Check(path); err == nil {
+			raw, readErr := os.ReadFile(path)
+			if readErr == nil && len(raw) > 0 && len(raw) <= maxBudgetLedgerBytes {
+				var parsed budgetLedger
+				if unmErr := json.Unmarshal(raw, &parsed); unmErr == nil {
+					if parsed.ActiveVMs == nil {
+						parsed.ActiveVMs = make(map[string]activeVMUsage)
+					}
+					if parsed.DailySpendByDate == nil {
+						parsed.DailySpendByDate = make(map[string]float64)
+					}
+					t.ledger = parsed
+				}
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: budget ledger file policy: %v", ErrDenied, err)
+		}
+	}
+	t.ledgerLoaded = true
+	return nil
+}
+
+func (t *budgetTracker) saveLedgerLocked() error {
+	path := t.ledgerPath()
+	if path == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("%w: create gcp budget ledger dir: %v", ErrUnavailable, err)
+	}
+	t.ledger.LastUpdated = t.now().UTC()
+	data, err := json.MarshalIndent(t.ledger, "", "  ")
+	if err != nil {
+		return fmt.Errorf("%w: encode gcp budget ledger: %v", ErrInvalid, err)
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+		return fmt.Errorf("%w: write gcp budget ledger temp file: %v", ErrUnavailable, err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("%w: commit gcp budget ledger file: %v", ErrUnavailable, err)
+	}
+	return nil
+}
+
+func (t *budgetTracker) reconcileRolloversLocked(now time.Time) {
+	pStart, pEnd := monthBounds(now)
+	dayKey, dayStart, dayEnd := dayBounds(now)
+	if t.ledger.PeriodStart.IsZero() || !t.ledger.PeriodEnd.After(t.ledger.PeriodStart) {
+		t.ledger.PeriodStart, t.ledger.PeriodEnd = pStart, pEnd
+	}
+	if !now.Before(t.ledger.PeriodEnd) || now.Before(t.ledger.PeriodStart) {
+		t.ledger.PeriodStart, t.ledger.PeriodEnd = pStart, pEnd
+		t.ledger.PeriodSpendUSD = 0
+		for k, v := range t.ledger.ActiveVMs {
+			if v.StartedAt.Before(pStart) {
+				v.StartedAt = pStart
+				t.ledger.ActiveVMs[k] = v
+			}
+		}
+	}
+	if t.ledger.DailyDate != dayKey {
+		t.ledger.DailyDate = dayKey
+		t.ledger.Date = dayKey
+		t.ledger.DailySpendUSD = 0
+		for _, v := range t.ledger.ActiveVMs {
+			if !v.StartedAt.Before(dayStart) {
+				continue
+			}
+			_ = overlapDuration(v.StartedAt, now, dayStart, dayEnd)
+		}
+	}
+}
+
+func (t *budgetTracker) inflightSpendLocked(now time.Time) (float64, float64) {
+	_, dayStart, dayEnd := dayBounds(now)
+	var periodAdd, dailyAdd float64
+	for _, usage := range t.ledger.ActiveVMs {
+		pDur := overlapDuration(usage.StartedAt, now, t.ledger.PeriodStart, t.ledger.PeriodEnd)
+		dDur := overlapDuration(usage.StartedAt, now, dayStart, dayEnd)
+		periodAdd += pDur.Hours() * usage.HourlyRateUSD
+		dailyAdd += dDur.Hours() * usage.HourlyRateUSD
+	}
+	return periodAdd, dailyAdd
+}
+
+func (t *budgetTracker) RecordVMStart(vmName, reservationID, zone, machineType string, startedAt time.Time) error {
+	if t == nil || strings.TrimSpace(vmName) == "" {
+		return nil
+	}
+	if startedAt.IsZero() {
+		startedAt = t.now()
+	}
+	startedAt = startedAt.UTC()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err := t.loadLedgerLocked(startedAt); err != nil {
+		return err
+	}
+	t.reconcileRolloversLocked(startedAt)
+	t.ledger.ActiveVMs[vmName] = activeVMUsage{
+		Zone:          zone,
+		MachineType:   machineType,
+		ReservationID: reservationID,
+		HourlyRateUSD: t.hourlyRateUSD(machineType),
+		StartedAt:     startedAt,
+	}
+	return t.saveLedgerLocked()
+}
+
+func (t *budgetTracker) RecordVMEnd(vmName, machineType string, createdAt, endedAt time.Time) error {
+	if t == nil || strings.TrimSpace(vmName) == "" {
+		return nil
+	}
+	if endedAt.IsZero() {
+		endedAt = t.now()
+	}
+	endedAt = endedAt.UTC()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err := t.loadLedgerLocked(endedAt); err != nil {
+		return err
+	}
+	t.reconcileRolloversLocked(endedAt)
+	usage, exists := t.ledger.ActiveVMs[vmName]
+	if !exists {
+		if createdAt.IsZero() {
+			return nil
+		}
+		usage = activeVMUsage{
+			MachineType:   machineType,
+			HourlyRateUSD: t.hourlyRateUSD(machineType),
+			StartedAt:     createdAt.UTC(),
+		}
+	} else {
+		delete(t.ledger.ActiveVMs, vmName)
+	}
+	_, dayStart, dayEnd := dayBounds(endedAt)
+	pDur := overlapDuration(usage.StartedAt, endedAt, t.ledger.PeriodStart, t.ledger.PeriodEnd)
+	dDur := overlapDuration(usage.StartedAt, endedAt, dayStart, dayEnd)
+	t.ledger.PeriodSpendUSD += pDur.Hours() * usage.HourlyRateUSD
+	t.ledger.DailySpendUSD += dDur.Hours() * usage.HourlyRateUSD
+	return t.saveLedgerLocked()
+}
+
+func (t *budgetTracker) FinalizeIfTrackedForReservation(vmName, reservationID string, endedAt time.Time) error {
+	if t == nil || strings.TrimSpace(vmName) == "" {
+		return nil
+	}
+	if endedAt.IsZero() {
+		endedAt = t.now()
+	}
+	endedAt = endedAt.UTC()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err := t.loadLedgerLocked(endedAt); err != nil {
+		return err
+	}
+	t.reconcileRolloversLocked(endedAt)
+	usage, exists := t.ledger.ActiveVMs[vmName]
+	if !exists {
+		return nil
+	}
+	if reservationID != "" && usage.ReservationID != "" && usage.ReservationID != reservationID {
+		return nil
+	}
+	delete(t.ledger.ActiveVMs, vmName)
+	_, dayStart, dayEnd := dayBounds(endedAt)
+	pDur := overlapDuration(usage.StartedAt, endedAt, t.ledger.PeriodStart, t.ledger.PeriodEnd)
+	dDur := overlapDuration(usage.StartedAt, endedAt, dayStart, dayEnd)
+	t.ledger.PeriodSpendUSD += pDur.Hours() * usage.HourlyRateUSD
+	t.ledger.DailySpendUSD += dDur.Hours() * usage.HourlyRateUSD
+	return t.saveLedgerLocked()
+}
+
+func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapshot, error) {
+	return t.CheckBillingAndBudget(ctx, false)
+}
+
+func (t *budgetTracker) CheckBillingAndBudget(ctx context.Context, forceBillingCheck bool) (labsupply.BudgetSnapshot, error) {
+	now := t.now().UTC()
+	if t == nil {
+		return labsupply.BudgetSnapshot{Provider: providerName, CheckedAt: now}, nil
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if err := t.loadLedgerLocked(now); err != nil {
+		return labsupply.BudgetSnapshot{}, err
+	}
+
+	pollInterval := time.Duration(defaultBudgetPollSeconds) * time.Second
+	if t.cfg.Budget != nil && t.cfg.Budget.PollIntervalSeconds > 0 {
+		pollInterval = time.Duration(t.cfg.Budget.PollIntervalSeconds) * time.Second
+	}
+	if t.api != nil && (forceBillingCheck || !t.hasCached || now.Sub(t.lastPollAt) >= pollInterval) {
+		info, err := t.api.GetProjectBillingInfo(ctx, t.cfg.ProjectID)
+		if err != nil {
+			if t.cfg.requireBillingEnabledBool() && (forceBillingCheck || !t.hasCached) {
+				return labsupply.BudgetSnapshot{}, err
+			}
+		} else {
+			t.cachedBilling = info
+			t.hasCached = true
+			t.lastPollAt = now
+		}
+	}
+
+	t.reconcileRolloversLocked(now)
+	inflightPeriod, inflightDaily := t.inflightSpendLocked(now)
+	localTracked := roundCents6(t.ledger.PeriodSpendUSD + inflightPeriod)
+	dailySpend := roundCents6(t.ledger.DailySpendUSD + inflightDaily)
+
+	var bCfg BudgetConfig
+	if t.cfg.Budget != nil {
+		bCfg = *t.cfg.Budget
+	}
+	budgetLimit := bCfg.BudgetLimitUSD
+	percentUsed := 0.0
+	percentRemaining := 0.0
+	dollarsRemaining := 0.0
+	if budgetLimit > 0 {
+		percentUsed = roundCents6((localTracked / budgetLimit) * 100.0)
+		percentRemaining = math.Max(0, roundCents6(100.0-percentUsed))
+		dollarsRemaining = math.Max(0, roundCents6(budgetLimit-localTracked))
+	} else if bCfg.MaxSpendUSD > 0 {
+		dollarsRemaining = math.Max(0, roundCents6(bCfg.MaxSpendUSD-localTracked))
+	}
+
+	limitReached, limitReason := t.evaluateBillingKillSwitchLocked()
+	if !limitReached {
+		limitReached, limitReason = evaluateBudgetCaps(bCfg, budgetLimit, localTracked, dailySpend, percentUsed)
+	}
+
+	return labsupply.BudgetSnapshot{
+		Provider:          providerName,
+		BudgetName:        bCfg.BudgetName,
+		BudgetLimitUSD:    budgetLimit,
+		LocalTrackedUSD:   localTracked,
+		EffectiveSpendUSD: localTracked,
+		DailySpendUSD:     dailySpend,
+		DailyLimitUSD:     bCfg.DailySpendLimitUSD,
+		MaxSpendUSD:       bCfg.MaxSpendUSD,
+		MaxBudgetPercent:  bCfg.MaxBudgetPercent,
+		DollarsRemaining:  dollarsRemaining,
+		PercentUsed:       percentUsed,
+		PercentRemaining:  percentRemaining,
+		LimitReached:      limitReached,
+		LimitReason:       limitReason,
+		CheckedAt:         now,
+	}, nil
+}
+
+func (t *budgetTracker) evaluateBillingKillSwitchLocked() (bool, string) {
+	if !t.cfg.requireBillingEnabledBool() {
+		return false, ""
+	}
+	if t.api == nil {
+		return true, "GCP Cloud Billing API client unavailable while require_billing_enabled=true"
+	}
+	if !t.hasCached {
+		return true, fmt.Sprintf("GCP project %s billing status unverified", t.cfg.ProjectID)
+	}
+	if !t.cachedBilling.BillingEnabled {
+		return true, fmt.Sprintf("GCP project %s has billingEnabled=false (billing unlinked or kill-switch triggered)", t.cfg.ProjectID)
+	}
+	if t.cfg.Budget != nil && t.cfg.Budget.BillingAccountName != "" &&
+		!strings.EqualFold(t.cachedBilling.BillingAccountName, t.cfg.Budget.BillingAccountName) {
+		return true, fmt.Sprintf("GCP project %s billing account %q differs from expected %q",
+			t.cfg.ProjectID, t.cachedBilling.BillingAccountName, t.cfg.Budget.BillingAccountName)
+	}
+	return false, ""
+}
+
+func evaluateBudgetCaps(cfg BudgetConfig, budgetLimit, effectiveSpend, dailySpend, percentUsed float64) (bool, string) {
+	if cfg.MaxSpendUSD > 0 && effectiveSpend >= cfg.MaxSpendUSD {
+		return true, fmt.Sprintf("effective spend $%.4f reached max_spend_usd $%.2f", effectiveSpend, cfg.MaxSpendUSD)
+	}
+	if cfg.MaxBudgetPercent > 0 && budgetLimit > 0 && percentUsed >= cfg.MaxBudgetPercent {
+		return true, fmt.Sprintf("budget usage %.2f%% reached max_budget_percent %.2f%%", percentUsed, cfg.MaxBudgetPercent)
+	}
+	if cfg.DailySpendLimitUSD > 0 && dailySpend >= cfg.DailySpendLimitUSD {
+		return true, fmt.Sprintf("daily UTC spend $%.4f reached daily_spend_limit_usd $%.2f", dailySpend, cfg.DailySpendLimitUSD)
+	}
+	if budgetLimit > 0 && effectiveSpend >= budgetLimit {
+		return true, fmt.Sprintf("effective spend $%.4f reached budget limit $%.2f", effectiveSpend, budgetLimit)
+	}
+	return false, ""
+}
+
+func roundCents6(v float64) float64 {
+	return math.Round(v*1e6) / 1e6
+}
