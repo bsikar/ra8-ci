@@ -242,6 +242,10 @@ CCONF
   cat >/etc/containers/storage.conf <<'SCONF'
 [storage]
 driver = "overlay"
+runroot = "/run/containers/storage"
+graphroot = "/var/lib/containers/storage"
+rootless_storage_path = "$HOME/.local/share/containers/storage"
+
 [storage.options.overlay]
 mount_program = "/usr/bin/fuse-overlayfs"
 SCONF
