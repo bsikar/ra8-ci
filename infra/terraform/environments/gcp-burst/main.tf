@@ -1,0 +1,308 @@
+locals {
+  required_services = toset([
+    "artifactregistry.googleapis.com",
+    "billingbudgets.googleapis.com",
+    "cloudbilling.googleapis.com",
+    "cloudbuild.googleapis.com",
+    "cloudfunctions.googleapis.com",
+    "cloudresourcemanager.googleapis.com",
+    "compute.googleapis.com",
+    "eventarc.googleapis.com",
+    "iam.googleapis.com",
+    "logging.googleapis.com",
+    "pubsub.googleapis.com",
+    "run.googleapis.com",
+    "storage.googleapis.com",
+  ])
+
+  killswitch_source_dir = "${path.module}/../../../gcp/killswitch"
+  resolved_project_id   = var.create_project ? google_project.burst[0].project_id : data.google_project.existing[0].project_id
+  resolved_project_num  = var.create_project ? google_project.burst[0].number : data.google_project.existing[0].number
+  cache_bucket_name     = var.cache_bucket_name != "" ? var.cache_bucket_name : "${local.resolved_project_id}-cache"
+}
+
+resource "google_project" "burst" {
+  count = var.create_project ? 1 : 0
+
+  name            = var.project_name
+  project_id      = var.project_id
+  billing_account = var.billing_account_id
+  labels          = var.common_labels
+}
+
+data "google_project" "existing" {
+  count = var.create_project ? 0 : 1
+
+  project_id = var.project_id
+}
+
+resource "google_project_service" "required" {
+  for_each = local.required_services
+
+  project            = local.resolved_project_id
+  service            = each.value
+  disable_on_destroy = false
+}
+
+# --- Kill-switch Pub/Sub, IAM, Cloud Function (Gen 2) ---
+
+resource "google_pubsub_topic" "billing_killswitch" {
+  count = var.enable_killswitch ? 1 : 0
+
+  project = local.resolved_project_id
+  name    = var.killswitch_topic_name
+  labels  = var.common_labels
+
+  depends_on = [google_project_service.required["pubsub.googleapis.com"]]
+}
+
+resource "google_service_account" "billing_killswitch" {
+  count = var.enable_killswitch ? 1 : 0
+
+  project      = local.resolved_project_id
+  account_id   = "billing-killswitch-sa"
+  display_name = "RA8 Billing Kill-Switch SA"
+
+  depends_on = [google_project_service.required["iam.googleapis.com"]]
+}
+
+resource "google_project_iam_member" "killswitch_roles" {
+  for_each = var.enable_killswitch ? toset([
+    "roles/billing.projectManager",
+    "roles/compute.instanceAdmin.v1",
+    "roles/eventarc.eventReceiver",
+    "roles/logging.logWriter",
+    "roles/run.invoker",
+    "roles/serviceusage.serviceUsageConsumer",
+  ]) : toset([])
+
+  project = local.resolved_project_id
+  role    = each.value
+  member  = "serviceAccount:${google_service_account.billing_killswitch[0].email}"
+}
+
+resource "google_storage_bucket" "killswitch_source" {
+  count = var.enable_killswitch ? 1 : 0
+
+  project                     = local.resolved_project_id
+  name                        = "${local.resolved_project_id}-killswitch-src"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  force_destroy               = true
+  labels                      = var.common_labels
+
+  lifecycle_rule {
+    condition {
+      age = 7
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  depends_on = [google_project_service.required["storage.googleapis.com"]]
+}
+
+data "archive_file" "killswitch_zip" {
+  count = var.enable_killswitch ? 1 : 0
+
+  type        = "zip"
+  output_path = "${path.module}/.terraform/killswitch-source.zip"
+
+  source {
+    content  = file("${local.killswitch_source_dir}/main.py")
+    filename = "main.py"
+  }
+
+  source {
+    content  = file("${local.killswitch_source_dir}/requirements.txt")
+    filename = "requirements.txt"
+  }
+}
+
+resource "google_storage_bucket_object" "killswitch_zip" {
+  count = var.enable_killswitch ? 1 : 0
+
+  name   = "killswitch-${data.archive_file.killswitch_zip[0].output_md5}.zip"
+  bucket = google_storage_bucket.killswitch_source[0].name
+  source = data.archive_file.killswitch_zip[0].output_path
+}
+
+resource "google_cloudfunctions2_function" "billing_killswitch" {
+  count = var.enable_killswitch ? 1 : 0
+
+  project  = local.resolved_project_id
+  name     = var.killswitch_function_name
+  location = var.region
+  labels   = var.common_labels
+
+  build_config {
+    runtime     = "python312"
+    entry_point = "handle_budget_alert"
+    source {
+      storage_source {
+        bucket = google_storage_bucket.killswitch_source[0].name
+        object = google_storage_bucket_object.killswitch_zip[0].name
+      }
+    }
+  }
+
+  service_config {
+    min_instance_count    = 0
+    max_instance_count    = 2
+    available_memory      = "256M"
+    timeout_seconds       = 60
+    service_account_email = google_service_account.billing_killswitch[0].email
+    environment_variables = {
+      TARGET_PROJECT_ID = local.resolved_project_id
+    }
+  }
+
+  event_trigger {
+    trigger_region        = var.region
+    event_type            = "google.cloud.pubsub.topic.v1.messagePublished"
+    pubsub_topic          = google_pubsub_topic.billing_killswitch[0].id
+    retry_policy          = "RETRY_POLICY_DO_NOT_RETRY"
+    service_account_email = google_service_account.billing_killswitch[0].email
+  }
+
+  depends_on = [
+    google_project_service.required["artifactregistry.googleapis.com"],
+    google_project_service.required["cloudbuild.googleapis.com"],
+    google_project_service.required["cloudfunctions.googleapis.com"],
+    google_project_service.required["eventarc.googleapis.com"],
+    google_project_service.required["run.googleapis.com"],
+    google_project_iam_member.killswitch_roles,
+  ]
+}
+
+# --- Billing Budgets (Net-Zero Kill-Switch + Gross Warning) ---
+
+resource "google_billing_budget" "net_zero_killswitch" {
+  count = var.enable_budgets && var.enable_killswitch ? 1 : 0
+
+  billing_account = var.billing_account_id
+  display_name    = "${local.resolved_project_id}-net-zero-killswitch"
+
+  budget_filter {
+    projects               = ["projects/${local.resolved_project_num}"]
+    calendar_period        = "MONTH"
+    credit_types_treatment = "INCLUDE_ALL_CREDITS"
+  }
+
+  amount {
+    specified_amount {
+      currency_code = "USD"
+      units         = tostring(var.net_killswitch_budget_amount)
+    }
+  }
+
+  threshold_rules {
+    threshold_percent = 0.01
+    spend_basis       = "CURRENT_SPEND"
+  }
+  threshold_rules {
+    threshold_percent = 0.10
+    spend_basis       = "CURRENT_SPEND"
+  }
+  threshold_rules {
+    threshold_percent = 0.50
+    spend_basis       = "CURRENT_SPEND"
+  }
+  threshold_rules {
+    threshold_percent = 1.00
+    spend_basis       = "CURRENT_SPEND"
+  }
+
+  all_updates_rule {
+    pubsub_topic   = google_pubsub_topic.billing_killswitch[0].id
+    schema_version = "1.0"
+  }
+
+  depends_on = [google_project_service.required["billingbudgets.googleapis.com"]]
+}
+
+resource "google_billing_budget" "gross_warning" {
+  count = var.enable_budgets ? 1 : 0
+
+  billing_account = var.billing_account_id
+  display_name    = "${local.resolved_project_id}-gross-warning"
+
+  budget_filter {
+    projects               = ["projects/${local.resolved_project_num}"]
+    calendar_period        = "MONTH"
+    credit_types_treatment = "EXCLUDE_ALL_CREDITS"
+  }
+
+  amount {
+    specified_amount {
+      currency_code = "USD"
+      units         = tostring(var.gross_warning_budget_amount)
+    }
+  }
+
+  threshold_rules {
+    threshold_percent = 0.50
+    spend_basis       = "CURRENT_SPEND"
+  }
+  threshold_rules {
+    threshold_percent = 0.75
+    spend_basis       = "CURRENT_SPEND"
+  }
+  threshold_rules {
+    threshold_percent = 0.90
+    spend_basis       = "CURRENT_SPEND"
+  }
+  threshold_rules {
+    threshold_percent = 1.00
+    spend_basis       = "CURRENT_SPEND"
+  }
+
+  depends_on = [google_project_service.required["billingbudgets.googleapis.com"]]
+}
+
+# --- Least-Privilege CI/Dev Burst Runner Service Account ---
+
+resource "google_service_account" "ci_runner" {
+  project      = local.resolved_project_id
+  account_id   = "ra8-ci-runner"
+  display_name = "RA8 CI & Dev Spot Runner SA"
+
+  depends_on = [google_project_service.required["iam.googleapis.com"]]
+}
+
+resource "google_project_iam_member" "ci_runner_roles" {
+  for_each = toset([
+    "roles/compute.instanceAdmin.v1",
+    "roles/iam.serviceAccountUser",
+    "roles/storage.objectAdmin",
+    "roles/viewer",
+  ])
+
+  project = local.resolved_project_id
+  role    = each.value
+  member  = "serviceAccount:${google_service_account.ci_runner.email}"
+}
+
+# --- Optional Same-Region Cache Bucket ---
+
+resource "google_storage_bucket" "ci_cache" {
+  count = var.enable_cache_bucket ? 1 : 0
+
+  project                     = local.resolved_project_id
+  name                        = local.cache_bucket_name
+  location                    = var.region
+  uniform_bucket_level_access = true
+  labels                      = var.common_labels
+
+  lifecycle_rule {
+    condition {
+      age = var.cache_retention_days
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  depends_on = [google_project_service.required["storage.googleapis.com"]]
+}
