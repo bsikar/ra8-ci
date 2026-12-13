@@ -239,9 +239,9 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 			return scaleset.Result{}, err
 		}
 		if st := resolveVMStatus(existingVM); st == "running" || st == "stopping" || st == "starting" {
-			// Skip graceful ACPI shutdown on both Linux and Windows: Linux CustomData bootcmd
-			// ensures SSH host keys and authorized_keys on every boot, avoiding 10m+ ACPI hangs.
-			if _, stopErr := c.compute.PowerOffVM(ctx, existingRegion.ResourceGroup, spec.Target.Name, true); stopErr != nil {
+			// Skip graceful ACPI shutdown only on Windows: current Linux gallery images need
+			// ACPI sync to flush SSH host keys on ephemeral NVMe until re-baked with 10-ensure-hostkeys.conf.
+			if _, stopErr := c.compute.PowerOffVM(ctx, existingRegion.ResourceGroup, spec.Target.Name, c.cfg.GuestOS == "windows"); stopErr != nil {
 				return scaleset.Result{}, &scaleset.UnknownOutcomeError{OperationID: action.ID, ProviderTaskID: taskID, Cause: classifyAzureError(stopErr)}
 			}
 		}
@@ -300,9 +300,9 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 		if createErr == nil {
 			c.commitPendingRegion(spec.Target.Name, region)
 			_ = c.budget.RecordVMStart(spec.Target.Name, spec.Target.ReservationID, region.Location, region.VMSize, now)
-			// Skip graceful ACPI shutdown on both Linux and Windows: Linux CustomData bootcmd
-			// ensures SSH host keys and authorized_keys on every boot, avoiding 10m+ ACPI hangs.
-			if _, stopErr := c.compute.PowerOffVM(ctx, region.ResourceGroup, spec.Target.Name, true); stopErr != nil {
+			// Skip graceful ACPI shutdown only on Windows: current Linux gallery images need
+			// ACPI sync to flush SSH host keys on ephemeral NVMe until re-baked with 10-ensure-hostkeys.conf.
+			if _, stopErr := c.compute.PowerOffVM(ctx, region.ResourceGroup, spec.Target.Name, c.cfg.GuestOS == "windows"); stopErr != nil {
 				return scaleset.Result{}, &scaleset.UnknownOutcomeError{
 					OperationID:    action.ID,
 					ProviderTaskID: taskID,
@@ -736,8 +736,6 @@ func (c *Client) buildOSProfile(vmName, userName, sshPubKey string) (*armcompute
 		return profile, nil
 	}
 
-	customScript := buildLinuxSSHCustomData(userName, sshPubKey)
-	profile.CustomData = ptr(base64.StdEncoding.EncodeToString([]byte(customScript)))
 	profile.LinuxConfiguration = &armcompute.LinuxConfiguration{
 		DisablePasswordAuthentication: ptr(true),
 		SSH: &armcompute.SSHConfiguration{
@@ -750,44 +748,6 @@ func (c *Client) buildOSProfile(vmName, userName, sshPubKey string) (*armcompute
 		},
 	}
 	return profile, nil
-}
-
-func validSSHUserName(userName string) bool {
-	trimmed := strings.TrimSpace(userName)
-	return trimmed != "" && !strings.ContainsAny(trimmed, " \t\r\n'\"`$\\/:")
-}
-
-func buildLinuxSSHCustomData(userName, sshPubKey string) string {
-	trimmedKey := strings.TrimSpace(sshPubKey)
-	userBlock := ""
-	if validSSHUserName(userName) && validSSHPublicKey(trimmedKey) {
-		userBlock = fmt.Sprintf(`      if id -u '%[1]s' >/dev/null 2>&1; then
-        mkdir -p '/home/%[1]s/.ssh'
-        chmod 700 '/home/%[1]s/.ssh'
-        grep -qxF '%[2]s' '/home/%[1]s/.ssh/authorized_keys' 2>/dev/null || printf '%%s\n' '%[2]s' >> '/home/%[1]s/.ssh/authorized_keys'
-        chmod 600 '/home/%[1]s/.ssh/authorized_keys'
-        chown -R '%[1]s:%[1]s' '/home/%[1]s/.ssh'
-      fi`, userName, trimmedKey)
-	}
-	return fmt.Sprintf(`#cloud-config
-bootcmd:
-  - - /bin/sh
-    - -c
-    - |
-      mkdir -p /run/sshd
-      chmod 0755 /run/sshd
-      if ! test -s /etc/ssh/ssh_host_ed25519_key || ! /usr/sbin/sshd -t >/dev/null 2>&1; then
-        rm -f /etc/ssh/ssh_host_*
-        /usr/bin/ssh-keygen -A
-      fi
-%s
-      sync
-      systemctl reset-failed ssh.service ssh.socket >/dev/null 2>&1 || true
-      systemctl start --no-block ssh.socket >/dev/null 2>&1 || true
-      systemctl restart --no-block ssh.service >/dev/null 2>&1 || true
-runcmd:
-  - [sync]
-`, userBlock)
 }
 
 func validSSHPublicKey(key string) bool {

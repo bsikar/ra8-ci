@@ -443,7 +443,7 @@ func TestPowerOffUsesSkipShutdown(t *testing.T) {
 		wantStopSkip  bool
 	}{
 		{guestOS: "windows", wantCloneSkip: true, wantStopSkip: true},
-		{guestOS: "linux", wantCloneSkip: true, wantStopSkip: true},
+		{guestOS: "linux", wantCloneSkip: false, wantStopSkip: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.guestOS, func(t *testing.T) {
@@ -729,54 +729,6 @@ func TestParallelRegionListingAndFindVM(t *testing.T) {
 	}
 	if foundRegion.Location != "centralus" || ptrStr(foundVM.Name) != id1.Name {
 		t.Fatalf("unexpected findVM result: region=%s name=%s", foundRegion.Location, ptrStr(foundVM.Name))
-	}
-}
-
-func TestLinuxCustomDataSSHInjection(t *testing.T) {
-	ctx := context.Background()
-	c, backend, _ := openTestClient(t, "linux", nil)
-	tpl, err := c.GetTemplate(ctx, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := makeIdentity(c, "az-1", testResID1, testOpID1)
-	if err := c.sshKeys.Set(id.ReservationID, testSSHPubKey); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Clone(ctx, scaleset.Action{ID: testOpID1}, scaleset.CloneSpec{
-		Target: id, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
-	}); err != nil {
-		t.Fatalf("Linux Clone error = %v", err)
-	}
-	vm := backend.vms[resKey("rg-ra8ci-runners-centralus", id.Name)]
-	if vm.Properties == nil || vm.Properties.OSProfile == nil {
-		t.Fatal("Linux VM missing OSProfile")
-	}
-	decoded, err := base64.StdEncoding.DecodeString(ptrStr(vm.Properties.OSProfile.CustomData))
-	script := string(decoded)
-	if err != nil || !strings.HasPrefix(script, "#cloud-config\n") ||
-		!strings.Contains(script, "bootcmd:") ||
-		!strings.Contains(script, "/usr/bin/ssh-keygen -A") ||
-		!strings.Contains(script, "/usr/sbin/sshd -t") ||
-		!strings.Contains(script, "printf '%s\\n'") ||
-		!strings.Contains(script, "systemctl start --no-block ssh.socket") ||
-		!strings.Contains(script, "systemctl restart --no-block ssh.service") ||
-		!strings.Contains(script, testSSHPubKey) {
-		t.Fatalf("unexpected Linux CustomData: %q, err=%v", script, err)
-	}
-	blockStart := strings.Index(script, "    - |\n")
-	runcmdStart := strings.Index(script, "\nruncmd:")
-	if blockStart < 0 || runcmdStart <= blockStart {
-		t.Fatalf("missing bootcmd block scalar or runcmd in Linux CustomData: %q", script)
-	}
-	blockBody := script[blockStart+len("    - |\n") : runcmdStart]
-	for i, line := range strings.Split(blockBody, "\n") {
-		if line != "" && !strings.HasPrefix(line, "      ") {
-			t.Fatalf("bootcmd block line %d breaks YAML indentation: %q", i+1, line)
-		}
-	}
-	if len(backend.powerOffSkipShutdowns) != 1 || !backend.powerOffSkipShutdowns[0] {
-		t.Fatalf("expected Clone PowerOffVM skipShutdown=true, got %v", backend.powerOffSkipShutdowns)
 	}
 }
 
