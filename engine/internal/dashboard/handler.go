@@ -550,7 +550,10 @@ func buildGitHubRunURL(defaultOwner, repo string, runID int64) string {
 	return "https://github.com/" + parts[0] + "/" + parts[1] + "/actions/runs/" + strconv.FormatInt(runID, 10)
 }
 
-const staleUnknownOutcomeThreshold = 5 * time.Minute
+const (
+	staleUnknownOutcomeThreshold        = 5 * time.Minute
+	staleUnknownOutcomeCloningThreshold = 15 * time.Minute
+)
 
 func isTransitionalVMState(state string) bool {
 	switch state {
@@ -571,5 +574,9 @@ func isStaleUnknownOutcome(row store.DashboardVM, now time.Time) bool {
 	if !isTransitionalVMState(row.State) {
 		return true
 	}
-	return now.Sub(row.UpdatedAt) >= staleUnknownOutcomeThreshold
+	threshold := staleUnknownOutcomeThreshold
+	if row.State == "cloning" {
+		threshold = staleUnknownOutcomeCloningThreshold
+	}
+	return now.Sub(row.UpdatedAt) >= threshold
 }
