@@ -648,8 +648,8 @@ func TestBuildResourceLabelsAndMetadataLinuxAlwaysEnsuresSSHHostKeys(t *testing.
 	cDefault := &Client{cfg: ProviderConfig{GuestOS: "linux", MachineType: "e2-standard-4", SourceImageFamily: "ra8ci-linux-ubuntu2404"}}
 	_, metaDefault := cDefault.buildResourceLabelsAndMetadata(id, profile, "us-central1-a", "ssh-ed25519 AAAA", now)
 	defaultScript := metadataValue(metaDefault, "startup-script")
-	if !strings.Contains(defaultScript, "ssh-keygen -A") || !strings.Contains(defaultScript, "ssh_host_*_key") {
-		t.Fatalf("expected Linux startup-script to ensure ssh host keys, got %q", defaultScript)
+	if !strings.Contains(defaultScript, "ssh-keygen -A") || !strings.Contains(defaultScript, "sshd -t") {
+		t.Fatalf("expected Linux startup-script to validate sshd -t and run ssh-keygen -A, got %q", defaultScript)
 	}
 
 	cCustom := &Client{cfg: ProviderConfig{
