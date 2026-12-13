@@ -366,12 +366,17 @@ func (h *Handler) execute(ctx context.Context, vm store.RunnerVM, kind string, p
 		return store.RunnerVM{}, errors.New("unsupported VM operation")
 	}
 	var unknown *scaleset.UnknownOutcomeError
-	if errors.As(err, &unknown) && unknown.ProviderTaskID != "" {
+	isUnknown := errors.As(err, &unknown)
+	if isUnknown && unknown.ProviderTaskID != "" {
 		if recordErr := h.ledger.RecordRunnerVMProviderTaskID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, unknown.ProviderTaskID); recordErr != nil {
 			return store.RunnerVM{}, fmt.Errorf("mutation unknown and provider task id not durable: %w", recordErr)
 		}
 	}
 	if err != nil {
+		if !isUnknown && kind == "clone" && op.ProviderKind == store.ProviderKindDirect &&
+			op.ProviderTaskID == "" && isDefinitivePreCreationCloneError(err) {
+			_, _ = h.resolveDirectPreCreationCloneFailure(ctx, vm, op)
+		}
 		return store.RunnerVM{}, err // committed intent stays unknown; never auto-retry
 	}
 	// Terraform records its plan after BeginRunnerVMOperation. Validate
@@ -407,6 +412,34 @@ func (h *Handler) reconcileOne(ctx context.Context, vm store.RunnerVM) (store.Ru
 	return h.reconcileOperation(ctx, vm, op)
 }
 
+func isDefinitivePreCreationCloneError(err error) bool {
+	return errors.Is(err, scaleset.ErrUnavailable) ||
+		errors.Is(err, scaleset.ErrInvalid) ||
+		errors.Is(err, scaleset.ErrConflict)
+}
+
+func (h *Handler) resolveDirectPreCreationCloneFailure(ctx context.Context, vm store.RunnerVM, op store.RunnerVMOperation) (store.RunnerVM, error) {
+	evidenceID, err := store.NewID()
+	if err != nil {
+		return store.RunnerVM{}, err
+	}
+	resolved, err := h.ledger.ResolveRunnerVMOperation(ctx, h.config.Actor, vm.ID, op.Generation, op.ID,
+		store.RunnerVMResolution{
+			Outcome:           "failed",
+			EvidenceID:        evidenceID,
+			Source:            "terraform_preflight",
+			ObservedAt:        time.Now().UTC(),
+			PostStateVerified: true,
+		})
+	if err != nil {
+		return store.RunnerVM{}, err
+	}
+	if err := h.expireUnclaimedReservation(ctx, resolved); err != nil {
+		return store.RunnerVM{}, err
+	}
+	return resolved, nil
+}
+
 func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op store.RunnerVMOperation) (store.RunnerVM, error) {
 	identity, err := h.identity(vm)
 	if err != nil {
@@ -416,11 +449,7 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 	if err != nil {
 		if op.ProviderKind == store.ProviderKindDirect && op.Kind == "clone" && errors.Is(err, scaleset.ErrNotFound) {
 			if op.ProviderTaskID == "" {
-				return h.resolveVerified(ctx, vm, op, scaleset.Result{
-					TerraformPreflightNoEffect: &scaleset.TerraformPreflightNoEffect{
-						ObservedAt: time.Now().UTC(),
-					},
-				})
+				return h.resolveDirectPreCreationCloneFailure(ctx, vm, op)
 			}
 			evidenceID, idErr := store.NewID()
 			if idErr != nil {
