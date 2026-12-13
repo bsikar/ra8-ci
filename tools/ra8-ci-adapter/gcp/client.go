@@ -522,15 +522,18 @@ func generateEphemeralWindowsPassword() (string, error) {
 
 const linuxEnsureSSHHostKeysScript = `#!/usr/bin/env bash
 set -eu
-need_ssh_restart=0
-if ! ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1; then
-  ssh-keygen -A
-  need_ssh_restart=1
+echo "[ra8-startup] checking sshd host keys"
+mkdir -p /run/sshd
+chmod 0755 /run/sshd
+if ! test -s /etc/ssh/ssh_host_ed25519_key || ! /usr/sbin/sshd -t >/dev/null 2>&1; then
+  echo "[ra8-startup] regenerating /etc/ssh/ssh_host_* keys"
+  rm -f /etc/ssh/ssh_host_*
+  /usr/bin/ssh-keygen -A
 fi
-if [ "${need_ssh_restart}" -eq 1 ] || { ! systemctl is-active --quiet ssh.service && ! systemctl is-active --quiet ssh.socket; }; then
-  systemctl reset-failed ssh.service ssh.socket 2>/dev/null || true
-  systemctl restart ssh.service 2>/dev/null || systemctl restart ssh.socket 2>/dev/null || true
-fi
+systemctl reset-failed ssh.service ssh.socket 2>/dev/null || true
+systemctl start ssh.socket 2>/dev/null || true
+systemctl restart ssh.service 2>/dev/null || true
+echo "[ra8-startup] ssh.service=$(systemctl is-active ssh.service 2>/dev/null || true) ssh.socket=$(systemctl is-active ssh.socket 2>/dev/null || true)"
 `
 
 func buildLinuxStartupScript(custom string) string {

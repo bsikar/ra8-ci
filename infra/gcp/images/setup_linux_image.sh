@@ -489,7 +489,7 @@ generalize_image() {
   mkdir -p /etc/systemd/system/ssh.service.d
   cat >/etc/systemd/system/ssh.service.d/10-ensure-hostkeys.conf <<'SSHCONF'
 [Service]
-ExecStartPre=/bin/sh -c 'ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1 || ssh-keygen -A'
+ExecStartPre=/bin/sh -c 'test -s /etc/ssh/ssh_host_ed25519_key && /usr/sbin/sshd -t >/dev/null 2>&1 || { rm -f /etc/ssh/ssh_host_* && /usr/bin/ssh-keygen -A; }'
 SSHCONF
   chmod 0644 /etc/systemd/system/ssh.service.d/10-ensure-hostkeys.conf
   rm -f /etc/ssh/ssh_host_*
