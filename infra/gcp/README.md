@@ -7,10 +7,19 @@ credit-card charges.
 
 ## Cloud Compute Hierarchy
 
-1. **Azure first** — use monthly expiring Azure credits before touching GCP.
-2. **GCP second** — burst to the isolated GCP burst project only when active
-   GCP credits cover usage and `billingEnabled == true`.
-3. **Proxmox / Hyper-V** — persistent self-hosted plane and local overflow.
+- **Linux (`Azure -> GCP Spot -> Proxmox -> Hyper-V`):**
+  1. **Azure (`priority 0`)** — use monthly expiring Azure credits first.
+  2. **GCP Spot (`priority 5`)** — burst to the isolated GCP burst project only
+     when active GCP credits cover usage and `billingEnabled == true`.
+  3. **Proxmox (`priority 10`) / Hyper-V (`priority 20`)** — persistent
+     self-hosted plane and local overflow.
+- **Windows (`Azure -> Proxmox -> Hyper-V -> GCP Spot`, GCP strictly last):**
+  1. **Azure (`priority 0`)** — primary Windows ephemeral runner pool.
+  2. **Proxmox (`priority 10`) & Hyper-V (`priority 20`)** — always placed
+     ahead of GCP for Windows workloads.
+  3. **GCP Spot (`priority 30`, last)** — GCE Windows licensing fees make GCP
+     Windows roughly 3× the hourly cost of Azure Windows; only use GCP for
+     Windows overflow after Azure, Proxmox, and Hyper-V are saturated.
 
 ## 4-Layer Zero-Card-Spend Model
 
