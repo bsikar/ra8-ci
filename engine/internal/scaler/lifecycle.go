@@ -367,15 +367,17 @@ func (h *Handler) execute(ctx context.Context, vm store.RunnerVM, kind string, p
 	}
 	var unknown *scaleset.UnknownOutcomeError
 	isUnknown := errors.As(err, &unknown)
-	if isUnknown && unknown.ProviderTaskID != "" {
-		if recordErr := h.ledger.RecordRunnerVMProviderTaskID(ctx, h.config.Actor, vm.ID, op.Generation, op.ID, unknown.ProviderTaskID); recordErr != nil {
-			return store.RunnerVM{}, fmt.Errorf("mutation unknown and provider task id not durable: %w", recordErr)
-		}
-	}
 	if err != nil {
+		persistCtx, persistCancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer persistCancel()
+		if isUnknown && unknown.ProviderTaskID != "" {
+			if recordErr := h.ledger.RecordRunnerVMProviderTaskID(persistCtx, h.config.Actor, vm.ID, op.Generation, op.ID, unknown.ProviderTaskID); recordErr != nil {
+				return store.RunnerVM{}, fmt.Errorf("mutation unknown and provider task id not durable: %w", recordErr)
+			}
+		}
 		if !isUnknown && kind == "clone" && op.ProviderKind == store.ProviderKindDirect &&
 			op.ProviderTaskID == "" && isDefinitivePreCreationCloneError(err) {
-			_, _ = h.resolveDirectPreCreationCloneFailure(ctx, vm, op)
+			_, _ = h.resolveDirectPreCreationCloneFailure(persistCtx, vm, op)
 		}
 		return store.RunnerVM{}, err // committed intent stays unknown; never auto-retry
 	}
