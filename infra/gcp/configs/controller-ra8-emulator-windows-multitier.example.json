@@ -1,0 +1,140 @@
+{
+  "actor": "ra8-ci-controller",
+  "repository_root": "/srv/ra8ci-data/ra8ci",
+  "runtime_directory": "/var/lib/ra8-ci/controller-ra8-emulator-windows",
+  "provider": "azure",
+  "provider_config": {
+    "subscription_id": "59e2e966-0863-4f91-a2a5-81a1879f6b06",
+    "tenant_id": "bab29657-c662-459a-9003-c5ded48b58cf",
+    "sp_credentials_file": "/etc/ra8-ci/azure-sp.json",
+    "gallery_image_id": "/subscriptions/59e2e966-0863-4f91-a2a5-81a1879f6b06/resourceGroups/rg-ra8ci-images/providers/Microsoft.Compute/galleries/ra8ci_gallery/images/ra8ci-win-2022/versions/0.1.0",
+    "template_name": "ra8ci-win-2022",
+    "user_name": "ra8ci",
+    "guest_os": "windows",
+    "max_concurrent_vms": 2,
+    "max_total_vcpus": 8,
+    "name_prefix": "ra8-az-",
+    "scale_set": "ra8-ci-windows",
+    "cores": 4,
+    "memory_mb": 16384,
+    "ssh_port": 22,
+    "cooldown_seconds": 120,
+    "operation_timeout_seconds": 600,
+    "use_spot": false,
+    "labels": {
+      "managed-by": "ra8-ci",
+      "provider": "azure"
+    },
+    "regions": [
+      {
+        "location": "centralus",
+        "resource_group": "rg-ra8ci-runners-centralus",
+        "subnet_id": "/subscriptions/59e2e966-0863-4f91-a2a5-81a1879f6b06/resourceGroups/rg-ra8ci-runners-centralus/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-centralus/subnets/snet-runners",
+        "vm_size": "Standard_D4ads_v7",
+        "max_vcpus": 4,
+        "vcpus_per_vm": 4,
+        "ephemeral_os_placement": "NvmeDisk",
+        "public_ip": true,
+        "public_ip_sku": "Standard"
+      },
+      {
+        "location": "eastus2",
+        "resource_group": "rg-ra8ci-runners-eastus2",
+        "subnet_id": "/subscriptions/59e2e966-0863-4f91-a2a5-81a1879f6b06/resourceGroups/rg-ra8ci-runners-eastus2/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-eastus2/subnets/snet-runners",
+        "vm_size": "Standard_D4ads_v7",
+        "max_vcpus": 4,
+        "vcpus_per_vm": 4,
+        "ephemeral_os_placement": "NvmeDisk",
+        "public_ip": true,
+        "public_ip_sku": "Standard"
+      }
+    ],
+    "allowed_slots": [
+      "az-win-01",
+      "az-win-02"
+    ],
+    "budget": {
+      "budget_name": "ra8ci-free-trial-200",
+      "budget_limit_usd": 200.0,
+      "max_spend_usd": 180.0,
+      "max_budget_percent": 90.0,
+      "poll_interval_seconds": 300,
+      "local_ledger_file": "/var/lib/ra8-ci/azure-budget-ledger.json"
+    }
+  },
+  "cleanup_approval_id": "00000000-0000-4000-8000-000000000001",
+  "openbao_address": "",
+  "openbao_kv_mount": "secret",
+  "openbao_secret_path": "ra8-ci/azure-runner",
+  "terraform_binary_path": "/usr/local/bin/tofu",
+  "terraform_version": "1.9.0",
+  "wrapper_home": "/var/lib/ra8-ci/controller-home",
+  "unclaimed_lease_seconds": 900,
+  "post_boot_idle_timeout_seconds": 120,
+  "state_backend": {
+    "server_url": "https://ra8ci-plane.lab.internal:8443",
+    "client_certificate_file": "/etc/ra8-ci/state-client.crt",
+    "client_private_key_file": "/etc/ra8-ci/state-client.key",
+    "server_ca_bundle_file": "/etc/ra8-ci/ca.crt"
+  },
+  "policy": {
+    "repository": "ra8-emulator",
+    "labels": [
+      "ra8-ci-windows"
+    ],
+    "workflow_rules": [
+      {
+        "workflow_ref": "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/dev",
+        "events": [
+          "pull_request",
+          "push",
+          "workflow_dispatch"
+        ],
+        "job_names": [
+          "windows-sr2",
+          "lint",
+          "public-clients",
+          "provisioning"
+        ]
+      },
+      {
+        "workflow_ref": "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/main",
+        "events": [
+          "pull_request",
+          "push",
+          "workflow_dispatch"
+        ],
+        "job_names": [
+          "windows-sr2",
+          "lint",
+          "public-clients",
+          "provisioning"
+        ]
+      }
+    ]
+  },
+  "runner_package": {
+    "archive_path": "/srv/ra8ci-data/packages/actions-runner-win-x64.zip",
+    "archive_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "agent_binary_path": "/usr/local/share/ra8-ci/ra8-ci-windows-amd64.exe",
+    "agent_binary_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "listener_version": "2.323.0"
+  },
+  "overflow_tiers": [
+    {
+      "config_file": "/etc/ra8-ci/controller-ra8-emulator-windows-proxmox.json",
+      "priority": 10,
+      "max_concurrent_vms": 1
+    },
+    {
+      "config_file": "/etc/ra8-ci/controller-ra8-emulator-windows-hyperv.json",
+      "priority": 20,
+      "max_concurrent_vms": 2
+    },
+    {
+      "config_file": "/etc/ra8-ci/controller-ra8-emulator-windows-gcp.json",
+      "priority": 30,
+      "max_concurrent_vms": 2
+    }
+  ]
+}
