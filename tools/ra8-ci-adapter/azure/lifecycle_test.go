@@ -758,8 +758,22 @@ func TestLinuxCustomDataSSHInjection(t *testing.T) {
 		!strings.Contains(script, "bootcmd:") ||
 		!strings.Contains(script, "/usr/bin/ssh-keygen -A") ||
 		!strings.Contains(script, "/usr/sbin/sshd -t") ||
+		!strings.Contains(script, "printf '%s\\n'") ||
+		!strings.Contains(script, "systemctl start --no-block ssh.socket") ||
+		!strings.Contains(script, "systemctl restart --no-block ssh.service") ||
 		!strings.Contains(script, testSSHPubKey) {
 		t.Fatalf("unexpected Linux CustomData: %q, err=%v", script, err)
+	}
+	blockStart := strings.Index(script, "    - |\n")
+	runcmdStart := strings.Index(script, "\nruncmd:")
+	if blockStart < 0 || runcmdStart <= blockStart {
+		t.Fatalf("missing bootcmd block scalar or runcmd in Linux CustomData: %q", script)
+	}
+	blockBody := script[blockStart+len("    - |\n") : runcmdStart]
+	for i, line := range strings.Split(blockBody, "\n") {
+		if line != "" && !strings.HasPrefix(line, "      ") {
+			t.Fatalf("bootcmd block line %d breaks YAML indentation: %q", i+1, line)
+		}
 	}
 	if len(backend.powerOffSkipShutdowns) != 1 || !backend.powerOffSkipShutdowns[0] {
 		t.Fatalf("expected Clone PowerOffVM skipShutdown=true, got %v", backend.powerOffSkipShutdowns)
