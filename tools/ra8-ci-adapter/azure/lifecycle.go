@@ -764,8 +764,7 @@ func buildLinuxSSHCustomData(userName, sshPubKey string) string {
 		userBlock = fmt.Sprintf(`      if id -u '%[1]s' >/dev/null 2>&1; then
         mkdir -p '/home/%[1]s/.ssh'
         chmod 700 '/home/%[1]s/.ssh'
-        grep -qxF '%[2]s' '/home/%[1]s/.ssh/authorized_keys' 2>/dev/null || printf '%%s
-' '%[2]s' >> '/home/%[1]s/.ssh/authorized_keys'
+        grep -qxF '%[2]s' '/home/%[1]s/.ssh/authorized_keys' 2>/dev/null || printf '%%s\n' '%[2]s' >> '/home/%[1]s/.ssh/authorized_keys'
         chmod 600 '/home/%[1]s/.ssh/authorized_keys'
         chown -R '%[1]s:%[1]s' '/home/%[1]s/.ssh'
       fi`, userName, trimmedKey)
@@ -784,8 +783,8 @@ bootcmd:
 %s
       sync
       systemctl reset-failed ssh.service ssh.socket >/dev/null 2>&1 || true
-      systemctl start ssh.socket >/dev/null 2>&1 || true
-      systemctl restart ssh.service >/dev/null 2>&1 || true
+      systemctl start --no-block ssh.socket >/dev/null 2>&1 || true
+      systemctl restart --no-block ssh.service >/dev/null 2>&1 || true
 runcmd:
   - [sync]
 `, userBlock)
