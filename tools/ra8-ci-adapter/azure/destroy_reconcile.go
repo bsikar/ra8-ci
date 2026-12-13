@@ -293,7 +293,7 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 		if err := checkReservationTags(vm.Tags, identity); err != nil {
 			return scaleset.Result{}, err
 		}
-		if resolveVMStatus(vm) == "running" {
+		if st := resolveVMStatus(vm); st == "running" || st == "stopping" || st == "starting" {
 			// Ephemeral runner disks are immediately destroyed; skip graceful ACPI shutdown wait.
 			if _, stopErr := c.compute.PowerOffVM(ctx, region.ResourceGroup, identity.Name, true); stopErr != nil {
 				return scaleset.Result{}, classifyAzureError(stopErr)

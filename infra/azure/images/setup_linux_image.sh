@@ -297,6 +297,12 @@ generalize_image() {
   log "cleaning caches and deprovisioning guest for Azure Compute Gallery capture"
   apt-get clean
   rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
+  mkdir -p /etc/systemd/system/ssh.service.d
+  cat >/etc/systemd/system/ssh.service.d/10-ensure-hostkeys.conf <<'SSHCONF'
+[Service]
+ExecStartPre=/bin/sh -c 'test -s /etc/ssh/ssh_host_ed25519_key && /usr/sbin/sshd -t >/dev/null 2>&1 || { rm -f /etc/ssh/ssh_host_* && /usr/bin/ssh-keygen -A; }'
+SSHCONF
+  chmod 0644 /etc/systemd/system/ssh.service.d/10-ensure-hostkeys.conf
   rm -f /etc/ssh/ssh_host_*
   systemctl enable ssh >/dev/null 2>&1 || true
   truncate -s 0 /etc/machine-id
