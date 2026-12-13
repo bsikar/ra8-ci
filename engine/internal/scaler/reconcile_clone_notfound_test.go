@@ -45,8 +45,19 @@ func (f *cloneNotFoundVMs) Reconcile(context.Context, string, scaleset.Identity,
 
 type recordingCloneNotFoundLedger struct {
 	*multiVMDirectLedger
-	lastProof    store.RunnerVMResolution
-	resolveCalls int
+	lastProof      store.RunnerVMResolution
+	resolveCalls   int
+	recordedTaskID string
+	taskCtxErr     error
+}
+
+func (l *recordingCloneNotFoundLedger) RecordRunnerVMProviderTaskID(ctx context.Context, _ string, _ string, _ int64, _ string, taskID string) error {
+	l.taskCtxErr = ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	l.recordedTaskID = taskID
+	return nil
 }
 
 func (l *recordingCloneNotFoundLedger) BeginRunnerVMOperation(ctx context.Context, actor, reservationID string, generation int64, kind string, proof store.RunnerVMSafetyEvidence) (store.RunnerVMOperation, error) {
@@ -332,5 +343,68 @@ func TestReconcileDirectCloneNotFoundWithoutTaskIDResolvesWithoutError(t *testin
 	}
 	if expiredCallbackCount != 1 {
 		t.Fatalf("OnUnclaimedExpired calls = %d, want 1", expiredCallbackCount)
+	}
+}
+
+type canceledUnknownOutcomeVMs struct {
+	scriptedCloneVMs
+	cancel func()
+}
+
+func (v *canceledUnknownOutcomeVMs) Clone(_ context.Context, action scaleset.Action, _ scaleset.CloneSpec) (scaleset.Result, error) {
+	if v.cancel != nil {
+		v.cancel()
+	}
+	return scaleset.Result{}, &scaleset.UnknownOutcomeError{
+		OperationID:    action.ID,
+		ProviderTaskID: "az-clone-" + action.ID,
+		Cause:          context.DeadlineExceeded,
+	}
+}
+
+func TestExecuteUnknownOutcomeWithCanceledCtxStillRecordsTaskID(t *testing.T) {
+	ledger := &recordingCloneNotFoundLedger{multiVMDirectLedger: newMultiVMDirectLedger()}
+	vmID, _ := store.NewID()
+	opID, _ := store.NewID()
+	vm := &store.RunnerVM{
+		ID:                  vmID,
+		RunnerVMInput:       store.RunnerVMInput{ScaleSetID: 5, JobID: "job-1", Provider: "azure", Location: "azure-us", Scope: "sub", Storage: "ephemeral", InstanceID: "az-fw-10", Name: "ra8-azfw-az-fw-10", TemplateID: "img", TemplateName: "img-name", TemplateDigest: strings.Repeat("a", 40)},
+		CreationOperationID: opID,
+		State:               "reserved",
+		Generation:          1,
+		UnclaimedDeadline:   time.Now().UTC().Add(30 * time.Minute),
+	}
+	ledger.vms = append(ledger.vms, vm)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	vms := &canceledUnknownOutcomeVMs{cancel: cancel}
+	h := &Handler{
+		ledger: ledger,
+		vms:    vms,
+		config: Options{
+			Actor:          "ra8-ci-controller",
+			ScaleSetID:     5,
+			Provider:       "azure",
+			Location:       "azure-us",
+			Scope:          "sub",
+			Storage:        "ephemeral",
+			TemplateID:     "img",
+			TemplateName:   "img-name",
+			TemplateDigest: strings.Repeat("a", 40),
+			InstanceIDs:    []string{"az-fw-10"},
+			InstanceNames:  map[string]string{"az-fw-10": "ra8-azfw-az-fw-10"},
+		},
+	}
+
+	_, err := h.execute(ctx, *vm, "clone", store.RunnerVMSafetyEvidence{})
+	var gotUnknown *scaleset.UnknownOutcomeError
+	if !errors.As(err, &gotUnknown) {
+		t.Fatalf("execute err = %v, want *scaleset.UnknownOutcomeError", err)
+	}
+	if ledger.taskCtxErr != nil {
+		t.Fatalf("RecordRunnerVMProviderTaskID saw canceled ctx err = %v, want nil", ledger.taskCtxErr)
+	}
+	if ledger.recordedTaskID == "" {
+		t.Fatal("expected RecordRunnerVMProviderTaskID to record task ID even after caller ctx cancellation")
 	}
 }
