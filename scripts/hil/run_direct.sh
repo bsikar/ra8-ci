@@ -264,9 +264,10 @@ if [[ "$-" == *p* ]]; then
   # arm-none-eabi-strings; if any string that contains EXPECT also
   # contains a failure word, the EXPECT pattern can match the
   # failure banner -- reject before flashing.
-  ELF_FOR_STRINGS="${HEX%.hex}.elf"
-  if [[ -f "$ELF_FOR_STRINGS" ]] && command -v arm-none-eabi-strings >/dev/null 2>&1; then
-    OVERLAP_HITS=$(arm-none-eabi-strings -n "${MIN_EXPECT_LEN}" "$ELF_FOR_STRINGS" 2>/dev/null |
+  ELF_FOR_STRINGS="$(ra8_hil_resolve_elf_for_input "${ROOT:-}" "$HEX")"
+  STRINGS_BIN="$(ra8_hil_find_binutil arm-none-eabi-strings llvm-strings strings || true)"
+  if [[ -f "$ELF_FOR_STRINGS" && -n "$STRINGS_BIN" ]]; then
+    OVERLAP_HITS=$("$STRINGS_BIN" -n "${MIN_EXPECT_LEN}" "$ELF_FOR_STRINGS" 2>/dev/null |
       grep -F -- "$EXPECT" |
       grep -iE '\b(FAIL|FAILED|panic|NAK|ERROR|failed|HardFault|MemFault|BusFault|UsageFault|abort)\b' |
       head -3 || true)
@@ -495,25 +496,29 @@ if [[ "$-" == *p* ]]; then
   # OFS sections at 0x0300A100+ cause J-Link RAMCode to timeout during Prepare()
   # when TrustZone option bytes are involved.  Strip them so J-Link only programs
   # the MRAM bank at 0x02000000.
-  ELF="${HEX%.hex}.elf"
+  ELF="$(ra8_hil_resolve_elf_for_input "${ROOT:-}" "$HEX" "$APP_NAME")"
+  OBJCOPY_BIN="$(ra8_hil_find_binutil arm-none-eabi-objcopy llvm-objcopy objcopy || true)"
+  OBJDUMP_BIN="$(ra8_hil_find_binutil arm-none-eabi-objdump llvm-objdump objdump || true)"
   STRIPPED_HEX="/tmp/hil_${APP_NAME}_mram.$$.hex"
   OFS_ARGS=('--remove-section=.option_setting*')
-  if [[ -f "$ELF" ]]; then
-    arm-none-eabi-objcopy "${OFS_ARGS[@]}" -O ihex "$ELF" "$STRIPPED_HEX" 2>/dev/null ||
+  if [[ -f "$ELF" && -n "$OBJCOPY_BIN" ]]; then
+    "$OBJCOPY_BIN" "${OFS_ARGS[@]}" -O ihex "$ELF" "$STRIPPED_HEX" 2>/dev/null ||
       cp "$HEX" "$STRIPPED_HEX"
-  else
+  elif [[ -n "$OBJCOPY_BIN" && -n "$OBJDUMP_BIN" ]]; then
     declare -a MRAM_SECTION_ARGS=()
     while IFS= read -r section_arg; do
       MRAM_SECTION_ARGS+=("$section_arg")
     done < <(
-      arm-none-eabi-objdump -h "$HEX" 2>/dev/null |
+      "$OBJDUMP_BIN" -h "$HEX" 2>/dev/null |
         awk '$4 ~ /^020[0-9A-Fa-f]{5}$/ { print "--only-section=" $2 }'
     )
     if ((${#MRAM_SECTION_ARGS[@]} == 0)); then
       echo -e "${RED}[HIL]${NC} no MRAM sections found in ${HEX}" >&2
       exit 2
     fi
-    arm-none-eabi-objcopy -I ihex "${MRAM_SECTION_ARGS[@]}" -O ihex "$HEX" "$STRIPPED_HEX"
+    "$OBJCOPY_BIN" -I ihex "${MRAM_SECTION_ARGS[@]}" -O ihex "$HEX" "$STRIPPED_HEX"
+  else
+    cp "$HEX" "$STRIPPED_HEX"
   fi
 
   # ---- 2. Flash via J-Link (loadfile with OFS-stripped hex) -------------------

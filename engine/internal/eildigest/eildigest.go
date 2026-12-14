@@ -4,7 +4,7 @@
 // Package eildigest is the ra8ci:eil-digest gate: it pins the ELFs a task
 // actually ran by printing one "<sha256>  <path>" line per ELF it finds under
 // the checkout. The EIL tasks boot firmware ELFs built in the example trees
-// (examples/<app>/build/<app>.elf), and the ticket evidence bar is digest
+// (zig-out/arm/<app>.elf or legacy examples/<app>/build/<app>.elf), and the ticket evidence bar is digest
 // anchoring: a receipt that says "the suite ran" is worth nothing unless it
 // also says WHICH bytes ran. The step that ran them carries the console; this
 // step carries the identities, so the two together are the evidence.

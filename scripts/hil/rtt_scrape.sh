@@ -187,7 +187,7 @@ if [[ "$-" == *p* ]]; then
     echo "[HIL-RTT] hex not found: $HEX"
     exit 2
   }
-  [[ -z "$ELF" ]] && ELF="${HEX%.hex}.elf"
+  [[ -z "$ELF" ]] && ELF="$(ra8_hil_resolve_elf_for_input "${ROOT:-}" "$HEX")"
   [[ -f "$ELF" ]] || {
     echo "[HIL-RTT] elf not found: $ELF (needed to resolve $BUF_SYM)"
     exit 2
@@ -205,7 +205,11 @@ if [[ "$-" == *p* ]]; then
   fi
 
   # Resolve the RTT up-buffer address with nm from the verified toolchain PATH.
-  BUF_ADDR_HEX=$(arm-none-eabi-nm "$ELF" | awk -v s="$BUF_SYM" '$NF == s { print $1; exit }')
+  NM_BIN="$(ra8_hil_find_binutil arm-none-eabi-nm llvm-nm nm)" || {
+    echo "[HIL-RTT] nm not found in PATH"
+    exit 2
+  }
+  BUF_ADDR_HEX=$("$NM_BIN" "$ELF" | awk -v s="$BUF_SYM" '$NF == s { print $1; exit }')
   [[ -z "$BUF_ADDR_HEX" ]] && {
     echo "[HIL-RTT] symbol $BUF_SYM not in $ELF"
     exit 2

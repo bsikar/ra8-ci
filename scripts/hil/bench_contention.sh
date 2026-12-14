@@ -256,20 +256,22 @@ EOF
   # objcopy step is a no-op on an already-stripped image and falls back to a copy
   # when the toolchain is absent, so both paths converge on the same bytes.
   bc_prestrip() {
-    local app dir
-    command -v arm-none-eabi-objcopy >/dev/null 2>&1 || {
-      bc_say "arm-none-eabi-objcopy not found -- cannot pre-strip images for actors."
+    local app dir hex elf objcopy_bin
+    objcopy_bin="$(ra8_hil_find_binutil arm-none-eabi-objcopy llvm-objcopy objcopy)" || {
+      bc_say "objcopy not found -- cannot pre-strip images for actors."
       return 1
     }
     for app in "${BC_APPS[@]}"; do
       dir="$(bc_app_dir "$app")" || return 1
-      [ -f "$dir/build/$app.hex" ] || {
-        bc_say "missing $dir/build/$app.hex -- build it with the firmware repo's apps::build"
+      hex="$(ra8_hil_resolve_artifact "$_bc_root" "$dir" "$app" hex)"
+      elf="$(ra8_hil_resolve_artifact "$_bc_root" "$dir" "$app" elf)"
+      [ -f "$hex" ] || {
+        bc_say "missing $hex -- build it with the firmware repo's apps::build"
         return 1
       }
-      if [ -f "$dir/build/$app.elf" ]; then
-        arm-none-eabi-objcopy --remove-section='.option_setting*' -O ihex \
-          "$dir/build/$app.elf" "$dir/build/$app.hex" || return 1
+      if [ -f "$elf" ]; then
+        "$objcopy_bin" --remove-section='.option_setting*' -O ihex \
+          "$elf" "$hex" || return 1
       fi
     done
     return 0

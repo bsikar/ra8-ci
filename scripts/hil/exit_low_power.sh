@@ -118,15 +118,18 @@ if [[ "$-" == *p* ]]; then
 
   # Program only MRAM. The normal application image also contains option/OTP
   # sections, which are intentionally excluded from this bounded recovery path.
-  recovery_elf="${RECOVERY_HEX%.hex}.elf"
+  recovery_elf="$(ra8_hil_resolve_elf_for_input "${ROOT:-}" "$RECOVERY_HEX")"
+  objcopy_bin="$(ra8_hil_find_binutil arm-none-eabi-objcopy llvm-objcopy objcopy || true)"
   stripped_hex="$(mktemp "/tmp/hil_low_power_recovery.XXXXXX.hex")"
   trap 'rm -f "$stripped_hex"' EXIT
-  if [[ -f "$recovery_elf" ]]; then
-    arm-none-eabi-objcopy --remove-section='.option_setting*' -O ihex \
+  if [[ -f "$recovery_elf" && -n "$objcopy_bin" ]]; then
+    "$objcopy_bin" --remove-section='.option_setting*' -O ihex \
       "$recovery_elf" "$stripped_hex" 2>/dev/null || cp "$RECOVERY_HEX" "$stripped_hex"
-  else
-    arm-none-eabi-objcopy -I ihex --remove-section='.option_setting*' -O ihex \
+  elif [[ -n "$objcopy_bin" ]]; then
+    "$objcopy_bin" -I ihex --remove-section='.option_setting*' -O ihex \
       "$RECOVERY_HEX" "$stripped_hex" 2>/dev/null || cp "$RECOVERY_HEX" "$stripped_hex"
+  else
+    cp "$RECOVERY_HEX" "$stripped_hex"
   fi
 
   # shellcheck source=scripts/hil/lib/bench_lock.sh
