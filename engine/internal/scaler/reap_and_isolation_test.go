@@ -276,6 +276,69 @@ func TestHandlerCompletedStolenCloningVMExpiresImmediatelyAndWakesReaper(t *test
 	})
 }
 
+func TestHandlerCompletedStolenClaimedVMDoesNotDrainWrongRunner(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+	woke := 0
+	h, _, prov := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", nil, &woke)
+
+	claimedOtherJobVM := &store.RunnerVM{
+		ID:                 "0195a3f1-7b4d-7000-8000-000000001004",
+		State:              "registered",
+		Generation:         3,
+		ExternalRunnerID:   9020,
+		ExternalRunnerName: "runner-9020",
+		UnclaimedDeadline:  now.Add(2 * time.Minute),
+		ClaimedAt:          &now,
+		RunnerVMInput: store.RunnerVMInput{
+			ScaleSetID:      3,
+			JobID:           "actions:148187275721",
+			WorkflowRunID:   48187275720,
+			WorkflowAttempt: 1,
+			Repository:      "bsikar/ra8-firmware",
+			WorkflowRef:     "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+			CommitSHA:       strings.Repeat("a", 40),
+			Provider:        "proxmox",
+			InstanceID:      "9020",
+			Location:        "pve1",
+			Scope:           "ra8-tf-lab",
+			Storage:         "ra8-tf-lab",
+			Name:            "ra8-lab-ci-9020",
+			TemplateID:      "9001",
+			TemplateName:    "ra8-lab-debian-template",
+			TemplateDigest:  strings.Repeat("b", 40),
+		},
+	}
+	ledger.vms = append(ledger.vms, claimedOtherJobVM)
+	prov.statuses[claimedOtherJobVM.ID] = "running"
+
+	stolenCompleted := github.Job{
+		Kind:          ghscaleset.MessageTypeJobCompleted,
+		JobID:         claimedOtherJobVM.JobID,
+		WorkflowRunID: 48187275720,
+		Owner:         "bsikar",
+		Repository:    "ra8-firmware",
+		WorkflowRef:   "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+		DisplayName:   "eil-fpb-ra8e1",
+		EventName:     "pull_request",
+		RunnerID:      9998,
+		RunnerName:    "runner-stealer-released",
+		StartTime:     now.Add(-5 * time.Second),
+		FinishTime:    now,
+		Result:        "succeeded",
+	}
+	if err := h.Process(ctx, github.Message{ScaleSetID: 3, Completed: []github.Job{stolenCompleted}}); err != nil {
+		t.Fatalf("Process(stolen completed against claimed VM) error = %v", err)
+	}
+	if woke != 0 {
+		t.Fatalf("OnUnclaimedExpired calls = %d, want 0", woke)
+	}
+	if claimedOtherJobVM.State != "registered" || claimedOtherJobVM.CleanupRequested {
+		t.Fatalf("claimedOtherJobVM mutated to state=%q cleanup=%v, want registered/false", claimedOtherJobVM.State, claimedOtherJobVM.CleanupRequested)
+	}
+}
+
 func TestHandlerBootstrapTightensPostBootIdleTimeout(t *testing.T) {
 	ctx := context.Background()
 	ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
