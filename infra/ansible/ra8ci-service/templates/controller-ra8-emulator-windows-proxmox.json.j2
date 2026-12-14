@@ -9,6 +9,9 @@
     "storage": "ra8-tf-lab",
     "bridge": "vmbr19",
     "guest_os": "windows",
+{% if item.proxmox_allowed_guest_os is defined or ra8_ci_proxmox_allowed_guest_os is defined %}
+    "allowed_guest_os": {{ (item.proxmox_allowed_guest_os | default(ra8_ci_proxmox_allowed_guest_os)) | to_json }},
+{% endif %}
     "template_vmid": 9012,
     "template_name": "ra8-lab-windows-template",
     "allowed_vmids": {{ item.allowed_vmids | default(item.vm_ids | default(ra8_ci_controller_vm_ids | default([9021]))) | to_json }},

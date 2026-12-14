@@ -95,6 +95,7 @@ type ProviderConfig struct {
 	TemplateName              string                      `json:"template_name,omitempty"`
 	UserName                  string                      `json:"user_name"`
 	GuestOS                   string                      `json:"guest_os"`
+	AllowedGuestOS            []string                    `json:"allowed_guest_os,omitempty"`
 	MaxConcurrentVMs          int                         `json:"max_concurrent_vms,omitempty"`
 	MaxTotalVCPUs             int                         `json:"max_total_vcpus,omitempty"`
 	Regions                   []RegionConfig              `json:"regions"`
@@ -266,6 +267,14 @@ func validateAndNormalizeConfig(cfg *ProviderConfig) error {
 	cfg.GuestOS = strings.ToLower(strings.TrimSpace(cfg.GuestOS))
 	if !scaleset.ValidGuestOS(cfg.GuestOS) {
 		return fmt.Errorf("%w: guest_os must be linux or windows", ErrInvalid)
+	}
+	allowedOS, err := scaleset.NormalizeAllowedGuestOS(cfg.AllowedGuestOS)
+	if err != nil {
+		return fmt.Errorf("%w: azure %v", ErrInvalid, err)
+	}
+	cfg.AllowedGuestOS = allowedOS
+	if !scaleset.GuestOSAllowed(cfg.GuestOS, cfg.AllowedGuestOS) {
+		return fmt.Errorf("%w: azure guest_os %q is not allowed by allowed_guest_os %v", ErrInvalid, cfg.GuestOS, cfg.AllowedGuestOS)
 	}
 	cfg.UserName = strings.TrimSpace(cfg.UserName)
 	if !scaleset.ValidUserName(cfg.UserName) || disallowedAzureAdminUsers[strings.ToLower(cfg.UserName)] {

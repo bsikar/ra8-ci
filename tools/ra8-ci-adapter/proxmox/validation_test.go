@@ -508,3 +508,20 @@ with ctx.wrap_socket(srv, server_side=True) as tls_srv:
 		t.Fatal("failing token wrapper accepted")
 	}
 }
+
+func TestProxmoxAllowedGuestOSGuard(t *testing.T) {
+	base := `{
+		"node": "pve1", "pool": "ra8-tf-lab", "storage": "ra8-tf-lab", "bridge": "vmbr19",
+		"template_vmid": 9001, "template_name": "ra8-lab-debian-template",
+		"allowed_vmids": [9020], "vm_name_prefix": "ra8-lab-ci-",
+		"ipv4_subnet": "10.250.19.0/24", "ipv4_gateway": "10.250.19.1", "ipv4_host_offset": -8990,
+		"user_name": "ra8ci", "ssh_host": "pve", "guest_os": "windows", "allowed_guest_os": ["linux"]
+	}`
+	if _, err := (Driver{}).ResolveConfig([]byte(base)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("disallowed proxmox guest_os error = %v, want ErrInvalid", err)
+	}
+	valid := strings.Replace(base, `"guest_os": "windows"`, `"guest_os": "linux"`, 1)
+	if _, err := (Driver{}).ResolveConfig([]byte(valid)); err != nil {
+		t.Fatalf("matching proxmox allowed_guest_os failed: %v", err)
+	}
+}

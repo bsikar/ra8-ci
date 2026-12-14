@@ -84,9 +84,10 @@ type controllerRunnerPackageCfg struct {
 }
 
 type controllerOverflowTierCfg struct {
-	ConfigFile       string `json:"config_file"`
-	Priority         int    `json:"priority,omitempty"`
-	MaxConcurrentVMs int    `json:"max_concurrent_vms,omitempty"`
+	ConfigFile       string   `json:"config_file"`
+	Priority         int      `json:"priority,omitempty"`
+	MaxConcurrentVMs int      `json:"max_concurrent_vms,omitempty"`
+	AllowedGuestOS   []string `json:"allowed_guest_os,omitempty"`
 }
 
 type controllerConfig struct {
@@ -94,6 +95,7 @@ type controllerConfig struct {
 	RepositoryRoot             string                          `json:"repository_root"`
 	RuntimeDirectory           string                          `json:"runtime_directory"`
 	Provider                   string                          `json:"provider"`
+	AllowedGuestOS             []string                        `json:"allowed_guest_os,omitempty"`
 	ProviderConfig             json.RawMessage                 `json:"provider_config"`
 	CleanupApprovalID          string                          `json:"cleanup_approval_id"`
 	OpenBaoAddress             string                          `json:"openbao_address"`
@@ -348,6 +350,22 @@ func validateFallbackConfigs(cfg *controllerConfig, depth int) error {
 			return fmt.Errorf("fallback config %s repository %q differs from primary repository %q",
 				path, fb.Policy.Repository, cfg.Policy.Repository)
 		}
+		allowedOS, err := scaleset.NormalizeAllowedGuestOS(tier.AllowedGuestOS)
+		if err != nil {
+			return fmt.Errorf("controller overflow tier %d (%s): %w", i, path, err)
+		}
+		if len(allowedOS) > 0 {
+			if !scaleset.GuestOSAllowed(fb.topology.GuestOS, allowedOS) {
+				return fmt.Errorf("fallback config %s guest_os %q is not allowed by overflow tier allowed_guest_os %v",
+					path, fb.topology.GuestOS, allowedOS)
+			}
+			for _, id := range fb.topology.InstanceIDs {
+				if prof, ok := fb.topology.Profiles[id]; ok && !scaleset.GuestOSAllowed(prof.GuestOS, allowedOS) {
+					return fmt.Errorf("fallback config %s instance %q guest_os %q is not allowed by overflow tier allowed_guest_os %v",
+						path, id, prof.GuestOS, allowedOS)
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -383,6 +401,15 @@ func resolveControllerTopology(cfg *controllerConfig) error {
 		len(topology.InstanceIDs) == 0 {
 		return errors.New("resolved provider topology is incomplete")
 	}
+	allowedOS, err := scaleset.NormalizeAllowedGuestOS(cfg.AllowedGuestOS)
+	if err != nil {
+		return fmt.Errorf("controller configuration %q: %w", cfg.Provider, err)
+	}
+	cfg.AllowedGuestOS = allowedOS
+	if len(cfg.AllowedGuestOS) > 0 && !scaleset.GuestOSAllowed(topology.GuestOS, cfg.AllowedGuestOS) {
+		return fmt.Errorf("controller provider %q guest_os %q is not allowed by allowed_guest_os %v",
+			cfg.Provider, topology.GuestOS, cfg.AllowedGuestOS)
+	}
 	instanceNames := make(map[string]string, len(topology.InstanceIDs))
 	runnerNames := make(map[string]string, len(topology.InstanceIDs))
 	usedInstanceNames := make(map[string]bool, len(topology.InstanceIDs))
@@ -403,6 +430,10 @@ func resolveControllerTopology(cfg *controllerConfig) error {
 			!scaleset.ValidUserName(profile.UserName) ||
 			profile.Cores <= 0 || profile.MemoryMB <= 0 {
 			return fmt.Errorf("controller instance %q does not have an approved runner profile", id)
+		}
+		if len(cfg.AllowedGuestOS) > 0 && !scaleset.GuestOSAllowed(profile.GuestOS, cfg.AllowedGuestOS) {
+			return fmt.Errorf("controller instance %q guest_os %q is not allowed by allowed_guest_os %v",
+				id, profile.GuestOS, cfg.AllowedGuestOS)
 		}
 		runnerName := profile.RunnerName
 		if runnerName == "" {
