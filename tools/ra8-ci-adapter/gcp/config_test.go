@@ -237,3 +237,24 @@ func TestRepoExampleConfigsValidateCleanly(t *testing.T) {
 		}
 	}
 }
+
+func TestGCPAllowedGuestOSGuard(t *testing.T) {
+	allowLinux := strings.Replace(validBaseConfigJSON(), `"guest_os": "linux",`, `"guest_os": "linux", "allowed_guest_os": ["LINUX"],`, 1)
+	topo, err := (Driver{}).ResolveConfig(json.RawMessage(allowLinux))
+	if err != nil {
+		t.Fatalf("matching allowed_guest_os rejected: %v", err)
+	}
+	if parsed := topo.ProviderParsed.(*ProviderConfig); len(parsed.AllowedGuestOS) != 1 || parsed.AllowedGuestOS[0] != "linux" {
+		t.Fatalf("normalized AllowedGuestOS = %v, want [linux]", parsed.AllowedGuestOS)
+	}
+
+	denyWin := strings.Replace(validBaseConfigJSON(), `"guest_os": "linux",`, `"guest_os": "windows", "allowed_guest_os": ["linux"],`, 1)
+	if _, err := (Driver{}).ResolveConfig(json.RawMessage(denyWin)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("disallowed guest_os error = %v, want ErrInvalid", err)
+	}
+
+	emptyList := strings.Replace(validBaseConfigJSON(), `"guest_os": "linux",`, `"guest_os": "linux", "allowed_guest_os": [],`, 1)
+	if _, err := (Driver{}).ResolveConfig(json.RawMessage(emptyList)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty allowed_guest_os error = %v, want ErrInvalid", err)
+	}
+}

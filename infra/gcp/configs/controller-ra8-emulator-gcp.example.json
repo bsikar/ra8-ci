@@ -16,6 +16,9 @@
     "template_name": "ra8ci-linux-ubuntu2404",
     "user_name": "ra8ci",
     "guest_os": "linux",
+    "allowed_guest_os": [
+      "linux"
+    ],
     "provisioning_model": "SPOT",
     "instance_termination_action": "DELETE",
     "max_run_duration_seconds": 5400,

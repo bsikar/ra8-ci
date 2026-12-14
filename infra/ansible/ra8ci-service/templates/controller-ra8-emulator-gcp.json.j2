@@ -19,6 +19,7 @@
     "template_name": "{{ item.gcp_template_name | default('ra8ci-linux-ubuntu2404') }}",
     "user_name": "{{ item.gcp_user_name | default('ra8ci') }}",
     "guest_os": "linux",
+    "allowed_guest_os": {{ (item.gcp_allowed_guest_os | default(ra8_ci_gcp_allowed_guest_os | default(['linux']))) | to_json }},
     "provisioning_model": "SPOT",
     "instance_termination_action": "DELETE",
     "max_run_duration_seconds": {{ item.gcp_max_run_duration_seconds | default(ra8_ci_gcp_max_run_duration_seconds | default(5400)) | int }},
@@ -140,7 +141,8 @@
     {
       "config_file": "{{ tier.config_file | default('/etc/ra8-ci/controller-' ~ item.name ~ '-' ~ tier.provider ~ '.json') }}"{% if tier.priority is defined %},
       "priority": {{ tier.priority | int }}{% endif %}{% if tier.max_concurrent_vms is defined %},
-      "max_concurrent_vms": {{ tier.max_concurrent_vms | int }}{% endif %}
+      "max_concurrent_vms": {{ tier.max_concurrent_vms | int }}{% endif %}{% if tier.allowed_guest_os is defined %},
+      "allowed_guest_os": {{ tier.allowed_guest_os | to_json }}{% endif %}
 
     }{% if not loop.last %},{% endif %}
 

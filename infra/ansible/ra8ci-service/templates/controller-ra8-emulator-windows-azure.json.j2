@@ -11,6 +11,9 @@
     "template_name": "{{ item.azure_image_name | default('ra8ci-win-2022') }}",
     "user_name": "{{ item.azure_user_name | default('ra8ci') }}",
     "guest_os": "windows",
+{% if item.azure_allowed_guest_os is defined or ra8_ci_azure_allowed_guest_os is defined %}
+    "allowed_guest_os": {{ (item.azure_allowed_guest_os | default(ra8_ci_azure_allowed_guest_os)) | to_json }},
+{% endif %}
     "max_concurrent_vms": {{ item.azure_max_concurrent_vms | default(ra8_ci_azure_windows_max_concurrent_vms | default(3)) | int }},
     "max_total_vcpus": {{ item.azure_max_total_vcpus | default(ra8_ci_azure_windows_max_total_vcpus | default(12)) | int }},
     "name_prefix": "{{ item.azure_name_prefix | default('ra8-az-') }}",
@@ -117,7 +120,8 @@
     {
       "config_file": "{{ tier.config_file | default('/etc/ra8-ci/controller-' ~ item.name ~ '-' ~ tier.provider ~ '.json') }}"{% if tier.priority is defined %},
       "priority": {{ tier.priority | int }}{% endif %}{% if tier.max_concurrent_vms is defined %},
-      "max_concurrent_vms": {{ tier.max_concurrent_vms | int }}{% endif %}
+      "max_concurrent_vms": {{ tier.max_concurrent_vms | int }}{% endif %}{% if tier.allowed_guest_os is defined %},
+      "allowed_guest_os": {{ tier.allowed_guest_os | to_json }}{% endif %}
 
     }{% if not loop.last %},{% endif %}
 

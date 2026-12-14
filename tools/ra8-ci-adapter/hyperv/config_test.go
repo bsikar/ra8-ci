@@ -284,3 +284,31 @@ func TestDriverGatherAndRuntimeHooks(t *testing.T) {
 		t.Fatalf("AvailableSlots = (%d, %v), want (2, nil)", avail, err)
 	}
 }
+
+func TestHyperVAllowedGuestOSGuard(t *testing.T) {
+	var cfg ProviderConfig
+	if err := json.Unmarshal(baseDesktopConfigJSON(), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.AllowedGuestOS = []string{"LINUX"}
+	cfg.Hosts[0].AllowedGuestOS = []string{"linux"}
+	rawAllow, _ := json.Marshal(cfg)
+	if _, err := (Driver{}).ResolveConfig(rawAllow); err != nil {
+		t.Fatalf("matching hyperv allowed_guest_os failed: %v", err)
+	}
+
+	// Provider-level rejection.
+	cfg.AllowedGuestOS = []string{"windows"}
+	rawDenyProv, _ := json.Marshal(cfg)
+	if _, err := (Driver{}).ResolveConfig(rawDenyProv); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("disallowed hyperv provider guest_os error = %v, want ErrInvalid", err)
+	}
+
+	// Host-level rejection while provider-level allows both.
+	cfg.AllowedGuestOS = []string{"linux", "windows"}
+	cfg.Hosts[0].AllowedGuestOS = []string{"windows"}
+	rawDenyHost, _ := json.Marshal(cfg)
+	if _, err := (Driver{}).ResolveConfig(rawDenyHost); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("disallowed hyperv host guest_os error = %v, want ErrInvalid", err)
+	}
+}

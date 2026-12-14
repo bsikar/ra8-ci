@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -63,6 +64,46 @@ func ValidUserName(name string) bool {
 // ValidGuestOS reports whether a scale-set guest operating system is supported.
 func ValidGuestOS(os string) bool {
 	return os == "linux" || os == "windows"
+}
+
+// NormalizeAllowedGuestOS validates and normalizes an optional guest OS allowlist.
+// A nil slice imposes no restriction; an explicit empty slice is rejected.
+func NormalizeAllowedGuestOS(raw []string) ([]string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("%w: allowed_guest_os must not be empty when specified", ErrInvalid)
+	}
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		osName := strings.ToLower(strings.TrimSpace(entry))
+		if !ValidGuestOS(osName) {
+			return nil, fmt.Errorf("%w: allowed_guest_os entry %q must be linux or windows", ErrInvalid, entry)
+		}
+		if seen[osName] {
+			return nil, fmt.Errorf("%w: duplicate allowed_guest_os entry %q", ErrInvalid, osName)
+		}
+		seen[osName] = true
+		out = append(out, osName)
+	}
+	return out, nil
+}
+
+// GuestOSAllowed reports whether guestOS is permitted by an allowlist.
+// An empty allowlist imposes no restriction.
+func GuestOSAllowed(guestOS string, allowed []string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	normalized := strings.ToLower(strings.TrimSpace(guestOS))
+	for _, item := range allowed {
+		if strings.ToLower(strings.TrimSpace(item)) == normalized {
+			return true
+		}
+	}
+	return false
 }
 
 // Provider is the scale-set seam: the guest lifecycle the scaler and reaper

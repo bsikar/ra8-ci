@@ -50,6 +50,7 @@ type ProviderConfig struct {
 	IPv4Gateway    string                      `json:"ipv4_gateway"`
 	IPv4HostOffset int                         `json:"ipv4_host_offset"`
 	GuestOS        string                      `json:"guest_os,omitempty"`
+	AllowedGuestOS []string                    `json:"allowed_guest_os,omitempty"`
 	UserName       string                      `json:"user_name"`
 	Cores          int                         `json:"cores,omitempty"`
 	MemoryMB       int                         `json:"memory_mb,omitempty"`
@@ -91,6 +92,14 @@ func validateBaseProviderConfig(cfg *ProviderConfig) error {
 	}
 	if !scaleset.ValidGuestOS(cfg.GuestOS) {
 		return fmt.Errorf("%w: proxmox guest_os %q is invalid", ErrInvalid, cfg.GuestOS)
+	}
+	allowedOS, err := scaleset.NormalizeAllowedGuestOS(cfg.AllowedGuestOS)
+	if err != nil {
+		return fmt.Errorf("%w: proxmox %v", ErrInvalid, err)
+	}
+	cfg.AllowedGuestOS = allowedOS
+	if !scaleset.GuestOSAllowed(cfg.GuestOS, cfg.AllowedGuestOS) {
+		return fmt.Errorf("%w: proxmox guest_os %q is not allowed by allowed_guest_os %v", ErrInvalid, cfg.GuestOS, cfg.AllowedGuestOS)
 	}
 	if cfg.VMNamePrefix == "" || !scaleset.ValidVMName(cfg.VMNamePrefix+"0") {
 		return fmt.Errorf("%w: proxmox vm_name_prefix %q is invalid", ErrInvalid, cfg.VMNamePrefix)

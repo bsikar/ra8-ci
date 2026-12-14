@@ -283,3 +283,84 @@ func TestMultiTierFallbackConfigValidation(t *testing.T) {
 		t.Fatal("mismatched repository in tier 2 was accepted")
 	}
 }
+
+func TestControllerAllowedGuestOSGuards(t *testing.T) {
+	registerFakeDriverOnce.Do(func() {
+		labsupply.Register("fake-test", fakeTestDriver{})
+	})
+
+	raw := json.RawMessage(`{"location":"us-east-1a","scope":"vpc-1","storage":"gp3","network":"subnet-1","template_id":"ami-1","template_name":"base-tpl","instances":["inst-01"]}`)
+
+	// Allowed OS matches default topology guest_os ("linux").
+	match := controllerConfig{
+		Provider:       "fake-test",
+		AllowedGuestOS: []string{"LINUX"},
+		ProviderConfig: raw,
+	}
+	if err := resolveControllerTopology(&match); err != nil {
+		t.Fatalf("matching allowed_guest_os failed: %v", err)
+	}
+
+	// Mismatched top-level allowed_guest_os rejects "linux" when only "windows" is permitted.
+	mismatch := controllerConfig{
+		Provider:       "fake-test",
+		AllowedGuestOS: []string{"windows"},
+		ProviderConfig: raw,
+	}
+	if err := resolveControllerTopology(&mismatch); err == nil {
+		t.Fatal("mismatched top-level allowed_guest_os was accepted")
+	}
+
+	// Explicit empty / invalid / duplicate allowed_guest_os rejected.
+	for _, bad := range [][]string{{}, {"macos"}, {"linux", "linux"}} {
+		cfg := controllerConfig{
+			Provider:       "fake-test",
+			AllowedGuestOS: bad,
+			ProviderConfig: raw,
+		}
+		if err := resolveControllerTopology(&cfg); err == nil {
+			t.Fatalf("invalid allowed_guest_os %v was accepted", bad)
+		}
+	}
+
+	// Overflow tier allowed_guest_os rejects fallback with disallowed guest_os.
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fbPath := writeValidTestControllerConfig(t, dir, "fb-linux", "fake-test", "ra8-firmware", "")
+	basePath := writeValidTestControllerConfig(t, dir, "primary-os-guard", "fake-budget", "ra8-firmware", "")
+	rawPrimary, err := os.ReadFile(basePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(rawPrimary, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["overflow_tiers"] = []map[string]any{{
+		"config_file":      fbPath,
+		"priority":         10,
+		"allowed_guest_os": []string{"linux"},
+	}}
+	updated, _ := json.Marshal(m)
+	if err := os.WriteFile(basePath, updated, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadControllerConfig(basePath); err != nil {
+		t.Fatalf("matching overflow tier allowed_guest_os rejected: %v", err)
+	}
+
+	m["overflow_tiers"] = []map[string]any{{
+		"config_file":      fbPath,
+		"priority":         10,
+		"allowed_guest_os": []string{"windows"},
+	}}
+	updated, _ = json.Marshal(m)
+	if err := os.WriteFile(basePath, updated, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadControllerConfig(basePath); err == nil {
+		t.Fatal("mismatched overflow tier allowed_guest_os was accepted")
+	}
+}

@@ -681,3 +681,29 @@ func TestResolveConfigAutoDerivesSlotsAndTotalVCPUs(t *testing.T) {
 		t.Fatalf("windows MaxTotalVCPUs = %d, want 12", parsed.MaxTotalVCPUs)
 	}
 }
+
+func TestAzureAllowedGuestOSGuard(t *testing.T) {
+	var cfg ProviderConfig
+	if err := json.Unmarshal(baseTestConfigJSON("windows"), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.AllowedGuestOS = []string{"WINDOWS"}
+	rawAllow, _ := json.Marshal(cfg)
+	if _, err := (Driver{}).ResolveConfig(rawAllow); err != nil {
+		t.Fatalf("matching azure allowed_guest_os failed: %v", err)
+	}
+
+	cfg.AllowedGuestOS = []string{"linux"}
+	rawDeny, _ := json.Marshal(cfg)
+	if _, err := (Driver{}).ResolveConfig(rawDeny); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("disallowed azure guest_os error = %v, want ErrInvalid", err)
+	}
+
+	rawEmpty := strings.Replace(string(baseTestConfigJSON("windows")), `"guest_os":"windows"`, `"guest_os":"windows","allowed_guest_os":[]`, 1)
+	if !strings.Contains(rawEmpty, `"allowed_guest_os":[]`) {
+		t.Fatal("test fixture setup failed to inject empty allowed_guest_os")
+	}
+	if _, err := (Driver{}).ResolveConfig([]byte(rawEmpty)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty azure allowed_guest_os error = %v, want ErrInvalid", err)
+	}
+}

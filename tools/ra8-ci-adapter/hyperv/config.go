@@ -105,6 +105,7 @@ type HostConfig struct {
 	DrainCheckScript   string   `json:"drain_check_script,omitempty"`
 	SandboxScript      string   `json:"sandbox_script,omitempty"`
 	DrainProcesses     []string `json:"drain_processes,omitempty"`
+	AllowedGuestOS     []string `json:"allowed_guest_os,omitempty"`
 	AllowPrivilegedHIL bool     `json:"allow_privileged_hil,omitempty"`
 	Disabled           bool     `json:"disabled,omitempty"`
 }
@@ -122,6 +123,7 @@ type InstanceOverride struct {
 type ProviderConfig struct {
 	PoolName                string                      `json:"pool_name,omitempty"`
 	GuestOS                 string                      `json:"guest_os"`
+	AllowedGuestOS          []string                    `json:"allowed_guest_os,omitempty"`
 	TemplateName            string                      `json:"template_name"`
 	TemplateSHA256          string                      `json:"template_sha256"`
 	TemplateSourceURL       string                      `json:"template_source_url,omitempty"`
@@ -227,6 +229,14 @@ func validateAndNormalizeConfig(cfg *ProviderConfig) error {
 	cfg.GuestOS = strings.ToLower(strings.TrimSpace(cfg.GuestOS))
 	if !scaleset.ValidGuestOS(cfg.GuestOS) {
 		return fmt.Errorf("%w: guest_os must be linux or windows", ErrInvalid)
+	}
+	allowedOS, err := scaleset.NormalizeAllowedGuestOS(cfg.AllowedGuestOS)
+	if err != nil {
+		return fmt.Errorf("%w: hyperv %v", ErrInvalid, err)
+	}
+	cfg.AllowedGuestOS = allowedOS
+	if !scaleset.GuestOSAllowed(cfg.GuestOS, cfg.AllowedGuestOS) {
+		return fmt.Errorf("%w: hyperv guest_os %q is not allowed by allowed_guest_os %v", ErrInvalid, cfg.GuestOS, cfg.AllowedGuestOS)
 	}
 
 	cfg.TemplateName = strings.TrimSpace(cfg.TemplateName)
@@ -485,6 +495,15 @@ func validateAndNormalizeHost(cfg *ProviderConfig, h *HostConfig) error {
 	if h.SandboxScript != "" && (!validateWindowsPath(h.SandboxScript) || !strings.HasSuffix(strings.ToLower(h.SandboxScript), ".ps1")) {
 		return fmt.Errorf("%w: host %q sandbox_script %q must be a safe Windows .ps1 path", ErrInvalid, h.Name, h.SandboxScript)
 	}
+	hostAllowedOS, err := scaleset.NormalizeAllowedGuestOS(h.AllowedGuestOS)
+	if err != nil {
+		return fmt.Errorf("%w: host %q %v", ErrInvalid, h.Name, err)
+	}
+	h.AllowedGuestOS = hostAllowedOS
+	if !scaleset.GuestOSAllowed(cfg.GuestOS, h.AllowedGuestOS) {
+		return fmt.Errorf("%w: host %q does not allow guest_os %q (allowed_guest_os=%v)", ErrInvalid, h.Name, cfg.GuestOS, h.AllowedGuestOS)
+	}
+
 	h.DrainCheckScript = strings.TrimSpace(h.DrainCheckScript)
 	if h.DrainCheckScript != "" && (!validateWindowsPath(h.DrainCheckScript) || !strings.HasSuffix(strings.ToLower(h.DrainCheckScript), ".ps1")) {
 		return fmt.Errorf("%w: host %q drain_check_script %q must be a safe Windows .ps1 path", ErrInvalid, h.Name, h.DrainCheckScript)
