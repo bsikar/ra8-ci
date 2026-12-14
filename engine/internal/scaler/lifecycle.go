@@ -220,9 +220,11 @@ func (h *Handler) completed(ctx context.Context, job github.Job) error {
 	if err != nil {
 		return err
 	}
-	if hasJobVM && store.UnclaimedReservation(jobVM) && isStolenOrUnboundReservation(jobVM, job, runnerVM, hasRunnerVM) {
-		if err := h.expireUnclaimedReservation(ctx, jobVM); err != nil {
-			return err
+	if hasJobVM && isStolenOrUnboundReservation(jobVM, job, runnerVM, hasRunnerVM) {
+		if store.UnclaimedReservation(jobVM) {
+			if err := h.expireUnclaimedReservation(ctx, jobVM); err != nil {
+				return err
+			}
 		}
 		if !hasRunnerVM {
 			return nil
