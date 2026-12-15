@@ -54,7 +54,10 @@ def main() -> int:
 
     parser = reaper.build_parser()
     defaults = parser.parse_args([])
-    _expect(defaults.project == "ra8-ci-burst-example", f"unexpected default project: {defaults.project}")
+    _expect(
+        defaults.project == "ra8-ci-burst-example",
+        f"unexpected default project: {defaults.project}",
+    )
     _expect(
         defaults.max_age_minutes == reaper.DEFAULT_MAX_AGE_MINUTES,
         "expected max_age_minutes default 90",
