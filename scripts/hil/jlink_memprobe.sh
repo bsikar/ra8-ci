@@ -165,21 +165,25 @@ if [[ "$-" == *p* ]]; then
     exit 2
   }
   [[ -f "$HEX" ]] || {
-    echo -e "${RED}[ERROR]${NC} hex not found: $HEX"
+    echo -e "${RED}[ERROR]${NC} image not found: $HEX"
     exit 1
   }
-  [[ -z "$APP_NAME" ]] && APP_NAME="$(basename "${HEX%.hex}")"
+  if [[ -z "$APP_NAME" ]]; then
+    APP_NAME="$(basename "$HEX")"
+    APP_NAME="${APP_NAME%.hex}"
+    APP_NAME="${APP_NAME%.elf}"
+  fi
 
-  ELF="${HEX%.hex}.elf"
+  _memprobe_root="$(cd "$_hil_dir/../.." && pwd)"
+  ELF="$(ra8_hil_resolve_elf_for_input "$_memprobe_root" "$HEX" "$APP_NAME")"
   [[ -f "$ELF" ]] || {
-    echo -e "${RED}[ERROR]${NC} .elf needed alongside .hex to resolve symbol address"
+    echo -e "${RED}[ERROR]${NC} .elf needed alongside image to resolve symbol address ($ELF)"
     exit 1
   }
-  command -v arm-none-eabi-nm >/dev/null 2>&1 ||
-    {
-      echo -e "${RED}[ERROR]${NC} arm-none-eabi-nm not in PATH"
-      exit 1
-    }
+  NM_BIN="$(ra8_hil_find_binutil arm-none-eabi-nm llvm-nm nm)" || {
+    echo -e "${RED}[ERROR]${NC} nm not found in PATH (tried arm-none-eabi-nm, llvm-nm, nm)"
+    exit 1
+  }
 
   # Resolve the symbol address from the .elf. Reject if the symbol is
   # undefined, weak, or in a discarded section -- those would silently
@@ -189,7 +193,7 @@ if [[ "$-" == *p* ]]; then
   # exit closes the pipe and nm dies with SIGPIPE -- which, under
   # 'set -o pipefail', fails the whole script. Match-and-latch instead so
   # awk drains all of nm's output.
-  SYM_LINE="$(arm-none-eabi-nm --print-size "$ELF" | awk -v s="$SYMBOL" '$NF==s && !f {print; f=1}')"
+  SYM_LINE="$("$NM_BIN" --print-size "$ELF" | awk -v s="$SYMBOL" '$NF==s && !f {print; f=1}')"
   if [[ -z "$SYM_LINE" ]]; then
     echo -e "${RED}[memprobe]${NC} symbol '${SYMBOL}' not found in $(basename "$ELF")"
     exit 1
@@ -205,7 +209,7 @@ if [[ "$-" == *p* ]]; then
   # Same lookup for the optional failure-counter symbol.
   FAIL_ADDR=""
   if [[ -n "$FAILURE_SYMBOL" ]]; then
-    FAIL_LINE="$(arm-none-eabi-nm --print-size "$ELF" | awk -v s="$FAILURE_SYMBOL" '$NF==s && !f {print; f=1}')"
+    FAIL_LINE="$("$NM_BIN" --print-size "$ELF" | awk -v s="$FAILURE_SYMBOL" '$NF==s && !f {print; f=1}')"
     if [[ -z "$FAIL_LINE" ]]; then
       echo -e "${RED}[memprobe]${NC} failure-symbol '${FAILURE_SYMBOL}' not found in $(basename "$ELF")"
       exit 1

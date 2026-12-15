@@ -351,11 +351,12 @@ EOF
   # known fault-spinner. The .elf sits next to the .hex (CMake emits both
   # to .../build/<app>.{elf,hex}); skip the symbol check if .elf isn't
   # alongside.
-  ELF="${HEX%.hex}.elf"
+  ELF="$(ra8_hil_resolve_elf_for_input "${ROOT:-}" "$HEX" "$APP_NAME")"
   FAULT_SPINNER_RE='(panic_halt|halt_loop|exception_halt|Default_Handler|HardFault_Handler|MemManage_Handler|BusFault_Handler|UsageFault_Handler|SecureFault_Handler|spin_forever|hang_forever|_die|__assert_fail)'
-  if [[ -f "$ELF" ]] && command -v arm-none-eabi-addr2line >/dev/null 2>&1; then
-    PC1_SYM="$(arm-none-eabi-addr2line -e "$ELF" -f "0x${PC1}" 2>/dev/null | head -1 || true)"
-    PC2_SYM="$(arm-none-eabi-addr2line -e "$ELF" -f "0x${PC2}" 2>/dev/null | head -1 || true)"
+  ADDR2LINE_BIN="$(ra8_hil_find_binutil arm-none-eabi-addr2line llvm-addr2line addr2line || true)"
+  if [[ -f "$ELF" && -n "$ADDR2LINE_BIN" ]]; then
+    PC1_SYM="$("$ADDR2LINE_BIN" -e "$ELF" -f "0x${PC1}" 2>/dev/null | head -1 || true)"
+    PC2_SYM="$("$ADDR2LINE_BIN" -e "$ELF" -f "0x${PC2}" 2>/dev/null | head -1 || true)"
     if echo "$PC1_SYM" | grep -qE "$FAULT_SPINNER_RE" ||
       echo "$PC2_SYM" | grep -qE "$FAULT_SPINNER_RE"; then
       issues+=("PC landed in fault spinner: PC1=${PC1_SYM:-?} PC2=${PC2_SYM:-?}")

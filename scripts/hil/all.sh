@@ -372,10 +372,20 @@ if [[ "$-" == *p* ]]; then
   # Per-app verifiers. Each takes the app name + sourced hil.conf vars and
   # returns 0 on pass, non-zero on fail. Output a one-line PASS/FAIL summary.
 
+  _hil_app_hex() {
+    ra8_hil_resolve_artifact "${REPO_ROOT}" "${HIL_DIR}/$1" "$1" hex
+  }
+
+  _hil_app_elf() {
+    ra8_hil_resolve_artifact "${REPO_ROOT}" "${HIL_DIR}/$1" "$1" elf
+  }
+
   run_uart_scrape() {
     local app="$1"
+    local hex_path
+    hex_path="$(_hil_app_hex "$app")"
     local -a args=(
-      --hex "${HIL_DIR}/${app}/build/${app}.hex"
+      --hex "${hex_path}"
       --expect "${HIL_EXPECT}"
       --timeout "${HIL_TIMEOUT_S:-10}"
     )
@@ -417,15 +427,20 @@ if [[ "$-" == *p* ]]; then
   run_alive() {
     local app="$1"
     local boot_s="${HIL_BOOT_S:-2}"
+    local hex_path
+    hex_path="$(_hil_app_hex "$app")"
     /bin/bash -p "${REPO_ROOT}/scripts/hil/check_alive.sh" \
-      --hex "${HIL_DIR}/${app}/build/${app}.hex" \
+      --hex "${hex_path}" \
       --boot-seconds "${boot_s}"
   }
 
   run_jlink_memprobe() {
     local app="$1"
+    local probe_img
+    probe_img="$(_hil_app_elf "$app")"
+    [[ -f "$probe_img" ]] || probe_img="$(_hil_app_hex "$app")"
     local -a args=(
-      --hex "${HIL_DIR}/${app}/build/${app}.hex"
+      --hex "${probe_img}"
       --symbol "${HIL_PROBE_SYMBOL}"
       --min-advance "${HIL_PROBE_MIN_ADVANCE:-4}"
       --seconds "${HIL_PROBE_SECONDS:-3}"
@@ -440,8 +455,10 @@ if [[ "$-" == *p* ]]; then
 
   run_hil_eth_tcp() {
     local app="$1"
+    local hex_path
+    hex_path="$(_hil_app_hex "$app")"
     /bin/bash -p "${REPO_ROOT}/scripts/hil/eth_tcp.sh" \
-      --hex "${HIL_DIR}/${app}/build/${app}.hex" \
+      --hex "${hex_path}" \
       --board-ip "${HIL_BOARD_IP}" \
       --port "${HIL_PORT}" \
       --proto "${HIL_PROTO:-tcp}" \
@@ -452,9 +469,12 @@ if [[ "$-" == *p* ]]; then
 
   run_rtt_scrape() {
     local app="$1"
+    local hex_path elf_path
+    hex_path="$(_hil_app_hex "$app")"
+    elf_path="$(_hil_app_elf "$app")"
     /bin/bash -p "${REPO_ROOT}/scripts/hil/rtt_scrape.sh" \
-      --hex "${HIL_DIR}/${app}/build/${app}.hex" \
-      --elf "${HIL_DIR}/${app}/build/${app}.elf" \
+      --hex "${hex_path}" \
+      --elf "${elf_path}" \
       --expect "${HIL_EXPECT}" \
       --rtt-buf-symbol "${HIL_RTT_BUF_SYMBOL:-s_rtt_up_buf}" \
       --rtt-buf-bytes "${HIL_RTT_BUF_BYTES:-1024}" \
@@ -549,7 +569,7 @@ if [[ "$-" == *p* ]]; then
     # stop instead of cascading a known-bad board state into later apps.
     if [[ "${HIL_POST_POWER_CYCLE_HALT:-0}" == "1" ]]; then
       recovery_app="$LOW_POWER_RECOVERY_APP"
-      recovery_hex="${HIL_DIR}/${recovery_app}/build/${recovery_app}.hex"
+      recovery_hex="$(_hil_app_hex "$recovery_app")"
       echo -e "${CYAN}[hil_all]${NC} ${app}: restoring debug and installing ${recovery_app}..."
       if [[ -f "$recovery_hex" ]] &&
         /bin/bash -p "${REPO_ROOT}/scripts/hil/exit_low_power.sh" "$app" "$recovery_hex"; then

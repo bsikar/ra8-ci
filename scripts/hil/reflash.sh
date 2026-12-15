@@ -99,12 +99,18 @@ if [[ "$-" == *p* ]]; then
     echo "[hil_reflash] app '${APP_ID}' not found under examples/" >&2
     exit 1
   fi
-  _hex="${_app_dir}/build/${APP}.hex"
-  [[ -f "${_hex}" ]] ||
+  _hex="$(ra8_hil_resolve_artifact "${_root}" "${_app_dir}" "${APP}" hex)"
+  _elf="$(ra8_hil_resolve_artifact "${_root}" "${_app_dir}" "${APP}" elf)"
+  if [[ ! -f "${_hex}" && ! -f "${_elf}" ]]; then
     /bin/bash -p "${_root}/scripts/dev/run_just.sh" --justfile "${_root}/justfile" apps::build "${APP_ID}"
+    _hex="$(ra8_hil_resolve_artifact "${_root}" "${_app_dir}" "${APP}" hex)"
+    _elf="$(ra8_hil_resolve_artifact "${_root}" "${_app_dir}" "${APP}" elf)"
+  fi
+  _guard_img="${_hex}"
+  [[ -f "${_guard_img}" ]] || _guard_img="${_elf}"
   # shellcheck source=scripts/hil/lib/preflash_guard.sh
   source "${here}/lib/preflash_guard.sh"
-  ra8_preflash_guard "${_hex}" || exit $?
+  ra8_preflash_guard "${_guard_img}" || exit $?
 
   # ---- bench mutual exclusion --------------------------------------------------
   # Taken HERE, once, and inherited by the two scripts below through

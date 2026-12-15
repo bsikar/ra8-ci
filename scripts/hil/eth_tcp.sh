@@ -314,15 +314,18 @@ if [[ "$-" == *p* ]]; then
   echo -e "${YELLOW}[HIL]${NC} app=${APP_NAME}  proto=${PROTO}  board=${BOARD_IP}:${PORT}"
 
   # ---- 1. Strip OFS sections ---------------------------------------------------
-  ELF="${HEX%.hex}.elf"
+  ELF="$(ra8_hil_resolve_elf_for_input "${ROOT:-}" "$HEX" "$APP_NAME")"
+  OBJCOPY_BIN="$(ra8_hil_find_binutil arm-none-eabi-objcopy llvm-objcopy objcopy || true)"
   STRIPPED_HEX="/tmp/hil_${APP_NAME}_mram.hex"
   OFS_ARGS=('--remove-section=.option_setting*')
-  if [[ -f "$ELF" ]]; then
-    arm-none-eabi-objcopy "${OFS_ARGS[@]}" -O ihex "$ELF" "$STRIPPED_HEX" 2>/dev/null ||
+  if [[ -f "$ELF" && -n "$OBJCOPY_BIN" ]]; then
+    "$OBJCOPY_BIN" "${OFS_ARGS[@]}" -O ihex "$ELF" "$STRIPPED_HEX" 2>/dev/null ||
+      cp "$HEX" "$STRIPPED_HEX"
+  elif [[ -n "$OBJCOPY_BIN" ]]; then
+    "$OBJCOPY_BIN" -I ihex "${OFS_ARGS[@]}" -O ihex "$HEX" "$STRIPPED_HEX" 2>/dev/null ||
       cp "$HEX" "$STRIPPED_HEX"
   else
-    arm-none-eabi-objcopy -I ihex "${OFS_ARGS[@]}" -O ihex "$HEX" "$STRIPPED_HEX" 2>/dev/null ||
-      cp "$HEX" "$STRIPPED_HEX"
+    cp "$HEX" "$STRIPPED_HEX"
   fi
 
   # ---- 2. Pre-arm the board-facing Ethernet interface --------------------------

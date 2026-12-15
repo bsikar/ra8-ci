@@ -30,13 +30,16 @@ const (
 var reviewedZigBuildSteps = []string{
 	"abi",
 	"arm",
+	"host-tests",
 	"lint",
 	"lint-test",
 	"parity",
 	"shapes",
 	"test",
 	"test-c",
+	"test-soup",
 	"test-zig",
+	"tools",
 	"txm-module-check",
 }
 

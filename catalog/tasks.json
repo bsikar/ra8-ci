@@ -1132,17 +1132,35 @@
    "board_policy": "none",
    "steps": [
     {
-     "name": "build-tests",
-     "program": "bash",
+     "name": "zig-test",
+     "program": "zig",
      "args": [
-      "tests/build_tests.sh"
+      "build",
+      "test"
      ]
     },
     {
-     "name": "run-tests",
-     "program": "bash",
+     "name": "zig-test-soup",
+     "program": "zig",
      "args": [
-      "tests/run_tests.sh"
+      "build",
+      "test-soup"
+     ]
+    },
+    {
+     "name": "zig-shapes",
+     "program": "zig",
+     "args": [
+      "build",
+      "shapes"
+     ]
+    },
+    {
+     "name": "zig-host-tests",
+     "program": "zig",
+     "args": [
+      "build",
+      "host-tests"
      ]
     }
    ],
@@ -1179,14 +1197,12 @@
      "name": "eil-digest",
      "program": "ra8ci:eil-digest",
      "args": [
-      "examples/ek_ra8d2/*/*/build/*.elf",
-      "examples/ek_ra8d2/*/*/*/build/*.elf"
+      "zig-out/arm/*.elf"
      ]
     }
    ],
    "outputs": [
-    "examples/ek_ra8d2/*/*/build/*.elf",
-    "examples/ek_ra8d2/*/*/*/build/*.elf"
+    "zig-out/arm/*.elf"
    ],
    "retry": {
     "max_attempts": 1
@@ -1222,12 +1238,12 @@
      "name": "eil-digest",
      "program": "ra8ci:eil-digest",
      "args": [
-      "examples/fpb_ra8e1/*/build/*.elf"
+      "zig-out/arm/blink_fpb_ra8e1.elf"
      ]
     }
    ],
    "outputs": [
-    "examples/fpb_ra8e1/*/build/*.elf"
+    "zig-out/arm/blink_fpb_ra8e1.elf"
    ],
    "retry": {
     "max_attempts": 1
@@ -1263,12 +1279,12 @@
      "name": "eil-digest",
      "program": "ra8ci:eil-digest",
      "args": [
-      "examples/fpb_ra4t1/*/build/*.elf"
+      "zig-out/arm/blink_fpb_ra4t1.elf"
      ]
     }
    ],
    "outputs": [
-    "examples/fpb_ra4t1/*/build/*.elf"
+    "zig-out/arm/blink_fpb_ra4t1.elf"
    ],
    "retry": {
     "max_attempts": 1
@@ -1305,7 +1321,7 @@
     "handoff_restore_probe_seconds": 30,
     "artifact": {
      "from_task": "eil-ek-ra8d2",
-     "path": "examples/ek_ra8d2/hw_validated/hil/blink/build/blink.elf"
+     "path": "zig-out/arm/blink.elf"
     }
    },
    "steps": [
@@ -1315,7 +1331,7 @@
      "args": [
       "scripts/hil/jlink_memprobe.sh",
       "--hex",
-      "examples/ek_ra8d2/hw_validated/hil/blink/build/blink.elf",
+      "zig-out/arm/blink.elf",
       "--symbol",
       "g_blink_tick",
       "--min-advance",
@@ -1363,7 +1379,7 @@
     "handoff_restore_probe_seconds": 30,
     "artifact": {
      "from_task": "eil-fpb-ra8e1",
-     "path": "examples/fpb_ra8e1/blink_fpb_ra8e1/build/blink_fpb_ra8e1.elf"
+     "path": "zig-out/arm/blink_fpb_ra8e1.elf"
     }
    },
    "steps": [
@@ -1373,7 +1389,7 @@
      "args": [
       "scripts/hil/jlink_memprobe.sh",
       "--hex",
-      "examples/fpb_ra8e1/blink_fpb_ra8e1/build/blink_fpb_ra8e1.elf",
+      "zig-out/arm/blink_fpb_ra8e1.elf",
       "--symbol",
       "g_blink_fpb_ra8e1_tick",
       "--min-advance",
@@ -1421,7 +1437,7 @@
     "handoff_restore_probe_seconds": 30,
     "artifact": {
      "from_task": "eil-fpb-ra4t1",
-     "path": "examples/fpb_ra4t1/blink_fpb_ra4t1/build/blink_fpb_ra4t1.elf"
+     "path": "zig-out/arm/blink_fpb_ra4t1.elf"
     }
    },
    "steps": [
@@ -1431,7 +1447,7 @@
      "args": [
       "scripts/hil/jlink_memprobe.sh",
       "--hex",
-      "examples/fpb_ra4t1/blink_fpb_ra4t1/build/blink_fpb_ra4t1.elf",
+      "zig-out/arm/blink_fpb_ra4t1.elf",
       "--symbol",
       "g_blink_fpb_ra4t1_tick",
       "--min-advance",

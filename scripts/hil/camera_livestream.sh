@@ -208,14 +208,11 @@ if [[ "$-" == *p* ]]; then
     CURRENT_STAGE="firmware build"
     (
       unset RA8_C6_WIFI_SSID RA8_C6_WIFI_PSK
-      cmake -S "$APP" -B "$BUILD_DIR" \
-        -DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/toolchain-ra8d2.cmake" \
-        -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-        -U 'RA8_C6_WIFI_*' \
-        -DRA8_USE_THREADX=ON -DRA8_USE_NETXDUO=ON -DRA8_USE_ESP_HOSTED=ON
-      cmake --build "$BUILD_DIR" --parallel 4
+      zig_app_rel="${APP#"$ROOT"/examples/}"
+      zig_app_id="${zig_app_rel//\//::}"
+      /bin/bash -p "$ROOT/scripts/dev/run_just.sh" --justfile "$ROOT/justfile" apps::build "$zig_app_id"
     )
-    HEX_PATH="$BUILD_DIR/${APP_NAME}.hex"
+    HEX_PATH="$(ra8_hil_resolve_artifact "$ROOT" "$APP" "$APP_NAME" hex)"
   fi
   CURRENT_STAGE="bench acquisition"
   ra8_bench_require "validate C6 camera livestream" 30m || exit $?

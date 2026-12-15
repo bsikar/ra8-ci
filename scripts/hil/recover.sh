@@ -148,18 +148,22 @@ if [[ "$-" == *p* ]]; then
     exit 1
   }
 
-  HEX="${APP_DIR}/build/${APP}.hex"
-  ELF="${APP_DIR}/build/${APP}.elf"
+  HEX="$(ra8_hil_resolve_artifact "$ROOT" "$APP_DIR" "$APP" hex)"
+  ELF="$(ra8_hil_resolve_artifact "$ROOT" "$APP_DIR" "$APP" elf)"
 
   # ---- build if needed ---------------------------------------------------------
-  if [[ ! -f "$HEX" ]]; then
+  if [[ ! -f "$HEX" && ! -f "$ELF" ]]; then
     tag "building $APP_ID..."
     /bin/bash -p "$ROOT/scripts/dev/run_just.sh" --justfile "$ROOT/justfile" apps::build "$APP_ID"
+    HEX="$(ra8_hil_resolve_artifact "$ROOT" "$APP_DIR" "$APP" hex)"
+    ELF="$(ra8_hil_resolve_artifact "$ROOT" "$APP_DIR" "$APP" elf)"
   fi
-  [[ -f "$HEX" ]] || {
-    err "build failed -- no hex at $HEX"
+  [[ -f "$HEX" || -f "$ELF" ]] || {
+    err "build failed -- neither $HEX nor $ELF found"
     exit 1
   }
+  GUARD_IMAGE="$HEX"
+  [[ -f "$GUARD_IMAGE" ]] || GUARD_IMAGE="$ELF"
 
   # ---- bench mutual exclusion --------------------------------------------------
   # Recovery is MORE destructive than an ordinary flash, so it is not exempt.
@@ -178,7 +182,7 @@ if [[ "$-" == *p* ]]; then
   # scripts/hil/lib/preflash_guard.sh.
   # shellcheck source=scripts/hil/lib/preflash_guard.sh
   source "$_hil_dir/lib/preflash_guard.sh"
-  ra8_preflash_guard "$HEX" || exit $?
+  ra8_preflash_guard "$GUARD_IMAGE" || exit $?
 
   # ---- strip OFS sections (the root cause of RAMCode timeout) ------------------
   # OFS sections at 0x0300A100+ cause J-Link RAMCode to time out during
@@ -188,14 +192,20 @@ if [[ "$-" == *p* ]]; then
   # SWD speed: RA8D2 boots from the internal ~4 MHz oscillator after SYSRESETREQ.
   # J-Link's RAMCode runs at this low clock and requires speed <= 1000 kHz to
   # communicate reliably.  Using 4000 kHz causes RAMCode timeout.
+  OBJCOPY_BIN="$(ra8_hil_find_binutil arm-none-eabi-objcopy llvm-objcopy objcopy || true)"
   STRIPPED_HEX="/tmp/hil_recover_${APP}_mram.$$.hex"
   OFS_SECTIONS=('--remove-section=.option_setting*')
-  if [[ -f "$ELF" ]]; then
-    arm-none-eabi-objcopy "${OFS_SECTIONS[@]}" -O ihex "$ELF" "$STRIPPED_HEX" 2>/dev/null ||
-      arm-none-eabi-objcopy -O ihex "$ELF" "$STRIPPED_HEX"
-  else
-    arm-none-eabi-objcopy -I ihex "${OFS_SECTIONS[@]}" -O ihex "$HEX" "$STRIPPED_HEX" 2>/dev/null ||
+  if [[ -f "$ELF" && -n "$OBJCOPY_BIN" ]]; then
+    "$OBJCOPY_BIN" "${OFS_SECTIONS[@]}" -O ihex "$ELF" "$STRIPPED_HEX" 2>/dev/null ||
+      "$OBJCOPY_BIN" -O ihex "$ELF" "$STRIPPED_HEX"
+  elif [[ -f "$HEX" && -n "$OBJCOPY_BIN" ]]; then
+    "$OBJCOPY_BIN" -I ihex "${OFS_SECTIONS[@]}" -O ihex "$HEX" "$STRIPPED_HEX" 2>/dev/null ||
       cp "$HEX" "$STRIPPED_HEX"
+  elif [[ -f "$HEX" ]]; then
+    cp "$HEX" "$STRIPPED_HEX"
+  else
+    err "objcopy not found to convert ELF $ELF to hex"
+    exit 1
   fi
   tag "OFS-stripped hex: $STRIPPED_HEX"
 

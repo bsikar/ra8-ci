@@ -73,15 +73,7 @@ if [[ "$-" == *p* ]]; then
   # shellcheck source=scripts/ci/lib/host_tool_path.sh
   source "$ROOT/scripts/ci/lib/host_tool_path.sh"
   ra8_use_trusted_host_path "$ROOT"
-  # Resolve GCC and binutils through the same 13.3 pin as CI and CMake. A stale
-  # unversioned ~/opt/arm-gnu-toolchain path must never select HIL codegen.
-  # shellcheck source=scripts/ci/lib/arm_toolchain.sh
-  source "$ROOT/scripts/ci/lib/arm_toolchain.sh"
-  use_pinned_arm_toolchain
-  require_pinned_arm_toolchain
-  # Fail here with a named missing tool, not deep inside all_examples.sh as
-  # `cmake: command not found`.
-  ra8_require_host_tools cmake python3
+  ra8_require_host_tools zig python3
   # Rig config (PI_HOST) comes from the gitignored .env, not the tree.
   _hil_dir="$(dirname "${BASH_SOURCE[0]}")"
   _hil_dir="$(cd "$_hil_dir" && pwd)"
@@ -164,24 +156,25 @@ if [[ "$-" == *p* ]]; then
 
   echo "[hil-dev] Uploading manifests and firmware artifacts..."
   declare -a STAGE_FILES=(
-    scripts/dev/ra8_apps.py  # PATHREF-OK: sibling repo
+    scripts/dev/ra8_apps.py # PATHREF-OK: sibling repo
     scripts/checks/check_no_antirecovery.py
     scripts/checks/check_image_no_antirecovery.py
-    scripts/ci/lib/arm_toolchain.sh
   )
   for app in "${HIL_APPS[@]}"; do
-    cmake_file="$UART_DIR/$app/CMakeLists.txt"
     main_file="$UART_DIR/$app/src/main.c"
     conf="$UART_DIR/$app/hil.conf"
-    hex="$UART_DIR/$app/build/$app.hex"
-    elf="$UART_DIR/$app/build/$app.elf"
-    STAGE_FILES+=("$cmake_file" "$main_file" "$conf")
-    if [[ -f "$ROOT/$hex" ]]; then
+    [[ -f "$ROOT/$main_file" ]] && STAGE_FILES+=("$main_file")
+    [[ -f "$ROOT/$conf" ]] && STAGE_FILES+=("$conf")
+    hex_abs="$(ra8_hil_resolve_artifact "$ROOT" "$ROOT/$UART_DIR/$app" "$app" hex)"
+    elf_abs="$(ra8_hil_resolve_artifact "$ROOT" "$ROOT/$UART_DIR/$app" "$app" elf)"
+    hex="${hex_abs#"$ROOT"/}"
+    elf="${elf_abs#"$ROOT"/}"
+    if [[ -f "$hex_abs" ]]; then
       STAGE_FILES+=("$hex")
     else
       echo "[hil-dev] WARNING: hex not found for $app, skipping"
     fi
-    if [[ -f "$ROOT/$elf" ]]; then
+    if [[ -f "$elf_abs" ]]; then
       STAGE_FILES+=("$elf")
     fi
   done

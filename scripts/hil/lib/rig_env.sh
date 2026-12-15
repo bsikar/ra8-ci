@@ -170,4 +170,75 @@ rig_require() {
   ra8_rig_require "$@" || exit 2
 }
 
+# ra8_hil_find_binutil <primary> [fallback...] -- locate the first available
+# cross or host binutils executable without requiring arm-none-eabi-* on PATH.
+ra8_hil_find_binutil() {
+  local candidate path dir_candidate
+  for candidate in "$@"; do
+    if path="$(command -v "$candidate" 2>/dev/null)" && [[ -n "$path" ]]; then
+      printf '%s
+' "$path"
+      return 0
+    fi
+  done
+  local primary="${1:-}"
+  if [[ -n "$primary" ]]; then
+    for dir_candidate in /opt/arm-gnu-toolchain-*/bin "${HOME:-}/opt"/arm-gnu-toolchain-*/bin; do
+      if [[ -x "${dir_candidate}/${primary}" ]]; then
+        printf '%s
+' "${dir_candidate}/${primary}"
+        return 0
+      fi
+    done
+  fi
+  return 1
+}
+
+# ra8_hil_resolve_artifact <root> <app_dir> <app_name> <ext> -- resolve a
+# built firmware image, preferring Zig's zig-out/arm/ output over legacy build/.
+ra8_hil_resolve_artifact() {
+  local root="$1" app_dir="$2" app_name="$3" ext="$4"
+  local zig_path="${root}/zig-out/arm/${app_name}.${ext}"
+  local legacy_path="${app_dir}/build/${app_name}.${ext}"
+  if [[ -f "$zig_path" ]]; then
+    printf '%s
+' "$zig_path"
+    return 0
+  fi
+  if [[ -f "$legacy_path" ]]; then
+    printf '%s
+' "$legacy_path"
+    return 0
+  fi
+  printf '%s
+' "$zig_path"
+}
+
+# ra8_hil_resolve_elf_for_input <root> <input_path> [app_name] -- locate the
+# sibling .elf for an --hex input that may already be an .elf or a .hex file.
+ra8_hil_resolve_elf_for_input() {
+  local root="$1" input_path="$2" app_name="${3:-}"
+  if [[ "$input_path" == *.elf && -f "$input_path" ]]; then
+    printf '%s
+' "$input_path"
+    return 0
+  fi
+  local stem="${input_path%.*}"
+  if [[ -f "${stem}.elf" ]]; then
+    printf '%s
+' "${stem}.elf"
+    return 0
+  fi
+  if [[ -z "$app_name" ]]; then
+    app_name="$(basename "$stem")"
+  fi
+  if [[ -n "$root" && -f "${root}/zig-out/arm/${app_name}.elf" ]]; then
+    printf '%s
+' "${root}/zig-out/arm/${app_name}.elf"
+    return 0
+  fi
+  printf '%s
+' "${stem}.elf"
+}
+
 unset _rig_lib_dir

@@ -146,10 +146,15 @@ if [[ "$-" == *p* ]]; then
     echo -e "${RED}[local]${NC} JLinkExe not in PATH"
     exit 2
   }
-  command -v arm-none-eabi-objcopy >/dev/null 2>&1 || {
-    echo -e "${RED}[local]${NC} arm-none-eabi-objcopy not in PATH"
+  OBJCOPY_BIN="$(ra8_hil_find_binutil arm-none-eabi-objcopy llvm-objcopy objcopy)" || {
+    echo -e "${RED}[local]${NC} objcopy not in PATH (tried arm-none-eabi-objcopy, llvm-objcopy, objcopy)"
     exit 2
   }
+  NM_BIN="$(ra8_hil_find_binutil arm-none-eabi-nm llvm-nm nm)" || {
+    echo -e "${RED}[local]${NC} nm not in PATH (tried arm-none-eabi-nm, llvm-nm, nm)"
+    exit 2
+  }
+  ADDR2LINE_BIN="$(ra8_hil_find_binutil arm-none-eabi-addr2line llvm-addr2line addr2line || true)"
   command -v python3 >/dev/null 2>&1 || {
     echo -e "${RED}[local]${NC} python3 not in PATH"
     exit 2
@@ -166,8 +171,8 @@ if [[ "$-" == *p* ]]; then
     exit 2
   }
 
-  HEX="${APP_DIR}/build/${APP}.hex"
-  ELF="${APP_DIR}/build/${APP}.elf"
+  HEX="$(ra8_hil_resolve_artifact "$ROOT" "$APP_DIR" "$APP" hex)"
+  ELF="$(ra8_hil_resolve_artifact "$ROOT" "$APP_DIR" "$APP" elf)"
   if [[ ! -f "$HEX" || ! -f "$ELF" ]]; then
     echo -e "${YELLOW}[local]${NC} building ${APP_ID}..."
     /bin/bash -p "$ROOT/scripts/dev/run_just.sh" --justfile "$ROOT/justfile" apps::build "$APP_ID"
@@ -282,10 +287,10 @@ PY
     # Secure + Non-Secure images into <app>.hex at build time; flash that
     # directly. Otherwise objcopy the single ELF, stripping option-setting
     # records the MRAM flasher cannot write.
-    if [[ -f "${APP_DIR}/build/${APP}_ns.elf" ]]; then
+    if [[ -f "${APP_DIR}/build/${APP}_ns.elf" || -f "${ROOT}/zig-out/arm/${APP}_ns.elf" ]]; then
       cp "$HEX" "$stripped"
     else
-      arm-none-eabi-objcopy --remove-section='.option_setting*' -O ihex "$ELF" "$stripped" 2>/dev/null ||
+      "$OBJCOPY_BIN" --remove-section='.option_setting*' -O ihex "$ELF" "$stripped" 2>/dev/null ||
         cp "$HEX" "$stripped"
     fi
     local jl="/tmp/hil_local_${APP}_flash.jlink"
@@ -475,10 +480,12 @@ EOF
     # Check the main ELF and, for two-project TrustZone apps, the Non-Secure
     # ELF (where the NS-resident bench globals live).
     local elfs=("$ELF")
-    if [[ -f "${APP_DIR}/build/${APP}_ns.elf" ]]; then
+    if [[ -f "${ROOT}/zig-out/arm/${APP}_ns.elf" ]]; then
+      elfs+=("${ROOT}/zig-out/arm/${APP}_ns.elf")
+    elif [[ -f "${APP_DIR}/build/${APP}_ns.elf" ]]; then
       elfs+=("${APP_DIR}/build/${APP}_ns.elf")
     fi
-    arm-none-eabi-nm --print-size "${elfs[@]}" |
+    "$NM_BIN" --print-size "${elfs[@]}" |
       awk -v s="$1" '$NF==s && !f {print $1; f=1}'
   }
   # Build the J-Link command script for one probe run: connect, optional boot
@@ -640,10 +647,10 @@ q"
     local pc1="$1" pc2="$2"
     local spinner='(panic_halt|halt_loop|exception_halt|Default_Handler|HardFault_Handler|MemManage_Handler|BusFault_Handler|UsageFault_Handler|SecureFault_Handler|spin_forever|hang_forever|_die|__assert_fail)'
     [[ -n "$pc1" ]] || return 0
-    command -v arm-none-eabi-addr2line >/dev/null 2>&1 || return 0
+    [[ -n "$ADDR2LINE_BIN" ]] || return 0
     local s1 s2
-    s1="$(arm-none-eabi-addr2line -e "$ELF" -f "0x${pc1}" 2>/dev/null | head -1)"
-    s2="$(arm-none-eabi-addr2line -e "$ELF" -f "0x${pc2}" 2>/dev/null | head -1)"
+    s1="$("$ADDR2LINE_BIN" -e "$ELF" -f "0x${pc1}" 2>/dev/null | head -1)"
+    s2="$("$ADDR2LINE_BIN" -e "$ELF" -f "0x${pc2}" 2>/dev/null | head -1)"
     if echo "$s1" | grep -qE "$spinner" || echo "$s2" | grep -qE "$spinner"; then
       echo "PC in fault spinner: PC1=${s1:-?} PC2=${s2:-?}"
       return 1

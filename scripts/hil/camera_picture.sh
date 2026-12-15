@@ -69,9 +69,12 @@ if [[ "$-" == *p* ]]; then
   # shellcheck source=scripts/hil/lib/bench_lock.sh
   source "$ROOT/scripts/hil/lib/bench_lock.sh"
   APP="$ROOT/examples/ek_ra8d2/hw_validated/hil/camera_capture"
-  BUILD_DIR="${CAMERA_BUILD_DIR:-$APP/build}"
-  ELF="$BUILD_DIR/camera_capture.elf"
-  HEX="$BUILD_DIR/camera_capture.hex"
+  ELF="$(ra8_hil_resolve_artifact "$ROOT" "$APP" camera_capture elf)"
+  HEX="$(ra8_hil_resolve_artifact "$ROOT" "$APP" camera_capture hex)"
+  if [[ -n "${CAMERA_BUILD_DIR:-}" ]]; then
+    ELF="${CAMERA_BUILD_DIR}/camera_capture.elf"
+    HEX="${CAMERA_BUILD_DIR}/camera_capture.hex"
+  fi
   ALL_ROTATIONS=1
   SKIP_BUILD=0
   while [[ "${1:-}" == --* ]]; do
@@ -118,12 +121,14 @@ if [[ "$-" == *p* ]]; then
   trap cleanup_local EXIT
 
   if [[ "$SKIP_BUILD" == 0 ]]; then
-    cmake -S "$APP" -B "$BUILD_DIR" -DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/toolchain-ra8d2.cmake" \
-      -DCMAKE_BUILD_TYPE=RelWithDebInfo
-    cmake --build "$BUILD_DIR" --parallel 4
+    /bin/bash -p "$ROOT/scripts/dev/run_just.sh" --justfile "$ROOT/justfile" apps::build "ek_ra8d2::hw_validated::hil::camera_capture"
+    if [[ -z "${CAMERA_BUILD_DIR:-}" ]]; then
+      ELF="$(ra8_hil_resolve_artifact "$ROOT" "$APP" camera_capture elf)"
+      HEX="$(ra8_hil_resolve_artifact "$ROOT" "$APP" camera_capture hex)"
+    fi
   else
     [[ -f "$ELF" && -f "$HEX" ]] || {
-      echo "camera artifacts not found in $BUILD_DIR" >&2
+      echo "camera artifacts not found ($ELF / $HEX)" >&2
       exit 2
     }
   fi
@@ -131,8 +136,12 @@ if [[ "$-" == *p* ]]; then
   # Run remote cleanup before the guard's EXIT handler releases the bench.
   _ra8_bench_add_exit_trap cleanup_remote
 
+  NM_BIN="$(ra8_hil_find_binutil arm-none-eabi-nm llvm-nm nm)" || {
+    echo "nm not found in PATH" >&2
+    exit 2
+  }
   symbol_addr() {
-    arm-none-eabi-nm -n "$ELF" | awk -v symbol="$1" '$3 == symbol { print "0x" $1; exit }'
+    "$NM_BIN" -n "$ELF" | awk -v symbol="$1" '$3 == symbol { print "0x" $1; exit }'
   }
 
   FRAME_ADDR="$(symbol_addr s_camera_capture)"

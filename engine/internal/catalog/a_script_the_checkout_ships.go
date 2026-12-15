@@ -39,8 +39,8 @@ import (
 // host tools, scripts/builders/all_examples.sh cross-builds the example set,
 // scripts/emu/smoke.sh boots the built firmware ELFs on the board emulator
 // (the EIL entry point: it owns the app list, the per-app build and the
-// summary), and tests/build_tests.sh with tests/run_tests.sh build and run
-// the host test suite. tools/validation/suites.sh,
+// summary), and tests/build_tests.sh with tests/run_tests.sh remain
+// dispatchable for older checkouts while test-suites runs zig build directly. tools/validation/suites.sh,
 // tools/validation/windows_suites.sh, tools/validation/debug_conformance.sh,
 // and tools/validation/provisioning.sh run the emulator's validation,
 // debug-conformance, and provisioning suites (RA8CI-169, RA8CI-190; the

@@ -103,18 +103,23 @@ if [[ "$-" == *p* ]]; then
     exit 1
   fi
 
-  HEX="${APP_DIR}/build/${APP}.hex"
+  HEX="$(ra8_hil_resolve_artifact "$ROOT" "$APP_DIR" "$APP" hex)"
+  ELF="$(ra8_hil_resolve_artifact "$ROOT" "$APP_DIR" "$APP" elf)"
 
-  if [[ ! -f "$HEX" ]]; then
-    echo -e "${YELLOW}[hil_flash]${NC} hex not found: $HEX"
+  if [[ ! -f "$HEX" && ! -f "$ELF" ]]; then
+    echo -e "${YELLOW}[hil_flash]${NC} image not found: $HEX (or $ELF)"
     echo -e "${YELLOW}[hil_flash]${NC} building ${APP_ID}..."
     /bin/bash -p "$ROOT/scripts/dev/run_just.sh" --justfile "$ROOT/justfile" apps::build "$APP_ID"
+    HEX="$(ra8_hil_resolve_artifact "$ROOT" "$APP_DIR" "$APP" hex)"
+    ELF="$(ra8_hil_resolve_artifact "$ROOT" "$APP_DIR" "$APP" elf)"
   fi
 
-  [[ -f "$HEX" ]] || {
-    echo -e "${RED}[ERROR]${NC} build failed -- $HEX still missing"
+  [[ -f "$HEX" || -f "$ELF" ]] || {
+    echo -e "${RED}[ERROR]${NC} build failed -- neither $HEX nor $ELF found"
     exit 1
   }
+  GUARD_IMAGE="$HEX"
+  [[ -f "$GUARD_IMAGE" ]] || GUARD_IMAGE="$ELF"
 
   echo -e "${YELLOW}[hil_flash]${NC} app=${APP_ID}"
 
@@ -133,7 +138,7 @@ if [[ "$-" == *p* ]]; then
   # option-setting region can never reach the board. See preflash_guard.sh.
   # shellcheck source=scripts/hil/lib/preflash_guard.sh
   source "$_hil_dir/lib/preflash_guard.sh"
-  ra8_preflash_guard "$HEX" || exit $?
+  ra8_preflash_guard "$GUARD_IMAGE" || exit $?
 
   # ---- 1. Strip OFS sections ---------------------------------------------------
   # OFS sections at 0x0300A100+ cause J-Link RAMCode to timeout during Prepare()
@@ -143,16 +148,21 @@ if [[ "$-" == *p* ]]; then
   # SWD speed: RA8D2 boots from the internal ~4 MHz oscillator after SYSRESETREQ.
   # J-Link's RAMCode runs at this low clock and requires speed <= 1000 kHz to
   # communicate reliably.  Using 4000 kHz causes RAMCode timeout.
-  ELF="${APP_DIR}/build/${APP}.elf"
+  OBJCOPY_BIN="$(ra8_hil_find_binutil arm-none-eabi-objcopy llvm-objcopy objcopy || true)"
   STRIPPED_HEX="$(mktemp "/tmp/hil_${APP}_mram.XXXXXX.hex")"
   trap 'rm -f "$STRIPPED_HEX"' EXIT
   OFS_ARGS=('--remove-section=.option_setting*')
-  if [[ -f "$ELF" ]]; then
-    arm-none-eabi-objcopy "${OFS_ARGS[@]}" -O ihex "$ELF" "$STRIPPED_HEX" 2>/dev/null ||
+  if [[ -f "$ELF" && -n "$OBJCOPY_BIN" ]]; then
+    "$OBJCOPY_BIN" "${OFS_ARGS[@]}" -O ihex "$ELF" "$STRIPPED_HEX" 2>/dev/null ||
+      { [[ -f "$HEX" ]] && cp "$HEX" "$STRIPPED_HEX"; }
+  elif [[ -f "$HEX" && -n "$OBJCOPY_BIN" ]]; then
+    "$OBJCOPY_BIN" -I ihex "${OFS_ARGS[@]}" -O ihex "$HEX" "$STRIPPED_HEX" 2>/dev/null ||
       cp "$HEX" "$STRIPPED_HEX"
+  elif [[ -f "$HEX" ]]; then
+    cp "$HEX" "$STRIPPED_HEX"
   else
-    arm-none-eabi-objcopy -I ihex "${OFS_ARGS[@]}" -O ihex "$HEX" "$STRIPPED_HEX" 2>/dev/null ||
-      cp "$HEX" "$STRIPPED_HEX"
+    echo -e "${RED}[ERROR]${NC} objcopy not found to convert ELF $ELF to hex"
+    exit 1
   fi
 
   # Keep direct bench-side developer/operator invocation working. CI runs on the

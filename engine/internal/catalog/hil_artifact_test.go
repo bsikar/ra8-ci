@@ -155,3 +155,77 @@ func TestValidateReviewedHILTaskAdmitsJLinkMemprobe(t *testing.T) {
 		t.Fatal("ValidateReviewedTask(unreviewed script) = nil, want error")
 	}
 }
+
+func TestValidateReviewedHILTaskAdmitsZigOutJLinkMemprobe(t *testing.T) {
+	producer := Task{
+		Name:            "eil-ek-ra8d2",
+		Version:         1,
+		Tier:            "optional",
+		Scope:           "safe-local-write-working-tree",
+		OS:              []string{"linux"},
+		Capabilities:    []string{},
+		ArgsSchema:      ArgsSchema{Positional: []string{}, Flags: []string{}},
+		DeadlineSeconds: 7200,
+		BoardPolicy:     "none",
+		Steps: []Step{
+			{Name: "emu-smoke", Program: "bash", Args: []string{"scripts/emu/smoke.sh"}},
+			{Name: "eil-digest", Program: "ra8ci:eil-digest", Args: []string{"zig-out/arm/*.elf"}},
+		},
+		Outputs: []string{"zig-out/arm/*.elf"},
+		Retry:   RetryPolicy{MaxAttempts: 1},
+	}
+	hilTask := Task{
+		Name:            "hil-ek-ra8d2",
+		Version:         1,
+		Tier:            "optional",
+		Scope:           "hil",
+		OS:              []string{"linux"},
+		Capabilities:    []string{},
+		ArgsSchema:      ArgsSchema{Positional: []string{}, Flags: []string{}},
+		DeadlineSeconds: 300,
+		BoardPolicy:     "exclusive",
+		HIL: &HILTask{
+			BoardID:                    "ek-ra8d2",
+			BoardModel:                 "EK-RA8D2",
+			ManifestPath:               "examples/ek_ra8d2/hw_validated/hil/blink/hil.conf",
+			ProgramFamily:              "blink",
+			Mode:                       "jlink_memprobe",
+			ObservationStep:            "observe",
+			FlashRestoreSeconds:        30,
+			TimeoutDeclared:            true,
+			TimeoutSeconds:             30,
+			SafetyMaximumSeconds:       120,
+			HandoffSafeStepSeconds:     45,
+			HandoffRestoreProbeSeconds: 30,
+			Artifact: HILArtifact{
+				FromTask: "eil-ek-ra8d2",
+				Path:     "zig-out/arm/blink.elf",
+			},
+		},
+		Steps: []Step{
+			{
+				Name:    "observe",
+				Program: "bash",
+				Args: []string{
+					"scripts/hil/jlink_memprobe.sh",
+					"--hex", "zig-out/arm/blink.elf",
+					"--symbol", "g_blink_tick",
+					"--min-advance", "5",
+					"--seconds", "3",
+					"--app-name", "blink",
+				},
+			},
+		},
+		Outputs: []string{},
+		Retry:   RetryPolicy{MaxAttempts: 1},
+	}
+	if err := ValidateTask(hilTask); err != nil {
+		t.Fatalf("ValidateTask(hilTask) = %v, want nil", err)
+	}
+	if err := ValidateReviewedTask(hilTask); err != nil {
+		t.Fatalf("ValidateReviewedTask(hilTask) = %v, want nil", err)
+	}
+	if err := validateHILProducers(map[string]Task{producer.Name: producer, hilTask.Name: hilTask}); err != nil {
+		t.Fatalf("validateHILProducers(valid) = %v, want nil", err)
+	}
+}
