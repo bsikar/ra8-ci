@@ -30,6 +30,8 @@ SERVICE_ACCOUNT="${RA8_GCP_SERVICE_ACCOUNT:-}"
 USE_IAP="0"
 NO_ADDRESS="0"
 ADMIN_USER="ra8build"
+CANDIDATE_MODE="0"
+MANIFEST_CHECK="${SCRIPT_DIR}/../../images/manifest_check.py"
 
 BUILD_ID="ra8ci-imgbld-lin-$(date -u +%Y%m%d%H%M%S)-$$"
 VM_NAME="${BUILD_ID}-vm"
@@ -61,6 +63,7 @@ Options:
   --service-account EMAIL      Optional builder VM service account email
   --no-address                 Create builder VM without external IP (implies IAP SSH)
   --tunnel-through-iap         Connect via gcloud compute ssh --tunnel-through-iap
+  --candidate                  Capture without --family (channel=candidate)
   -h, --help                   Show this help
 USAGE
 }
@@ -127,6 +130,10 @@ parse_args() {
         ;;
       --tunnel-through-iap)
         USE_IAP="1"
+        shift
+        ;;
+      --candidate)
+        CANDIDATE_MODE="1"
         shift
         ;;
       -h | --help)
@@ -251,6 +258,18 @@ run_remote_setup() {
   local host="$1"
   local key_file="$2"
   local known_hosts="$3"
+  local -a manifest_env=()
+  if [ -f "${MANIFEST_CHECK}" ] && command -v python3 >/dev/null 2>&1; then
+    while IFS= read -r kv; do
+      [ -n "${kv}" ] || continue
+      manifest_env+=("${kv}")
+    done < <(python3 -B "${MANIFEST_CHECK}" --print-env --bare)
+  fi
+  local env_str=""
+  if [ "${#manifest_env[@]}" -gt 0 ]; then
+    env_str="$(printf '%q ' "${manifest_env[@]}")"
+  fi
+  local remote_cmd="sudo env ${env_str}bash -s"
   if [ "${USE_IAP}" = "1" ]; then
     gcloud compute ssh "${ADMIN_USER}@${VM_NAME}" \
       --project="${PROJECT_ID}" \
@@ -259,11 +278,11 @@ run_remote_setup() {
       --ssh-key-file="${key_file}" \
       --quiet \
       -- -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="${known_hosts}" \
-      "sudo bash -s" <"${SETUP_SCRIPT}"
+      "${remote_cmd}" <"${SETUP_SCRIPT}"
   else
     ssh -i "${key_file}" -o BatchMode=yes -o ConnectTimeout=10 \
       -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="${known_hosts}" \
-      "${ADMIN_USER}@${host}" "sudo bash -s" <"${SETUP_SCRIPT}"
+      "${ADMIN_USER}@${host}" "${remote_cmd}" <"${SETUP_SCRIPT}"
   fi
 }
 
@@ -349,15 +368,25 @@ main() {
     boot_disk_name="${VM_NAME}"
   fi
 
-  log "capturing GCE image ${IMAGE_NAME} (family ${IMAGE_FAMILY}) from disk ${boot_disk_name}"
+  local manifest_digest="untracked"
+  if [ -f "${MANIFEST_CHECK}" ] && command -v python3 >/dev/null 2>&1; then
+    manifest_digest="$(python3 -B "${MANIFEST_CHECK}" --digest)"
+  fi
+  local channel="promoted"
+  local -a family_args=("--family=${IMAGE_FAMILY}")
+  if [ "${CANDIDATE_MODE}" = "1" ]; then
+    channel="candidate"
+    family_args=()
+  fi
+  log "capturing GCE image ${IMAGE_NAME} (channel=${channel}, digest=${manifest_digest}) from disk ${boot_disk_name}"
   local image_json
   image_json="$(gcloud compute images create "${IMAGE_NAME}" \
     --project="${PROJECT_ID}" \
     --source-disk="${boot_disk_name}" \
     --source-disk-zone="${ZONE}" \
-    --family="${IMAGE_FAMILY}" \
+    "${family_args[@]}" \
     --storage-location="${REGION}" \
-    --labels="managed-by=ra8-ci,os=linux,family=${IMAGE_FAMILY}" \
+    --labels="managed-by=ra8-ci,os=linux,family=${IMAGE_FAMILY},channel=${channel},manifest-digest=${manifest_digest}" \
     --description="Ubuntu 24.04 LTS pre-baked RA8 CI Linux runner image" \
     --format=json)"
 
