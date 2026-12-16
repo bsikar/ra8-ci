@@ -161,12 +161,12 @@ check-integration:
         docker.io/library/postgres:17-alpine >/dev/null
     trap 'podman rm -f "$name" >/dev/null' EXIT
     for _ in $(seq 60); do
-        if podman exec "$name" pg_isready -U postgres -d ra8ci_test >/dev/null 2>&1; then
+        if podman exec "$name" pg_isready -h 127.0.0.1 -U postgres -d ra8ci_test >/dev/null 2>&1; then
             break
         fi
         sleep 1
     done
-    podman exec "$name" pg_isready -U postgres -d ra8ci_test
+    podman exec "$name" pg_isready -h 127.0.0.1 -U postgres -d ra8ci_test
     port="$(podman port "$name" 5432/tcp | head -n1)"
     port="${port##*:}"
     export RA8_CI_TEST_PG_DSN="postgres://postgres:itest@127.0.0.1:${port}/ra8ci_test?sslmode=disable"
