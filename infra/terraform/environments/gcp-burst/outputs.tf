@@ -19,7 +19,7 @@ output "killswitch_function_url" {
 }
 
 output "ci_runner_service_account_email" {
-  description = "Least-privilege service account email for BenchCI / Spot dev runners."
+  description = "Least-privilege service account email for ra8-ci / Spot dev runners."
   value       = google_service_account.ci_runner.email
 }
 

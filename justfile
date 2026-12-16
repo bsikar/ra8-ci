@@ -20,11 +20,11 @@ default:
     @echo "  just infra::list              List declared fleet hosts in infra/fleet.yml"
     @echo "  just check                    Run every repository check (Go and Python)"
     @echo "  just check-go                 Go: gofmt clean, vet for linux/windows/darwin, then tests"
-    @echo "  just check-adapter            Test the Proxmox adapter against local engine/"
+    @echo "  just check-adapter            Test all provider adapters (Azure, GCP, Proxmox, Hyper-V) against engine/"
     @echo "  just check-scripts            Run every Python check with its selftest, then scan the tree"
     @echo "  just ci                       Run the full CI gate suite (the pinned-container entry)"
     @echo "  just engine-build <output>    Build the unified ra8-ci engine binary"
-    @echo "  just adapter-build <output>   Build the ra8-ci controller with its Proxmox adapter"
+    @echo "  just adapter-build <output>   Build the ra8-ci controller with all provider adapters"
     @echo "  just check-integration        Run the store integration tests (needs podman)"
     @echo "  just setup-python             Create .venv from uv.lock"
     @echo "  just setup-ansible            Install pinned Ansible Galaxy collections"
@@ -45,7 +45,7 @@ staleness *args:
 engine-build output:
     cd engine && GOWORK=off CGO_ENABLED=0 go build -trimpath -o "$(realpath -m -- {{ quote(output) }})" .
 
-# Build the ra8-ci controller with its Proxmox adapter cleanly (Linux/host).
+# Build the ra8-ci controller with its provider adapters (Azure, GCP, Proxmox, Hyper-V) cleanly (Linux/host).
 adapter-build output:
     cd tools/ra8-ci-adapter && GOWORK=off CGO_ENABLED=0 go build -trimpath -mod=readonly -o "$(realpath -m -- {{ quote(output) }})" ./ra8-ci
 
@@ -85,7 +85,7 @@ check-go:
     go test -count=1 ./...
     go build -o /dev/null .
 
-# Test the Proxmox adapter module cleanly against local engine/.
+# Test all provider adapters (Azure, GCP, Proxmox, Hyper-V) cleanly against local engine/.
 check-adapter:
     #!/usr/bin/env bash
     set -euo pipefail
