@@ -57,8 +57,10 @@ type budgetLedger struct {
 	DailyDate        string                   `json:"daily_date"`
 	DailySpendUSD    float64                  `json:"daily_spend_usd"`
 	DailySpendByDate map[string]float64       `json:"daily_spend_by_date,omitempty"`
+	BillingEnabled   *bool                    `json:"billing_enabled,omitempty"`
+	LastPollAt       time.Time                `json:"last_poll_at,omitempty"`
 	ActiveVMs        map[string]activeVMUsage `json:"active_vms,omitempty"`
-	LastUpdated      time.Time                `json:"last_updated"`
+	LastUpdated      time.Time                `json:"last_updated,omitempty"`
 }
 
 type budgetTracker struct {
@@ -157,7 +159,6 @@ func (t *budgetTracker) loadLedgerLocked(now time.Time) error {
 		DailyDate:        dayKey,
 		DailySpendByDate: make(map[string]float64),
 		ActiveVMs:        make(map[string]activeVMUsage),
-		LastUpdated:      now.UTC(),
 	}
 	path := t.ledgerPath()
 	if path != "" {
@@ -183,15 +184,18 @@ func (t *budgetTracker) loadLedgerLocked(now time.Time) error {
 	return nil
 }
 
-func (t *budgetTracker) saveLedgerLocked() error {
+func (t *budgetTracker) saveLedgerLocked(updatedAt time.Time) error {
 	path := t.ledgerPath()
 	if path == "" {
 		return nil
 	}
+	if updatedAt.IsZero() {
+		updatedAt = t.now()
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("%w: create gcp budget ledger dir: %v", ErrUnavailable, err)
 	}
-	t.ledger.LastUpdated = t.now().UTC()
+	t.ledger.LastUpdated = updatedAt.UTC()
 	data, err := json.MarshalIndent(t.ledger, "", "  ")
 	if err != nil {
 		return fmt.Errorf("%w: encode gcp budget ledger: %v", ErrInvalid, err)
@@ -207,15 +211,18 @@ func (t *budgetTracker) saveLedgerLocked() error {
 	return nil
 }
 
-func (t *budgetTracker) reconcileRolloversLocked(now time.Time) {
+func (t *budgetTracker) reconcileRolloversLocked(now time.Time) bool {
+	changed := false
 	pStart, pEnd := monthBounds(now)
 	dayKey, dayStart, dayEnd := dayBounds(now)
 	if t.ledger.PeriodStart.IsZero() || !t.ledger.PeriodEnd.After(t.ledger.PeriodStart) {
 		t.ledger.PeriodStart, t.ledger.PeriodEnd = pStart, pEnd
+		changed = true
 	}
 	if !now.Before(t.ledger.PeriodEnd) || now.Before(t.ledger.PeriodStart) {
 		t.ledger.PeriodStart, t.ledger.PeriodEnd = pStart, pEnd
 		t.ledger.PeriodSpendUSD = 0
+		changed = true
 		for k, v := range t.ledger.ActiveVMs {
 			if v.StartedAt.Before(pStart) {
 				v.StartedAt = pStart
@@ -227,6 +234,7 @@ func (t *budgetTracker) reconcileRolloversLocked(now time.Time) {
 		t.ledger.DailyDate = dayKey
 		t.ledger.Date = dayKey
 		t.ledger.DailySpendUSD = 0
+		changed = true
 		for _, v := range t.ledger.ActiveVMs {
 			if !v.StartedAt.Before(dayStart) {
 				continue
@@ -234,6 +242,7 @@ func (t *budgetTracker) reconcileRolloversLocked(now time.Time) {
 			_ = overlapDuration(v.StartedAt, now, dayStart, dayEnd)
 		}
 	}
+	return changed
 }
 
 func (t *budgetTracker) inflightSpendLocked(now time.Time) (float64, float64) {
@@ -269,7 +278,7 @@ func (t *budgetTracker) RecordVMStart(vmName, reservationID, zone, machineType s
 		HourlyRateUSD: t.hourlyRateUSD(machineType),
 		StartedAt:     startedAt,
 	}
-	return t.saveLedgerLocked()
+	return t.saveLedgerLocked(startedAt)
 }
 
 func (t *budgetTracker) RecordVMEnd(vmName, machineType string, createdAt, endedAt time.Time) error {
@@ -304,7 +313,7 @@ func (t *budgetTracker) RecordVMEnd(vmName, machineType string, createdAt, ended
 	dDur := overlapDuration(usage.StartedAt, endedAt, dayStart, dayEnd)
 	t.ledger.PeriodSpendUSD += pDur.Hours() * usage.HourlyRateUSD
 	t.ledger.DailySpendUSD += dDur.Hours() * usage.HourlyRateUSD
-	return t.saveLedgerLocked()
+	return t.saveLedgerLocked(endedAt)
 }
 
 func (t *budgetTracker) FinalizeIfTrackedForReservation(vmName, reservationID string, endedAt time.Time) error {
@@ -334,7 +343,7 @@ func (t *budgetTracker) FinalizeIfTrackedForReservation(vmName, reservationID st
 	dDur := overlapDuration(usage.StartedAt, endedAt, dayStart, dayEnd)
 	t.ledger.PeriodSpendUSD += pDur.Hours() * usage.HourlyRateUSD
 	t.ledger.DailySpendUSD += dDur.Hours() * usage.HourlyRateUSD
-	return t.saveLedgerLocked()
+	return t.saveLedgerLocked(endedAt)
 }
 
 func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapshot, error) {
@@ -358,9 +367,12 @@ func (t *budgetTracker) CheckBillingAndBudget(ctx context.Context, forceBillingC
 	if t.cfg.Budget != nil && t.cfg.Budget.PollIntervalSeconds > 0 {
 		pollInterval = time.Duration(t.cfg.Budget.PollIntervalSeconds) * time.Second
 	}
+	var apiErr error
+	polled := false
 	if t.api != nil && (forceBillingCheck || !t.hasCached || now.Sub(t.lastPollAt) >= pollInterval) {
 		info, err := t.api.GetProjectBillingInfo(ctx, t.cfg.ProjectID)
 		if err != nil {
+			apiErr = err
 			if t.cfg.requireBillingEnabledBool() && (forceBillingCheck || !t.hasCached) {
 				return labsupply.BudgetSnapshot{}, err
 			}
@@ -368,10 +380,20 @@ func (t *budgetTracker) CheckBillingAndBudget(ctx context.Context, forceBillingC
 			t.cachedBilling = info
 			t.hasCached = true
 			t.lastPollAt = now
+			be := info.BillingEnabled
+			t.ledger.BillingEnabled = &be
+			t.ledger.LastPollAt = now
+			polled = true
 		}
 	}
 
-	t.reconcileRolloversLocked(now)
+	rolledOver := t.reconcileRolloversLocked(now)
+	localOnlyRefresh := t.api == nil && (t.ledger.LastUpdated.IsZero() || now.Sub(t.ledger.LastUpdated) >= pollInterval)
+	if polled || rolledOver || localOnlyRefresh || (apiErr == nil && t.ledger.LastUpdated.IsZero()) {
+		if err := t.saveLedgerLocked(now); err != nil {
+			return labsupply.BudgetSnapshot{}, err
+		}
+	}
 	inflightPeriod, inflightDaily := t.inflightSpendLocked(now)
 	localTracked := roundCents6(t.ledger.PeriodSpendUSD + inflightPeriod)
 	dailySpend := roundCents6(t.ledger.DailySpendUSD + inflightDaily)

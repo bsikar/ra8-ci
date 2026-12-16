@@ -1018,6 +1018,17 @@ func runSingleControllerSession(
 			})
 		}()
 	}
+	var overflowBudgetChecks []func(context.Context) (labsupply.BudgetSnapshot, error)
+	for _, tier := range overflowTiers {
+		if tier != nil && tier.stack != nil && tier.stack.checkBudget != nil {
+			overflowBudgetChecks = append(overflowBudgetChecks, tier.stack.checkBudget)
+		}
+	}
+	overflowRefreshInterval := defaultBudgetCheckInterval
+	if monitor != nil && monitor.interval > 0 {
+		overflowRefreshInterval = monitor.interval
+	}
+	startOverflowBudgetRefresher(sessionCtx, &monitorWG, overflowRefreshInterval, overflowBudgetChecks)
 
 	reapReporter := func(report scaler.UnclaimedReport, reapErr error) {
 		if reapErr != nil && ctx.Err() != nil && isOnlyContextCanceled(reapErr) {
@@ -1317,4 +1328,46 @@ func parseReapInterval() (time.Duration, error) {
 		return 0, fmt.Errorf("RA8_CI_REAP_INTERVAL must be 0 or between %s and %s, got %q", minReapInterval, maxReapInterval, raw)
 	}
 	return d, nil
+}
+
+func startOverflowBudgetRefresher(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+	interval time.Duration,
+	checks []func(context.Context) (labsupply.BudgetSnapshot, error),
+) {
+	active := make([]func(context.Context) (labsupply.BudgetSnapshot, error), 0, len(checks))
+	for _, fn := range checks {
+		if fn != nil {
+			active = append(active, fn)
+		}
+	}
+	if len(active) == 0 {
+		return
+	}
+	if interval <= 0 {
+		interval = defaultBudgetCheckInterval
+	}
+	refreshAll := func() {
+		for _, fn := range active {
+			callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			_, _ = fn(callCtx)
+			cancel()
+		}
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		refreshAll()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				refreshAll()
+			}
+		}
+	}()
 }
