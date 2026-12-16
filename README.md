@@ -1,15 +1,18 @@
 # ra8-ci
 
-Self-hosted GitHub Actions scale-set control plane, multi-provider ephemeral VM autoscaler, physical hardware-in-the-loop (HIL) bench orchestrator, and repository quality gates for the RA8 firmware and emulator ecosystem.
+Self-hosted GitHub Actions scale-set control plane, multi-provider ephemeral VM autoscaler, shared remote Zig build cache, commit-level telemetry dashboard, physical hardware-in-the-loop (HIL) bench orchestrator, and repository quality gates for the RA8 firmware and emulator ecosystem.
 
 ## What It Does
 
-- **Control plane & live dashboard (`engine/`)** — PostgreSQL-backed Go service (`ra8-ci.service`) and per-repository GitHub Actions scale-set controllers (`ra8-ci-controller@<scale-set>.service`) with a live fleet web dashboard, runner lease tracking, and spend guardrails.
+- **Control plane & live dashboard (`engine/`)** — PostgreSQL-backed Go service (`ra8-ci.service`) and per-repository GitHub Actions scale-set controllers (`ra8-ci-controller@<scale-set>.service`) with a live fleet web dashboard, runner lease tracking, budget-staleness alerts, and spend guardrails.
 - **Multi-provider ephemeral runners (`tools/ra8-ci-adapter/`)** — Dispatches short-lived, single-job Linux and Windows VMs across ordered priority tiers with automatic budget and quota failover:
   1. **Azure** — Multi-region Ephemeral NVMe Linux & Windows VMs with automatic NSG SSH CIDR sync and consumption budget caps.
   2. **GCP Spot** — Spot Compute Engine burst VMs with an armed billing kill-switch.
   3. **Proxmox VE** — Local linked-clone lab VMs over an isolated bridge network.
   4. **Windows Hyper-V** — Local differencing-disk Linux overflow VMs on Windows Pro/Server hosts.
+- **Shared remote Zig build cache (`ra8-ci cache-server`)** — Content-addressed, fail-open HTTP cache (`local`, S3/SeaweedFS, or Azure Blob) with HMAC-SHA256 tokens, bounded LRU eviction, SHA-256 verification, and ephemeral VM prefetch/sync hooks.
+- **Telemetry, nightly QA & bisect** — PostgreSQL commit-by-commit flash/RAM, emulator MIPS, MC/DC coverage, and cloud cost-per-PR trend charts; scheduled nightly fuzzing/HIL soak with YouTrack crash triage; PR delta comments; and `ra8-ci bisect`.
+- **Unified golden VM image factory (`infra/images/`)** — Single pinned toolchain manifest across Azure, GCP Spot, Proxmox, and Hyper-V with candidate rebuilds, 1-VM-per-tier canary gates, and stale-image GC.
 - **Physical HIL bench orchestration** — Exclusive mTLS-authenticated board leases, debug-probe isolation, and bounded ELF artifact handoff for bare-metal microcontroller tests.
 - **Quality & policy gates (`scripts/`, `catalog/`)** — Reviewed task catalog plus Go, Python, shell, Ansible, and Markdown verification gates.
 
@@ -17,8 +20,8 @@ Self-hosted GitHub Actions scale-set control plane, multi-provider ephemeral VM 
 GitHub Actions
       │
       ▼
-ra8-ci-controller (per scale-set) ──► PostgreSQL + Fleet Dashboard (ra8-ci.service)
-      │
+ra8-ci-controller (per scale-set) ──► PostgreSQL + Fleet/Telemetry Dashboard (ra8-ci.service)
+      │                                       └──► Shared Zig Cache (ra8-ci-cache.service)
       ├──► Tier 1: Azure (multi-region ephemeral NVMe)
       ├──► Tier 2: GCP Spot (burst + billing kill-switch)
       ├──► Tier 3: Proxmox VE (local lab linked clones)
@@ -42,9 +45,8 @@ just setup-python
 # 2. Run all Go, adapter, Python, shell, and Markdown checks
 just check
 
-# 3. Build the control-plane and multi-provider controller binaries
-just engine-build ./ra8-ci
-just adapter-build ./ra8-ci-controller
+# 3. Build the unified control-plane & multi-provider binary
+just adapter-build ./ra8-ci
 
 # 4. Optional: run PostgreSQL store integration tests (requires podman)
 just check-integration
@@ -61,16 +63,17 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOWORK=off \
 
 | Path | Description |
 | :--- | :--- |
-| [`engine/`](engine/) | Go control plane, PostgreSQL store, CLI, web dashboard, and scale-set loop ([`engine/README.md`](engine/README.md)) |
+| [`engine/`](engine/) | Go control plane, PostgreSQL store, Zig cache server, telemetry/bisect/nightly CLI, and web dashboard ([`engine/README.md`](engine/README.md)) |
 | [`tools/ra8-ci-adapter/`](tools/ra8-ci-adapter/) | Provider drivers for Azure, GCP Spot, Proxmox VE, and Windows Hyper-V |
 | [`catalog/`](catalog/) | Reviewed task catalog (`tasks.json`) and canonical SHA-256 digest |
 | [`infra/azure/`](infra/azure/images/README.md) | Azure image builders, connectivity, quota matrix, rollover runbook, and example configs |
 | [`infra/gcp/`](infra/gcp/README.md) | GCP Spot burst setup, image baker, billing kill-switch, and orphan reaper |
 | [`infra/hyperv/`](infra/hyperv/README.md) | Windows Hyper-V golden VHDX template builder, sandbox, and smoke tests |
 | [`infra/proxmox/`](infra/proxmox/plane/README.md) | Proxmox control-plane VM design, state backup, firewall, and lab cache |
+| [`infra/images/`](infra/images/manifest.json) | Unified multi-tier golden image toolchain manifest, candidate rebuild, canary gate, and GC |
 | [`infra/terraform/`](infra/terraform/README.md) | OpenTofu environments and modules for Azure, GCP, and Proxmox |
 | [`infra/ansible/ra8ci-service/`](infra/ansible/ra8ci-service/README.md) | Ansible playbooks for control-plane convergence, systemd units, and reapers |
-| [`docs/`](docs/INFRASTRUCTURE.md) | End-to-end architecture ([`INFRASTRUCTURE.md`](docs/INFRASTRUCTURE.md)), fleet inventory ([`CI_FLEET.md`](docs/CI_FLEET.md)), and Hyper-V design ([`HYPERV_BACKING.md`](docs/HYPERV_BACKING.md)) |
+| [`docs/`](docs/INFRASTRUCTURE.md) | [`INFRASTRUCTURE.md`](docs/INFRASTRUCTURE.md), [`CI_FLEET.md`](docs/CI_FLEET.md), [`CI_CACHE.md`](docs/CI_CACHE.md), [`IMAGE_FACTORY.md`](docs/IMAGE_FACTORY.md), [`NIGHTLY_AND_BISECT.md`](docs/NIGHTLY_AND_BISECT.md), [`HYPERV_BACKING.md`](docs/HYPERV_BACKING.md), [`PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) |
 | [`justfile`](justfile) | Task runner entrypoints (`just --list` for all recipes) |
 
 ## Configuration & Deployment
@@ -102,9 +105,10 @@ See the dedicated deployment guides for each layer:
 Run on the control-plane host (`ra8ci-plane`):
 
 ```bash
-# Check control plane, scale-set controllers, and orphan reaper timers
+# Check control plane, Zig cache, scale-set controllers, and orphan reaper timers
 systemctl is-active \
   ra8-ci.service \
+  ra8-ci-cache.service \
   ra8-ci-controller@ra8-firmware.service \
   ra8-ci-controller@ra8-emulator.service \
   ra8-ci-controller@ra8-emulator-windows.service
@@ -123,6 +127,15 @@ just staleness
 sudo /usr/local/sbin/ra8ci-azure-reap.py --sp-file /etc/ra8-ci/azure-sp.json --dry-run
 sudo /usr/local/sbin/ra8ci-gcp-reap.py --project <gcp-project-id> --credentials-file /etc/ra8-ci/gcp-sa.json --dry-run
 ```
+
+## RA8 Ecosystem
+
+| Repository | Description |
+| :--- | :--- |
+| [`bsikar/ra8-firmware`](https://github.com/bsikar/ra8-firmware) | Pure-Zig bare-metal firmware for Renesas RA MCUs (`EK-RA8D2`, `FPB-RA8E1`, `FPB-RA4T1`, `RA8P1`): register-level HAL, first-party RTOS/USB/TCP-IP/BLE/TLS stacks, EIL & HIL |
+| [`bsikar/ra8-emulator`](https://github.com/bsikar/ra8-emulator) | Cortex-M85/M55/M33 emulator & time-travel debugger in Zig (Ethos-U55 NPU, GDB/DAP, Angular PWA workbench) |
+| [`bsikar/ra8-ci`](https://github.com/bsikar/ra8-ci) | Self-hosted multi-tier GitHub Actions scale-set plane (Azure, GCP Spot, Proxmox, Hyper-V), shared Zig cache, telemetry dashboard & leased HIL bench |
+| [`bsikar/ra8-hardware`](https://github.com/bsikar/ra8-hardware) | *(Private)* Rev 1 RA8P1 e-reader & portable/desktop audiophile DAP hardware design (KiCad schematics, PCB, math checks & `ngspice` sims) |
 
 ## License
 
