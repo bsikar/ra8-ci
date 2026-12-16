@@ -40,7 +40,7 @@ type HostProbeResult struct {
 	FreeDiskGB      int       `json:"free_disk_gb,omitempty"`
 	RunningVMCount  int       `json:"running_vm_count,omitempty"`
 	ProbeError      string    `json:"probe_error,omitempty"`
-	CheckedAt       time.Time `json:"checked_at,omitempty"`
+	CheckedAt       time.Time `json:"checked_at,omitzero"`
 }
 
 // HostProber optionally probes a configured SSH host for live drain/free-resource state.
@@ -164,7 +164,8 @@ type BudgetView struct {
 	MaxSpendUSD       float64   `json:"max_spend_usd,omitempty"`
 	PercentUsed       float64   `json:"percent_used,omitempty"`
 	LimitReached      bool      `json:"limit_reached"`
-	UpdatedAt         time.Time `json:"updated_at,omitempty"`
+	Stale             bool      `json:"stale,omitempty"`
+	UpdatedAt         time.Time `json:"updated_at,omitzero"`
 }
 
 // VMView is the sanitized API representation of one active or recently completed VM.

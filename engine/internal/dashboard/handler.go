@@ -214,6 +214,7 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 	seenProviderRegions := make(map[string]map[string]bool)
 	seenProviderMachines := make(map[string]map[string]bool)
 	seenBudgetAlert := make(map[string]bool)
+	seenBudgetStaleAlert := make(map[string]bool)
 	seenKillSwitchAlert := make(map[string]bool)
 	seenHostAlert := make(map[string]bool)
 	configuredRepoNames := make(map[string]bool)
@@ -311,8 +312,33 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 				if pv.Budget == nil ||
 					tier.Budget.EffectiveSpendUSD > pv.Budget.EffectiveSpendUSD ||
 					(tier.Budget.EffectiveSpendUSD == pv.Budget.EffectiveSpendUSD && tier.Budget.DailySpendUSD > pv.Budget.DailySpendUSD) {
+					prevStale := pv.Budget != nil && pv.Budget.Stale
 					bCopy := *tier.Budget
+					if prevStale {
+						bCopy.Stale = true
+					}
 					pv.Budget = &bCopy
+				} else if tier.Budget.Stale && pv.Budget != nil {
+					pv.Budget.Stale = true
+				}
+				if tier.Budget.Stale && !seenBudgetStaleAlert[ctrl.Name+"|"+tier.Provider] {
+					seenBudgetStaleAlert[ctrl.Name+"|"+tier.Provider] = true
+					budgetLabel := tier.Budget.BudgetName
+					if budgetLabel == "" {
+						budgetLabel = "ledger"
+					}
+					msg := fmt.Sprintf("%s %s budget %s has no recorded refresh timestamp", ctrl.Name, tier.Provider, budgetLabel)
+					if !tier.Budget.UpdatedAt.IsZero() {
+						age := now.Sub(tier.Budget.UpdatedAt).Truncate(time.Minute)
+						msg = fmt.Sprintf("%s %s budget %s refresh is stale (last updated %s ago)", ctrl.Name, tier.Provider, budgetLabel, age)
+					}
+					alerts = append(alerts, AlertItem{
+						Severity:   "warning",
+						Category:   "budget_stale",
+						Provider:   tier.Provider,
+						Repository: ctrl.Name,
+						Message:    msg,
+					})
 				}
 				if tier.Budget.LimitReached && !seenBudgetAlert[ctrl.Name+"|"+tier.Provider] {
 					seenBudgetAlert[ctrl.Name+"|"+tier.Provider] = true
