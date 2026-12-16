@@ -116,6 +116,12 @@ func topLevelCommands() []topLevelCommand {
 			}
 			return reportError(serve(ctx))
 		}},
+		{Name: "cache-server", Usage: "cache-server [--listen ADDR]", Run: func(ctx context.Context, args []string) int {
+			return reportError(cacheServerCommand(ctx, args))
+		}},
+		{Name: "cache", Usage: "cache <prefetch|sync|get|put|metrics|mint-token>", Run: func(ctx context.Context, args []string) int {
+			return reportError(cacheCommand(ctx, args))
+		}},
 		{Name: "exec-gate", Usage: "exec-gate PROGRAM [ARG...]", Run: func(ctx context.Context, args []string) int {
 			if len(args) == 0 {
 				return usageError("exec-gate requires a reviewed gate name")
