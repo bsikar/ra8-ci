@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/demand"
 	"github.com/bsikar/ra8-ci/engine/internal/envnames"
 	"github.com/bsikar/ra8-ci/engine/internal/github"
 	"github.com/bsikar/ra8-ci/engine/internal/provision"
@@ -712,6 +713,15 @@ func runSingleControllerSession(
 		default:
 		}
 	}
+	var demandRegistry *demand.Registry
+	if st != nil {
+		demandRegistry, err = buildDemandRegistry(st.DemandSource(), ctrlCfg.DemandAdapters)
+		if err != nil {
+			return err
+		}
+	} else if slices.Contains(ctrlCfg.DemandAdapters, demand.ScaleSetAdapter) {
+		return fmt.Errorf("demand adapter %q requires a database store", demand.ScaleSetAdapter)
+	}
 	controllerSession, err := github.OpenControllerWithHandlerFactory(ctx, sessionCfg, deps.inbox, policy,
 		20*time.Minute, func(session *github.Session) (github.Handler, error) {
 			runnerObserver, err := scaler.NewGitHubRunnerObserver(int64(sessionCfg.ScaleSetID), ctrlCfg.instanceNames, ctrlCfg.runnerNames, session)
@@ -860,6 +870,12 @@ func runSingleControllerSession(
 	if err != nil {
 		return err
 	}
+	if err := wireControllerDemand(controllerSession, demandRegistry, deps.metadata, encodeEvent); err != nil {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = activeSession.Close(closeCtx)
+		cancel()
+		return err
+	}
 	var reapFn func(context.Context) (scaler.UnclaimedReport, error)
 	if deps.reapInterval > 0 || monitor != nil {
 		tierCfgs := make([]*controllerConfig, 0, 1+len(overflowTiers))
@@ -944,13 +960,18 @@ func runSingleControllerSession(
 			return capNow, nil
 		})
 	}
+	demandAdapters := demand.DefaultAdapters()
+	if demandRegistry != nil {
+		demandAdapters = demandRegistry.Adapters()
+	}
 	listening := map[string]any{
-		"status":       "listening",
-		"provider":     ctrlCfg.Provider,
-		"owner":        sessionCfg.Owner,
-		"repository":   ctrlCfg.Policy.Repository,
-		"scale_set_id": sessionCfg.ScaleSetID,
-		"max_runners":  sessionCfg.MaxRunners,
+		"status":          "listening",
+		"provider":        ctrlCfg.Provider,
+		"owner":           sessionCfg.Owner,
+		"repository":      ctrlCfg.Policy.Repository,
+		"scale_set_id":    sessionCfg.ScaleSetID,
+		"max_runners":     sessionCfg.MaxRunners,
+		"demand_adapters": demandAdapters,
 	}
 	if len(overflowTiers) > 0 {
 		listening["overflow_provider"] = overflowTiers[0].cfg.Provider

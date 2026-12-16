@@ -119,6 +119,7 @@ type controllerConfig struct {
 	HILArtifactUpload             *controllerHILArtifactUploadCfg `json:"hil_artifact_upload,omitempty"`
 	FallbackConfigFile            string                          `json:"fallback_config_file,omitempty"`
 	FallbackConfigFiles           []string                        `json:"fallback_config_files,omitempty"`
+	DemandAdapters                []string                        `json:"demand_adapters,omitempty"`
 	OverflowTiers                 []controllerOverflowTierCfg     `json:"overflow_tiers,omitempty"`
 	driver                        labsupply.Driver
 	topology                      labsupply.ResolvedTopology
@@ -228,6 +229,9 @@ func validateControllerConfigWithDepth(cfg *controllerConfig, depth int) error {
 		!filepath.IsAbs(cfg.RunnerPackage.AgentBinaryPath) || !sha256HexPattern.MatchString(cfg.RunnerPackage.AgentBinarySHA) ||
 		strings.TrimSpace(cfg.RunnerPackage.ListenerVersion) == "" {
 		return errors.New("controller runner_package configuration is incomplete")
+	}
+	if err := validateDemandAdapters(cfg.DemandAdapters); err != nil {
+		return err
 	}
 	if err := validateHILArtifactUploadCfg(cfg.HILArtifactUpload); err != nil {
 		return err

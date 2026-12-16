@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bsikar/ra8-ci/engine/internal/board"
 	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
@@ -25,13 +26,14 @@ var staticFiles embed.FS
 // Handler serves the strictly read-only fleet dashboard HTML, static assets,
 // and JSON overview API.
 type Handler struct {
-	store       StoreReader
-	configDir   string
-	recentLimit int
-	githubOwner string
-	prober      *cachedHostProber
-	now         func() time.Time
-	mux         *http.ServeMux
+	store                  StoreReader
+	configDir              string
+	recentLimit            int
+	githubOwner            string
+	prober                 *cachedHostProber
+	now                    func() time.Time
+	boardHeartbeatInterval time.Duration
+	mux                    *http.ServeMux
 }
 
 // NewHandler builds a read-only dashboard HTTP handler backed by st and cfg.
@@ -56,14 +58,19 @@ func NewHandler(st StoreReader, cfg Config) (*Handler, error) {
 	} else if cfg.EnableProbing {
 		prober = newCachedHostProber(sshDrainProber{}, 15*time.Second, nowFn)
 	}
+	hbInterval := cfg.BoardHeartbeatInterval
+	if hbInterval <= 0 || hbInterval > board.MaxHeartbeatInterval {
+		hbInterval = time.Minute
+	}
 	h := &Handler{
-		store:       st,
-		configDir:   strings.TrimSpace(cfg.ConfigDir),
-		recentLimit: recentLimit,
-		githubOwner: strings.TrimSpace(cfg.GitHubOwner),
-		prober:      prober,
-		now:         nowFn,
-		mux:         http.NewServeMux(),
+		store:                  st,
+		configDir:              strings.TrimSpace(cfg.ConfigDir),
+		recentLimit:            recentLimit,
+		githubOwner:            strings.TrimSpace(cfg.GitHubOwner),
+		prober:                 prober,
+		now:                    nowFn,
+		boardHeartbeatInterval: hbInterval,
+		mux:                    http.NewServeMux(),
 	}
 	staticFS, err := fs.Sub(staticFiles, "static")
 	if err != nil {
@@ -471,6 +478,15 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 		alerts = []AlertItem{}
 	}
 
+	var boardViews []BoardView
+	if boardReader, ok := h.store.(BoardStoreReader); ok {
+		boardSnaps, bErr := boardReader.ListDashboardBoards(ctx)
+		if bErr != nil {
+			return Overview{}, bErr
+		}
+		boardViews, alerts = evaluateBoardViews(boardSnaps, now, h.boardHeartbeatInterval, alerts)
+	}
+
 	return Overview{
 		GeneratedAt:  now,
 		Summary:      summary,
@@ -479,6 +495,7 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 		Providers:    providers,
 		ActiveVMs:    activeViews,
 		RecentVMs:    recentViews,
+		Boards:       boardViews,
 	}, nil
 }
 
@@ -605,4 +622,66 @@ func isStaleUnknownOutcome(row store.DashboardVM, now time.Time) bool {
 		threshold = staleUnknownOutcomeCloningThreshold
 	}
 	return now.Sub(row.UpdatedAt) >= threshold
+}
+
+func evaluateBoardViews(snaps []board.Snapshot, now time.Time, hbInterval time.Duration, alerts []AlertItem) ([]BoardView, []AlertItem) {
+	if len(snaps) == 0 {
+		return nil, alerts
+	}
+	if hbInterval <= 0 || hbInterval > board.MaxHeartbeatInterval {
+		hbInterval = time.Minute
+	}
+	views := make([]BoardView, 0, len(snaps))
+	for _, snap := range snaps {
+		bv := BoardView{
+			BoardID:        snap.BoardID,
+			Phase:          string(snap.Phase),
+			Generation:     snap.Generation,
+			AgentHighWater: snap.AgentHighWater,
+		}
+		if snap.Lease != nil {
+			bv.LeaseID = snap.Lease.ID
+			bv.Holder = snap.Lease.Holder
+			exp := snap.Lease.ExpiresAt
+			bv.ExpiresAt = &exp
+		}
+		liveness, err := board.ObserveHolderLiveness(snap, now, hbInterval)
+		if err == nil && liveness.Held {
+			bv.Overdue = liveness.Overdue
+			bv.SilenceSeconds = int64(liveness.Silence.Seconds())
+			if !liveness.LastSeenAt.IsZero() {
+				seen := liveness.LastSeenAt
+				bv.LastSeenAt = &seen
+			}
+			if liveness.Overdue {
+				alerts = append(alerts, AlertItem{
+					Severity:   "warning",
+					Category:   "board_heartbeat_overdue",
+					Provider:   "hil",
+					InstanceID: snap.BoardID,
+					Message:    fmt.Sprintf("HIL board %s holder %s heartbeat overdue (%s silent)", snap.BoardID, liveness.Holder, liveness.Silence.Truncate(time.Second)),
+				})
+			}
+		}
+		switch snap.Phase {
+		case board.Quarantined:
+			alerts = append(alerts, AlertItem{
+				Severity:   "critical",
+				Category:   "board_quarantined",
+				Provider:   "hil",
+				InstanceID: snap.BoardID,
+				Message:    fmt.Sprintf("HIL board %s is quarantined (server generation %d, agent high-water %d)", snap.BoardID, snap.Generation, snap.AgentHighWater),
+			})
+		case board.RecoveryRequired, board.Recovering:
+			alerts = append(alerts, AlertItem{
+				Severity:   "warning",
+				Category:   "board_recovery",
+				Provider:   "hil",
+				InstanceID: snap.BoardID,
+				Message:    fmt.Sprintf("HIL board %s requires operator recovery (phase %s)", snap.BoardID, snap.Phase),
+			})
+		}
+		views = append(views, bv)
+	}
+	return views, alerts
 }
