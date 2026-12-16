@@ -82,6 +82,7 @@ func githubSubcommands() []githubSubcommand {
 		{"reconcile-page", noArgGithubSubcommand(func(_ context.Context, in io.Reader, out io.Writer) error {
 			return githubReconcilePage(in, out)
 		})},
+		{"comment-pr", githubCommentPRCommand},
 	}
 }
 

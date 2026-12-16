@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+[Unit]
+Description=Run ra8-ci nightly fuzzing sweep (zig build test --fuzz & ra8_emulator fuzz) with corpus sync and YouTrack triage
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ra8ci
+Group=ra8ci
+EnvironmentFile=-/etc/ra8-ci/nightly.env
+ExecStart=/usr/local/bin/ra8-ci nightly fuzz --firmware-dir /var/lib/ra8-ci/repos/ra8-firmware --emulator-dir /var/lib/ra8-ci/repos/ra8-emulator --corpus-root /var/lib/ra8-ci/fuzz-corpus --duration 45m --youtrack-url https://youtrack.locked.cv --youtrack-project RA8EMU --json
+NoNewPrivileges=yes
+PrivateTmp=yes
