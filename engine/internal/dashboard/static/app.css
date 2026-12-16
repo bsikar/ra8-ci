@@ -782,3 +782,12 @@ body {
     min-width: 100%;
   }
 }
+
+.cache-repos {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

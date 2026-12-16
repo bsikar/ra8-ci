@@ -112,7 +112,8 @@ try {
   Register-ScheduledTask -TaskName 'RA8CIAzureCustomData' -Action $cdAction -Trigger $cdTrigger -Principal $cdPrincipal -Settings $cdSettings -Force | Out-Null
 
   Write-Step "Creating RA8 CI staging directories"
-  New-Item -ItemType Directory -Force -Path 'C:\Windows\Temp', 'C:\ProgramData\ra8-ci', 'C:\ProgramData\ra8' | Out-Null
+  New-Item -ItemType Directory -Force -Path 'C:\Windows\Temp', 'C:\ProgramData\ra8-ci', 'C:\ProgramData\ra8-ci-cache', 'C:\ProgramData\ra8', 'C:\ProgramData\ra8\zig-cache' | Out-Null
+  [Environment]::SetEnvironmentVariable('ZIG_GLOBAL_CACHE_DIR', 'C:\ProgramData\ra8\zig-cache', 'Machine')
 
   Write-Step "Installing PortableGit 2.55.0.3"
   $mingitRoot = 'C:\ProgramData\ra8\mingit'

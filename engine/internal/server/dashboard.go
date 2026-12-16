@@ -38,9 +38,13 @@ func (s *Server) registerDashboardRoutes(deployment Deployment) error {
 		return nil
 	}
 	h, err := dashboard.NewHandler(s.store, dashboard.Config{
-		ConfigDir:     deployment.DashboardConfigDir,
-		GitHubOwner:   deployment.DashboardGitHubOwner,
-		EnableProbing: deployment.DashboardEnableProbes,
+		ConfigDir:          deployment.DashboardConfigDir,
+		GitHubOwner:        deployment.DashboardGitHubOwner,
+		EnableProbing:      deployment.DashboardEnableProbes,
+		CacheMetricsFile:   deployment.DashboardCacheMetricsFile,
+		CacheMetricsURL:    deployment.DashboardCacheMetricsURL,
+		CacheMetricsToken:  deployment.DashboardCacheTokenFile,
+		CacheMetricsCAFile: deployment.DashboardCacheCAFile,
 	})
 	if err != nil {
 		return err

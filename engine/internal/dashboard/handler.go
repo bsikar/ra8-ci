@@ -31,6 +31,7 @@ type Handler struct {
 	recentLimit            int
 	githubOwner            string
 	prober                 *cachedHostProber
+	cacheCfg               cacheProbeConfig
 	now                    func() time.Time
 	boardHeartbeatInterval time.Duration
 	mux                    *http.ServeMux
@@ -63,11 +64,17 @@ func NewHandler(st StoreReader, cfg Config) (*Handler, error) {
 		hbInterval = time.Minute
 	}
 	h := &Handler{
-		store:                  st,
-		configDir:              strings.TrimSpace(cfg.ConfigDir),
-		recentLimit:            recentLimit,
-		githubOwner:            strings.TrimSpace(cfg.GitHubOwner),
-		prober:                 prober,
+		store:       st,
+		configDir:   strings.TrimSpace(cfg.ConfigDir),
+		recentLimit: recentLimit,
+		githubOwner: strings.TrimSpace(cfg.GitHubOwner),
+		prober:      prober,
+		cacheCfg: cacheProbeConfig{
+			metricsFile: strings.TrimSpace(cfg.CacheMetricsFile),
+			metricsURL:  strings.TrimSpace(cfg.CacheMetricsURL),
+			tokenFile:   strings.TrimSpace(cfg.CacheMetricsToken),
+			caFile:      strings.TrimSpace(cfg.CacheMetricsCAFile),
+		},
 		now:                    nowFn,
 		boardHeartbeatInterval: hbInterval,
 		mux:                    http.NewServeMux(),
@@ -474,6 +481,8 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 
 	summary.ActiveProviders = len(providers)
 	summary.ConfiguredRepositories = len(repoViews)
+	cacheOverview, cacheAlerts := h.collectCacheOverview(ctx, now)
+	alerts = append(alerts, cacheAlerts...)
 	if alerts == nil {
 		alerts = []AlertItem{}
 	}
@@ -490,6 +499,7 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 	return Overview{
 		GeneratedAt:  now,
 		Summary:      summary,
+		Cache:        cacheOverview,
 		Alerts:       alerts,
 		Repositories: repoViews,
 		Providers:    providers,

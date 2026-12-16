@@ -26,6 +26,9 @@
     kpiCompleted: document.getElementById("kpi-completed"),
     kpiUnknown: document.getElementById("kpi-unknown"),
     providersGrid: document.getElementById("providers-grid"),
+    cacheSection: document.getElementById("cache-section"),
+    cacheStatusNote: document.getElementById("cache-status-note"),
+    cacheCard: document.getElementById("cache-card"),
     reposGrid: document.getElementById("repos-grid"),
     providerFilters: document.getElementById("provider-filters"),
     repoFilters: document.getElementById("repo-filters"),
@@ -594,11 +597,61 @@
     }
   }
 
+  function formatBytes(bytes) {
+    const b = Number(bytes) || 0;
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KiB`;
+    if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MiB`;
+    return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+  }
+
+  function renderCache(cache) {
+    if (!els.cacheSection || !els.cacheCard) return;
+    if (!cache || !cache.enabled) {
+      els.cacheSection.classList.add("hidden");
+      return;
+    }
+    els.cacheSection.classList.remove("hidden");
+    clear(els.cacheCard);
+    const tone = cache.status === "ok" ? "ok" : (cache.status === "offline" ? "danger" : "warn");
+    els.cacheStatusNote.textContent = `${cache.backend || "cache"} · ${cache.status || "unknown"}`;
+
+    const head = el("div", "provider-head");
+    const left = el("div", "provider-title");
+    left.appendChild(makeDot(tone));
+    left.appendChild(el("span", "provider-name", "Remote Zig Cache"));
+    left.appendChild(el("span", "pill mono", cache.backend || "local"));
+    head.appendChild(left);
+    head.appendChild(el("span", "num secondary", `${(Number(cache.hit_rate_percent) || 0).toFixed(1)}% hit rate`));
+    els.cacheCard.appendChild(head);
+
+    const kvs = el("div", "kv-list");
+    addKVRow(kvs, "Hits / Misses", `${cache.hits || 0} / ${cache.misses || 0}`, "num");
+    addKVRow(kvs, "Bandwidth (Down / Up)", `${formatBytes(cache.bytes_downloaded)} / ${formatBytes(cache.bytes_uploaded)}`, "num");
+    addKVRow(kvs, "Storage Used", `${formatBytes(cache.stored_bytes)} / ${formatBytes(cache.max_bytes)} (${(Number(cache.utilization_percent) || 0).toFixed(1)}%)`, "num");
+    addKVRow(kvs, "Objects / Evictions / Corrupt", `${cache.object_count || 0} / ${cache.evictions || 0} / ${cache.corrupt_objects || 0}`, "num");
+    els.cacheCard.appendChild(kvs);
+    els.cacheCard.appendChild(renderProgressBar(cache.stored_bytes || 0, cache.max_bytes || 0, 85));
+
+    const repos = Array.isArray(cache.repositories) ? cache.repositories : [];
+    if (repos.length > 0) {
+      const sub = el("div", "cache-repos");
+      for (const r of repos) {
+        const row = el("div", "kv-row");
+        row.appendChild(el("span", "mono", r.repository));
+        row.appendChild(el("span", "num secondary", `${(Number(r.hit_rate_percent) || 0).toFixed(1)}% (${r.hits}/${r.hits + r.misses}) · ${formatBytes(r.stored_bytes)}`));
+        sub.appendChild(row);
+      }
+      els.cacheCard.appendChild(sub);
+    }
+  }
+
   function renderAll() {
     if (!state.data) return;
     renderAlerts(state.data.alerts);
     renderKPIs(state.data.summary || {});
     renderProviders(state.data.providers);
+    renderCache(state.data.cache);
     renderRepos(state.data.repositories);
     renderFilterPills(state.data);
     renderActiveTable(state.data.active_vms);

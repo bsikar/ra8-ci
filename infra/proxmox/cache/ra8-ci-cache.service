@@ -1,0 +1,34 @@
+[Unit]
+Description=RA8 CI Shared Remote Zig Build & Artifact Cache
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=ra8ci_service
+Group=ra8ci_service
+EnvironmentFile=/etc/ra8-ci/cache.env
+ExecStart=/usr/local/bin/ra8-ci cache-server
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+ReadWritePaths=/srv/ra8ci-data/cache
+
+[Install]
+WantedBy=multi-user.target

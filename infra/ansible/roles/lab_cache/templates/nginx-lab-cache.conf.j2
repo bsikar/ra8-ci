@@ -31,6 +31,15 @@ server {
         proxy_pass http://127.0.0.1:{{ lab_cache_artifact_port }};
     }
 
+    location /zig-cache/ {
+        client_max_body_size 512m;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        rewrite ^/zig-cache/(.*)$ /$1 break;
+        proxy_pass http://127.0.0.1:{{ lab_cache_zig_cache_port }};
+    }
+
     # Health check endpoint
     location /health {
         return 200 "ra8-lab-cache ok\n";

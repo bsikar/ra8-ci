@@ -534,6 +534,11 @@ systemctl reset-failed ssh.service ssh.socket 2>/dev/null || true
 systemctl start ssh.socket 2>/dev/null || true
 systemctl restart ssh.service 2>/dev/null || true
 echo "[ra8-startup] ssh.service=$(systemctl is-active ssh.service 2>/dev/null || true) ssh.socket=$(systemctl is-active ssh.socket 2>/dev/null || true)"
+mkdir -p /etc/profile.d
+cat >/etc/profile.d/ra8-zig-cache.sh <<'ZIGCACHE'
+export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$HOME/.cache/zig}"
+ZIGCACHE
+chmod 0644 /etc/profile.d/ra8-zig-cache.sh || true
 `
 
 func buildLinuxStartupScript(custom string) string {
@@ -576,6 +581,12 @@ if (Test-Path $userProfileDir) {
   Set-Content -Path $userAuth -Value $key -Encoding Ascii -Force
   icacls $userAuth /inheritance:r /grant '%s:F' /grant 'SYSTEM:F' | Out-Null
 }
+try {
+  New-Item -ItemType Directory -Force -Path 'C:\ProgramData\ra8\zig-cache', 'C:\ProgramData\ra8-ci-cache' | Out-Null
+  if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable('ZIG_GLOBAL_CACHE_DIR', 'Machine'))) {
+    [Environment]::SetEnvironmentVariable('ZIG_GLOBAL_CACHE_DIR', 'C:\ProgramData\ra8\zig-cache', 'Machine')
+  }
+} catch {}
 Restart-Service sshd -ErrorAction SilentlyContinue
 `, sshPubKey, userName, userName, userName)
 }

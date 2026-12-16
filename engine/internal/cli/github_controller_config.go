@@ -117,6 +117,7 @@ type controllerConfig struct {
 	MonthlySpendCapUSD            float64                         `json:"monthly_spend_cap_usd,omitempty"`
 	NightlyBudgetThresholdPercent float64                         `json:"nightly_budget_threshold_percent,omitempty"`
 	HILArtifactUpload             *controllerHILArtifactUploadCfg `json:"hil_artifact_upload,omitempty"`
+	Cache                         *controllerCacheCfg             `json:"cache,omitempty"`
 	FallbackConfigFile            string                          `json:"fallback_config_file,omitempty"`
 	FallbackConfigFiles           []string                        `json:"fallback_config_files,omitempty"`
 	DemandAdapters                []string                        `json:"demand_adapters,omitempty"`
@@ -234,6 +235,9 @@ func validateControllerConfigWithDepth(cfg *controllerConfig, depth int) error {
 		return err
 	}
 	if err := validateHILArtifactUploadCfg(cfg.HILArtifactUpload); err != nil {
+		return err
+	}
+	if err := validateControllerCacheCfg(cfg.Cache); err != nil {
 		return err
 	}
 	if err := validateFallbackConfigs(cfg, depth); err != nil {

@@ -64,12 +64,17 @@ type Config struct {
 	Now                    func() time.Time
 	EnableProbing          bool
 	BoardHeartbeatInterval time.Duration
+	CacheMetricsFile       string
+	CacheMetricsURL        string
+	CacheMetricsToken      string
+	CacheMetricsCAFile     string
 }
 
 // Overview is the top-level JSON payload returned by GET /api/overview.
 type Overview struct {
 	GeneratedAt  time.Time      `json:"generated_at"`
 	Summary      FleetSummary   `json:"summary"`
+	Cache        *CacheOverview `json:"cache,omitempty"`
 	Alerts       []AlertItem    `json:"alerts"`
 	Repositories []RepoView     `json:"repositories"`
 	Providers    []ProviderView `json:"providers"`
@@ -90,6 +95,42 @@ type BoardView struct {
 	SilenceSeconds int64      `json:"silence_seconds,omitempty"`
 	LastSeenAt     *time.Time `json:"last_seen_at,omitempty"`
 	ExpiresAt      *time.Time `json:"expires_at,omitempty"`
+}
+
+// CacheOverview exposes sanitized Zig build & artifact cache telemetry.
+type CacheOverview struct {
+	Enabled            bool                `json:"enabled"`
+	Backend            string              `json:"backend,omitempty"`
+	Status             string              `json:"status"`
+	Hits               uint64              `json:"hits"`
+	Misses             uint64              `json:"misses"`
+	HitRatePercent     float64             `json:"hit_rate_percent"`
+	Puts               uint64              `json:"puts"`
+	Evictions          uint64              `json:"evictions"`
+	CorruptObjects     uint64              `json:"corrupt_objects"`
+	BytesDownloaded    uint64              `json:"bytes_downloaded"`
+	BytesUploaded      uint64              `json:"bytes_uploaded"`
+	StoredBytes        int64               `json:"stored_bytes"`
+	MaxBytes           int64               `json:"max_bytes"`
+	UtilizationPercent float64             `json:"utilization_percent"`
+	ObjectCount        int                 `json:"object_count"`
+	UpdatedAt          time.Time           `json:"updated_at,omitempty"`
+	Repositories       []CacheRepoOverview `json:"repositories,omitempty"`
+}
+
+// CacheRepoOverview exposes per-repository cache hit-rate, bandwidth, and storage.
+type CacheRepoOverview struct {
+	Repository      string  `json:"repository"`
+	Hits            uint64  `json:"hits"`
+	Misses          uint64  `json:"misses"`
+	HitRatePercent  float64 `json:"hit_rate_percent"`
+	Puts            uint64  `json:"puts"`
+	Evictions       uint64  `json:"evictions"`
+	CorruptObjects  uint64  `json:"corrupt_objects"`
+	BytesDownloaded uint64  `json:"bytes_downloaded"`
+	BytesUploaded   uint64  `json:"bytes_uploaded"`
+	StoredBytes     int64   `json:"stored_bytes"`
+	ObjectCount     int     `json:"object_count"`
 }
 
 // FleetSummary aggregates live VM states across all repositories and providers.

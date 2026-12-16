@@ -888,6 +888,9 @@
     - name: Converge Azure SP credentials and orphan reaper
       ansible.builtin.import_tasks: azure-reaper.yml
 
+    - name: Converge the optional shared Zig build cache service
+      ansible.builtin.import_tasks: cache-unit.yml
+
     - name: Apply server unit changes before enabling the API
       ansible.builtin.meta: flush_handlers
 
@@ -911,5 +914,11 @@
     - name: Restart ra8-ci server
       ansible.builtin.systemd:
         name: ra8-ci.service
+        state: restarted
+      when: not ansible_check_mode
+
+    - name: Restart ra8-ci cache
+      ansible.builtin.systemd:
+        name: ra8-ci-cache.service
         state: restarted
       when: not ansible_check_mode

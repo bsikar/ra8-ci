@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+---
+- name: Converge the optional ra8-ci shared Zig build cache service
+  when: ra8_ci_cache_enabled | default(false) | bool
+  block:
+    - name: Require external cache signing key when cache service is enabled
+      ansible.builtin.assert:
+        that:
+          - (ra8_ci_cache_key_src | default('') | length > 0 and ra8_ci_cache_key_src is file) or
+            (ra8_ci_cache_key_b64 | default('') | length > 0)
+        fail_msg: >-
+          Enabling ra8-ci-cache requires ra8_ci_cache_key_src or ra8_ci_cache_key_b64
+          (strict base64 of >= 32 random bytes).
+      no_log: true
+
+    - name: Ensure the cache data directory exists
+      ansible.builtin.file:
+        path: "{{ ra8_ci_cache_dir | default('/srv/ra8ci-data/cache') }}"
+        state: directory
+        owner: ra8ci_service
+        group: ra8ci_service
+        mode: '0750'
+
+    - name: Install cache HMAC signing key from reviewed file
+      when: ra8_ci_cache_key_src | default('') | length > 0
+      ansible.builtin.copy:
+        src: "{{ ra8_ci_cache_key_src }}"
+        dest: "{{ ra8_ci_cache_key_file | default('/etc/ra8-ci/cache.key') }}"
+        owner: ra8ci_service
+        group: ra8ci_service
+        mode: '0400'
+      no_log: true
+      diff: false
+      notify: Restart ra8-ci cache
+
+    - name: Install cache HMAC signing key from protected secret variable
+      when: ra8_ci_cache_key_src | default('') | length == 0
+      ansible.builtin.copy:
+        content: "{{ ra8_ci_cache_key_b64 }}\n"
+        dest: "{{ ra8_ci_cache_key_file | default('/etc/ra8-ci/cache.key') }}"
+        owner: ra8ci_service
+        group: ra8ci_service
+        mode: '0400'
+      no_log: true
+      diff: false
+      notify: Restart ra8-ci cache
+
+    - name: Install the private cache environment file
+      ansible.builtin.template:
+        src: ra8-ci-cache.env.j2
+        dest: /etc/ra8-ci/cache.env
+        owner: root
+        group: ra8ci_service
+        mode: '0640'
+      no_log: true
+      notify: Restart ra8-ci cache
+
+    - name: Install the hardened ra8-ci-cache systemd unit
+      ansible.builtin.template:
+        src: ra8-ci-cache.service.j2
+        dest: /etc/systemd/system/ra8-ci-cache.service
+        owner: root
+        group: root
+        mode: '0644'
+      notify:
+        - Reload systemd
+        - Restart ra8-ci cache
+
+    - name: Flush cache unit handlers before enabling ra8-ci-cache
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable and start ra8-ci-cache.service
+      ansible.builtin.systemd:
+        name: ra8-ci-cache.service
+        enabled: true
+        state: started
+      when: not ansible_check_mode
