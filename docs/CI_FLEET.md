@@ -41,10 +41,19 @@ and quota failover:
    differencing-disk overflow VMs on Windows hosts.
 
 The Windows emulator suite uses the disposable Windows guest profile for lab
-acceptance. Its guest playbook provisions the Windows toolchain. Both disposable
-guest profiles run their configuration self-tests under `just check`. A
-Windows cutover still needs a successful ra8-ci receipt from the provisioned
-guest before the hosted Windows workflow can be retired.
+acceptance (`ra8-ci-windows` backed by Azure `ra8ci-win-2022` primary and
+Proxmox `9012` / Hyper-V overflow). Both disposable guest profiles run their
+configuration self-tests under `just check`.
+
+**Windows Cutover Receipt (`RA8CI-322`):** Verified on `2026-12-14` via
+`bsikar/ra8-emulator` workflow run `49379525434` (`job/151974118752`, branch
+`main`, commit `032933b7de429accc9ca6a0ea6b9a80b315fd000`) on provisioned
+Windows guest `ra8azwin-01` (`runner-01`, label `ra8-ci-windows`), running
+`C:\Program Files\ra8-ci\ra8-ci.exe emulator-windows` (`windows-sr2` host
+camera regression + `ReleaseFast` host history session suites, receipt
+`ra8-ci: local run c783cf1a456228718ee9c76c9378e422 unsynced`). Hosted
+`windows-latest` fallback in `bsikar/ra8-emulator` `.github/workflows/ci.yml`
+is retired.
 
 ```sh
 just infra::ssh_config              turn THIS machine into a control node

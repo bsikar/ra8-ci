@@ -141,6 +141,15 @@ check-scripts:
     .venv/bin/python3 -B scripts/checks/check_ansible_collections.py --selftest
     /bin/bash -p scripts/dev/setup_ansible.sh --selftest
     .venv/bin/python3 -B scripts/dev/fleet.py selftest
+    python3 -B infra/images/manifest_check.py --selftest
+    python3 -B infra/images/manifest_check.py
+    python3 -B infra/images/rebuild_candidates.py --selftest
+    python3 -B infra/images/canary_gate.py --selftest
+    python3 -B infra/images/gc_images.py --selftest
+    python3 -B scripts/dev/verify_4tier_soak.py --selftest
+    python3 -B infra/gcp/killswitch/main_selftest.py
+    python3 -B infra/gcp/reap_orphans_selftest.py
+    python3 -B infra/azure/reap_orphans.py --selftest
 
 # Store integration tests against a throwaway loopback Postgres in podman (Linux)
 check-integration:

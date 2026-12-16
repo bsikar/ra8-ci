@@ -25,6 +25,8 @@ OS_DISK_SIZE_GB="${RA8_AZURE_LINUX_DISK_GB:-32}"
 TARGET_REGIONS_CSV="${RA8_AZURE_IMAGE_REGIONS:-centralus,eastus2}"
 SSH_SOURCE_CIDR="${RA8_AZURE_BUILDER_SSH_CIDR:-}"
 ADMIN_USER="ra8build"
+CANDIDATE_MODE="0"
+MANIFEST_CHECK="${SCRIPT_DIR}/../../images/manifest_check.py"
 
 BUILD_ID="ra8ci-imgbld-lin-$(date -u +%Y%m%d%H%M%S)-$$"
 VM_NAME="${BUILD_ID}-vm"
@@ -56,6 +58,7 @@ Options:
   --vm-size SIZE           Builder VM SKU (default: Standard_D4alds_v7)
   --regions CSV            Comma-separated replica regions (default: centralus,eastus2)
   --ssh-source-cidr CIDR   Allowed SSH source CIDR for builder NSG (default: auto-detected public IP/32)
+  --candidate              Publish as unpromoted candidate (--exclude-from-latest true)
   -h, --help               Show this help
 USAGE
 }
@@ -98,6 +101,10 @@ parse_args() {
       --ssh-source-cidr)
         SSH_SOURCE_CIDR="$2"
         shift 2
+        ;;
+      --candidate)
+        CANDIDATE_MODE="1"
+        shift
         ;;
       -h | --help)
         usage
@@ -277,10 +284,22 @@ main() {
   log "builder VM ready at ${pip_ip}; waiting for SSH"
   wait_for_ssh "${pip_ip}" "${ssh_key}" "${known_hosts}"
 
-  log "running setup_linux_image.sh inside builder VM"
+  local -a manifest_env=()
+  local manifest_digest="untracked"
+  if [ -f "${MANIFEST_CHECK}" ] && command -v python3 >/dev/null 2>&1; then
+    while IFS= read -r kv; do
+      [ -n "${kv}" ] || continue
+      manifest_env+=("${kv}")
+      case "${kv}" in
+        RA8_MANIFEST_DIGEST=*) manifest_digest="${kv#RA8_MANIFEST_DIGEST=}" ;;
+      esac
+    done < <(python3 -B "${MANIFEST_CHECK}" --print-env --bare)
+  fi
+
+  log "running setup_linux_image.sh inside builder VM (manifest_digest=${manifest_digest})"
   ssh -i "${ssh_key}" -o BatchMode=yes -o ConnectTimeout=10 \
     -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="${known_hosts}" \
-    "${ADMIN_USER}@${pip_ip}" "sudo bash -s" <"${SETUP_SCRIPT}"
+    "${ADMIN_USER}@${pip_ip}" "sudo env ${manifest_env[*]} bash -s" <"${SETUP_SCRIPT}"
 
   log "deallocating and generalizing builder VM ${VM_NAME}"
   az vm deallocate -g "${RESOURCE_GROUP}" -n "${VM_NAME}" >/dev/null
@@ -295,7 +314,13 @@ main() {
     fi
   done
 
-  log "capturing gallery image version ${IMAGE_DEF}/${IMAGE_VERSION} to regions: ${region_args[*]}"
+  local channel="promoted"
+  local -a cap_extra=()
+  if [ "${CANDIDATE_MODE}" = "1" ]; then
+    channel="candidate"
+    cap_extra+=("--exclude-from-latest" "true")
+  fi
+  log "capturing gallery image version ${IMAGE_DEF}/${IMAGE_VERSION} (channel=${channel}) to regions: ${region_args[*]}"
   local version_json
   version_json="$(az sig image-version create \
     --resource-group "${RESOURCE_GROUP}" \
@@ -304,7 +329,8 @@ main() {
     --gallery-image-version "${IMAGE_VERSION}" \
     --virtual-machine "${vm_id}" \
     --target-regions "${region_args[@]}" \
-    --tags managed-by=ra8-ci os=linux \
+    "${cap_extra[@]}" \
+    --tags managed-by=ra8-ci os=linux "channel=${channel}" "manifest_digest=${manifest_digest}" \
     -o json)"
 
   cleanup

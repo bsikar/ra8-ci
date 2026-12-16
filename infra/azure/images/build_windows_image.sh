@@ -24,6 +24,8 @@ VM_SIZE="${RA8_AZURE_WINDOWS_BUILDER_SIZE:-Standard_D4ads_v7}"
 BASE_IMAGE="${RA8_AZURE_WINDOWS_BASE_IMAGE:-MicrosoftWindowsServer:WindowsServer:2022-datacenter-g2:latest}"
 TARGET_REGIONS_CSV="${RA8_AZURE_IMAGE_REGIONS:-centralus,eastus2}"
 ADMIN_USER="ra8build"
+CANDIDATE_MODE="0"
+MANIFEST_CHECK="${SCRIPT_DIR}/../../images/manifest_check.py"
 
 BUILD_ID="ra8ci-imgbld-win-$(date -u +%Y%m%d%H%M%S)-$$"
 VM_NAME="${BUILD_ID}-vm"
@@ -54,6 +56,7 @@ Options:
   --version SEMVER         Image version to publish (default: 0.1.0)
   --vm-size SIZE           Builder VM SKU (default: Standard_D4ads_v7)
   --regions CSV            Comma-separated replica regions (default: centralus,eastus2)
+  --candidate              Publish as unpromoted candidate (--exclude-from-latest true)
   -h, --help               Show this help
 USAGE
 }
@@ -92,6 +95,10 @@ parse_args() {
       --regions)
         TARGET_REGIONS_CSV="$2"
         shift 2
+        ;;
+      --candidate)
+        CANDIDATE_MODE="1"
+        shift
         ;;
       -h | --help)
         usage
@@ -323,7 +330,17 @@ PS1
   local vm_id
   vm_id="$(az vm show --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${VM_NAME}" --query id -o tsv)"
 
-  log "capturing gallery image version ${IMAGE_DEF}/${IMAGE_VERSION} to regions: ${region_args[*]}"
+  local manifest_digest="untracked"
+  if [ -f "${MANIFEST_CHECK}" ] && command -v python3 >/dev/null 2>&1; then
+    manifest_digest="$(python3 -B "${MANIFEST_CHECK}" --digest)"
+  fi
+  local channel="promoted"
+  local -a cap_extra=()
+  if [ "${CANDIDATE_MODE}" = "1" ]; then
+    channel="candidate"
+    cap_extra+=("--exclude-from-latest" "true")
+  fi
+  log "capturing gallery image version ${IMAGE_DEF}/${IMAGE_VERSION} (channel=${channel}, digest=${manifest_digest}) to regions: ${region_args[*]}"
   local version_json
   version_json="$(az sig image-version create \
     --subscription "${SUBSCRIPTION_ID}" \
@@ -333,7 +350,8 @@ PS1
     --gallery-image-version "${IMAGE_VERSION}" \
     --virtual-machine "${vm_id}" \
     --target-regions "${region_args[@]}" \
-    --tags managed-by=ra8-ci os=windows \
+    "${cap_extra[@]}" \
+    --tags managed-by=ra8-ci os=windows "channel=${channel}" "manifest_digest=${manifest_digest}" \
     -o json)"
 
   cleanup

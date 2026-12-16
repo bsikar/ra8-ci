@@ -9,22 +9,95 @@ set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
 
-ARM_GCC_RELEASE="15.2.rel1"
-ARM_GCC_SHA256="597893282ac8c6ab1a4073977f2362990184599643b4c5ee34870a8215783a16"
-ZIG_VERSION="0.17.0"
-ZIG_SHA256="1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026"
-GO_VERSION="1.27.1"
-GO_SHA256="63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445"
-RUST_VERSION="1.89.0"
-JUST_VERSION="1.58.0"
-JUST_SHA256="4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d"
-SHELLCHECK_VERSION="0.11.0"
-SHELLCHECK_SHA256="8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
-SHFMT_VERSION="3.13.1"
-SHFMT_SHA256="fb096c5d1ac6beabbdbaa2874d025badb03ee07929f0c9ff67563ce8c75398b1"
+ARM_GCC_RELEASE="${ARM_GCC_RELEASE:-15.2.rel1}"
+ARM_GCC_SHA256="${ARM_GCC_SHA256:-597893282ac8c6ab1a4073977f2362990184599643b4c5ee34870a8215783a16}"
+LLVM_VERSION="${LLVM_VERSION:-22}"
+ZIG_VERSION="${ZIG_VERSION:-0.17.0}"
+ZIG_SHA256="${ZIG_SHA256:-1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026}"
+GO_VERSION="${GO_VERSION:-1.27.1}"
+GO_SHA256="${GO_SHA256:-63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445}"
+RUST_VERSION="${RUST_VERSION:-1.89.0}"
+RUST_TARGET="${RUST_TARGET:-thumbv8m.main-none-eabihf}"
+JUST_VERSION="${JUST_VERSION:-1.58.0}"
+JUST_SHA256="${JUST_SHA256:-4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d}"
+SHELLCHECK_VERSION="${SHELLCHECK_VERSION:-0.11.0}"
+SHELLCHECK_SHA256="${SHELLCHECK_SHA256:-8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198}"
+SHFMT_VERSION="${SHFMT_VERSION:-3.13.1}"
+SHFMT_SHA256="${SHFMT_SHA256:-fb096c5d1ac6beabbdbaa2874d025badb03ee07929f0c9ff67563ce8c75398b1}"
+UV_VERSION="${UV_VERSION:-0.12.5}"
+UV_SHA256="${UV_SHA256:-68a509da24b06b4223a1c0175fb5eb5bc79342b76cbeff0cfe51ac3f5b17b6b2}"
+GH_RUNNER_VERSION="${GH_RUNNER_VERSION:-2.336.0}"
+GH_RUNNER_SHA256="${GH_RUNNER_SHA256:-04cf0be1aff4c3ec3554466c39124ca250e3effd8873bb7e8d68535aa9505d5d}"
+
+GUEST_USER="ra8ci"
+SKIP_GENERALIZE="0"
+PRINT_VERSIONS="0"
 
 log() {
   printf '[setup_linux_image] %s\n' "$*" >&2
+}
+
+usage() {
+  cat <<'EOF'
+Usage: setup_linux_image.sh [--guest-user USER] [--skip-generalize] [--print-versions]
+EOF
+}
+
+parse_args() {
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --guest-user)
+        if [ "$#" -lt 2 ]; then
+          log "missing value for --guest-user"
+          exit 2
+        fi
+        GUEST_USER="$2"
+        shift 2
+        ;;
+      --skip-generalize)
+        SKIP_GENERALIZE="1"
+        shift
+        ;;
+      --print-versions)
+        PRINT_VERSIONS="1"
+        shift
+        ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        log "unknown argument: $1"
+        usage >&2
+        exit 2
+        ;;
+    esac
+  done
+
+  if ! printf '%s' "${GUEST_USER}" | grep -Eq '^[a-z_][a-z0-9_-]{0,31}$'; then
+    log "invalid --guest-user: ${GUEST_USER}"
+    exit 2
+  fi
+}
+
+print_pinned_versions() {
+  cat <<EOF
+{
+  "arm_gcc": "${ARM_GCC_RELEASE}",
+  "arm_gcc_compat_symlink": "/opt/arm-gnu-toolchain-13.3",
+  "llvm": "${LLVM_VERSION}",
+  "zig": "${ZIG_VERSION}",
+  "go": "${GO_VERSION}",
+  "rust": "${RUST_VERSION}",
+  "rust_target": "${RUST_TARGET}",
+  "just": "${JUST_VERSION}",
+  "shellcheck": "${SHELLCHECK_VERSION}",
+  "shfmt": "${SHFMT_VERSION}",
+  "uv": "${UV_VERSION}",
+  "gh_runner": "${GH_RUNNER_VERSION}",
+  "guest_user": "${GUEST_USER}"
+}
+EOF
 }
 
 wait_for_apt_locks() {
@@ -34,15 +107,17 @@ wait_for_apt_locks() {
   systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service >/dev/null 2>&1 || true
   systemctl stop apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >/dev/null 2>&1 || true
 
-  local attempts=0
-  while fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock >/dev/null 2>&1; do
-    attempts=$((attempts + 1))
-    if [ "${attempts}" -ge 60 ]; then
-      log "timed out waiting for dpkg locks"
-      exit 1
-    fi
-    sleep 5
-  done
+  if command -v fuser >/dev/null 2>&1; then
+    local attempts=0
+    while fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock >/dev/null 2>&1; do
+      attempts=$((attempts + 1))
+      if [ "${attempts}" -ge 60 ]; then
+        log "timed out waiting for dpkg locks"
+        exit 1
+      fi
+      sleep 5
+    done
+  fi
   dpkg --configure -a
 }
 
@@ -61,11 +136,10 @@ Acquire::ForceIPv4 "true";
 Acquire::http::Timeout "15";
 Acquire::Retries "3";
 APTCONF
+  chmod 0644 /etc/apt/apt.conf.d/99ra8-timeouts
 
   mkdir -p /etc/sudoers.d
-  cat >/etc/sudoers.d/90-ra8ci-nopasswd <<'SUDOEOF'
-ra8ci ALL=(ALL) NOPASSWD:ALL
-SUDOEOF
+  printf '%s ALL=(ALL) NOPASSWD:ALL\n' "${GUEST_USER}" >/etc/sudoers.d/90-ra8ci-nopasswd
   chmod 0440 /etc/sudoers.d/90-ra8ci-nopasswd
 }
 
@@ -85,8 +159,8 @@ install_apt_packages() {
     ca-certificates \
     catatonit \
     ccache \
-    clang-format \
     cloud-guest-utils \
+    cmake \
     curl \
     dbus-user-session \
     dfu-util \
@@ -119,6 +193,7 @@ install_apt_packages() {
     pkg-config \
     podman \
     poppler-utils \
+    psmisc \
     python3 \
     python3-full \
     python3-pip \
@@ -133,8 +208,7 @@ install_apt_packages() {
     xz-utils \
     zip \
     zlib1g \
-    zstd \
-    cmake
+    zstd
 
   sed -i '/en_US.UTF-8/s/^# //' /etc/locale.gen
   locale-gen en_US.UTF-8
@@ -144,11 +218,11 @@ install_apt_packages() {
 configure_rootless_podman() {
   log "configuring rootless podman defaults"
   touch /etc/subuid /etc/subgid
-  if ! grep -q '^ra8ci:' /etc/subuid; then
-    printf 'ra8ci:100000:65536\n' >>/etc/subuid
+  if ! grep -q "^${GUEST_USER}:" /etc/subuid; then
+    printf '%s:100000:65536\n' "${GUEST_USER}" >>/etc/subuid
   fi
-  if ! grep -q '^ra8ci:' /etc/subgid; then
-    printf 'ra8ci:100000:65536\n' >>/etc/subgid
+  if ! grep -q "^${GUEST_USER}:" /etc/subgid; then
+    printf '%s:100000:65536\n' "${GUEST_USER}" >>/etc/subgid
   fi
 
   mkdir -p /etc/systemd/system/user@.service.d
@@ -168,10 +242,46 @@ CCONF
   cat >/etc/containers/storage.conf <<'SCONF'
 [storage]
 driver = "overlay"
+runroot = "/run/containers/storage"
+graphroot = "/var/lib/containers/storage"
+rootless_storage_path = "$HOME/.local/share/containers/storage"
+
 [storage.options.overlay]
 mount_program = "/usr/bin/fuse-overlayfs"
 SCONF
   chmod 0644 /etc/containers/containers.conf /etc/containers/storage.conf
+}
+
+install_llvm() {
+  log "installing LLVM ${LLVM_VERSION} toolchain from apt.llvm.org"
+  local keyring="/usr/share/keyrings/llvm-snapshot.gpg"
+  local tmp_key="/tmp/llvm-snapshot.gpg.key"
+  local list_file="/etc/apt/sources.list.d/llvm-toolchain-noble-${LLVM_VERSION}.list"
+
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+    "https://apt.llvm.org/llvm-snapshot.gpg.key" \
+    -o "${tmp_key}"
+  mkdir -p /usr/share/keyrings
+  rm -f "${keyring}"
+  gpg --batch --dearmor -o "${keyring}" "${tmp_key}"
+  chmod 0644 "${keyring}"
+  rm -f "${tmp_key}"
+
+  printf 'deb [signed-by=%s] http://apt.llvm.org/noble/ llvm-toolchain-noble-%s main\n' \
+    "${keyring}" "${LLVM_VERSION}" >"${list_file}"
+  chmod 0644 "${list_file}"
+
+  apt-get -o DPkg::Lock::Timeout=120 update
+  apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends \
+    "clang-${LLVM_VERSION}" \
+    "clang-format-${LLVM_VERSION}" \
+    "lld-${LLVM_VERSION}"
+
+  ln -sfn "/usr/bin/clang-${LLVM_VERSION}" /usr/bin/clang
+  ln -sfn "/usr/bin/clang++-${LLVM_VERSION}" /usr/bin/clang++
+  ln -sfn "/usr/bin/clang-format-${LLVM_VERSION}" /usr/bin/clang-format
+  ln -sfn "/usr/bin/lld-${LLVM_VERSION}" /usr/bin/lld
+  ln -sfn "/usr/bin/ld.lld-${LLVM_VERSION}" /usr/bin/ld.lld
 }
 
 install_arm_toolchain() {
@@ -185,6 +295,7 @@ install_arm_toolchain() {
   tar -xf "${tmp_arc}" -C /opt/arm-gnu-toolchain-15.2 --strip-components=1
   rm -f "${tmp_arc}"
   ln -s /opt/arm-gnu-toolchain-15.2 /opt/arm-gnu-toolchain-13.3
+  local bin
   for bin in /opt/arm-gnu-toolchain-15.2/bin/arm-none-eabi-*; do
     ln -sf "${bin}" "/usr/local/bin/$(basename "${bin}")"
   done
@@ -220,7 +331,7 @@ install_go() {
 }
 
 install_rust() {
-  log "installing Rust ${RUST_VERSION} with rust-docs and thumbv8m.main-none-eabihf"
+  log "installing Rust ${RUST_VERSION} with rust-docs and ${RUST_TARGET}"
   export RUSTUP_HOME=/usr/local/rustup
   export CARGO_HOME=/usr/local/cargo
   rm -rf "${RUSTUP_HOME}" "${CARGO_HOME}"
@@ -230,9 +341,10 @@ install_rust() {
     --component rust-docs \
     --component rustfmt \
     --component clippy \
-    --target thumbv8m.main-none-eabihf
+    --target "${RUST_TARGET}"
   chmod -R a+rX "${RUSTUP_HOME}" "${CARGO_HOME}"
   local tc_bin="${RUSTUP_HOME}/toolchains/${RUST_VERSION}-x86_64-unknown-linux-gnu/bin"
+  local tool
   for tool in cargo rustc rustdoc rustfmt cargo-fmt cargo-clippy clippy-driver; do
     if [ -x "${tc_bin}/${tool}" ]; then
       ln -sf "${tc_bin}/${tool}" "/usr/local/bin/${tool}"
@@ -240,11 +352,11 @@ install_rust() {
   done
   /usr/local/bin/cargo --version | grep -q "^cargo ${RUST_VERSION} "
   "${tc_bin}/rustdoc" --version >/dev/null
-  test -d "${RUSTUP_HOME}/toolchains/${RUST_VERSION}-x86_64-unknown-linux-gnu/lib/rustlib/thumbv8m.main-none-eabihf"
+  test -d "${RUSTUP_HOME}/toolchains/${RUST_VERSION}-x86_64-unknown-linux-gnu/lib/rustlib/${RUST_TARGET}"
 }
 
 install_cli_tools() {
-  log "installing just, shellcheck, and shfmt"
+  log "installing just, shellcheck, shfmt, and uv"
   local tmp_just="/tmp/just.tar.gz"
   curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
     "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
@@ -273,6 +385,17 @@ install_cli_tools() {
   install -m 0755 "${tmp_shfmt}" /usr/local/bin/shfmt
   rm -f "${tmp_shfmt}"
 
+  local tmp_uv="/tmp/uv.tar.gz"
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+    "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
+    -o "${tmp_uv}"
+  printf '%s  %s\n' "${UV_SHA256}" "${tmp_uv}" | sha256sum -c -
+  mkdir -p /tmp/uv-extract
+  tar -xzf "${tmp_uv}" -C /tmp/uv-extract --strip-components=1
+  install -m 0755 /tmp/uv-extract/uv /usr/local/bin/uv
+  install -m 0755 /tmp/uv-extract/uvx /usr/local/bin/uvx
+  rm -rf /tmp/uv-extract "${tmp_uv}"
+
   cat >/etc/profile.d/ra8-toolchains.sh <<'PROFEOF'
 export LANG=en_US.UTF-8
 export RUSTUP_HOME=/usr/local/rustup
@@ -282,15 +405,81 @@ PROFEOF
   chmod 0644 /etc/profile.d/ra8-toolchains.sh
 }
 
+install_gh_runner() {
+  log "installing GitHub Actions runner ${GH_RUNNER_VERSION}"
+  local tmp_arc="/tmp/actions-runner.tar.gz"
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+    "https://github.com/actions/runner/releases/download/v${GH_RUNNER_VERSION}/actions-runner-linux-x64-${GH_RUNNER_VERSION}.tar.gz" \
+    -o "${tmp_arc}"
+  printf '%s  %s\n' "${GH_RUNNER_SHA256}" "${tmp_arc}" | sha256sum -c -
+  rm -rf /opt/ra8-ci-runner
+  mkdir -p /opt/ra8-ci-runner
+  tar -xzf "${tmp_arc}" -C /opt/ra8-ci-runner
+  chmod -R a+rX /opt/ra8-ci-runner
+  rm -f "${tmp_arc}"
+}
+
 install_tailscale() {
   log "installing tailscale client package (service disabled by default)"
-  curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg \
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+    https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg \
     -o /usr/share/keyrings/tailscale-archive-keyring.gpg
-  curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list \
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+    https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list \
     -o /etc/apt/sources.list.d/tailscale.list
   apt-get -o DPkg::Lock::Timeout=120 update
   apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends tailscale
   systemctl disable --now tailscaled >/dev/null 2>&1 || true
+}
+
+assert_version_contains() {
+  local label="$1"
+  local pattern="$2"
+  shift 2
+  local output
+  output="$("$@")"
+  case "${output}" in
+    *"${pattern}"*) ;;
+    *)
+      log "expected ${label} matching '${pattern}', got: ${output}"
+      return 1
+      ;;
+  esac
+}
+
+verify_toolchain() {
+  log "verifying baked Azure CI toolchain"
+  local tc_dir="/usr/local/rustup/toolchains/${RUST_VERSION}-x86_64-unknown-linux-gnu"
+  test "$(/usr/local/bin/zig version)" = "${ZIG_VERSION}"
+  test -L /opt/arm-gnu-toolchain-13.3
+  /opt/arm-gnu-toolchain-15.2/bin/arm-none-eabi-gcc -dumpfullversion >/dev/null
+  test "$(/usr/local/bin/go version | awk '{print $3}')" = "go${GO_VERSION}"
+  /usr/local/bin/cargo --version | grep -q "^cargo ${RUST_VERSION} "
+  "${tc_dir}/bin/rustdoc" --version >/dev/null
+  test -d "${tc_dir}/lib/rustlib/${RUST_TARGET}"
+  cmake --version >/dev/null
+  ninja --version >/dev/null
+  ccache --version >/dev/null
+  assert_version_contains "clang" "clang version ${LLVM_VERSION}." clang --version
+  assert_version_contains "clang++" "clang version ${LLVM_VERSION}." clang++ --version
+  assert_version_contains "clang-format-${LLVM_VERSION}" "clang-format version ${LLVM_VERSION}." "clang-format-${LLVM_VERSION}" --version
+  assert_version_contains "clang-format" "clang-format version ${LLVM_VERSION}." clang-format --version
+  assert_version_contains "ld.lld-${LLVM_VERSION}" "LLD ${LLVM_VERSION}." "ld.lld-${LLVM_VERSION}" --version
+  assert_version_contains "ld.lld" "LLD ${LLVM_VERSION}." ld.lld --version
+  test -x "/usr/bin/lld-${LLVM_VERSION}"
+  test -x /usr/bin/lld
+  /usr/local/bin/just --version >/dev/null
+  /usr/local/bin/shellcheck --version >/dev/null
+  /usr/local/bin/shfmt --version >/dev/null
+  python3 --version >/dev/null
+  assert_version_contains "uv" "uv ${UV_VERSION}" /usr/local/bin/uv --version
+  test "$(/opt/ra8-ci-runner/bin/Runner.Listener --version | head -n1 | tr -d '\r')" = "${GH_RUNNER_VERSION}"
+  podman --version >/dev/null
+  grep -q "^${GUEST_USER}:" /etc/subuid
+  grep -q "^${GUEST_USER}:" /etc/subgid
+
+  print_pinned_versions >/etc/ra8-ci-template-manifest.json
+  chmod 0644 /etc/ra8-ci-template-manifest.json
 }
 
 generalize_image() {
@@ -308,26 +497,37 @@ SSHCONF
   truncate -s 0 /etc/machine-id
   rm -f /var/lib/dbus/machine-id
   ln -sf /etc/machine-id /var/lib/dbus/machine-id
-  sync
   if command -v cloud-init >/dev/null 2>&1; then
     cloud-init clean --logs --seed
   fi
+  sync
   waagent -deprovision+user -force </dev/null
 }
 
 main() {
+  parse_args "$@"
+  if [ "${PRINT_VERSIONS}" = "1" ]; then
+    print_pinned_versions
+    exit 0
+  fi
+
   wait_for_apt_locks
   configure_system_defaults
   install_apt_packages
   configure_rootless_podman
+  install_llvm
   install_arm_toolchain
   install_zig
   install_go
   install_rust
   install_cli_tools
+  install_gh_runner
   install_tailscale
+  verify_toolchain
   df -h /
-  generalize_image
+  if [ "${SKIP_GENERALIZE}" = "0" ]; then
+    generalize_image
+  fi
 }
 
 main "$@"

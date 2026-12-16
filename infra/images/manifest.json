@@ -1,0 +1,210 @@
+{
+  "schema": 1,
+  "retention": {
+    "keep_promoted_generations": 2,
+    "candidate_max_age_hours": 24
+  },
+  "toolchains": {
+    "arm_gnu_toolchain": {
+      "version": "15.2.rel1",
+      "compat_symlink": "/opt/arm-gnu-toolchain-13.3",
+      "sha256": {
+        "linux_x86_64": "597893282ac8c6ab1a4073977f2362990184599643b4c5ee34870a8215783a16",
+        "linux_aarch64": "d061559d814b205ed30c5b7c577c03317ec447ca51cd5a159d26b12a5bbeb20c",
+        "darwin_arm64": "1938a84b7105c192e3fb4fa5e893ba25f425f7ddab40515ae608cd40f68669a8"
+      }
+    },
+    "zig": {
+      "version": "0.17.0",
+      "sha256": {
+        "linux_x86_64": "1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026",
+        "linux_aarch64": "9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8",
+        "windows_x86_64": "b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428"
+      }
+    },
+    "go": {
+      "version": "1.27.1",
+      "sha256": {
+        "linux_amd64": "63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445",
+        "linux_arm64": "3450b45a3f9ee8568792736a5c5e70a1f2e9b36c35a8f74958c03e51d7d92bec"
+      }
+    },
+    "rust": {
+      "version": "1.89.0",
+      "target": "thumbv8m.main-none-eabihf",
+      "components": [
+        "rust-docs",
+        "rustfmt",
+        "clippy"
+      ]
+    },
+    "llvm": {
+      "major": "22",
+      "binaries": [
+        "clang-22",
+        "clang-format-22",
+        "lld-22"
+      ]
+    },
+    "just": {
+      "version": "1.58.0",
+      "sha256": {
+        "linux_x86_64_musl": "4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d",
+        "linux_aarch64_musl": "748237128c4c40cbdabc65e841d05ceba13cc23a91eaba395495894c1d9764df"
+      }
+    },
+    "shellcheck": {
+      "version": "0.11.0",
+      "sha256": {
+        "linux_x86_64": "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198",
+        "linux_aarch64": "12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e261eaa7e7c14588"
+      }
+    },
+    "shfmt": {
+      "version": "3.13.1",
+      "sha256": {
+        "linux_amd64": "fb096c5d1ac6beabbdbaa2874d025badb03ee07929f0c9ff67563ce8c75398b1",
+        "linux_arm64": "32d92acaa5cd8abb29fc49dac123dc412442d5713967819d8af2c29f1b3857c7"
+      }
+    },
+    "uv": {
+      "version": "0.12.5",
+      "sha256": {
+        "linux_x86_64_gnu": "68a509da24b06b4223a1c0175fb5eb5bc79342b76cbeff0cfe51ac3f5b17b6b2"
+      }
+    },
+    "gh_runner": {
+      "version": "2.336.0",
+      "sha256": {
+        "linux_x64": "04cf0be1aff4c3ec3554466c39124ca250e3effd8873bb7e8d68535aa9505d5d"
+      }
+    },
+    "portable_git": {
+      "version": "2.55.0.3",
+      "sha256": {
+        "windows_x64": "ab00566336b5472120f9a52d34f2e79c5406535792acb0548001ffd0bd090e5d"
+      }
+    },
+    "sccache": {
+      "version": "0.21.0",
+      "sha256": {
+        "linux_x86_64_musl": "178e37c0b0d48f8f95f72b6ea9e1f2c1327be93822dc98de36d25c851dc65c80"
+      }
+    },
+    "windows_zig_deps": {
+      "ra8_firmware": {
+        "commit": "4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363",
+        "sha256": "a1e9e9dfe4a74e135c3df3885af8b8818f5e8c27597d852763e9be33c72d6abd",
+        "package_dir": "ra8_firmware-0.1.0-HagwjcH1QQpZgdU_hm60Ab2TqAPOde9mjwTWzF0GQAIl"
+      },
+      "zlinter": {
+        "commit": "625c00333d1c28fb102bd7f83e38bc40ba0be137",
+        "sha256": "86c931340ee53705fd2ab3a0341d79748337b21630f735507781b1cc375f276c",
+        "package_dir": "zlinter-0.0.1-OjQ08ftpFgDQ3g8eA9mvbFIp_JMCkR91eyYGKXEGCiJc"
+      }
+    }
+  },
+  "targets": {
+    "azure-linux": {
+      "tier": "azure",
+      "priority": 0,
+      "os": "linux",
+      "builder": "infra/azure/images/build_linux_image.sh",
+      "setup": "infra/azure/images/setup_linux_image.sh",
+      "promoted_ref": "ra8ci_gallery/ra8ci-linux-ubuntu2404",
+      "candidate_strategy": "exclude-from-latest-tag-candidate",
+      "canary_smoke": [
+        "zig",
+        "arm-none-eabi-gcc",
+        "clang-22",
+        "go",
+        "rustc",
+        "podman",
+        "ra8-firmware+ra8-emulator"
+      ]
+    },
+    "azure-windows": {
+      "tier": "azure",
+      "priority": 0,
+      "os": "windows",
+      "builder": "infra/azure/images/build_windows_image.sh",
+      "setup": "infra/azure/images/setup_windows_image.ps1",
+      "promoted_ref": "ra8ci_gallery/ra8ci-win-2022",
+      "candidate_strategy": "exclude-from-latest-tag-candidate",
+      "canary_smoke": [
+        "zig",
+        "git",
+        "ra8-emulator-windows"
+      ]
+    },
+    "gcp-linux": {
+      "tier": "gcp",
+      "priority": 5,
+      "os": "linux",
+      "builder": "infra/gcp/images/build_linux_image.sh",
+      "setup": "infra/gcp/images/setup_linux_image.sh",
+      "promoted_ref": "family:ra8ci-linux-ubuntu2404",
+      "candidate_strategy": "unlisted-candidate-image-no-family",
+      "canary_smoke": [
+        "zig",
+        "arm-none-eabi-gcc",
+        "clang-22",
+        "go",
+        "rustc",
+        "podman",
+        "ra8-firmware+ra8-emulator"
+      ]
+    },
+    "proxmox-linux": {
+      "tier": "proxmox",
+      "priority": 10,
+      "os": "linux",
+      "builder": "scripts/dev/bake_proxmox_lab_template.sh",
+      "setup": "scripts/dev/bake_proxmox_lab_template.sh",
+      "promoted_ref": "vmid:9001",
+      "candidate_ref": "vmid:9091",
+      "candidate_strategy": "staging-template-vmid",
+      "canary_smoke": [
+        "zig",
+        "arm-none-eabi-gcc",
+        "clang-22",
+        "just",
+        "podman",
+        "ra8-firmware+ra8-emulator"
+      ]
+    },
+    "proxmox-windows": {
+      "tier": "proxmox",
+      "priority": 10,
+      "os": "windows",
+      "builder": "scripts/dev/prepare_proxmox_lab_windows_template.sh",
+      "setup": "scripts/dev/prepare_proxmox_lab_windows_template.sh",
+      "promoted_ref": "vmid:9012",
+      "candidate_ref": "vmid:9092",
+      "candidate_strategy": "staging-template-vmid",
+      "canary_smoke": [
+        "zig",
+        "git",
+        "ra8-emulator-windows"
+      ]
+    },
+    "hyperv-linux": {
+      "tier": "hyperv",
+      "priority": 20,
+      "os": "linux",
+      "builder": "infra/hyperv/prepare-template.ps1",
+      "setup": "infra/hyperv/bake-ci-toolchain.sh",
+      "promoted_ref": "D:\\Hyper-V\\Templates\\ra8-debian12-base.vhdx",
+      "candidate_strategy": "candidate-vhdx-atomic-swap",
+      "canary_smoke": [
+        "zig",
+        "arm-none-eabi-gcc",
+        "clang-22",
+        "go",
+        "rustc",
+        "podman",
+        "ra8-firmware+ra8-emulator"
+      ]
+    }
+  }
+}
