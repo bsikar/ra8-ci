@@ -598,3 +598,90 @@ func TestEvaluateBudgetCapsWithoutDailyLimit(t *testing.T) {
 		t.Fatalf("expected budget limit cap at $200, got reached=%v reason=%q", reached, reason)
 	}
 }
+
+func TestCheckBudgetPersistsRefreshTimestampsAndReportedSpend(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ledgerPath := filepath.Join(dir, "azure-budget-ledger.json")
+
+	var cfg ProviderConfig
+	if err := json.Unmarshal(baseTestConfigJSON("linux"), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Budget = &BudgetConfig{
+		BudgetName:          "ra8ci-free-trial-200",
+		BudgetLimitUSD:      200.0,
+		MaxSpendUSD:         180.0,
+		PollIntervalSeconds: 300,
+		LocalLedgerFile:     ledgerPath,
+	}
+	if err := validateAndNormalizeConfig(&cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 12, 16, 4, 0, 0, 0, time.UTC)
+	api := &fakeBudgetAPI{
+		info: AzureBudgetInfo{
+			Name:         "ra8ci-free-trial-200",
+			LimitUSD:     200.0,
+			CurrentSpend: 112.27,
+			Unit:         "USD",
+			PeriodStart:  time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+			PeriodEnd:    time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+		},
+	}
+
+	tracker := newBudgetTracker(cfg, api, func() time.Time { return now })
+	snap, err := tracker.CheckBudget(context.Background())
+	if err != nil {
+		t.Fatalf("CheckBudget() error = %v", err)
+	}
+	if snap.AzureReportedUSD != 112.27 {
+		t.Fatalf("AzureReportedUSD = %v, want 112.27", snap.AzureReportedUSD)
+	}
+
+	raw, err := os.ReadFile(ledgerPath)
+	if err != nil {
+		t.Fatalf("ReadFile(%s): %v", ledgerPath, err)
+	}
+	var persisted budgetLedger
+	if err := json.Unmarshal(raw, &persisted); err != nil {
+		t.Fatalf("unmarshal persisted ledger: %v", err)
+	}
+	if !persisted.LastUpdated.Equal(now) {
+		t.Fatalf("persisted.LastUpdated = %v, want %v", persisted.LastUpdated, now)
+	}
+	if !persisted.LastPollAt.Equal(now) {
+		t.Fatalf("persisted.LastPollAt = %v, want %v", persisted.LastPollAt, now)
+	}
+	if persisted.AzureReportedUSD != 112.27 {
+		t.Fatalf("persisted.AzureReportedUSD = %v, want 112.27", persisted.AzureReportedUSD)
+	}
+
+	// Reloading after restart when Azure API fails preserves the last persisted
+	// timestamp and reported spend without falsely bumping last_updated.
+	later := now.Add(20 * time.Minute)
+	failingAPI := &fakeBudgetAPI{err: errors.New("arm timeout")}
+	tracker2 := newBudgetTracker(cfg, failingAPI, func() time.Time { return later })
+	snap2, err := tracker2.CheckBudget(context.Background())
+	if err != nil {
+		t.Fatalf("CheckBudget() with API error failed: %v", err)
+	}
+	if snap2.AzureReportedUSD != 112.27 {
+		t.Fatalf("reloaded AzureReportedUSD = %v, want 112.27", snap2.AzureReportedUSD)
+	}
+
+	rawAfterFail, err := os.ReadFile(ledgerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var persistedAfterFail budgetLedger
+	if err := json.Unmarshal(rawAfterFail, &persistedAfterFail); err != nil {
+		t.Fatal(err)
+	}
+	if !persistedAfterFail.LastUpdated.Equal(now) {
+		t.Fatalf("LastUpdated advanced on failed poll: got %v, want %v", persistedAfterFail.LastUpdated, now)
+	}
+}

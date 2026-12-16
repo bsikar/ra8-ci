@@ -11,6 +11,9 @@ import (
 	"fmt"
 	"time"
 
+	"encoding/json"
+
+	"github.com/bsikar/ra8-ci/engine/internal/board"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -236,4 +239,38 @@ func (s *Store) ListDashboardProviderStats(ctx context.Context) ([]DashboardProv
 		return nil, fmt.Errorf("%w: iterate dashboard provider stats: %v", ErrUnavailable, err)
 	}
 	return out, nil
+}
+
+// ListDashboardBoards returns all persisted HIL board snapshots ordered by board ID.
+func (s *Store) ListDashboardBoards(ctx context.Context) ([]board.Snapshot, error) {
+	if s == nil || s.pool == nil || ctx == nil {
+		return nil, ErrInvalid
+	}
+	rows, err := s.pool.Query(ctx, `SELECT board_id, version, state FROM board_snapshots ORDER BY board_id ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("%w: list dashboard boards: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+
+	var boards []board.Snapshot
+	for rows.Next() {
+		var boardID string
+		var version int64
+		var raw []byte
+		if err := rows.Scan(&boardID, &version, &raw); err != nil {
+			return nil, fmt.Errorf("%w: scan dashboard board: %v", ErrUnavailable, err)
+		}
+		var snap board.Snapshot
+		if err := json.Unmarshal(raw, &snap); err != nil || snap.BoardID != boardID || snap.Version != uint64(version) {
+			return nil, fmt.Errorf("%w: dashboard board snapshot %q is corrupt", ErrUnavailable, boardID)
+		}
+		if err := board.Validate(snap); err != nil {
+			return nil, fmt.Errorf("%w: dashboard board snapshot %q is invalid: %v", ErrUnavailable, boardID, err)
+		}
+		boards = append(boards, snap)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: iterate dashboard boards: %v", ErrUnavailable, err)
+	}
+	return boards, nil
 }

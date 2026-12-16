@@ -118,6 +118,7 @@ type rawBudgetConfig struct {
 	MaxSpendUSD            float64 `json:"max_spend_usd"`
 	MaxBudgetPercent       float64 `json:"max_budget_percent"`
 	DailySpendLimitUSD     float64 `json:"daily_spend_limit_usd"`
+	PollIntervalSeconds    int     `json:"poll_interval_seconds"`
 	LocalLedgerFile        string  `json:"local_ledger_file"`
 	BillingEnabled         *bool   `json:"billing_enabled"`
 	RequireBillingEnabled  *bool   `json:"require_billing_enabled"`
@@ -167,6 +168,7 @@ type rawSpendLedger struct {
 	KillswitchTriggered bool                        `json:"killswitch_triggered"`
 	KillSwitchState     string                      `json:"kill_switch_state"`
 	ActiveVMs           map[string]rawActiveVMUsage `json:"active_vms"`
+	LastPollAt          time.Time                   `json:"last_poll_at"`
 	LastUpdated         time.Time                   `json:"last_updated"`
 }
 
@@ -662,7 +664,14 @@ func loadSanitizedBudgetAndKillSwitch(cfgPath string, cfg rawControllerConfig, p
 			}
 			view.DailySpendUSD = math.Round(view.DailySpendUSD*100) / 100
 			view.EffectiveSpendUSD = math.Round(eff*100) / 100
-			view.UpdatedAt = ledger.LastUpdated
+			updatedAt := ledger.LastUpdated
+			if updatedAt.IsZero() && !ledger.LastPollAt.IsZero() {
+				updatedAt = ledger.LastPollAt
+			}
+			view.UpdatedAt = updatedAt
+		}
+		if strings.TrimSpace(b.LocalLedgerFile) != "" {
+			view.Stale = isBudgetStale(view.UpdatedAt, b.PollIntervalSeconds, now)
 		}
 	}
 	if view.DailyLimitUSD <= 0 && cfg.DailySpendCapUSD > 0 {

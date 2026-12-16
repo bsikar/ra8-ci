@@ -6,6 +6,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -285,15 +286,22 @@ func TestRepoScopedScaleSetIsolationAndPostBootTighten(t *testing.T) {
 	if err := st.SaveGitHubMessageForRepository(ctx, "bsikar/ra8-emulator", "1", "sess-1", "1", json.RawMessage(`{"repo":"emu"}`)); err != nil {
 		t.Fatalf("SaveGitHubMessageForRepository(emu) error = %v", err)
 	}
+	compactJSON := func(raw json.RawMessage) string {
+		var buf bytes.Buffer
+		if err := json.Compact(&buf, raw); err != nil {
+			return string(raw)
+		}
+		return buf.String()
+	}
 	pendingFW, err := st.ListPendingGitHubMessagesForRepoScaleSet(ctx, "bsikar/ra8-firmware", "1", 10)
-	if err != nil || len(pendingFW) != 1 || string(pendingFW[0].Payload) != `{"repo":"fw"}` {
+	if err != nil || len(pendingFW) != 1 || compactJSON(pendingFW[0].Payload) != `{"repo":"fw"}` {
 		t.Fatalf("ListPendingGitHubMessagesForRepoScaleSet(fw) = (%+v, %v)", pendingFW, err)
 	}
 	if err := st.MarkGitHubMessageProcessedForRepository(ctx, "bsikar/ra8-firmware", "1", "sess-1", "1"); err != nil {
 		t.Fatalf("MarkGitHubMessageProcessedForRepository(fw) error = %v", err)
 	}
 	pendingEmu, err := st.ListPendingGitHubMessagesForRepoScaleSet(ctx, "bsikar/ra8-emulator", "1", 10)
-	if err != nil || len(pendingEmu) != 1 || string(pendingEmu[0].Payload) != `{"repo":"emu"}` {
+	if err != nil || len(pendingEmu) != 1 || compactJSON(pendingEmu[0].Payload) != `{"repo":"emu"}` {
 		t.Fatalf("ListPendingGitHubMessagesForRepoScaleSet(emu) = (%+v, %v)", pendingEmu, err)
 	}
 

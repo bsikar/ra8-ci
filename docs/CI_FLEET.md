@@ -16,13 +16,29 @@ to the host's Tailscale route acceptance policy.
 Set `firmware_repository` to the GitHub owner and repository used by each
 worker or bench checkout.
 
-The declared fleet is small and has no general-purpose runner pool. `k3s-pve` is
-the single-node k3s cluster that hosts the OpenBao vault (ra8-ci logs in
-to it via AppRole for disposable lab provisioning). The `dev` box carries the
-`ra8-firmware`-scoped native HIL listener (`dev-hil`) metadata, while `star` is
-the bench Pi hosting the physical hardware and `ra8-ci-board-agent.service`. CI
-dispatch, disposable Proxmox runner scaling, and authoritative board leases are
-owned by ra8-ci (`VM 9100`).
+The declared static fleet is intentionally small and has no general-purpose
+runner pool. `k3s-pve` is the single-node k3s cluster hosting OpenBao (used by
+`ra8-ci` via AppRole) and the dashboard ingress (`ra8ci-dashboard`). The `dev`
+box carries the `ra8-firmware`-scoped native HIL listener (`dev-hil`) metadata,
+while `star` is the bench Pi hosting the physical hardware and
+`ra8-ci-board-agent.service`.
+
+CI dispatch, authoritative board leases, and ephemeral runner autoscaling are
+owned by `ra8-ci` (`VM 9100` `ra8ci-plane` + PostgreSQL state) and
+`ra8-ci-controller` across four ordered provider tiers with automatic budget
+and quota failover:
+
+1. **Tier 1 — Azure (`tools/ra8-ci-adapter/azure/`):** Multi-region Ephemeral
+   NVMe Linux and Windows VMs with consumption budget caps and automatic NSG
+   SSH CIDR sync.
+2. **Tier 2 — GCP Spot (`tools/ra8-ci-adapter/gcp/`):** Spot Compute Engine
+   burst VMs (`infra/terraform/environments/gcp-burst/`) protected by a billing
+   kill-switch and orphan reaper.
+3. **Tier 3 — Proxmox VE (`tools/ra8-ci-adapter/proxmox/`):** Local lab
+   linked-clone VMs on `pve1` (`vmbr20`, templates `9001` Linux / `9012`
+   Windows).
+4. **Tier 4 — Windows Hyper-V (`tools/ra8-ci-adapter/hyperv/`):** Local
+   differencing-disk overflow VMs on Windows hosts.
 
 The Windows emulator suite uses the disposable Windows guest profile for lab
 acceptance. Its guest playbook provisions the Windows toolchain. Both disposable
@@ -56,8 +72,8 @@ hosts:
 ```
 
 No host may declare `runners:`, `budget:`, `quiet_hours:` or `sizing_note:`;
-`check_fleet_declaration.py` rejects them, because there is no runner pool for
-them to describe.
+`check_fleet_declaration.py` rejects them, because there is no static runner
+pool for them to describe.
 
 ### `connect` carries an ADDRESS, and that is what makes a control node
 
@@ -124,10 +140,12 @@ a duplicate would look authoritative and do nothing.
 - **Vault initialisation and unsealing.** Manual by design: both produce
   secrets, and a playbook that handles a root token can log one. See
   `scripts/secrets/openbao_unseal.sh` and [`docs/INFRASTRUCTURE.md`](INFRASTRUCTURE.md).
-- **The Proxmox utility-guest topology.** The `ra8ci-plane` control plane (`VM 9100`,
-  `CT 9102`, `vmbr20`) and lab runner templates (`9001` / `9012`) are codified
-  under `infra/terraform/`, `infra/proxmox/plane/`, and
-  `infra/ansible/ra8ci-service/`, while `VM 300` and `CT 107` remain live
+- **The Proxmox utility-guest topology and cloud burst tiers.** The `ra8ci-plane`
+  control plane (`VM 9100`, `CT 9102`, `vmbr20`) and lab runner templates
+  (`9001` / `9012`) are codified under `infra/terraform/`,
+  `infra/proxmox/plane/`, and `infra/ansible/ra8ci-service/` alongside the
+  Azure (`infra/azure/`), GCP Spot (`infra/gcp/`), and Hyper-V
+  (`infra/hyperv/`) runner builders, while `VM 300` and `CT 107` remain live
   guest config.
 - **The HIL listener's registration token.** Minted once for first
   registration and passed in a mode-0600 vars file, never stored.

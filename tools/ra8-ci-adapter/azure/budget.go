@@ -185,13 +185,16 @@ type activeVMUsage struct {
 }
 
 type budgetLedger struct {
-	Version        int                      `json:"version"`
-	PeriodStart    time.Time                `json:"period_start"`
-	PeriodEnd      time.Time                `json:"period_end"`
-	PeriodSpendUSD float64                  `json:"period_spend_usd"`
-	DailyDate      string                   `json:"daily_date"`
-	DailySpendUSD  float64                  `json:"daily_spend_usd"`
-	ActiveVMs      map[string]activeVMUsage `json:"active_vms,omitempty"`
+	Version          int                      `json:"version"`
+	PeriodStart      time.Time                `json:"period_start"`
+	PeriodEnd        time.Time                `json:"period_end"`
+	PeriodSpendUSD   float64                  `json:"period_spend_usd"`
+	DailyDate        string                   `json:"daily_date"`
+	DailySpendUSD    float64                  `json:"daily_spend_usd"`
+	AzureReportedUSD float64                  `json:"azure_reported_usd,omitempty"`
+	LastPollAt       time.Time                `json:"last_poll_at,omitempty"`
+	LastUpdated      time.Time                `json:"last_updated,omitempty"`
+	ActiveVMs        map[string]activeVMUsage `json:"active_vms,omitempty"`
 }
 
 type budgetTracker struct {
@@ -342,10 +345,14 @@ func (t *budgetTracker) loadLedgerLocked(now time.Time) error {
 	return nil
 }
 
-func (t *budgetTracker) saveLedgerLocked() error {
+func (t *budgetTracker) saveLedgerLocked(updatedAt time.Time) error {
 	if t.cfg.Budget == nil || t.cfg.Budget.LocalLedgerFile == "" {
 		return nil
 	}
+	if updatedAt.IsZero() {
+		updatedAt = t.now()
+	}
+	t.ledger.LastUpdated = updatedAt.UTC()
 	path := t.cfg.Budget.LocalLedgerFile
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -389,26 +396,32 @@ func (t *budgetTracker) saveLedgerLocked() error {
 	return nil
 }
 
-func (t *budgetTracker) reconcileRolloversLocked(now time.Time) {
+func (t *budgetTracker) reconcileRolloversLocked(now time.Time) bool {
+	changed := false
 	dayStr, _, _ := dayBounds(now)
 	if t.ledger.DailyDate != dayStr {
 		t.ledger.DailyDate = dayStr
 		t.ledger.DailySpendUSD = 0
+		changed = true
 	}
 	if !t.ledger.PeriodEnd.IsZero() && !now.Before(t.ledger.PeriodEnd) {
 		t.ledger.PeriodStart, t.ledger.PeriodEnd = monthPeriodBounds(now)
 		t.ledger.PeriodSpendUSD = 0
+		changed = true
 	}
 	if t.hasCached && !t.cachedInfo.PeriodStart.IsZero() && t.cachedInfo.PeriodEnd.After(t.cachedInfo.PeriodStart) {
 		if t.cachedInfo.PeriodStart.After(t.ledger.PeriodStart) {
 			t.ledger.PeriodStart = t.cachedInfo.PeriodStart
 			t.ledger.PeriodEnd = t.cachedInfo.PeriodEnd
 			t.ledger.PeriodSpendUSD = 0
-		} else {
+			changed = true
+		} else if !t.cachedInfo.PeriodStart.Equal(t.ledger.PeriodStart) || !t.cachedInfo.PeriodEnd.Equal(t.ledger.PeriodEnd) {
 			t.ledger.PeriodStart = t.cachedInfo.PeriodStart
 			t.ledger.PeriodEnd = t.cachedInfo.PeriodEnd
+			changed = true
 		}
 	}
+	return changed
 }
 
 func (t *budgetTracker) inflightSpendLocked(now time.Time) (periodUSD float64, dailyUSD float64) {
@@ -451,7 +464,7 @@ func (t *budgetTracker) RecordVMStart(vmName, reservationID, region, vmSize stri
 			StartedAt:     startedAt,
 		}
 	}
-	return t.saveLedgerLocked()
+	return t.saveLedgerLocked(startedAt)
 }
 
 func (t *budgetTracker) RecordVMEnd(vmName, vmSize string, createdAtHint, endedAt time.Time) error {
@@ -489,7 +502,7 @@ func (t *budgetTracker) RecordVMEnd(vmName, vmSize string, createdAtHint, endedA
 	dDur := overlapDuration(usage.StartedAt, endedAt, dayStart, dayEnd)
 	t.ledger.PeriodSpendUSD += pDur.Hours() * usage.HourlyRateUSD
 	t.ledger.DailySpendUSD += dDur.Hours() * usage.HourlyRateUSD
-	return t.saveLedgerLocked()
+	return t.saveLedgerLocked(endedAt)
 }
 
 func (t *budgetTracker) FinalizeIfTracked(vmName string, endedAt time.Time) error {
@@ -524,7 +537,7 @@ func (t *budgetTracker) FinalizeIfTrackedForReservation(vmName, reservationID st
 	dDur := overlapDuration(usage.StartedAt, endedAt, dayStart, dayEnd)
 	t.ledger.PeriodSpendUSD += pDur.Hours() * usage.HourlyRateUSD
 	t.ledger.DailySpendUSD += dDur.Hours() * usage.HourlyRateUSD
-	return t.saveLedgerLocked()
+	return t.saveLedgerLocked(endedAt)
 }
 
 func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapshot, error) {
@@ -545,19 +558,32 @@ func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapsh
 	}
 
 	pollInterval := time.Duration(bCfg.PollIntervalSeconds) * time.Second
+	if pollInterval <= 0 {
+		pollInterval = time.Duration(defaultBudgetPollSeconds) * time.Second
+	}
 	var apiErr error
+	polled := false
 	if bCfg.BudgetName != "" && t.api != nil && (t.lastPollAt.IsZero() || now.Sub(t.lastPollAt) >= pollInterval) {
 		info, err := t.api.GetBudget(ctx, t.cfg.SubscriptionID, bCfg.BudgetName)
 		if err == nil {
 			t.cachedInfo = info
 			t.hasCached = true
 			t.lastPollAt = now
+			t.ledger.AzureReportedUSD = roundCents6(info.CurrentSpend)
+			t.ledger.LastPollAt = now
+			polled = true
 		} else {
 			apiErr = err
 		}
 	}
 
-	t.reconcileRolloversLocked(now)
+	rolledOver := t.reconcileRolloversLocked(now)
+	localOnlyRefresh := (t.api == nil || bCfg.BudgetName == "") && (t.ledger.LastUpdated.IsZero() || now.Sub(t.ledger.LastUpdated) >= pollInterval)
+	if polled || rolledOver || localOnlyRefresh || (apiErr == nil && t.ledger.LastUpdated.IsZero()) {
+		if err := t.saveLedgerLocked(now); err != nil {
+			return labsupply.BudgetSnapshot{}, err
+		}
+	}
 	inflightPeriod, inflightDaily := t.inflightSpendLocked(now)
 	localTracked := roundCents6(t.ledger.PeriodSpendUSD + inflightPeriod)
 	dailySpend := roundCents6(t.ledger.DailySpendUSD + inflightDaily)
@@ -569,6 +595,8 @@ func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapsh
 		if t.cachedInfo.LimitUSD > 0 {
 			budgetLimit = t.cachedInfo.LimitUSD
 		}
+	} else if t.ledger.AzureReportedUSD > 0 {
+		azureReported = roundCents6(t.ledger.AzureReportedUSD)
 	} else if apiErr != nil && budgetLimit <= 0 && bCfg.MaxSpendUSD <= 0 && bCfg.DailySpendLimitUSD <= 0 {
 		return labsupply.BudgetSnapshot{}, apiErr
 	}

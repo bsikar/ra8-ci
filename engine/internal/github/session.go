@@ -242,10 +242,9 @@ func newControllerSession(session *Session, controller *Controller) (*Controller
 }
 
 // ObserveDemand attaches the scale-set demand observer to this session's
-// controller. Call it before Run.
-// TODO(RA8FW-356): the controller service turns this on from config when
-// demand.ScaleSetAdapter is in the enabled set, and logs Registry.Adapters()
-// at startup.
+// controller. Call it before Run; the controller runtime wires this from
+// demand_adapters config when demand.ScaleSetAdapter is enabled and logs
+// Registry.Adapters() at startup.
 func (s *ControllerSession) ObserveDemand(observer DemandObserver, report func(ScaleSetReport, error)) error {
 	if s == nil || s.controller == nil {
 		return errors.New("demand observation requires an open controller session")

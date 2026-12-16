@@ -211,3 +211,23 @@ func sanitizeDrainNote(draining bool, reasons []string) string {
 	}
 	return strings.Join(out, "; ")
 }
+
+const defaultBudgetStaleThreshold = 15 * time.Minute
+
+func budgetStaleThreshold(pollIntervalSeconds int) time.Duration {
+	threshold := defaultBudgetStaleThreshold
+	if pollIntervalSeconds > 0 {
+		candidate := 3 * time.Duration(pollIntervalSeconds) * time.Second
+		if candidate > threshold {
+			threshold = candidate
+		}
+	}
+	return threshold
+}
+
+func isBudgetStale(updatedAt time.Time, pollIntervalSeconds int, now time.Time) bool {
+	if updatedAt.IsZero() {
+		return true
+	}
+	return now.UTC().Sub(updatedAt.UTC()) >= budgetStaleThreshold(pollIntervalSeconds)
+}

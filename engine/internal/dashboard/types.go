@@ -10,6 +10,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/bsikar/ra8-ci/engine/internal/board"
 	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
@@ -18,6 +19,12 @@ type StoreReader interface {
 	ListDashboardActiveVMs(ctx context.Context) ([]store.DashboardVM, error)
 	ListDashboardRecentCompletedVMs(ctx context.Context, limit int) ([]store.DashboardVM, error)
 	ListDashboardProviderStats(ctx context.Context) ([]store.DashboardProviderStat, error)
+}
+
+// BoardStoreReader is an optional StoreReader extension that exposes persisted
+// HIL board snapshots for recovery and disconnect alerting.
+type BoardStoreReader interface {
+	ListDashboardBoards(ctx context.Context) ([]board.Snapshot, error)
 }
 
 // HostProbeResult represents a sanitized live health/drain snapshot for a host.
@@ -40,7 +47,7 @@ type HostProbeResult struct {
 	FreeDiskGB      int       `json:"free_disk_gb,omitempty"`
 	RunningVMCount  int       `json:"running_vm_count,omitempty"`
 	ProbeError      string    `json:"probe_error,omitempty"`
-	CheckedAt       time.Time `json:"checked_at,omitempty"`
+	CheckedAt       time.Time `json:"checked_at,omitzero"`
 }
 
 // HostProber optionally probes a configured SSH host for live drain/free-resource state.
@@ -50,12 +57,13 @@ type HostProber interface {
 
 // Config configures the read-only fleet dashboard handler.
 type Config struct {
-	ConfigDir     string
-	RecentLimit   int
-	GitHubOwner   string
-	HostProber    HostProber
-	Now           func() time.Time
-	EnableProbing bool
+	ConfigDir              string
+	RecentLimit            int
+	GitHubOwner            string
+	HostProber             HostProber
+	Now                    func() time.Time
+	EnableProbing          bool
+	BoardHeartbeatInterval time.Duration
 }
 
 // Overview is the top-level JSON payload returned by GET /api/overview.
@@ -67,6 +75,21 @@ type Overview struct {
 	Providers    []ProviderView `json:"providers"`
 	ActiveVMs    []VMView       `json:"active_vms"`
 	RecentVMs    []VMView       `json:"recent_vms"`
+	Boards       []BoardView    `json:"boards,omitempty"`
+}
+
+// BoardView summarizes persisted HIL board lease and liveness state.
+type BoardView struct {
+	BoardID        string     `json:"board_id"`
+	Phase          string     `json:"phase"`
+	Generation     uint64     `json:"generation"`
+	AgentHighWater uint64     `json:"agent_high_water"`
+	LeaseID        string     `json:"lease_id,omitempty"`
+	Holder         string     `json:"holder,omitempty"`
+	Overdue        bool       `json:"overdue,omitempty"`
+	SilenceSeconds int64      `json:"silence_seconds,omitempty"`
+	LastSeenAt     *time.Time `json:"last_seen_at,omitempty"`
+	ExpiresAt      *time.Time `json:"expires_at,omitempty"`
 }
 
 // FleetSummary aggregates live VM states across all repositories and providers.
@@ -164,7 +187,8 @@ type BudgetView struct {
 	MaxSpendUSD       float64   `json:"max_spend_usd,omitempty"`
 	PercentUsed       float64   `json:"percent_used,omitempty"`
 	LimitReached      bool      `json:"limit_reached"`
-	UpdatedAt         time.Time `json:"updated_at,omitempty"`
+	Stale             bool      `json:"stale,omitempty"`
+	UpdatedAt         time.Time `json:"updated_at,omitzero"`
 }
 
 // VMView is the sanitized API representation of one active or recently completed VM.
