@@ -59,7 +59,12 @@ _engine-run +args:
 
 # Create or update .venv from uv.lock (the dev and infra dependency groups)
 setup-python:
-    uv sync --locked
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "$(uname -s)" = "Linux" ] && [ -x /usr/bin/python3 ]; then
+        exec uv sync --locked --python /usr/bin/python3
+    fi
+    exec uv sync --locked
 
 # Install exact Ansible Galaxy collections into .ansible/collections (Linux/macOS)
 setup-ansible:

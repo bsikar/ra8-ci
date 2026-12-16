@@ -280,7 +280,7 @@ func TestRunControllerWithReapPeriodicTicksAndSerialization(t *testing.T) {
 		}
 		recordExclusive("reap", 8*time.Millisecond)
 		tick := reapTicks.Add(1)
-		if tick >= 3 {
+		if tick >= 3 && processCnt.Load() >= 3 {
 			cancel()
 		}
 		return scaler.UnclaimedReport{
