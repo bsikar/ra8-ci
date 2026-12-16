@@ -400,9 +400,11 @@ install_cli_tools() {
 export LANG=en_US.UTF-8
 export RUSTUP_HOME=/usr/local/rustup
 export CARGO_HOME=/usr/local/cargo
+export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$HOME/.cache/zig}"
 export PATH="/opt/arm-gnu-toolchain-15.2/bin:/usr/local/zig:/usr/local/go/bin:/usr/local/cargo/bin:${PATH}"
 PROFEOF
   chmod 0644 /etc/profile.d/ra8-toolchains.sh
+  install -d -m 0755 /etc/skel/.cache/zig
 }
 
 install_gh_runner() {

@@ -317,6 +317,9 @@ func (b *sshGuestBootstrapper) startLinuxJITRunner(ctx context.Context, vm store
 		return github.RunnerIdentity{}, "", err
 	}
 	envPayload = append(envPayload, hilEnv...)
+	if cacheEnv := b.configureLinuxCacheHook(ctx, vm, serviceUser, userHost, port, identityFile, knownHosts); cacheEnv != "" {
+		envPayload = append(envPayload, cacheEnv...)
+	}
 
 	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, bytes.NewReader(envPayload),
 		"sudo -n /bin/bash -c 'umask 077 && mkdir -p /run/ra8-ci-jit && chmod 0700 /run/ra8-ci-jit && cat > /run/ra8-ci-jit/jit.env && chmod 0600 /run/ra8-ci-jit/jit.env'"); err != nil {
@@ -438,6 +441,7 @@ func writeTempCatalogFile(manifest []byte) (string, error) {
 
 func (b *sshGuestBootstrapper) startWindowsJITRunner(ctx context.Context, vm store.RunnerVM,
 	serviceUser, userHost string, port int, identityFile, knownHosts, runnerName string) (github.RunnerIdentity, string, error) {
+	b.configureWindowsCacheHook(ctx, vm, serviceUser, userHost, port, identityFile, knownHosts)
 	runner, jitCfg, jitSHA, err := b.mintAndRecordJIT(ctx, vm, runnerName)
 	if err != nil {
 		return github.RunnerIdentity{}, "", err
@@ -901,12 +905,30 @@ try {
   Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class SymlinkPriv { [StructLayout(LayoutKind.Sequential)] public struct LUID { public uint LowPart; public int HighPart; } [StructLayout(LayoutKind.Sequential)] public struct LUID_AND_ATTRIBUTES { public LUID Luid; public uint Attributes; } [StructLayout(LayoutKind.Sequential)] public struct TOKEN_PRIVILEGES { public uint PrivilegeCount; public LUID_AND_ATTRIBUTES Privileges; } [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess(); [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h); [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t); [DllImport("advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)] static extern bool LookupPrivilegeValue(string s, string n, out LUID l); [DllImport("advapi32.dll", SetLastError=true)] static extern bool AdjustTokenPrivileges(IntPtr t, bool d, ref TOKEN_PRIVILEGES tp, uint bl, IntPtr ps, IntPtr rl); public static void Enable() { IntPtr tok; if (!OpenProcessToken(GetCurrentProcess(), 0x28, out tok)) return; try { LUID luid; if (!LookupPrivilegeValue(null, "SeCreateSymbolicLinkPrivilege", out luid)) return; TOKEN_PRIVILEGES tp = new TOKEN_PRIVILEGES { PrivilegeCount = 1, Privileges = new LUID_AND_ATTRIBUTES { Luid = luid, Attributes = 2 } }; AdjustTokenPrivileges(tok, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero); } finally { CloseHandle(tok); } } }'
   [SymlinkPriv]::Enable()
 } catch {}
-` + catalogEnv + `$jit = (Get-Content -Raw 'C:\ProgramData\ra8-ci-jit\jit.config').Trim()
+` + catalogEnv + `if (Test-Path 'C:\ProgramData\ra8-ci-cache\cache-env.ps1') {
+  try {
+    . 'C:\ProgramData\ra8-ci-cache\cache-env.ps1'
+    $pt = if ($env:RA8_CI_CACHE_PREFETCH_TIMEOUT) { $env:RA8_CI_CACHE_PREFETCH_TIMEOUT } else { '45s' }
+    & 'C:\Program Files\ra8-ci\ra8-ci.exe' cache prefetch --cache-dir $env:ZIG_GLOBAL_CACHE_DIR --timeout $pt
+  } catch {
+    Write-Warning "Zig cache prefetch fail-open: $_"
+  }
+}
+$jit = (Get-Content -Raw 'C:\ProgramData\ra8-ci-jit\jit.config').Trim()
 $env:ACTIONS_RUNNER_INPUT_JITCONFIG = $jit
 try {
   & 'C:\ra8-ci-runner\run.cmd'
 } finally {
+  if ($env:RA8_CI_CACHE_SYNC_ON_EXIT -eq '1') {
+    try {
+      $st = if ($env:RA8_CI_CACHE_SYNC_TIMEOUT) { $env:RA8_CI_CACHE_SYNC_TIMEOUT } else { '60s' }
+      & 'C:\Program Files\ra8-ci\ra8-ci.exe' cache sync --cache-dir $env:ZIG_GLOBAL_CACHE_DIR --timeout $st
+    } catch {
+      Write-Warning "Zig cache sync fail-open: $_"
+    }
+  }
   Remove-Item -Force 'C:\ProgramData\ra8-ci-jit\jit.config' -ErrorAction SilentlyContinue
+  Remove-Item -Recurse -Force 'C:\ProgramData\ra8-ci-cache' -ErrorAction SilentlyContinue
 }
 '@
 [IO.File]::WriteAllText('C:\ProgramData\ra8-ci-jit\run-jit.ps1', $launcher, [Text.UTF8Encoding]::new($false))
@@ -991,7 +1013,7 @@ EnvironmentFile=/run/ra8-ci-jit/jit.env
 Environment=HOME=/home/` + serviceUser + `
 Environment=RUNNER_MANUALLY_TRAP_SIG=1
 ` + catalogEnvironment + `ExecStart=/opt/ra8-ci-runner/run.sh
-ExecStopPost=+/bin/rm -rf /run/ra8-ci-jit/jit.env /run/ra8-ci-hil
+ExecStopPost=+/bin/bash -c 'if [ -x /run/ra8-ci-cache/sync-on-exit.sh ]; then /run/ra8-ci-cache/sync-on-exit.sh || true; fi; rm -rf /run/ra8-ci-jit/jit.env /run/ra8-ci-hil /run/ra8-ci-cache'
 Restart=no
 KillSignal=SIGINT
 TimeoutStopSec=5min

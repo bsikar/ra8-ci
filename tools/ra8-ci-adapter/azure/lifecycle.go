@@ -814,6 +814,12 @@ if (Test-Path $userProfileDir) {
   Set-Content -Path $userAuth -Value $key -Encoding Ascii -Force
   icacls $userAuth /inheritance:r /grant '%s:F' /grant 'SYSTEM:F' | Out-Null
 }
+try {
+  New-Item -ItemType Directory -Force -Path 'C:\ProgramData\ra8\zig-cache', 'C:\ProgramData\ra8-ci-cache' | Out-Null
+  if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable('ZIG_GLOBAL_CACHE_DIR', 'Machine'))) {
+    [Environment]::SetEnvironmentVariable('ZIG_GLOBAL_CACHE_DIR', 'C:\ProgramData\ra8\zig-cache', 'Machine')
+  }
+} catch {}
 `, sshPubKey, userName, userName, userName)
 }
 

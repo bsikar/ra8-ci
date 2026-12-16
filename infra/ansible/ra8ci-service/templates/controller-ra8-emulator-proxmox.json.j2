@@ -78,5 +78,17 @@
     "agent_binary_path": "{{ item.agent_binary_path | default(ra8_ci_controller_agent_binary_path | default('/usr/local/bin/ra8-ci')) }}",
     "agent_binary_sha256": "{{ item.agent_binary_sha256 | default(ra8_ci_controller_agent_binary_sha256) }}",
     "listener_version": "{{ item.listener_version | default(ra8_ci_controller_listener_version) }}"
-  }
+  }{% if item.cache_enabled | default(ra8_ci_cache_enabled | default(false)) | bool %},
+  "cache": {
+    "server_url": "{{ item.cache_server_url | default(ra8_ci_cache_server_url | default('http://127.0.0.1:8082')) }}",
+{% if item.cache_ca_bundle_file | default(ra8_ci_cache_ca_bundle_file | default('')) | length > 0 %}
+    "server_ca_bundle_file": "{{ item.cache_ca_bundle_file | default(ra8_ci_cache_ca_bundle_file) }}",
+{% endif %}
+    "auth_key_file": "{{ item.cache_auth_key_file | default(ra8_ci_cache_key_file | default('/etc/ra8-ci/cache.key')) }}",
+    "use_reverse_tunnel": {{ 'true' if (item.cache_use_reverse_tunnel | default(ra8_ci_cache_use_reverse_tunnel | default(false)) | bool) else 'false' }},
+    "prefetch_timeout_seconds": {{ item.cache_prefetch_timeout_seconds | default(ra8_ci_cache_prefetch_timeout_seconds | default(45)) | int }},
+    "sync_timeout_seconds": {{ item.cache_sync_timeout_seconds | default(ra8_ci_cache_sync_timeout_seconds | default(60)) | int }},
+    "sync_on_exit": {{ 'true' if (item.cache_sync_on_exit | default(ra8_ci_cache_sync_on_exit | default(true)) | bool) else 'false' }},
+    "read_only_prs": {{ 'true' if (item.cache_read_only_prs | default(ra8_ci_cache_read_only_prs | default(false)) | bool) else 'false' }}
+  }{% endif %}
 }

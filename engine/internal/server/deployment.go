@@ -24,16 +24,20 @@ type DeploymentTarget struct {
 }
 
 type Deployment struct {
-	Version               int                         `yaml:"version"`
-	BoardRepositories     map[string]string           `yaml:"board_repositories"`
-	Targets               map[string]DeploymentTarget `yaml:"targets"`
-	workerSources         *store.WorkerSourcePolicy
-	HILArtifacts          *hilstore.Store `yaml:"-"`
-	HILUploadKey          []byte          `yaml:"-"`
-	HILUploadAllowedRefs  []string        `yaml:"-"`
-	DashboardConfigDir    string          `yaml:"-"`
-	DashboardGitHubOwner  string          `yaml:"-"`
-	DashboardEnableProbes bool            `yaml:"-"`
+	Version                   int                         `yaml:"version"`
+	BoardRepositories         map[string]string           `yaml:"board_repositories"`
+	Targets                   map[string]DeploymentTarget `yaml:"targets"`
+	workerSources             *store.WorkerSourcePolicy
+	HILArtifacts              *hilstore.Store `yaml:"-"`
+	HILUploadKey              []byte          `yaml:"-"`
+	HILUploadAllowedRefs      []string        `yaml:"-"`
+	DashboardConfigDir        string          `yaml:"-"`
+	DashboardGitHubOwner      string          `yaml:"-"`
+	DashboardEnableProbes     bool            `yaml:"-"`
+	DashboardCacheMetricsFile string          `yaml:"-"`
+	DashboardCacheMetricsURL  string          `yaml:"-"`
+	DashboardCacheTokenFile   string          `yaml:"-"`
+	DashboardCacheCAFile      string          `yaml:"-"`
 }
 
 // LoadBoardRepositories reads an optional versioned deployment declaration.

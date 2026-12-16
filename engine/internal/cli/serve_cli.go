@@ -48,6 +48,10 @@ func serve(ctx context.Context) error {
 	}
 	probeRaw := strings.TrimSpace(envnames.Get("DASHBOARD_ENABLE_PROBES"))
 	deployment.DashboardEnableProbes = strings.EqualFold(probeRaw, "true") || probeRaw == "1"
+	deployment.DashboardCacheMetricsFile = strings.TrimSpace(envnames.Get("CACHE_METRICS_FILE"))
+	deployment.DashboardCacheMetricsURL = strings.TrimSpace(envnames.Get("CACHE_METRICS_URL"))
+	deployment.DashboardCacheTokenFile = strings.TrimSpace(envnames.Get("CACHE_METRICS_TOKEN_FILE"))
+	deployment.DashboardCacheCAFile = strings.TrimSpace(envnames.Get("CACHE_CA_FILE"))
 	hilCfg, hilUploadListenAddr, hilUploadKey, hilUploadRefs, err := loadHILArtifactServerConfig()
 	if err != nil {
 		return err
