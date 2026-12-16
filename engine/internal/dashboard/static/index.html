@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ra8-ci Fleet Console</title>
   <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="./telemetry.css">
 </head>
 <body>
   <header class="topbar">
@@ -143,8 +144,124 @@
         </table>
       </div>
     </section>
+
+    <section id="telemetry-section" class="section">
+      <div class="section-head">
+        <h2>Commit Telemetry &amp; Cost Analytics</h2>
+        <div class="telemetry-controls">
+          <select id="telemetry-repo-select" class="telemetry-select" aria-label="Telemetry repository">
+            <option value="">All Repositories</option>
+          </select>
+          <select id="telemetry-target-select" class="telemetry-select" aria-label="Telemetry target">
+            <option value="">All Targets</option>
+          </select>
+          <select id="telemetry-days-select" class="telemetry-select" aria-label="Telemetry window">
+            <option value="7">7 days</option>
+            <option value="30" selected>30 days</option>
+            <option value="90">90 days</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="telemetry-alerts-box" class="telemetry-alerts-list"></div>
+
+      <div class="telemetry-kpi-grid">
+        <div class="telemetry-kpi-card">
+          <span class="telemetry-kpi-label">Latest Flash</span>
+          <span id="tel-kpi-flash" class="telemetry-kpi-val num">--</span>
+        </div>
+        <div class="telemetry-kpi-card">
+          <span class="telemetry-kpi-label">Latest Emulator MIPS</span>
+          <span id="tel-kpi-mips" class="telemetry-kpi-val num">--</span>
+        </div>
+        <div class="telemetry-kpi-card">
+          <span class="telemetry-kpi-label">Latest MC/DC Coverage</span>
+          <span id="tel-kpi-cov" class="telemetry-kpi-val num">--</span>
+        </div>
+        <div class="telemetry-kpi-card">
+          <span class="telemetry-kpi-label">Avg Cloud Cost / PR</span>
+          <span id="tel-kpi-avg-cost" class="telemetry-kpi-val num">--</span>
+        </div>
+      </div>
+
+      <div class="telemetry-charts-grid">
+        <div class="telemetry-card">
+          <div class="telemetry-card-head">
+            <h3>Flash &amp; RAM Size Trend</h3>
+            <span class="muted">Bytes per commit</span>
+          </div>
+          <svg id="tel-chart-size" class="telemetry-chart-svg"></svg>
+          <div class="telemetry-legend">
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-flash"></span>Flash (.text+.rodata+.data)</span>
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-ram"></span>RAM (.data+.bss)</span>
+          </div>
+        </div>
+        <div class="telemetry-card">
+          <div class="telemetry-card-head">
+            <h3>Emulator MIPS &amp; Test Duration</h3>
+            <span class="muted">Perf trend</span>
+          </div>
+          <svg id="tel-chart-perf" class="telemetry-chart-svg"></svg>
+          <div class="telemetry-legend">
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-mips"></span>Emulator MIPS</span>
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-dur"></span>Test Duration (ms)</span>
+          </div>
+        </div>
+        <div class="telemetry-card">
+          <div class="telemetry-card-head">
+            <h3>MC/DC Coverage Trend</h3>
+            <span class="muted">Coverage %</span>
+          </div>
+          <svg id="tel-chart-cov" class="telemetry-chart-svg"></svg>
+          <div class="telemetry-legend">
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-cov"></span>MC/DC %</span>
+          </div>
+        </div>
+        <div class="telemetry-card">
+          <div class="telemetry-card-head">
+            <h3>Cloud Cost per PR</h3>
+            <span class="muted">USD per pull request</span>
+          </div>
+          <svg id="tel-chart-cost" class="telemetry-chart-svg"></svg>
+          <div class="telemetry-legend">
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-cost"></span>PR Cloud Spend ($)</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="telemetry-charts-grid">
+        <div class="telemetry-card">
+          <div class="telemetry-card-head">
+            <h3>4-Tier Provider Utilization</h3>
+            <span class="muted">Tier 1 Azure · Tier 2 GCP · Tier 3 Proxmox · Tier 4 Hyper-V</span>
+          </div>
+          <div id="tel-tier-bars" class="tier-bars"></div>
+        </div>
+        <div class="telemetry-card">
+          <div class="telemetry-card-head">
+            <h3>Recent PR Cost Breakdown</h3>
+            <span class="muted">Per-PR multi-tier spend</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>PR</th>
+                  <th>Repository</th>
+                  <th class="col-num">VMs</th>
+                  <th>Provider Split</th>
+                  <th class="col-num">Total USD</th>
+                </tr>
+              </thead>
+              <tbody id="tel-pr-cost-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <script src="./app.js" defer></script>
+  <script src="./telemetry.js" defer></script>
 </body>
 </html>

@@ -84,7 +84,8 @@ func checkNoToolFlagIsNamedTwice(step Step, program string) error {
 // --selftest and --ci-scan are bools like every flag the other seventeen
 // tools parse.
 var toolFlagsTakingAValue = map[string][]string{
-	"ra8ci:runner-clock": {"repo", "runs", "hours"},
+	"ra8ci:runner-clock":   {"repo", "runs", "hours"},
+	"ra8ci:telemetry-emit": {"branch", "commit", "cost-usd", "coverage-json", "duration-ms", "elf", "emulator-json", "mcdc-pct", "mips", "out", "pr", "provider", "repo", "run-id", "source", "target"},
 }
 
 // toolFlagTakesAValue reports whether a tool reads the next argument as this

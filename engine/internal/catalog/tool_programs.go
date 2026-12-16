@@ -52,6 +52,7 @@ var reviewedToolPrograms = []string{
 	"ra8ci:runner-clock",
 	"ra8ci:since",
 	"ra8ci:stub-crypto-guard",
+	"ra8ci:telemetry-emit",
 	"ra8ci:tests-readme",
 	"ra8ci:tz-boundary-discard",
 	"ra8ci:wave-references",

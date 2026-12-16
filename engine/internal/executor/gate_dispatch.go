@@ -25,6 +25,7 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/runnerclock"
 	"github.com/bsikar/ra8-ci/engine/internal/sincegate"
 	"github.com/bsikar/ra8-ci/engine/internal/stubcryptoguard"
+	"github.com/bsikar/ra8-ci/engine/internal/telemetryemit"
 	"github.com/bsikar/ra8-ci/engine/internal/testsreadme"
 	"github.com/bsikar/ra8-ci/engine/internal/tzdiscard"
 	"github.com/bsikar/ra8-ci/engine/internal/unsafeinstall"
@@ -70,6 +71,7 @@ var gateDispatch = map[string]gateCall{
 	},
 	"ra8ci:since":               sincegate.Run,
 	"ra8ci:stub-crypto-guard":   stubcryptoguard.Run,
+	"ra8ci:telemetry-emit":      telemetryemit.Run,
 	"ra8ci:tests-readme":        testsreadme.Run,
 	"ra8ci:tz-boundary-discard": tzdiscard.Run,
 	"ra8ci:wave-references":     waverefs.Run,

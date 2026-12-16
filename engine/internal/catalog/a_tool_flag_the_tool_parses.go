@@ -67,6 +67,7 @@ var reviewedToolFlags = map[string][]string{
 	"ra8ci:runner-clock":                  {"ci-scan", "hours", "repo", "runs", "selftest"},
 	"ra8ci:since":                         {"all", "selftest"},
 	"ra8ci:stub-crypto-guard":             {"selftest"},
+	"ra8ci:telemetry-emit":                {"branch", "commit", "cost-usd", "coverage-json", "duration-ms", "elf", "emulator-json", "mcdc-pct", "mips", "out", "pr", "provider", "repo", "run-id", "selftest", "source", "target"},
 	"ra8ci:tests-readme":                  {"selftest"},
 	"ra8ci:tz-boundary-discard":           {"selftest"},
 	"ra8ci:wave-references":               {"selftest"},

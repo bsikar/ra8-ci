@@ -791,3 +791,4 @@ body {
   flex-direction: column;
   gap: 4px;
 }
+#telemetry-section { margin-top: 24px; }
