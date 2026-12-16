@@ -73,6 +73,7 @@ type hybridControllerHandler struct {
 	primaryProvider       string
 	primary               github.Handler
 	primaryAvailableSlots func(ctx context.Context) (int, error)
+	primaryEligibleForJob func(ctx context.Context, job github.Job) (bool, string)
 	overflowTiers         []*overflowTier
 	// Legacy single-tier fields kept for compatibility with existing callers/tests.
 	overflowProvider       string
@@ -153,7 +154,15 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 
 	lastFrom := h.primaryProvider
 	lastReason := ""
-	if h.tryAcquirePrimary(ctx) {
+	primaryEligible := true
+	if h.primaryEligibleForJob != nil {
+		var skipReason string
+		primaryEligible, skipReason = h.primaryEligibleForJob(ctx, job)
+		if !primaryEligible && skipReason != "" {
+			lastReason = skipReason
+		}
+	}
+	if primaryEligible && h.tryAcquirePrimary(ctx) {
 		var releaseOnce sync.Once
 		releasePrimary := func() {
 			releaseOnce.Do(h.releasePrimaryPending)

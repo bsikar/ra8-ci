@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+[Unit]
+Description=Schedule nightly ra8-ci HIL endurance soak
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 UTC
+RandomizedDelaySec=2m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

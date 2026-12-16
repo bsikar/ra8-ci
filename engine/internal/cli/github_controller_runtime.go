@@ -849,7 +849,10 @@ func runSingleControllerSession(
 						return vm.Provider, true, nil
 					},
 					primaryAvailableSlots: primaryAvailableSlots,
-					encodeEvent:           encodeEvent,
+					primaryEligibleForJob: nightlyPrimaryEligibilityProbe(ctrlCfg, ctrlCfg.NightlyBudgetThresholdPercent, func(callCtx context.Context) (store.CloudSpendSummary, error) {
+						return st.CloudSpendSummary(callCtx, time.Time{})
+					}, stack.checkBudget, encodeEvent),
+					encodeEvent: encodeEvent,
 				}, nil
 			}
 			return &serializedControllerHandler{mu: &lifecycleMu, parallelProcess: providerSupportsParallel(ctrlCfg.Provider), inner: handler}, nil

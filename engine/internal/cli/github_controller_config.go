@@ -91,38 +91,39 @@ type controllerOverflowTierCfg struct {
 }
 
 type controllerConfig struct {
-	Actor                      string                          `json:"actor"`
-	RepositoryRoot             string                          `json:"repository_root"`
-	RuntimeDirectory           string                          `json:"runtime_directory"`
-	Provider                   string                          `json:"provider"`
-	AllowedGuestOS             []string                        `json:"allowed_guest_os,omitempty"`
-	ProviderConfig             json.RawMessage                 `json:"provider_config"`
-	CleanupApprovalID          string                          `json:"cleanup_approval_id"`
-	OpenBaoAddress             string                          `json:"openbao_address"`
-	OpenBaoKVMount             string                          `json:"openbao_kv_mount"`
-	OpenBaoSecretPath          string                          `json:"openbao_secret_path"`
-	TerraformBinaryPath        string                          `json:"terraform_binary_path"`
-	TerraformVersion           string                          `json:"terraform_version"`
-	WrapperHome                string                          `json:"wrapper_home"`
-	UnclaimedLeaseSeconds      int                             `json:"unclaimed_lease_seconds"`
-	PostBootIdleTimeoutSeconds int                             `json:"post_boot_idle_timeout_seconds,omitempty"`
-	StateBackend               controllerStateBackendCfg       `json:"state_backend"`
-	Policy                     controllerPolicyCfg             `json:"policy"`
-	RunnerPackage              controllerRunnerPackageCfg      `json:"runner_package"`
-	MaxRunners                 int                             `json:"max_runners,omitempty"`
-	MaxConcurrentVMs           int                             `json:"max_concurrent_vms,omitempty"`
-	MaxCloudVMs                int                             `json:"max_cloud_vms,omitempty"`
-	HourlyCostUSD              float64                         `json:"hourly_cost_usd,omitempty"`
-	DailySpendCapUSD           float64                         `json:"daily_spend_cap_usd,omitempty"`
-	MonthlySpendCapUSD         float64                         `json:"monthly_spend_cap_usd,omitempty"`
-	HILArtifactUpload          *controllerHILArtifactUploadCfg `json:"hil_artifact_upload,omitempty"`
-	FallbackConfigFile         string                          `json:"fallback_config_file,omitempty"`
-	FallbackConfigFiles        []string                        `json:"fallback_config_files,omitempty"`
-	OverflowTiers              []controllerOverflowTierCfg     `json:"overflow_tiers,omitempty"`
-	driver                     labsupply.Driver
-	topology                   labsupply.ResolvedTopology
-	instanceNames              map[string]string
-	runnerNames                map[string]string
+	Actor                         string                          `json:"actor"`
+	RepositoryRoot                string                          `json:"repository_root"`
+	RuntimeDirectory              string                          `json:"runtime_directory"`
+	Provider                      string                          `json:"provider"`
+	AllowedGuestOS                []string                        `json:"allowed_guest_os,omitempty"`
+	ProviderConfig                json.RawMessage                 `json:"provider_config"`
+	CleanupApprovalID             string                          `json:"cleanup_approval_id"`
+	OpenBaoAddress                string                          `json:"openbao_address"`
+	OpenBaoKVMount                string                          `json:"openbao_kv_mount"`
+	OpenBaoSecretPath             string                          `json:"openbao_secret_path"`
+	TerraformBinaryPath           string                          `json:"terraform_binary_path"`
+	TerraformVersion              string                          `json:"terraform_version"`
+	WrapperHome                   string                          `json:"wrapper_home"`
+	UnclaimedLeaseSeconds         int                             `json:"unclaimed_lease_seconds"`
+	PostBootIdleTimeoutSeconds    int                             `json:"post_boot_idle_timeout_seconds,omitempty"`
+	StateBackend                  controllerStateBackendCfg       `json:"state_backend"`
+	Policy                        controllerPolicyCfg             `json:"policy"`
+	RunnerPackage                 controllerRunnerPackageCfg      `json:"runner_package"`
+	MaxRunners                    int                             `json:"max_runners,omitempty"`
+	MaxConcurrentVMs              int                             `json:"max_concurrent_vms,omitempty"`
+	MaxCloudVMs                   int                             `json:"max_cloud_vms,omitempty"`
+	HourlyCostUSD                 float64                         `json:"hourly_cost_usd,omitempty"`
+	DailySpendCapUSD              float64                         `json:"daily_spend_cap_usd,omitempty"`
+	MonthlySpendCapUSD            float64                         `json:"monthly_spend_cap_usd,omitempty"`
+	NightlyBudgetThresholdPercent float64                         `json:"nightly_budget_threshold_percent,omitempty"`
+	HILArtifactUpload             *controllerHILArtifactUploadCfg `json:"hil_artifact_upload,omitempty"`
+	FallbackConfigFile            string                          `json:"fallback_config_file,omitempty"`
+	FallbackConfigFiles           []string                        `json:"fallback_config_files,omitempty"`
+	OverflowTiers                 []controllerOverflowTierCfg     `json:"overflow_tiers,omitempty"`
+	driver                        labsupply.Driver
+	topology                      labsupply.ResolvedTopology
+	instanceNames                 map[string]string
+	runnerNames                   map[string]string
 }
 
 func loadControllerConfig(path string) (controllerConfig, error) {
@@ -197,6 +198,9 @@ func validateControllerConfigWithDepth(cfg *controllerConfig, depth int) error {
 		MonthlySpendCapUSD: cfg.MonthlySpendCapUSD,
 	}).Valid() {
 		return errors.New("controller cloud cost or concurrency guardrails are outside supported bounds")
+	}
+	if cfg.NightlyBudgetThresholdPercent < 0 || cfg.NightlyBudgetThresholdPercent > 100 {
+		return errors.New("controller nightly_budget_threshold_percent must be between 0 and 100")
 	}
 	if cfg.PostBootIdleTimeoutSeconds != 0 {
 		idleTimeout := time.Duration(cfg.PostBootIdleTimeoutSeconds) * time.Second

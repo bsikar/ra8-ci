@@ -196,6 +196,12 @@ func topLevelCommands() []topLevelCommand {
 		{Name: "run", Usage: runUsage(), Run: func(ctx context.Context, args []string) int {
 			return reportError(runCommand(ctx, args))
 		}},
+		{Name: "bisect", Usage: "bisect --repo OWNER/REPO --good REV --bad REV --task TASK [--target vm|hil] [--board-id ID]", Run: func(ctx context.Context, args []string) int {
+			return reportError(bisectCommand(ctx, args, os.Stdout))
+		}},
+		{Name: "nightly", Usage: nightlyUsage(), Run: func(ctx context.Context, args []string) int {
+			return reportError(nightlyCommand(ctx, args, os.Stdout))
+		}},
 	}
 }
 
