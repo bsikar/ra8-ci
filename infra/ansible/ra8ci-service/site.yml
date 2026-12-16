@@ -40,6 +40,8 @@
       - external_operations
       - idempotency_keys
       - demand_events
+      - telemetry_daily_rollups
+      - telemetry_provider_daily_rollups
     ra8ci_runtime_append_tables:
       - audit
       - board_events
@@ -50,6 +52,8 @@
       - agent_artifact_chunks
       - board_yield_samples
       - demand_deliveries
+      - commit_telemetry
+      - pr_cost_telemetry
     ra8ci_runtime_readonly_tables:
       - schema_migrations
       - board_fixture_profiles
@@ -727,6 +731,8 @@
         - agent_artifact_chunks
         - board_yield_samples
         - demand_deliveries
+        - commit_telemetry
+        - pr_cost_telemetry
 
     - name: Grant runtime read access only to the current reviewed tables
       community.postgresql.postgresql_privs:

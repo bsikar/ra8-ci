@@ -196,6 +196,9 @@ func topLevelCommands() []topLevelCommand {
 			}
 			return usageError("usage: ra8-ci db migrate | ra8-ci db prune [--dry-run]")
 		}},
+		{Name: "telemetry", Usage: "telemetry <emit|ingest|delta>", Run: func(ctx context.Context, args []string) int {
+			return telemetryCommand(ctx, args)
+		}},
 		{Name: "report", Usage: "report slow", Run: func(ctx context.Context, args []string) int {
 			return reportError(report(ctx, args))
 		}},

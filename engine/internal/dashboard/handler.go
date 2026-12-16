@@ -87,8 +87,12 @@ func NewHandler(st StoreReader, cfg Config) (*Handler, error) {
 
 	h.mux.HandleFunc("/healthz", h.handleHealthz)
 	h.mux.HandleFunc("/api/overview", h.handleOverview)
+	h.mux.HandleFunc("/api/telemetry/trends", h.handleTelemetryTrends)
+	h.mux.HandleFunc("/api/telemetry/costs", h.handleTelemetryCosts)
 	h.mux.Handle("/app.css", fileServer)
 	h.mux.Handle("/app.js", fileServer)
+	h.mux.Handle("/telemetry.css", fileServer)
+	h.mux.Handle("/telemetry.js", fileServer)
 	h.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" && r.URL.Path != "" {
 			http.NotFound(w, r)
@@ -483,6 +487,7 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 	summary.ConfiguredRepositories = len(repoViews)
 	cacheOverview, cacheAlerts := h.collectCacheOverview(ctx, now)
 	alerts = append(alerts, cacheAlerts...)
+	h.appendTelemetryAlerts(ctx, &alerts)
 	if alerts == nil {
 		alerts = []AlertItem{}
 	}

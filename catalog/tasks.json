@@ -1626,6 +1626,83 @@
     "max_attempts": 1
    },
    "resource_hints": {}
+  },
+  {
+   "name": "telemetry-emit-selftest",
+   "version": 1,
+   "tier": "required",
+   "scope": "safe-local-read-only",
+   "os": [
+    "linux",
+    "windows"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 300,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "telemetry-emit-selftest",
+     "program": "ra8ci:telemetry-emit",
+     "args": [
+      "--selftest"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
+   "name": "telemetry-emit",
+   "version": 1,
+   "tier": "optional",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux",
+    "windows"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": [
+     "source",
+     "target",
+     "elf",
+     "emulator-json",
+     "coverage-json",
+     "repo",
+     "branch",
+     "commit",
+     "pr",
+     "run-id",
+     "provider",
+     "cost-usd",
+     "duration-ms",
+     "mips",
+     "mcdc-pct",
+     "out"
+    ]
+   },
+   "deadline_seconds": 300,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "emit-telemetry-json",
+     "program": "ra8ci:telemetry-emit",
+     "args": []
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
   }
  ]
 }

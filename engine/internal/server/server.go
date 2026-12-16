@@ -64,6 +64,7 @@ type denialAuditor interface {
 type Server struct {
 	store                *store.Store
 	logReader            runLogReader
+	telemetryStore       telemetryRepository
 	runnerLookup         runnerVMLookup
 	audit                denialAuditor
 	catalog              *catalog.Catalog
@@ -193,6 +194,7 @@ func NewWithDeployment(st *store.Store, cat *catalog.Catalog, verifier store.Neu
 	s.mux.HandleFunc("GET /v1/runs/{id}/events", s.getRunEvents)
 	s.mux.HandleFunc("POST /v1/local-runs/sync", s.ingestOffline)
 	s.mux.HandleFunc("GET /v1/reports/slow", s.slowReport)
+	s.registerTelemetryRoutes()
 	s.mux.HandleFunc("POST /v1/agents/me/claim", s.agentClaim)
 	s.mux.HandleFunc("/v1/terraform/runner-states/{reservation_id}", s.terraformState)
 	s.mux.HandleFunc("POST /v1/assignments/{assignment_id}/ack", s.agentAck)

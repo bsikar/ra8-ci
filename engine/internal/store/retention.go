@@ -19,6 +19,7 @@ type RetentionPolicy struct {
 	Processed        time.Duration // processed github_scaleset_inbox rows, demand_deliveries
 	YieldSamples     time.Duration // board_yield_samples
 	HILObservations  time.Duration // hil_observations
+	TelemetryRaw     time.Duration // commit_telemetry, pr_cost_telemetry (rolled up before delete)
 	BatchSize        int           // rows deleted per statement
 }
 
@@ -29,6 +30,7 @@ func DefaultRetentionPolicy() RetentionPolicy {
 		Processed:        90 * 24 * time.Hour,
 		YieldSamples:     2 * board.MaxHandoffSampleAge,
 		HILObservations:  180 * 24 * time.Hour,
+		TelemetryRaw:     90 * 24 * time.Hour,
 		BatchSize:        5000,
 	}
 }
@@ -50,6 +52,9 @@ func (p RetentionPolicy) Validate() error {
 	}
 	if p.HILObservations <= 0 {
 		return fmt.Errorf("%w: HILObservations must be greater than zero", ErrInvalid)
+	}
+	if p.TelemetryRaw <= 0 {
+		return fmt.Errorf("%w: TelemetryRaw must be greater than zero", ErrInvalid)
 	}
 	if p.BatchSize < 1 || p.BatchSize > 50000 {
 		return fmt.Errorf("%w: BatchSize must be between 1 and 50000", ErrInvalid)
@@ -143,6 +148,22 @@ WHERE c.observed_at < $1`,
 			return now.UTC().Add(-p.HILObservations)
 		},
 	},
+	{
+		table: "commit_telemetry",
+		fromWhere: `FROM commit_telemetry c
+WHERE c.recorded_at < $1`,
+		cutoff: func(p RetentionPolicy, now time.Time) time.Time {
+			return now.UTC().Add(-p.TelemetryRaw)
+		},
+	},
+	{
+		table: "pr_cost_telemetry",
+		fromWhere: `FROM pr_cost_telemetry c
+WHERE c.recorded_at < $1`,
+		cutoff: func(p RetentionPolicy, now time.Time) time.Time {
+			return now.UTC().Add(-p.TelemetryRaw)
+		},
+	},
 }
 
 // Prune deletes expired history rows in bounded batches inside one transaction.
@@ -199,7 +220,7 @@ func pruneTargetTx(ctx context.Context, tx pgx.Tx, target pruneTarget, cutoff ti
 			return 0, err
 		}
 	}
-	deleteSQL := fmt.Sprintf("DELETE FROM %s WHERE ctid IN (SELECT c.ctid %s LIMIT $2)", target.table, target.fromWhere)
+	deleteSQL := telemetryPruneSQL(target)
 	deleted, err := pruneTableBatches(ctx, tx, target.table, deleteSQL, cutoff, batchSize, afterBatch)
 	if err != nil {
 		return deleted, err
@@ -230,11 +251,10 @@ func pruneTableBatches(ctx context.Context, tx pgx.Tx, table, deleteSQL string, 
 		if err := ctx.Err(); err != nil {
 			return tableDeleted, err
 		}
-		tag, err := tx.Exec(ctx, deleteSQL, cutoff, batchSize)
+		n, err := execPruneBatch(ctx, tx, table, deleteSQL, cutoff, batchSize)
 		if err != nil {
 			return tableDeleted, err
 		}
-		n := tag.RowsAffected()
 		tableDeleted += n
 		if afterBatch != nil && n > 0 {
 			afterBatch(table, n)

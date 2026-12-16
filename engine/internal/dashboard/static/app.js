@@ -668,6 +668,7 @@
       els.liveDot.className = `status-dot ${state.autoRefresh ? "dot-ok" : "dot-warn"}`;
       els.lastUpdated.textContent = `Updated ${formatTimeShort(state.data.generated_at)}`;
       renderAll();
+      if (typeof window.ra8TelemetryRefresh === "function") window.ra8TelemetryRefresh();
     } catch (err) {
       els.liveDot.className = "status-dot dot-danger";
       els.lastUpdated.textContent = `Refresh error: ${err.message}`;
