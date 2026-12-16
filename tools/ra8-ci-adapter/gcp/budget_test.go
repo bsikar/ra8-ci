@@ -169,3 +169,65 @@ func TestBudgetLocalLedgerSpendCapsAndPersistence(t *testing.T) {
 		t.Fatalf("unexpected next-day snapshot: %+v", snap2)
 	}
 }
+
+func TestBudgetCheckPersistsLedgerTimestamps(t *testing.T) {
+	dir := t.TempDir()
+	ledgerFile := filepath.Join(dir, "gcp-budget-ledger.json")
+	cfg := mustResolveGCPConfig(t, `{
+		"project_id": "ra8-ci-burst-example",
+		"machine_type": "e2-standard-4",
+		"source_image": "img-1",
+		"user_name": "ra8ci",
+		"guest_os": "linux",
+		"allowed_slots": ["gcp-1"],
+		"budget": {
+			"require_billing_enabled": true,
+			"billing_account_name": "billingAccounts/000000-000000-000000",
+			"budget_name": "ra8-ci-burst-net-zero-killswitch",
+			"budget_limit_usd": 100.0,
+			"max_spend_usd": 90.0,
+			"poll_interval_seconds": 60,
+			"local_ledger_file": "`+filepath.ToSlash(ledgerFile)+`"
+		}
+	}`)
+	api := &fakeBillingAPI{info: ProjectBillingInfo{
+		BillingAccountName: "billingAccounts/000000-000000-000000",
+		BillingEnabled:     true,
+	}}
+	now := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
+	tracker := newBudgetTracker(cfg, api, func() time.Time { return now })
+
+	if _, err := tracker.CheckBudget(context.Background()); err != nil {
+		t.Fatalf("initial CheckBudget: %v", err)
+	}
+	raw, err := os.ReadFile(ledgerFile)
+	if err != nil {
+		t.Fatalf("expected ledger file to be created on CheckBudget: %v", err)
+	}
+	var first budgetLedger
+	if err := json.Unmarshal(raw, &first); err != nil {
+		t.Fatalf("decode first ledger: %v", err)
+	}
+	if !first.LastUpdated.Equal(now) || !first.LastPollAt.Equal(now) {
+		t.Fatalf("unexpected first timestamps: last_updated=%v last_poll_at=%v want=%v", first.LastUpdated, first.LastPollAt, now)
+	}
+	if first.BillingEnabled == nil || !*first.BillingEnabled {
+		t.Fatalf("expected billing_enabled=true, got %v", first.BillingEnabled)
+	}
+
+	now = now.Add(61 * time.Second)
+	if _, err := tracker.CheckBudget(context.Background()); err != nil {
+		t.Fatalf("second CheckBudget: %v", err)
+	}
+	raw2, err := os.ReadFile(ledgerFile)
+	if err != nil {
+		t.Fatalf("read updated ledger: %v", err)
+	}
+	var second budgetLedger
+	if err := json.Unmarshal(raw2, &second); err != nil {
+		t.Fatalf("decode second ledger: %v", err)
+	}
+	if !second.LastUpdated.Equal(now) || !second.LastPollAt.Equal(now) {
+		t.Fatalf("expected refreshed timestamps %v, got last_updated=%v last_poll_at=%v", now, second.LastUpdated, second.LastPollAt)
+	}
+}

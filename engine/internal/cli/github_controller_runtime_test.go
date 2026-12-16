@@ -937,3 +937,41 @@ func TestBoundPrimaryAvailableSlots(t *testing.T) {
 		t.Fatalf("base-bounded: got=(%d, %v) baseCalls=%d, want (2, nil) baseCalls=2", got, err, baseCalls)
 	}
 }
+
+func TestOverflowBudgetRefresherPollsImmediatelyAndPeriodically(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var calls atomic.Int32
+	doneFirst := make(chan struct{})
+	doneSecond := make(chan struct{})
+	var onceFirst, onceSecond sync.Once
+
+	var wg sync.WaitGroup
+	startOverflowBudgetRefresher(ctx, &wg, 10*time.Millisecond, []func(context.Context) (labsupply.BudgetSnapshot, error){
+		nil,
+		func(context.Context) (labsupply.BudgetSnapshot, error) {
+			n := calls.Add(1)
+			if n >= 1 {
+				onceFirst.Do(func() { close(doneFirst) })
+			}
+			if n >= 2 {
+				onceSecond.Do(func() { close(doneSecond) })
+			}
+			return labsupply.BudgetSnapshot{Provider: "gcp"}, nil
+		},
+	})
+
+	select {
+	case <-doneFirst:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for immediate overflow budget refresh")
+	}
+	select {
+	case <-doneSecond:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for periodic overflow budget refresh")
+	}
+	cancel()
+	wg.Wait()
+}
