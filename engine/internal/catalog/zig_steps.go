@@ -37,6 +37,7 @@ var reviewedZigBuildSteps = []string{
 	"shapes",
 	"test",
 	"test-c",
+	"test-codecs",
 	"test-soup",
 	"test-zig",
 	"tools",

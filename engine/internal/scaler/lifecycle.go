@@ -553,15 +553,7 @@ func (h *Handler) resolveVerified(ctx context.Context, vm store.RunnerVM, op sto
 }
 
 func (h *Handler) checkRunnerBranchIsolation(ctx context.Context, vm store.RunnerVM, job github.Job) error {
-	if vm.WorkflowRef == "" || job.WorkflowRef == "" {
-		return nil
-	}
-	vmHIL := h.hilWorkflowAllowed(vm.WorkflowRef)
-	jobHIL := h.hilWorkflowAllowed(job.WorkflowRef)
-	if !vmHIL && !jobHIL {
-		return nil
-	}
-	if vmHIL && jobHIL && vm.WorkflowRef == job.WorkflowRef {
+	if !h.hilDomainsConflict(vm.WorkflowRef, job.WorkflowRef) {
 		return nil
 	}
 	if store.UnclaimedReservation(vm) {

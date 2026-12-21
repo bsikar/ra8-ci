@@ -948,19 +948,22 @@ func TestOverflowBudgetRefresherPollsImmediatelyAndPeriodically(t *testing.T) {
 	var onceFirst, onceSecond sync.Once
 
 	var wg sync.WaitGroup
-	startOverflowBudgetRefresher(ctx, &wg, 10*time.Millisecond, []func(context.Context) (labsupply.BudgetSnapshot, error){
-		nil,
-		func(context.Context) (labsupply.BudgetSnapshot, error) {
-			n := calls.Add(1)
-			if n >= 1 {
-				onceFirst.Do(func() { close(doneFirst) })
-			}
-			if n >= 2 {
-				onceSecond.Do(func() { close(doneSecond) })
-			}
-			return labsupply.BudgetSnapshot{Provider: "gcp"}, nil
+	startOverflowBudgetRefresher(ctx, &wg, 10*time.Millisecond, []overflowBudgetCheck{
+		{},
+		{
+			provider: "gcp",
+			check: func(context.Context) (labsupply.BudgetSnapshot, error) {
+				n := calls.Add(1)
+				if n >= 1 {
+					onceFirst.Do(func() { close(doneFirst) })
+				}
+				if n >= 2 {
+					onceSecond.Do(func() { close(doneSecond) })
+				}
+				return labsupply.BudgetSnapshot{Provider: "gcp"}, nil
+			},
 		},
-	})
+	}, nil)
 
 	select {
 	case <-doneFirst:
@@ -974,4 +977,55 @@ func TestOverflowBudgetRefresherPollsImmediatelyAndPeriodically(t *testing.T) {
 	}
 	cancel()
 	wg.Wait()
+}
+
+func TestOverflowBudgetRefresherLogsErrorAndRecovers(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var calls atomic.Int32
+	recovered := make(chan struct{})
+	var onceRecovered sync.Once
+	var evMu sync.Mutex
+	var events []map[string]any
+
+	var wg sync.WaitGroup
+	startOverflowBudgetRefresher(ctx, &wg, 10*time.Millisecond, []overflowBudgetCheck{
+		{
+			provider: "gcp",
+			check: func(context.Context) (labsupply.BudgetSnapshot, error) {
+				if calls.Add(1) == 1 {
+					return labsupply.BudgetSnapshot{}, errors.New("billing API timeout")
+				}
+				onceRecovered.Do(func() { close(recovered) })
+				return labsupply.BudgetSnapshot{Provider: "gcp"}, nil
+			},
+		},
+	}, func(ev any) {
+		if m, ok := ev.(map[string]any); ok {
+			evMu.Lock()
+			events = append(events, m)
+			evMu.Unlock()
+		}
+	})
+
+	select {
+	case <-recovered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for overflow budget refresher recovery")
+	}
+	cancel()
+	wg.Wait()
+
+	evMu.Lock()
+	defer evMu.Unlock()
+	if len(events) < 2 {
+		t.Fatalf("expected error + recovery events, got %+v", events)
+	}
+	if events[0]["event"] != "overflow_budget_refresh_error" || events[0]["provider"] != "gcp" {
+		t.Fatalf("unexpected error event: %+v", events[0])
+	}
+	if events[1]["event"] != "overflow_budget_recovered" || events[1]["provider"] != "gcp" {
+		t.Fatalf("unexpected recovery event: %+v", events[1])
+	}
 }

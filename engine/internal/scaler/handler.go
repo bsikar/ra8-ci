@@ -156,6 +156,36 @@ type RunnerObservation struct {
 // migration boundary, not a production Terraform interface.
 type Provisioner = scaleset.Provider
 
+// ErrHILBranchConflict wraps store.ErrCapacityReached when dispatching a job
+// would place conflicting HIL privilege domains (e.g. dev vs main, or two
+// distinct HIL workflow refs) onto unclaimed runners in the same scale set.
+// Callers must defer the job without overflowing it to another tier.
+var ErrHILBranchConflict = fmt.Errorf("%w: HIL branch isolation conflict", store.ErrCapacityReached)
+
+// UnclaimedWorkflowRefLister is an optional extension of Ledger that returns
+// distinct workflow_ref values of active, unclaimed runner reservations on a
+// scale set so HIL-capable scale sets do not launch conflicting privilege
+// domains concurrently.
+type UnclaimedWorkflowRefLister interface {
+	ListActiveUnclaimedWorkflowRefs(ctx context.Context, repository string, scaleSetID int64) ([]string, error)
+}
+
+// HILDomainsConflict reports whether a runner minted for vmWorkflowRef and a
+// job on jobWorkflowRef belong to conflicting HIL privilege domains under
+// allowedRefs. Non-HIL refs do not conflict with each other, and identical HIL
+// refs do not conflict with each other.
+func HILDomainsConflict(allowedRefs []string, vmWorkflowRef, jobWorkflowRef string) bool {
+	if len(allowedRefs) == 0 || vmWorkflowRef == "" || jobWorkflowRef == "" {
+		return false
+	}
+	vmHIL := slices.Contains(allowedRefs, vmWorkflowRef)
+	jobHIL := slices.Contains(allowedRefs, jobWorkflowRef)
+	if !vmHIL && !jobHIL {
+		return false
+	}
+	return !(vmHIL && jobHIL && vmWorkflowRef == jobWorkflowRef)
+}
+
 // Ledger commits each operation intent before VMClient is invoked. Store
 // implements this interface; tests use the same CAS and replay contract.
 type Ledger interface {
@@ -542,6 +572,31 @@ func (h *Handler) hilWorkflowAllowed(workflowRef string) bool {
 	return slices.Contains(h.config.HILAllowedWorkflowRefs, workflowRef)
 }
 
+func (h *Handler) hilDomainsConflict(vmWorkflowRef, jobWorkflowRef string) bool {
+	return HILDomainsConflict(h.config.HILAllowedWorkflowRefs, vmWorkflowRef, jobWorkflowRef)
+}
+
+func (h *Handler) checkBranchDispatchAdmission(ctx context.Context, repo string, job github.Job) error {
+	if len(h.config.HILAllowedWorkflowRefs) == 0 || job.WorkflowRef == "" {
+		return nil
+	}
+	lister, ok := h.ledger.(UnclaimedWorkflowRefLister)
+	if !ok {
+		return nil
+	}
+	refs, err := lister.ListActiveUnclaimedWorkflowRefs(ctx, repo, h.config.ScaleSetID)
+	if err != nil {
+		return fmt.Errorf("check active unclaimed workflow refs: %w", err)
+	}
+	for _, ref := range refs {
+		if h.hilDomainsConflict(ref, job.WorkflowRef) {
+			return fmt.Errorf("%w: active unclaimed runner for %q conflicts with job on %q",
+				ErrHILBranchConflict, ref, job.WorkflowRef)
+		}
+	}
+	return nil
+}
+
 func (h *Handler) lookupRunnerVMForEvent(ctx context.Context, job github.Job) (store.RunnerVM, bool, error) {
 	repo := h.effectiveRepository(job)
 	if job.RunnerID > 0 && job.RunnerName != "" {
@@ -602,6 +657,9 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 		return existing, err
 	}
 	if !errors.Is(err, store.ErrNotFound) {
+		return store.RunnerVM{}, err
+	}
+	if err := h.checkBranchDispatchAdmission(ctx, repo, job); err != nil {
 		return store.RunnerVM{}, err
 	}
 	var capErr error

@@ -606,3 +606,94 @@ func TestHybridControllerFourTierWithGCPPriorityChain(t *testing.T) {
 		t.Fatalf("expected j4 on hyperv, got hv=%v", hypervH.assigned)
 	}
 }
+
+type funcGHHandler struct {
+	process func(context.Context, github.Message) error
+}
+
+func (f *funcGHHandler) Process(ctx context.Context, msg github.Message) error {
+	return f.process(ctx, msg)
+}
+
+func (f *funcGHHandler) Reconcile(context.Context, github.Statistics) error {
+	return nil
+}
+
+func TestHybridControllerDefersConflictingHILBranchWithoutOverflowing(t *testing.T) {
+	ctx := context.Background()
+	mainRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
+	devRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"
+
+	var primaryCalls, overflowCalls int
+	var events []map[string]any
+	var mu sync.RWMutex
+	h := &hybridControllerHandler{
+		mu:              &mu,
+		primaryProvider: "azure",
+		primary: &funcGHHandler{process: func(context.Context, github.Message) error {
+			primaryCalls++
+			return scaler.ErrHILBranchConflict
+		}},
+		overflowTiers: []*overflowTier{
+			{
+				provider: "hyperv",
+				priority: 10,
+				slots:    1,
+				handler: &funcGHHandler{process: func(context.Context, github.Message) error {
+					overflowCalls++
+					return nil
+				}},
+				availableSlots: func(context.Context) (int, error) { return 1, nil },
+			},
+		},
+		hilAllowedRefs:        []string{mainRef},
+		primaryAvailableSlots: func(context.Context) (int, error) { return 2, nil },
+		encodeEvent: func(ev any) {
+			if m, ok := ev.(map[string]any); ok {
+				events = append(events, m)
+			}
+		},
+	}
+
+	err := h.Process(ctx, github.Message{
+		ScaleSetID: 5,
+		Assigned:   []github.Job{{JobID: "dev-1", WorkflowRef: devRef}},
+	})
+	if !errors.Is(err, scaler.ErrHILBranchConflict) || !errors.Is(err, store.ErrCapacityReached) {
+		t.Fatalf("Process err = %v, want ErrHILBranchConflict / ErrCapacityReached", err)
+	}
+	if primaryCalls != 1 || overflowCalls != 0 {
+		t.Fatalf("calls primary=%d overflow=%d, want 1/0 (must not overflow to non-HIL tier)", primaryCalls, overflowCalls)
+	}
+
+	// Concurrent in-flight dispatch: main blocks dev before either hits a tier.
+	startedMain := make(chan struct{})
+	releaseMain := make(chan struct{})
+	h.primary = &funcGHHandler{process: func(context.Context, github.Message) error {
+		close(startedMain)
+		<-releaseMain
+		return nil
+	}}
+	mainDone := make(chan error, 1)
+	go func() {
+		mainDone <- h.Process(ctx, github.Message{
+			ScaleSetID: 5,
+			Assigned:   []github.Job{{JobID: "main-1", WorkflowRef: mainRef}},
+		})
+	}()
+	<-startedMain
+	devErr := h.Process(ctx, github.Message{
+		ScaleSetID: 5,
+		Assigned:   []github.Job{{JobID: "dev-2", WorkflowRef: devRef}},
+	})
+	if !errors.Is(devErr, scaler.ErrHILBranchConflict) {
+		t.Fatalf("concurrent dev while main pending err = %v, want ErrHILBranchConflict", devErr)
+	}
+	if overflowCalls != 0 {
+		t.Fatalf("hyperv overflow called %d times during main pending dispatch, want 0", overflowCalls)
+	}
+	close(releaseMain)
+	if err := <-mainDone; err != nil {
+		t.Fatalf("main Process err = %v, want nil", err)
+	}
+}

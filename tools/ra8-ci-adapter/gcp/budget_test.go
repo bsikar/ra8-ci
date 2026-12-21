@@ -6,6 +6,7 @@ package gcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -229,5 +230,75 @@ func TestBudgetCheckPersistsLedgerTimestamps(t *testing.T) {
 	}
 	if !second.LastUpdated.Equal(now) || !second.LastPollAt.Equal(now) {
 		t.Fatalf("expected refreshed timestamps %v, got last_updated=%v last_poll_at=%v", now, second.LastUpdated, second.LastPollAt)
+	}
+}
+
+func TestBudgetCheckFailureDoesNotAdvanceTimestampAndRecovers(t *testing.T) {
+	dir := t.TempDir()
+	ledgerFile := filepath.Join(dir, "gcp-budget-ledger.json")
+	cfg := mustResolveGCPConfig(t, `{
+		"project_id": "ra8-ci-burst-example",
+		"machine_type": "e2-standard-4",
+		"source_image": "img-1",
+		"user_name": "ra8ci",
+		"guest_os": "linux",
+		"allowed_slots": ["gcp-1"],
+		"budget": {
+			"require_billing_enabled": true,
+			"billing_account_name": "billingAccounts/000000-000000-000000",
+			"budget_name": "ra8-ci-burst-net-zero-killswitch",
+			"budget_limit_usd": 100.0,
+			"max_spend_usd": 90.0,
+			"poll_interval_seconds": 60,
+			"local_ledger_file": "`+filepath.ToSlash(ledgerFile)+`"
+		}
+	}`)
+	api := &fakeBillingAPI{info: ProjectBillingInfo{
+		BillingAccountName: "billingAccounts/000000-000000-000000",
+		BillingEnabled:     true,
+	}}
+	now := time.Date(2026, 12, 19, 22, 46, 26, 0, time.UTC)
+	tracker := newBudgetTracker(cfg, api, func() time.Time { return now })
+
+	if _, err := tracker.CheckBudget(context.Background()); err != nil {
+		t.Fatalf("initial CheckBudget: %v", err)
+	}
+	readLedger := func() budgetLedger {
+		t.Helper()
+		raw, err := os.ReadFile(ledgerFile)
+		if err != nil {
+			t.Fatalf("read ledger: %v", err)
+		}
+		var l budgetLedger
+		if err := json.Unmarshal(raw, &l); err != nil {
+			t.Fatalf("unmarshal ledger: %v", err)
+		}
+		return l
+	}
+	initial := readLedger()
+	if !initial.LastUpdated.Equal(now) {
+		t.Fatalf("initial LastUpdated = %v, want %v", initial.LastUpdated, now)
+	}
+
+	// Simulate transient billing API failure on next poll; timestamp must stay at initial.
+	api.err = errors.New("temporary billing error")
+	now = now.Add(2 * time.Minute)
+	if _, err := tracker.CheckBudget(context.Background()); err != nil {
+		t.Fatalf("CheckBudget with cached billing state should not fail hard: %v", err)
+	}
+	afterFail := readLedger()
+	if !afterFail.LastUpdated.Equal(initial.LastUpdated) {
+		t.Fatalf("LastUpdated advanced on failed poll: got %v, want %v", afterFail.LastUpdated, initial.LastUpdated)
+	}
+
+	// Recovery on next poll must advance both last_updated and last_poll_at.
+	api.err = nil
+	now = now.Add(2 * time.Minute)
+	if _, err := tracker.CheckBudget(context.Background()); err != nil {
+		t.Fatalf("recovered CheckBudget: %v", err)
+	}
+	recovered := readLedger()
+	if !recovered.LastUpdated.Equal(now) || !recovered.LastPollAt.Equal(now) {
+		t.Fatalf("expected recovered timestamps %v, got last_updated=%v last_poll_at=%v", now, recovered.LastUpdated, recovered.LastPollAt)
 	}
 }

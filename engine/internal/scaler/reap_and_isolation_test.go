@@ -18,10 +18,33 @@ import (
 
 type trackingLedger struct {
 	multiVMDirectLedger
-	bootstrapEvidence []store.RunnerVMBootstrapEvidence
-	unresolvedCalls   []string
-	expiredRepoCalls  []string
-	expiredVMs        []store.RunnerVM
+	bootstrapEvidence  []store.RunnerVMBootstrapEvidence
+	unresolvedCalls    []string
+	expiredRepoCalls   []string
+	expiredVMs         []store.RunnerVM
+	unclaimedRefErr    error
+	unclaimedRefFilter bool
+}
+
+func (l *trackingLedger) ListActiveUnclaimedWorkflowRefs(_ context.Context, repository string, scaleSetID int64) ([]string, error) {
+	if l.unclaimedRefErr != nil {
+		return nil, l.unclaimedRefErr
+	}
+	seen := make(map[string]bool)
+	var refs []string
+	for _, vm := range l.vms {
+		if vm.ScaleSetID != scaleSetID || vm.State == "released" || vm.ClaimedAt != nil || vm.WorkflowRef == "" {
+			continue
+		}
+		if repository != "" && vm.Repository != repository {
+			continue
+		}
+		if !seen[vm.WorkflowRef] {
+			seen[vm.WorkflowRef] = true
+			refs = append(refs, vm.WorkflowRef)
+		}
+	}
+	return refs, nil
 }
 
 func (l *trackingLedger) RecordRunnerVMBootstrapEvidence(_ context.Context, _ string, ev store.RunnerVMBootstrapEvidence) error {
@@ -83,6 +106,7 @@ func vmToPtr(vm store.RunnerVM) *store.RunnerVM { return &vm }
 
 var _ RepoScopedLedger = (*trackingLedger)(nil)
 var _ RepoExpiredUnclaimedLister = (*trackingLedger)(nil)
+var _ UnclaimedWorkflowRefLister = (*trackingLedger)(nil)
 
 func newTrackingTestHandler(t *testing.T, ledger *trackingLedger, repo string, hilRefs []string, woke *int) (*Handler, *stubRunnerAdmin, *lifecycleStubProvider) {
 	t.Helper()
@@ -673,6 +697,114 @@ func TestHandlerAllowsUnprivilegedCrossPRDispatchWhileIsolatingHIL(t *testing.T)
 		}
 		if mainVM.ClaimedAt != nil || woke != 1 {
 			t.Fatalf("mainVM should stay unclaimed and wake reaper: claimed=%v woke=%d", mainVM.ClaimedAt, woke)
+		}
+	})
+}
+
+func TestHandlerDefersConflictingHILBranchDispatch(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	mainRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
+	relRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/release"
+	devRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev"
+	prRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/pull/99/merge"
+
+	makeVM := func(id, jobID, ref string, claimed *time.Time, state string) *store.RunnerVM {
+		return &store.RunnerVM{
+			ID:                id,
+			State:             state,
+			Generation:        2,
+			ClaimedAt:         claimed,
+			UnclaimedDeadline: now.Add(5 * time.Minute),
+			RunnerVMInput: store.RunnerVMInput{
+				ScaleSetID: 3, JobID: jobID, WorkflowRunID: 700001,
+				Repository: "bsikar/ra8-firmware", WorkflowRef: ref,
+				CommitSHA: strings.Repeat("a", 40), Provider: "proxmox", InstanceID: "9020",
+				Location: "pve1", Scope: "ra8-tf-lab", Storage: "ra8-tf-lab", Name: "ra8-lab-ci-9020",
+				TemplateID: "9001", TemplateName: "ra8-lab-debian-template", TemplateDigest: strings.Repeat("b", 40),
+			},
+		}
+	}
+	makeAssigned := func(jobID string, runID int64, ref string) github.Job {
+		return github.Job{
+			Kind:            ghscaleset.MessageTypeJobAssigned,
+			JobID:           jobID,
+			RunnerRequestID: runID,
+			WorkflowRunID:   runID,
+			Owner:           "bsikar",
+			Repository:      "ra8-firmware",
+			WorkflowRef:     ref,
+			DisplayName:     "test-suites",
+			EventName:       "push",
+		}
+	}
+
+	t.Run("defers dev when main runner is unclaimed", func(t *testing.T) {
+		ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+		ledger.vms = append(ledger.vms, makeVM("0195a3f1-7b4d-7000-8000-000000006001", "main-1", mainRef, nil, "running"))
+		h, _, _ := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", []string{mainRef, relRef}, nil)
+
+		_, err := h.reservation(ctx, makeAssigned("dev-1", 700002, devRef))
+		if !errors.Is(err, ErrHILBranchConflict) || !errors.Is(err, store.ErrCapacityReached) {
+			t.Fatalf("reservation(dev while main unclaimed) = %v, want ErrHILBranchConflict / ErrCapacityReached", err)
+		}
+	})
+
+	t.Run("defers main when dev runner is unclaimed", func(t *testing.T) {
+		ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+		ledger.vms = append(ledger.vms, makeVM("0195a3f1-7b4d-7000-8000-000000006002", "dev-1", devRef, nil, "running"))
+		h, _, _ := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", []string{mainRef, relRef}, nil)
+
+		_, err := h.reservation(ctx, makeAssigned("main-1", 700003, mainRef))
+		if !errors.Is(err, ErrHILBranchConflict) {
+			t.Fatalf("reservation(main while dev unclaimed) = %v, want ErrHILBranchConflict", err)
+		}
+	})
+
+	t.Run("defers distinct HIL ref when main runner is unclaimed", func(t *testing.T) {
+		ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+		ledger.vms = append(ledger.vms, makeVM("0195a3f1-7b4d-7000-8000-000000006003", "main-1", mainRef, nil, "running"))
+		h, _, _ := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", []string{mainRef, relRef}, nil)
+
+		_, err := h.reservation(ctx, makeAssigned("rel-1", 700004, relRef))
+		if !errors.Is(err, ErrHILBranchConflict) {
+			t.Fatalf("reservation(release while main unclaimed) = %v, want ErrHILBranchConflict", err)
+		}
+	})
+
+	t.Run("allows same HIL ref, PR-to-dev, and claimed or released opposite domain", func(t *testing.T) {
+		ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger()}
+		claimedAt := now
+		ledger.vms = append(ledger.vms,
+			makeVM("0195a3f1-7b4d-7000-8000-000000006004", "main-claimed", mainRef, &claimedAt, "registered"),
+			makeVM("0195a3f1-7b4d-7000-8000-000000006005", "dev-released", devRef, nil, "released"),
+		)
+		h, _, _ := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", []string{mainRef, relRef}, nil)
+
+		if err := h.checkBranchDispatchAdmission(ctx, "bsikar/ra8-firmware", makeAssigned("dev-2", 700005, devRef)); err != nil {
+			t.Fatalf("expected dev allowed when main is claimed and prior dev is released, got %v", err)
+		}
+		ledger.vms = append(ledger.vms, makeVM("0195a3f1-7b4d-7000-8000-000000006006", "dev-unclaimed", devRef, nil, "running"))
+		if err := h.checkBranchDispatchAdmission(ctx, "bsikar/ra8-firmware", makeAssigned("pr-1", 700006, prRef)); err != nil {
+			t.Fatalf("expected unprivileged PR allowed alongside unclaimed dev, got %v", err)
+		}
+		ledger.vms = append(ledger.vms, makeVM("0195a3f1-7b4d-7000-8000-000000006007", "main-unclaimed", mainRef, nil, "running"))
+		ledger.vms = ledger.vms[:len(ledger.vms)-2]
+		ledger.vms = append(ledger.vms, makeVM("0195a3f1-7b4d-7000-8000-000000006007", "main-unclaimed", mainRef, nil, "running"))
+		if err := h.checkBranchDispatchAdmission(ctx, "bsikar/ra8-firmware", makeAssigned("main-2", 700007, mainRef)); err != nil {
+			t.Fatalf("expected same HIL ref allowed alongside unclaimed main, got %v", err)
+		}
+	})
+
+	t.Run("fails closed on lister error and skips check when non-HIL", func(t *testing.T) {
+		ledger := &trackingLedger{multiVMDirectLedger: *newMultiVMDirectLedger(), unclaimedRefErr: errors.New("db down")}
+		hHIL, _, _ := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", []string{mainRef}, nil)
+		if _, err := hHIL.reservation(ctx, makeAssigned("dev-3", 700008, devRef)); err == nil {
+			t.Fatal("expected error when ListActiveUnclaimedWorkflowRefs fails")
+		}
+		hNonHIL, _, _ := newTrackingTestHandler(t, ledger, "bsikar/ra8-firmware", nil, nil)
+		if err := hNonHIL.checkBranchDispatchAdmission(ctx, "bsikar/ra8-firmware", makeAssigned("dev-4", 700009, devRef)); err != nil {
+			t.Fatalf("expected non-HIL handler to skip branch check, got %v", err)
 		}
 	})
 }
