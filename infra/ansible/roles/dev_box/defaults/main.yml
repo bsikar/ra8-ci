@@ -223,7 +223,7 @@ dev_box_gcc_configure_extra: "--disable-multilib --disable-bootstrap --disable-w
 # path matches the devcontainer and hil_bench. cmake/toolchain-ra8d2.cmake
 # HINTS search /opt and ~/opt both, so a box that already has the ~/opt copy
 # keeps working either way.
-dev_box_arm_gcc_prefix: /opt/arm-gnu-toolchain-13.3
+dev_box_arm_gcc_prefix: /opt/arm-gnu-toolchain-15.2
 
 # --- Dedicated HIL Actions runner ------------------------------------------
 #

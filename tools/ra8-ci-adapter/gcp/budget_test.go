@@ -302,3 +302,118 @@ func TestBudgetCheckFailureDoesNotAdvanceTimestampAndRecovers(t *testing.T) {
 		t.Fatalf("expected recovered timestamps %v, got last_updated=%v last_poll_at=%v", now, recovered.LastUpdated, recovered.LastPollAt)
 	}
 }
+
+func TestBudgetTrackerNilReceiverNoPanic(t *testing.T) {
+	var nilTracker *budgetTracker
+	snap, err := nilTracker.CheckBillingAndBudget(context.Background(), false)
+	if err != nil {
+		t.Fatalf("CheckBillingAndBudget(nil) unexpected error: %v", err)
+	}
+	if snap.Provider != providerName {
+		t.Fatalf("Provider = %q, want %q", snap.Provider, providerName)
+	}
+	if snap.CheckedAt.IsZero() {
+		t.Fatal("expected non-zero CheckedAt for nil tracker")
+	}
+	snap2, err := nilTracker.CheckBudget(context.Background())
+	if err != nil {
+		t.Fatalf("CheckBudget(nil) unexpected error: %v", err)
+	}
+	if snap2.CheckedAt.IsZero() {
+		t.Fatal("expected non-zero CheckedAt from CheckBudget(nil)")
+	}
+}
+
+func TestBudgetLedgerFailClosedOnCorruptOversizedAndUnreadable(t *testing.T) {
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	newCfg := func(ledgerPath string) ProviderConfig {
+		return mustResolveGCPConfig(t, `{
+			"project_id": "ra8-ci-burst-example",
+			"machine_type": "c3d-standard-8",
+			"source_image": "img-1",
+			"user_name": "ra8ci",
+			"guest_os": "linux",
+			"allowed_slots": ["gcp-1"],
+			"budget": {
+				"require_billing_enabled": false,
+				"budget_limit_usd": 100.0,
+				"max_spend_usd": 80.0,
+				"local_ledger_file": "`+filepath.ToSlash(ledgerPath)+`"
+			}
+		}`)
+	}
+
+	// Corrupt JSON must fail closed with ErrProtocol (not silently zero spend).
+	corruptPath := filepath.Join(t.TempDir(), "corrupt-ledger.json")
+	if err := os.WriteFile(corruptPath, []byte("{not-json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	corruptTracker := newBudgetTracker(newCfg(corruptPath), nil, func() time.Time { return now })
+	if _, err := corruptTracker.CheckBudget(context.Background()); !errors.Is(err, ErrProtocol) {
+		t.Fatalf("expected ErrProtocol on corrupt ledger, got %v", err)
+	}
+
+	// Oversized ledger must fail closed with ErrInvalid.
+	bigPath := filepath.Join(t.TempDir(), "big-ledger.json")
+	bigData := make([]byte, maxBudgetLedgerBytes+1)
+	for i := range bigData {
+		bigData[i] = ' '
+	}
+	if err := os.WriteFile(bigPath, bigData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bigTracker := newBudgetTracker(newCfg(bigPath), nil, func() time.Time { return now })
+	if _, err := bigTracker.CheckBudget(context.Background()); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expected ErrInvalid on oversized ledger, got %v", err)
+	}
+
+	// Unreadable ledger (directory with mode 0600 passes privatefile? No, use chmod 0000 file only when non-root or check ErrUnavailable/ErrDenied).
+	unreadablePath := filepath.Join(t.TempDir(), "dir-as-ledger")
+	if err := os.Mkdir(unreadablePath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dirTracker := newBudgetTracker(newCfg(unreadablePath), nil, func() time.Time { return now })
+	if _, err := dirTracker.CheckBudget(context.Background()); err == nil {
+		t.Fatal("expected error when ledger path is a directory")
+	}
+}
+
+func TestBudgetSaveLedgerAtomicTempNoLeakedTmp(t *testing.T) {
+	dir := t.TempDir()
+	ledgerPath := filepath.Join(dir, "gcp-budget-ledger.json")
+	cfg := mustResolveGCPConfig(t, `{
+		"project_id": "ra8-ci-burst-example",
+		"machine_type": "c3d-standard-8",
+		"source_image": "img-1",
+		"user_name": "ra8ci",
+		"guest_os": "linux",
+		"allowed_slots": ["gcp-1"],
+		"budget": {
+			"require_billing_enabled": false,
+			"budget_limit_usd": 100.0,
+			"max_spend_usd": 80.0,
+			"local_ledger_file": "`+filepath.ToSlash(ledgerPath)+`"
+		}
+	}`)
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	tracker := newBudgetTracker(cfg, nil, func() time.Time { return now })
+	if err := tracker.RecordVMStart("vm-1", "res-1", "us-central1-a", "c3d-standard-8", now); err != nil {
+		t.Fatalf("RecordVMStart: %v", err)
+	}
+	info, err := os.Stat(ledgerPath)
+	if err != nil {
+		t.Fatalf("Stat(%s): %v", ledgerPath, err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("ledger mode = %o, want 0600", info.Mode().Perm())
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".tmp") {
+			t.Fatalf("leaked temp file: %s", e.Name())
+		}
+	}
+}

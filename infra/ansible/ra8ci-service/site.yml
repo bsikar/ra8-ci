@@ -535,7 +535,7 @@
         ra8_ci_role_prefix: >-
           {{ 'ra8ci'
              if ansible_check_mode and not ra8_ci_role_dry_run.query_result[0].canonical
-             else 'ra8-ci' }}
+             else 'ra8_ci' }}
 
     - name: Establish canonical PostgreSQL roles and former-name aliases
       community.postgresql.postgresql_query:

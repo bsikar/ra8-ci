@@ -60,6 +60,24 @@
           "eil-fpb-ra8e1",
           "eil-fpb-ra4t1"
         ]
+      },
+      {
+        "workflow_ref": "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main",
+        "events": ["push", "workflow_dispatch"],
+        "job_names": [
+          "build-cross",
+          "test-suites",
+          "test-suites (1)",
+          "test-suites (2)",
+          "test-suites (3)",
+          "test-suites (4)",
+          "eil-ek-ra8d2",
+          "eil-fpb-ra8e1",
+          "eil-fpb-ra4t1",
+          "hil-ek-ra8d2",
+          "hil-fpb-ra8e1",
+          "hil-fpb-ra4t1"
+        ]
       }
     ]
   },
@@ -69,7 +87,13 @@
     "agent_binary_path": "{{ item.agent_binary_path | default(ra8_ci_controller_agent_binary_path | default('/usr/local/bin/ra8-ci')) }}",
     "agent_binary_sha256": "{{ item.agent_binary_sha256 | default(ra8_ci_controller_agent_binary_sha256) }}",
     "listener_version": "{{ item.listener_version | default(ra8_ci_controller_listener_version) }}"
-  }{% if item.cache_enabled | default(ra8_ci_cache_enabled | default(false)) | bool %},
+  }{% if ra8_ci_controller_hil_upload_url | default('') | length > 0 %},
+  "hil_artifact_upload": {
+    "server_url": "{{ ra8_ci_controller_hil_upload_url }}",
+    "server_ca_bundle_file": "{{ ra8_ci_controller_state_ca_file }}",
+    "upload_key_file": "{{ ra8_ci_controller_hil_upload_key_file | default('/etc/ra8-ci/hil-upload.key') }}",
+    "allowed_workflow_refs": {{ ra8_ci_controller_hil_upload_allowed_workflow_refs | default(['bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main']) | to_json }}
+  }{% endif %}{% if item.cache_enabled | default(ra8_ci_cache_enabled | default(false)) | bool %},
   "cache": {
     "server_url": "{{ item.cache_server_url | default(ra8_ci_cache_server_url | default('http://127.0.0.1:8082')) }}",
 {% if item.cache_ca_bundle_file | default(ra8_ci_cache_ca_bundle_file | default('')) | length > 0 %}

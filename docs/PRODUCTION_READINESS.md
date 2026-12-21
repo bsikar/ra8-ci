@@ -30,12 +30,21 @@ Run all three gates on a clean worktree before promotion:
 
 ## 3. Binary Build & Runtime Pre-Deployment Checks
 
-1. **Build binaries from clean checkout:**
+1. **Build the unified adapter-enabled binary from clean checkout:**
    ```sh
-   just engine-build ./ra8-ci
-   just adapter-build ./ra8-ci-controller
+   just adapter-build ./ra8-ci
    ```
-2. **Verify controller demand & budget config:**
+   `/usr/local/bin/ra8-ci` must be built via `just adapter-build`
+   (`tools/ra8-ci-adapter/ra8-ci`), which registers the Azure, GCP, Proxmox, and
+   Hyper-V provider adapters required by `ra8-ci github listen`.
+   (`just engine-build` produces an adapter-free `engine/` binary only and is
+   not suitable for controller units.)
+2. **Sync `agent_binary_sha256` on upgrade:**
+   After replacing `/usr/local/bin/ra8-ci`, compute its `sha256sum` and update
+   `runner_package.agent_binary_sha256` across all 8 Linux
+   `/etc/ra8-ci/controller-*.json` files, then restart the
+   `ra8-ci-controller@*.service` units.
+3. **Verify controller demand & budget config:**
    - Enable `demand_adapters: ["actions-scale-set"]` only on controllers where
      scale-set demand observation is desired; startup logs emit
      `demand_adapters` from `Registry.Adapters()`.
@@ -43,7 +52,7 @@ Run all three gates on a clean worktree before promotion:
      under `0700` dir) so `last_updated` and `azure_reported_usd` persist on
      every poll and `/dashboard/api/overview` surfaces `budget_stale` warnings if
      refreshes stop.
-3. **Verify HIL bench lease & disconnect health:**
+4. **Verify HIL bench lease & disconnect health:**
    - Confirm `ra8-ci-board-agent` units on `star` (`ek-ra8d2`, `fpb-ra8e1`,
      `fpb-ra4t1`) are active and check `/dashboard/api/overview` `boards` /
      `alerts` (`board_heartbeat_overdue`, `board_recovery`,

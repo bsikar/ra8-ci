@@ -685,3 +685,17 @@ func TestCheckBudgetPersistsRefreshTimestampsAndReportedSpend(t *testing.T) {
 		t.Fatalf("LastUpdated advanced on failed poll: got %v, want %v", persistedAfterFail.LastUpdated, now)
 	}
 }
+
+func TestBudgetTrackerNilReceiverNoPanic(t *testing.T) {
+	var nilTracker *budgetTracker
+	snap, err := nilTracker.CheckBudget(context.Background())
+	if err != nil {
+		t.Fatalf("CheckBudget(nil) unexpected error: %v", err)
+	}
+	if snap.Provider != providerName {
+		t.Fatalf("Provider = %q, want %q", snap.Provider, providerName)
+	}
+	if snap.CheckedAt.IsZero() {
+		t.Fatal("expected non-zero CheckedAt for nil tracker")
+	}
+}

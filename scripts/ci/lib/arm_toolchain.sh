@@ -24,9 +24,10 @@ if [ -z "${_RA8_ARM_TOOLCHAIN_SH:-}" ]; then
   _RA8_ARM_TOOLCHAIN_SH=1
 
   # Keep this aligned with RA8_PINNED_ARM_GCC_VERSION in the CMake toolchain.
-  # Patch releases within the 13.3 release line are accepted, exactly as CMake
-  # accepts them; another major/minor is different code generation and fails.
-  RA8_PINNED_ARM_GCC_MAJOR_MINOR="13.3"
+  # Keep aligned with infra/images/manifest.json arm_gnu_toolchain.version.
+  # Patch releases within the 15.2 release line are accepted; another
+  # major/minor is different code generation and fails.
+  RA8_PINNED_ARM_GCC_MAJOR_MINOR="15.2"
 
   # Prepend the pinned Arm GNU Toolchain when the runner provisions it under
   # /opt (or $HOME/opt). The apt gcc-arm-none-eabi package ships no C++ standard
@@ -40,6 +41,8 @@ if [ -z "${_RA8_ARM_TOOLCHAIN_SH:-}" ]; then
     local candidate
     for candidate in \
       "${RA8_ARM_TOOLCHAIN_BIN:-}" \
+      /opt/arm-gnu-toolchain-15.2/bin \
+      "$HOME/opt/arm-gnu-toolchain-15.2/bin" \
       /opt/arm-gnu-toolchain-13.3/bin \
       "$HOME/opt/arm-gnu-toolchain-13.3/bin"; do
       if [[ -n "$candidate" && -x "$candidate/arm-none-eabi-gcc" ]]; then
@@ -75,8 +78,8 @@ if [ -z "${_RA8_ARM_TOOLCHAIN_SH:-}" ]; then
     for tool in "${tools[@]}"; do
       if ! command -v "$tool" >/dev/null 2>&1; then
         echo "ERROR: $tool is missing from the pinned Arm GNU Toolchain." >&2
-        echo "       Install 13.3.rel1 under /opt/arm-gnu-toolchain-13.3" >&2
-        echo "       or \$HOME/opt/arm-gnu-toolchain-13.3, or set" >&2
+        echo "       Install 15.2.rel1 under /opt/arm-gnu-toolchain-15.2" >&2
+        echo "       or \$HOME/opt/arm-gnu-toolchain-15.2, or set" >&2
         echo "       RA8_ARM_TOOLCHAIN_BIN to that release's bin directory." >&2
         return 1
       fi
@@ -92,7 +95,7 @@ if [ -z "${_RA8_ARM_TOOLCHAIN_SH:-}" ]; then
       "$RA8_PINNED_ARM_GCC_MAJOR_MINOR" | "$RA8_PINNED_ARM_GCC_MAJOR_MINOR".*) ;;
       *)
         echo "ERROR: arm-none-eabi-gcc is $version ($gcc_path); expected the" >&2
-        echo "       pinned 13.3.rel1 release (GCC 13.3.x)." >&2
+        echo "       pinned 15.2.rel1 release (GCC 15.2.x)." >&2
         return 1
         ;;
     esac
@@ -164,10 +167,11 @@ if [ -z "${_RA8_ARM_TOOLCHAIN_SH:-}" ]; then
     if ! arm-none-eabi-gcc -mcpu=cortex-m85 -E - </dev/null >/dev/null 2>&1; then
       echo "ERROR: the arm-none-eabi-gcc on PATH ($version) does not know" >&2
       echo "       -mcpu=cortex-m85; this gate cannot run. It needs the pinned" >&2
-      echo "       13.3 toolchain (12.3+ minimum)." >&2
+      echo "       15.2 toolchain (12.3+ minimum)." >&2
       echo "       Looked in: \$RA8_ARM_TOOLCHAIN_BIN," >&2
-      echo "                  /opt/arm-gnu-toolchain-13.3/bin," >&2
-      echo "                  \$HOME/opt/arm-gnu-toolchain-13.3/bin" >&2
+      echo "                  /opt/arm-gnu-toolchain-15.2/bin," >&2
+      echo "                  \$HOME/opt/arm-gnu-toolchain-15.2/bin," >&2
+      echo "                  /opt/arm-gnu-toolchain-13.3/bin" >&2
       echo "       Point RA8_ARM_TOOLCHAIN_BIN at its bin/ if it lives elsewhere." >&2
       return 1
     fi
@@ -184,9 +188,9 @@ if [ -z "${_RA8_ARM_TOOLCHAIN_SH:-}" ]; then
     good="$tmp/good/bin"
     bad="$tmp/bad/bin"
     incomplete="$tmp/incomplete/bin"
-    _ra8_arm_toolchain_selftest_fixture "$good" "13.3.7"
+    _ra8_arm_toolchain_selftest_fixture "$good" "15.2.1"
     _ra8_arm_toolchain_selftest_fixture "$bad" "14.2.1"
-    _ra8_arm_toolchain_selftest_fixture "$incomplete" "13.3.1" "nm"
+    _ra8_arm_toolchain_selftest_fixture "$incomplete" "15.2.1" "nm"
 
     # The selected pin must move ahead of a wrong compiler and an existing
     # later copy of itself, without duplicating on the second resolution.

@@ -399,32 +399,6 @@ if [[ "$-" == *p* ]]; then
     as_root install -m 0755 "${tmp}/extract/just" "${BIN_DIR}/just"
   )
 
-  # The pinned doxygen release, installed exactly the way .devcontainer/Dockerfile
-  # installs it: same URL shape, same sha256 check, same /usr/local/bin
-  # destination shadowing apt's package.
-  #
-  # The sha256 is read here rather than threaded through ensure_release_tool: it
-  # belongs to the release, not to the caller, and reading it at the point of use
-  # keeps the one-argument installer contract every other tool here follows.
-  install_doxygen() (
-    local version="$1" sha tmp
-    sha="$(dockerfile_arg DOXYGEN_SHA256_LINUX_X64)"
-    [ -n "${sha}" ] || {
-      echo "error: DOXYGEN_SHA256_LINUX_X64 is not pinned in the Dockerfile" >&2
-      return 1
-    }
-    release_tmp_begin
-    tmp="$RELEASE_TMP_DIR"
-    download_verified \
-      "https://github.com/doxygen/doxygen/releases/download/Release_${version//./_}/doxygen-${version}.linux.bin.tar.gz" \
-      "${sha}" "${tmp}/doxygen.tar.gz"
-    mkdir "${tmp}/extract"
-    tar -xzf "${tmp}/doxygen.tar.gz" -C "${tmp}/extract" \
-      "doxygen-${version}/bin/doxygen"
-    as_root install -m 0755 "${tmp}/extract/doxygen-${version}/bin/doxygen" \
-      "${BIN_DIR}/doxygen"
-  )
-
   # The pinned Go toolchain, installed exactly the way .devcontainer/Dockerfile
   # installs it: same official archive, same sha256 check, same /usr/local/go
   # destination. A directory tree rather than a single binary, so it extracts
@@ -536,7 +510,7 @@ if [[ "$-" == *p* ]]; then
     for name in SHELLCHECK_SHA256_X86_64 SHELLCHECK_SHA256_AARCH64 \
       SHFMT_SHA256_AMD64 SHFMT_SHA256_ARM64 \
       HADOLINT_SHA256_X86_64 HADOLINT_SHA256_ARM64 \
-      JUST_SHA256_X86_64 JUST_SHA256_AARCH64 DOXYGEN_SHA256_LINUX_X64 \
+      JUST_SHA256_X86_64 JUST_SHA256_AARCH64 \
       GO_SHA256_AMD64 GO_SHA256_ARM64 ZIG_SHA256_X86_64 ZIG_SHA256_AARCH64 \
       RUST_SHA256_X86_64 RUST_SHA256_AARCH64; do
       value="$(dockerfile_arg "${name}")"
@@ -573,7 +547,7 @@ if [[ "$-" == *p* ]]; then
   # read from their native or project authorities. Split out of main() so each
   install_pinned_tools() {
     local shellcheck_v="$1" shfmt_v="$2" hadolint_v="$3"
-    local just_v="$4" doxygen_v="$5" go_v="$6" zig_v="$7" rust_v="$8"
+    local just_v="$4" go_v="$5" zig_v="$6" rust_v="$7"
     local just_bin="" just_installed_v=""
 
     ensure_release_tool shellcheck "${shellcheck_v}" \
@@ -587,8 +561,6 @@ if [[ "$-" == *p* ]]; then
       just_installed_v="$("$just_bin" --version 2>/dev/null | awk '{print $2}')"
     fi
     ensure_release_tool just "${just_v}" "${just_installed_v}" install_just
-    ensure_release_tool doxygen "${doxygen_v}" \
-      "$(doxygen --version 2>/dev/null | awk '{print $1}')" install_doxygen
     ensure_release_tool go "${go_v}" \
       "$(go version 2>/dev/null | awk '{print $3}' | sed 's/^go//')" install_go
     ensure_release_tool zig "${zig_v}" \
@@ -617,7 +589,6 @@ if [[ "$-" == *p* ]]; then
     "${venv}/bin/ruff" --version
     "${venv}/bin/cmake-format" --version
     "${venv}/bin/yamllint" --version
-    "${venv}/bin/gcovr" --version
     as_root rm -f -- "${venv}/.lock"
     as_root /usr/bin/python3 -I "${ROOT}/scripts/dev/managed_python_env.py" write \
       --env "${venv}" --pyproject "${ROOT}/pyproject.toml" \
@@ -702,21 +673,20 @@ if [[ "$-" == *p* ]]; then
       echo "error: ${DOCKERFILE} not found -- run from a full checkout" >&2
       exit 1
     }
-    local shellcheck_v shfmt_v hadolint_v just_v doxygen_v go_v zig_v rust_v
+    local shellcheck_v shfmt_v hadolint_v just_v go_v zig_v rust_v
     local python_venv
     shellcheck_v="$(dockerfile_arg SHELLCHECK_VERSION)"
     shfmt_v="$(dockerfile_arg SHFMT_VERSION)"
     hadolint_v="$(dockerfile_arg HADOLINT_VERSION)"
     just_v="$(dockerfile_arg JUST_VERSION)"
     python_venv="$(dockerfile_arg PYTHON_TOOL_VENV)"
-    doxygen_v="$(dockerfile_arg DOXYGEN_VERSION)"
     go_v="$(dockerfile_arg GO_VERSION)"
     zig_v="$(dockerfile_arg ZIG_VERSION)"
     rust_v="$(dockerfile_arg RUST_VERSION)"
     for pair in "SHELLCHECK_VERSION=${shellcheck_v}" "SHFMT_VERSION=${shfmt_v}" \
       "HADOLINT_VERSION=${hadolint_v}" \
       "JUST_VERSION=${just_v}" "PYTHON_TOOL_VENV=${python_venv}" \
-      "DOXYGEN_VERSION=${doxygen_v}" "GO_VERSION=${go_v}" \
+      "GO_VERSION=${go_v}" \
       "ZIG_VERSION=${zig_v}" "RUST_VERSION=${rust_v}"; do
       [ -n "${pair#*=}" ] || {
         echo "error: could not read ${pair%%=*} from the Dockerfile" >&2
@@ -728,7 +698,7 @@ if [[ "$-" == *p* ]]; then
     if [ "${check_only}" -eq 0 ]; then
       echo "provisioning dev-box host tools from ${DOCKERFILE#"${ROOT}"/} pins:"
       install_pinned_tools "${shellcheck_v}" "${shfmt_v}" \
-        "${hadolint_v}" "${just_v}" "${doxygen_v}" "${go_v}" "${zig_v}" "${rust_v}"
+        "${hadolint_v}" "${just_v}" "${go_v}" "${zig_v}" "${rust_v}"
       install_python_tools "${python_venv}"
     else
       if uv_cache_check; then
