@@ -61,6 +61,8 @@
   ansible.windows.win_get_url:
     url: "{{ lab_ci_cmake_url }}"
     dest: "{{ lab_ci_cmake_zip }}"
+    checksum: "{{ lab_ci_cmake_sha256 }}"
+    checksum_algorithm: sha256
     force: false
 
 - name: Extract pinned portable CMake
@@ -81,6 +83,8 @@
   ansible.windows.win_get_url:
     url: "{{ lab_ci_ninja_url }}"
     dest: "{{ lab_ci_ninja_zip }}"
+    checksum: "{{ lab_ci_ninja_sha256 }}"
+    checksum_algorithm: sha256
     force: false
 
 - name: Extract pinned portable Ninja
@@ -101,6 +105,8 @@
   ansible.windows.win_get_url:
     url: "{{ lab_ci_arm_url }}"
     dest: "{{ lab_ci_arm_zip }}"
+    checksum: "{{ lab_ci_arm_sha256 }}"
+    checksum_algorithm: sha256
     force: false
 
 - name: Extract pinned Arm GNU toolchain
@@ -265,6 +271,8 @@
   ansible.windows.win_get_url:
     url: "{{ lab_ci_git_lfs_url }}"
     dest: "{{ lab_ci_git_lfs_zip }}"
+    checksum: "{{ lab_ci_git_lfs_sha256 }}"
+    checksum_algorithm: sha256
     force: false
 
 - name: Extract pinned Git LFS
@@ -295,6 +303,8 @@
   ansible.windows.win_get_url:
     url: "{{ lab_ci_just_url }}"
     dest: "{{ lab_ci_just_zip }}"
+    checksum: "{{ lab_ci_just_sha256 }}"
+    checksum_algorithm: sha256
     force: false
 
 - name: Extract pinned just release
@@ -322,6 +332,8 @@
   ansible.windows.win_get_url:
     url: "{{ lab_ci_python_url }}"
     dest: "{{ lab_ci_python_zip }}"
+    checksum: "{{ lab_ci_python_sha256 }}"
+    checksum_algorithm: sha256
     force: false
 
 - name: Extract pinned portable Python
@@ -335,6 +347,8 @@
   ansible.windows.win_get_url:
     url: "{{ lab_ci_get_pip_url }}"
     dest: "{{ lab_ci_get_pip_path }}"
+    checksum: "{{ lab_ci_get_pip_sha256 }}"
+    checksum_algorithm: sha256
     force: false
 
 - name: Install pip into portable Python
@@ -358,6 +372,8 @@
   ansible.windows.win_get_url:
     url: "{{ lab_ci_go_url }}"
     dest: "{{ lab_ci_go_zip }}"
+    checksum: "{{ lab_ci_go_sha256 }}"
+    checksum_algorithm: sha256
     force: false
 
 - name: Extract pinned portable Go
@@ -383,24 +399,32 @@
   ansible.windows.win_get_url:
     url: "{{ lab_ci_jq_url }}"
     dest: "{{ lab_ci_jq_path }}"
+    checksum: "{{ lab_ci_jq_sha256 }}"
+    checksum_algorithm: sha256
     force: false
 
 - name: Download pinned hadolint
   ansible.windows.win_get_url:
     url: "{{ lab_ci_hadolint_url }}"
     dest: "{{ lab_ci_hadolint_path }}"
+    checksum: "{{ lab_ci_hadolint_sha256 }}"
+    checksum_algorithm: sha256
     force: false
 
 - name: Download pinned shfmt
   ansible.windows.win_get_url:
     url: "{{ lab_ci_shfmt_url }}"
     dest: "{{ lab_ci_shfmt_path }}"
+    checksum: "{{ lab_ci_shfmt_sha256 }}"
+    checksum_algorithm: sha256
     force: false
 
 - name: Download pinned ShellCheck
   ansible.windows.win_get_url:
     url: "{{ lab_ci_shellcheck_url }}"
     dest: "{{ lab_ci_shellcheck_zip }}"
+    checksum: "{{ lab_ci_shellcheck_sha256 }}"
+    checksum_algorithm: sha256
     force: false
 
 - name: Extract pinned ShellCheck
@@ -489,7 +513,7 @@
         throw "$($tool.Name) returned exit code $LASTEXITCODE"
       }
     }
-    & '{{ lab_ci_python_dir }}\\python.exe' -c "import PIL, clang.cindex, dotenv, kasa, serial, usb.core, yaml"
+    & '{{ lab_ci_python_dir }}\\python.exe' -c "import PIL, dotenv, kasa, serial, usb.core, yaml"
     if ($LASTEXITCODE -ne 0) {
       throw 'The pinned Python CI dependency set is incomplete.'
     }

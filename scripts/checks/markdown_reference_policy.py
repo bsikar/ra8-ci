@@ -292,7 +292,6 @@ DECLARED_BARE_CODE_FILES = {
     ("PHILOSOPHIES.md", "config.h"): "suckless configuration-header convention",
     ("docs/HIL_SUITE.md", "dwf.h"): "header installed from the external WaveForms package",
     ("docs/COVERAGE.md", "summary.json"): "generated coverage report",
-    ("docs/COVERAGE.md", "compile_commands.json"): "generated CMake compilation database",
     ("docs/COVERAGE.md", "summary.txt"): "generated coverage report",
     ("THIRD_PARTY_LICENSES.md", "miniz-3.0.2.zip"): "pinned upstream release artifact",
     (
@@ -300,7 +299,6 @@ DECLARED_BARE_CODE_FILES = {
         "wifi.env",
     ): "gitignored local Wi-Fi credentials beside the tracked template",
     ("docs/ARCHITECTURE.md", "crt0.o"): "conceptual toolchain startup-object name",
-    ("docs/IDE.md", "compile_commands.json"): "generated CMake compilation database",
     (
         "docs/INFRASTRUCTURE.md",
         "k3s-runner-maintenance.sh",
@@ -429,9 +427,6 @@ DECLARED_BARE_CONTEXT_SHA256 = {
         "883484b3e1ba2990a65e62821f720868f377f0d749a2494c0124fa44b7a4a3b6",
         "989a280aa3d47196eaeb29ba04678f950c0eb417fbb79fe3fa4846ed99c103eb",
     ),
-    ("docs/COVERAGE.md", "compile_commands.json"): (
-        "9164e4797e1e2cf6ee410f257b49ec32bb0fb7acf89f5df4669e5be84c8cbc60",
-    ),
     ("docs/COVERAGE.md", "summary.json"): (
         "85a783a432aee72a459669b7350679aaf89192f60b836604676898ae1c3efb8c",
     ),
@@ -440,9 +435,6 @@ DECLARED_BARE_CONTEXT_SHA256 = {
     ),
     ("docs/HIL_SUITE.md", "dwf.h"): (
         "429e72c72cbf33e8b2eb17e1756485f6541f159b459688ba974415d9859d76f1",
-    ),
-    ("docs/IDE.md", "compile_commands.json"): (
-        "abdd65fa156e20bf329e192103fb7eb420695ea91046790214f96f898931434a",
     ),
     ("docs/INFRASTRUCTURE.md", "k3s-runner-maintenance.sh"): (
         "fbb8cfd2fc7fa0c0961037ee1ce977e4a50c946dae52cc2038aa729c837face6",

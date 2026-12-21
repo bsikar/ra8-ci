@@ -5,7 +5,6 @@ package catalog
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -132,18 +131,4 @@ func namesAScope(args []string) bool {
 		}
 	}
 	return false
-}
-
-// toolsDerivingTheirOwnScope names the tools an empty argv is a real dispatch
-// for, so a reader can see the refusal is about four tools rather than about
-// empty argv in general.
-func toolsDerivingTheirOwnScope() []string {
-	named := make([]string, 0, len(reviewedToolPrograms))
-	for _, program := range reviewedToolPrograms {
-		if !toolsRequiringAScopeSelector[program] {
-			named = append(named, program)
-		}
-	}
-	sort.Strings(named)
-	return named
 }

@@ -306,7 +306,7 @@ EXPECTED_UV_RUN_BLOCK = (
     "--cache-root /opt/ra8-uv-cache --run --no-config pip check "
     '--python "${PYTHON_TOOL_VENV}/bin/python3"; '
     '"${PYTHON_TOOL_VENV}/bin/python3" -c '
-    '"import PIL, clang.cindex, dotenv, kasa, serial, usb.core, yaml"; '
+    '"import PIL, dotenv, kasa, serial, usb.core, yaml"; '
     '"${PYTHON_TOOL_VENV}/bin/ruff" --version; '
     '"${PYTHON_TOOL_VENV}/bin/cmake-format" --version; '
     '"${PYTHON_TOOL_VENV}/bin/yamllint" --version; '

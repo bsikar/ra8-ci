@@ -19,9 +19,6 @@ import (
 // to answer with rather than replace.
 const correlationHeader = correlate.Header
 
-// maxCorrelationID bounds an identifier a caller pinned.
-const maxCorrelationID = correlate.MaxID
-
 // WithCorrelationID pins one identifier to every request made under the
 // returned context, which is what lets a CI job or a multi-step operator
 // command tie the requests it made to each other. Without it each request

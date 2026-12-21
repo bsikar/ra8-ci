@@ -170,9 +170,6 @@ func topLevelCommands() []topLevelCommand {
 			return runCheckoutGate(ctx, "final-newline", args, newlinegate.Run)
 		}},
 		{Name: "runner-clock", Usage: "runner-clock [--repo OWNER/REPO] [--runs N] [--hours N]", Run: func(ctx context.Context, args []string) int {
-			if len(args) == 0 {
-				return runLocalTask(ctx, []string{"runner-clock"})
-			}
 			return runnerclock.Run(ctx, args, os.Stdout, os.Stderr)
 		}},
 		{Name: "tests-readme", Usage: "tests-readme [--selftest]", Run: func(ctx context.Context, args []string) int {

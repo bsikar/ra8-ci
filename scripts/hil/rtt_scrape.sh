@@ -73,7 +73,7 @@ if [[ "$-" == *p* ]]; then
   # Rig config (PI_HOST) comes from the gitignored .env, not the tree.
   _hil_dir="$(dirname "${BASH_SOURCE[0]}")"
   _hil_dir="$(cd "$_hil_dir" && pwd)"
-  # Resolve nm from the pinned 13.3 release rather than falling back to an
+  # Resolve nm from the pinned 15.2 release rather than falling back to an
   # obsolete developer-specific path. The full probe also prevents mixed GCC
   # and binutils from making ELF inspection depend on the launching shell.
   # shellcheck source=scripts/ci/lib/arm_toolchain.sh

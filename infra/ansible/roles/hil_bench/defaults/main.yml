@@ -21,8 +21,8 @@ hil_bench_python_marker: /opt/ra8-hil-python/.ra8-lock-sha256
 hil_bench_uv_cache: /opt/ra8-uv-cache
 
 # apt packages the bench needs to build + flash + probe the firmware.
-# NOTE: gcc-arm-none-eabi is deliberately NOT here -- apt ships 13.2, but the
-# project pins Arm GNU Toolchain 13.3.rel1 for reproducible codegen (#178: the
+# NOTE: gcc-arm-none-eabi is deliberately NOT here -- apt ships an older GCC, but the
+# project pins Arm GNU Toolchain 15.2.rel1 (infra/images/manifest.json) for reproducible codegen (#178: the
 # miniz inflater is version-sensitive, which EIL==HIL goldens depend on). The
 # pinned toolchain is installed to /opt below, matching the devcontainer.
 hil_bench_apt_packages:
@@ -44,12 +44,14 @@ hil_bench_apt_packages:
 # Pinned Arm GNU Toolchain (must match .devcontainer/Dockerfile exactly so the
 # bench builds byte-identical firmware to CI). Installed to the /opt path the
 # CMake toolchain (cmake/toolchain-ra8d2.cmake) searches.
-hil_bench_arm_gcc_release: "13.3.rel1"
-hil_bench_arm_gcc_prefix: "/opt/arm-gnu-toolchain-13.3"
-hil_bench_arm_gcc_sha256_aarch64: "c8824bffd057afce2259f7618254e840715f33523a3d4e4294f471208f976764"
+hil_bench_arm_gcc_release: "15.2.rel1"
+hil_bench_arm_gcc_prefix: "/opt/arm-gnu-toolchain-15.2"
+# Compatibility symlink to the prefix above (infra/images/manifest.json compat_symlink).
+hil_bench_arm_gcc_compat_symlink: "/opt/arm-gnu-toolchain-13.3"
+hil_bench_arm_gcc_sha256_aarch64: "d061559d814b205ed30c5b7c577c03317ec447ca51cd5a159d26b12a5bbeb20c"
 # What `arm-none-eabi-gcc -dumpfullversion` prints for the release above -- used
 # to skip the install idempotently when it is already present.
-hil_bench_arm_gcc_dumpversion: "13.3.1"
+hil_bench_arm_gcc_dumpversion: "15.2.1"
 # Download URL (arm-developer.com), aarch64 host.
 hil_bench_arm_gcc_url: "https://developer.arm.com/-/media/Files/downloads/gnu/\
   {{ hil_bench_arm_gcc_release }}/binrel/\

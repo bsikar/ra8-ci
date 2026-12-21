@@ -60,9 +60,9 @@ if [ -z "${_RA8_ARM_TOOLCHAIN_SH:-}" ]; then
     return 0
   }
 
-  # Verify that GCC and the HIL-relevant binutils all come from one 13.3
+  # Verify that GCC and the HIL-relevant binutils all come from one 15.2
   # release directory. Checking GCC alone is insufficient: an older nm or
-  # objcopy later on PATH can inspect or rewrite a 13.3-built image and make a
+  # objcopy later on PATH can inspect or rewrite a 15.2-built image and make a
   # HIL result depend on the shell that launched it.
   require_pinned_arm_toolchain() {
     local gcc_path gcc_dir tool tool_path tool_dir version
@@ -177,7 +177,7 @@ if [ -z "${_RA8_ARM_TOOLCHAIN_SH:-}" ]; then
     fi
   }
 
-  # Both directions are load-bearing: a complete 13.3 bundle must pass, while
+  # Both directions are load-bearing: a complete 15.2 bundle must pass, while
   # a version mismatch and a split/missing binutils bundle must both fail.
   # Each case drives the same resolver and probe the HIL gate invokes.
   arm_toolchain_selftest() (

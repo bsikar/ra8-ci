@@ -33,23 +33,6 @@ build_source_archive() {
     }
     rm -f -- "$source_index"
 
-    # Populate initialized submodules through the same exact-tree path. Git's
-    # foreach shell supplies archive_stage/path; they must expand there.
-    # shellcheck disable=SC2016
-    archive_stage="$source_tree" run_dir="$run_dir" \
-      git -C "$REPO_ROOT" submodule foreach --recursive '
-        submodule_index="$(mktemp "$run_dir/submodule-index.XXXXXX")"
-        GIT_INDEX_FILE="$submodule_index" git read-tree HEAD
-        GIT_LFS_SKIP_SMUDGE=1 GIT_INDEX_FILE="$submodule_index" \
-          git checkout-index --all --prefix="$archive_stage/$path/"
-        actual_tree="$(GIT_INDEX_FILE="$submodule_index" git write-tree)"
-        expected_tree="$(git rev-parse "HEAD^{tree}")"
-        rm -f -- "$submodule_index"
-        [[ "$actual_tree" == "$expected_tree" ]] || {
-          echo "ERROR: submodule source materialisation differs from HEAD: $path" >&2
-          exit 1
-        }
-      '
   )
   # CI must exercise the working tree that the caller asked us to test. Apply
   # tracked edits/deletions, then add untracked first-party files without
@@ -99,19 +82,13 @@ build_ra8_ci_archive() {
     echo "ERROR: RA8_CI_RA8_CI_DIR points at '$ra8_ci_dir', which is not a git checkout." >&2
     exit 1
   fi
-  local pinned_rev ra8_ci_head ra8_ci_tree
-  pinned_rev="$(sed -nE 's/^require[[:space:]]+ra8-ci[[:space:]]+v0\.0\.0-[0-9]{14}-([0-9a-f]{8,12})([[:space:]]|$).*/\1/p' "$REPO_ROOT/tools/ra8-ci-adapter/go.mod" | head -n 1)"
-  if [[ -n "$pinned_rev" ]]; then
-    ra8_ci_head="$(git -C "$ra8_ci_dir" rev-parse --verify "${pinned_rev}^{commit}")" || {
-      echo "ERROR: $ra8_ci_dir does not contain the go.mod-pinned ra8-ci commit '$pinned_rev'." >&2
-      exit 1
-    }
-  else
-    ra8_ci_head="$(git -C "$ra8_ci_dir" rev-parse HEAD)" || {
-      echo "ERROR: could not read the HEAD revision of $ra8_ci_dir." >&2
-      exit 1
-    }
-  fi
+  # tools/ra8-ci-adapter/go.mod binds the engine through a local replace
+  # (../../engine), so there is no pseudo-version pin to honour: ship HEAD.
+  local ra8_ci_head ra8_ci_tree
+  ra8_ci_head="$(git -C "$ra8_ci_dir" rev-parse HEAD)" || {
+    echo "ERROR: could not read the HEAD revision of $ra8_ci_dir." >&2
+    exit 1
+  }
   ra8_ci_tree="$run_dir/ra8-ci-tree"
   rm -rf -- "$ra8_ci_tree"
   git clone --quiet --no-local --no-checkout "$ra8_ci_dir" "$ra8_ci_tree"

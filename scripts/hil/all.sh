@@ -311,7 +311,7 @@ if [[ "$-" == *p* ]]; then
   fi
 
   # Every real suite run uses GCC for an optional build and binutils while
-  # validating or pre-stripping images. Bind all of them to the same 13.3
+  # validating or pre-stripping images. Bind all of them to the same 15.2
   # release before any app-specific runner inherits PATH. `--list` stays a
   # discovery-only operation and deliberately exits before this requirement.
   # shellcheck source=scripts/ci/lib/arm_toolchain.sh

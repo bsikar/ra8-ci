@@ -5,7 +5,6 @@ package catalog
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -110,16 +109,4 @@ func targetWord(ceiling int) string {
 		return "exactly one"
 	}
 	return fmt.Sprintf("at most %d", ceiling)
-}
-
-// toolsStatingATargetCeiling names, sorted, the tools that bound how many file
-// arguments they read. Reported so a refusal elsewhere can say which tools are
-// counted rather than only that this one is.
-func toolsStatingATargetCeiling() []string {
-	named := make([]string, 0, len(toolsTakingOneTarget))
-	for program := range toolsTakingOneTarget {
-		named = append(named, program)
-	}
-	sort.Strings(named)
-	return named
 }

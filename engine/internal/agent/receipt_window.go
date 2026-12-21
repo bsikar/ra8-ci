@@ -40,17 +40,3 @@ func (agent *Agent) flushWindow() time.Duration {
 	}
 	return logFlushWindow
 }
-
-// windowsLeaveTheReceiptItsOwn states the relation the finishing phase's two
-// budgets have to keep: both positive, and the flush strictly shorter than the
-// window the receipt travels in, so a flush that spends every millisecond it
-// is given still cannot reach into the receipt's.
-//
-// It is held in a test over this package's own constants rather than checked
-// at runtime, because both values are constants here and the regression it
-// names is an edit raising logFlushWindow to or past requestLimit. Nothing at
-// runtime would notice that: the receipt would simply start failing on planes
-// that stall, which is the failure this file exists to end.
-func windowsLeaveTheReceiptItsOwn(flush, receipt time.Duration) bool {
-	return flush > 0 && receipt > 0 && flush < receipt
-}

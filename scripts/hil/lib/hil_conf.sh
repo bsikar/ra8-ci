@@ -7,7 +7,7 @@
 # (hardware-in-the-loop) and EIL (emulator-in-the-loop) suites.
 #
 # Both scripts/hil/all.sh (flash a real board, scrape its UART) and
-# scripts/emu/eil_all.sh (boot the same .elf in tools/ra8_emulator, scrape the  # PATHREF-OK: historical/cross-repo reference
+# scripts/emu/eil_all.sh (boot the same .elf in the ra8-emulator, scrape the  # PATHREF-OK: historical/cross-repo reference
 # emulated UART) discover the SAME apps under
 # examples/ek_ra8d2/hw_validated/hil/ and read the SAME per-app hil.conf
 # manifests. Factoring the two shared steps here keeps the two suites in
@@ -29,7 +29,7 @@
 # examples/ek_ra8d2/hw_validated/hil/*/hil.conf; add new knobs here.
 #
 # Two EIL-only knobs, ignored by hil_all.sh and applied only by eil_all.sh:
-#   HIL_EMU_ARGS        extra ra8_emulator flags an app needs under emulation
+#   HIL_EMU_ARGS        extra ra8-emulator flags an app needs under emulation
 #                       (e.g. `--device ra8p1` for an RA8P1/NPU app).
 #   HIL_EMU_MAX_CHUNKS  per-app instruction-chunk cap override -- raise it for a
 #                       compute-heavy app whose banner lands past the default cap
@@ -188,7 +188,7 @@ if [[ "$-" == *p* ]]; then
   #
   # Reset every known HIL_* variable (so a value from a previously-loaded
   # manifest cannot leak), source <conf_path> into the current shell, then export
-  # the whole set so child processes (per-mode runners, ra8_emulator workers) inherit
+  # the whole set so child processes (per-mode runners, ra8-emulator workers) inherit
   # them. Must be called in the shell that will read the variables -- NOT in a
   # `$(...)` subshell.
   hil_conf_load() {

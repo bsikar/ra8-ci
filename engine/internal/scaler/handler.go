@@ -565,13 +565,6 @@ func (h *Handler) getRunnerVMByExternalRunner(ctx context.Context, repo string, 
 	return h.ledger.GetRunnerVMByExternalRunner(ctx, h.config.ScaleSetID, runnerID, runnerName)
 }
 
-func (h *Handler) hilWorkflowAllowed(workflowRef string) bool {
-	if len(h.config.HILAllowedWorkflowRefs) == 0 {
-		return false
-	}
-	return slices.Contains(h.config.HILAllowedWorkflowRefs, workflowRef)
-}
-
 func (h *Handler) hilDomainsConflict(vmWorkflowRef, jobWorkflowRef string) bool {
 	return HILDomainsConflict(h.config.HILAllowedWorkflowRefs, vmWorkflowRef, jobWorkflowRef)
 }

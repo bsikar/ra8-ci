@@ -310,7 +310,7 @@ def _report_violations(
 def _selftest_scope(failures: list[str]) -> None:
     """Assert derived scope: tools source/docs in, both SOUP roots out."""
     expect(
-        is_in_scope("tools/ra8_emulator/src/main.c"),
+        is_in_scope("tools/example_tool/src/main.c"),
         "tools/ C is in scope (SCAN_ROOTS once omitted it)",
         failures,
     )

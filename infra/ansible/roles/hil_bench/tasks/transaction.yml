@@ -85,6 +85,27 @@
         content: "export PATH={{ hil_bench_arm_gcc_prefix }}/bin:$PATH\n"
         mode: "0644"
 
+- name: Inspect the legacy 13.3 toolchain path
+  ansible.builtin.stat:
+    path: "{{ hil_bench_arm_gcc_compat_symlink }}"
+    follow: false
+  register: hil_bench_arm_compat_stat
+
+- name: Replace a stale pre-15.2 toolchain directory with the compatibility symlink
+  become: true
+  ansible.builtin.file:
+    path: "{{ hil_bench_arm_gcc_compat_symlink }}"
+    state: absent
+  when: hil_bench_arm_compat_stat.stat.exists and not hil_bench_arm_compat_stat.stat.islnk
+
+- name: Keep the legacy 13.3 toolchain path pointing at the pinned toolchain
+  become: true
+  ansible.builtin.file:
+    src: "{{ hil_bench_arm_gcc_prefix }}"
+    dest: "{{ hil_bench_arm_gcc_compat_symlink }}"
+    state: link
+    force: false
+
 - name: Assert the non-apt vendor tools are present (fail loud, never skip)
   # Suppression rationale: command -v is a Bash builtin, so shell is required here.
   ansible.builtin.shell: "command -v {{ item }}"  # noqa: command-instead-of-shell

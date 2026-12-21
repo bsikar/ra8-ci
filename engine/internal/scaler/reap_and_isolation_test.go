@@ -18,12 +18,11 @@ import (
 
 type trackingLedger struct {
 	multiVMDirectLedger
-	bootstrapEvidence  []store.RunnerVMBootstrapEvidence
-	unresolvedCalls    []string
-	expiredRepoCalls   []string
-	expiredVMs         []store.RunnerVM
-	unclaimedRefErr    error
-	unclaimedRefFilter bool
+	bootstrapEvidence []store.RunnerVMBootstrapEvidence
+	unresolvedCalls   []string
+	expiredRepoCalls  []string
+	expiredVMs        []store.RunnerVM
+	unclaimedRefErr   error
 }
 
 func (l *trackingLedger) ListActiveUnclaimedWorkflowRefs(_ context.Context, repository string, scaleSetID int64) ([]string, error) {
