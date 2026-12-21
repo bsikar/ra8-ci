@@ -491,6 +491,40 @@ func (s *Store) CountActiveRunnerVMsForRepoScaleSetProvider(ctx context.Context,
 	return active, nil
 }
 
+// ListActiveUnclaimedWorkflowRefs returns distinct non-empty workflow_ref
+// values of non-released, unclaimed runner reservations on a scale set (scoping
+// to repository when non-empty). Callers use this to avoid launching
+// conflicting HIL privilege domains concurrently on a shared scale set.
+func (s *Store) ListActiveUnclaimedWorkflowRefs(ctx context.Context, repository string, scaleSetID int64) ([]string, error) {
+	if s == nil || s.pool == nil || ctx == nil || scaleSetID <= 0 || len(repository) > 512 {
+		return nil, ErrInvalid
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT DISTINCT workflow_ref FROM runner_vms
+		WHERE scale_set_id=$1
+		  AND ($2='' OR repository=$2)
+		  AND state <> 'released'
+		  AND claimed_at IS NULL
+		  AND workflow_ref <> ''`,
+		scaleSetID, repository)
+	if err != nil {
+		return nil, fmt.Errorf("%w: list active unclaimed workflow refs: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+	var refs []string
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, fmt.Errorf("%w: scan active unclaimed workflow ref: %v", ErrUnavailable, err)
+		}
+		refs = append(refs, ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: iterate active unclaimed workflow refs: %v", ErrUnavailable, err)
+	}
+	return refs, nil
+}
+
 func (s *Store) countActiveRunnerVMsForScaleSet(ctx context.Context, repository string, scaleSetID int64) (int, error) {
 	if s == nil || s.pool == nil || ctx == nil || scaleSetID <= 0 {
 		return 0, ErrInvalid

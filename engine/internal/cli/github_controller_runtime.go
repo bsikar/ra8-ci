@@ -843,6 +843,23 @@ func runSingleControllerSession(
 						},
 					})
 				}
+				var checkBranchConflict func(context.Context, github.Job) error
+				if len(hilAllowedRefs) > 0 && st != nil {
+					allowedRefs := append([]string(nil), hilAllowedRefs...)
+					checkBranchConflict = func(callCtx context.Context, job github.Job) error {
+						refs, refErr := st.ListActiveUnclaimedWorkflowRefs(callCtx, repoSlug, scaleSetID)
+						if refErr != nil {
+							return fmt.Errorf("check active unclaimed workflow refs: %w", refErr)
+						}
+						for _, ref := range refs {
+							if scaler.HILDomainsConflict(allowedRefs, ref, job.WorkflowRef) {
+								return fmt.Errorf("%w: active unclaimed runner for %q conflicts with job on %q",
+									scaler.ErrHILBranchConflict, ref, job.WorkflowRef)
+							}
+						}
+						return nil
+					}
+				}
 				return &hybridControllerHandler{
 					mu:              &lifecycleMu,
 					primaryProvider: ctrlCfg.Provider,
@@ -858,6 +875,8 @@ func runSingleControllerSession(
 						}
 						return vm.Provider, true, nil
 					},
+					hilAllowedRefs:        hilAllowedRefs,
+					checkBranchConflict:   checkBranchConflict,
 					primaryAvailableSlots: primaryAvailableSlots,
 					primaryEligibleForJob: nightlyPrimaryEligibilityProbe(ctrlCfg, ctrlCfg.NightlyBudgetThresholdPercent, func(callCtx context.Context) (store.CloudSpendSummary, error) {
 						return st.CloudSpendSummary(callCtx, time.Time{})
@@ -1018,17 +1037,20 @@ func runSingleControllerSession(
 			})
 		}()
 	}
-	var overflowBudgetChecks []func(context.Context) (labsupply.BudgetSnapshot, error)
+	var overflowBudgetChecks []overflowBudgetCheck
 	for _, tier := range overflowTiers {
 		if tier != nil && tier.stack != nil && tier.stack.checkBudget != nil {
-			overflowBudgetChecks = append(overflowBudgetChecks, tier.stack.checkBudget)
+			overflowBudgetChecks = append(overflowBudgetChecks, overflowBudgetCheck{
+				provider: tier.cfg.Provider,
+				check:    tier.stack.checkBudget,
+			})
 		}
 	}
 	overflowRefreshInterval := defaultBudgetCheckInterval
 	if monitor != nil && monitor.interval > 0 {
 		overflowRefreshInterval = monitor.interval
 	}
-	startOverflowBudgetRefresher(sessionCtx, &monitorWG, overflowRefreshInterval, overflowBudgetChecks)
+	startOverflowBudgetRefresher(sessionCtx, &monitorWG, overflowRefreshInterval, overflowBudgetChecks, encodeEvent)
 
 	reapReporter := func(report scaler.UnclaimedReport, reapErr error) {
 		if reapErr != nil && ctx.Err() != nil && isOnlyContextCanceled(reapErr) {
@@ -1330,16 +1352,24 @@ func parseReapInterval() (time.Duration, error) {
 	return d, nil
 }
 
+const defaultOverflowBudgetCheckTimeout = 30 * time.Second
+
+type overflowBudgetCheck struct {
+	provider string
+	check    func(context.Context) (labsupply.BudgetSnapshot, error)
+}
+
 func startOverflowBudgetRefresher(
 	ctx context.Context,
 	wg *sync.WaitGroup,
 	interval time.Duration,
-	checks []func(context.Context) (labsupply.BudgetSnapshot, error),
+	checks []overflowBudgetCheck,
+	encodeEvent func(any),
 ) {
-	active := make([]func(context.Context) (labsupply.BudgetSnapshot, error), 0, len(checks))
-	for _, fn := range checks {
-		if fn != nil {
-			active = append(active, fn)
+	active := make([]overflowBudgetCheck, 0, len(checks))
+	for _, entry := range checks {
+		if entry.check != nil {
+			active = append(active, entry)
 		}
 	}
 	if len(active) == 0 {
@@ -1348,11 +1378,40 @@ func startOverflowBudgetRefresher(
 	if interval <= 0 {
 		interval = defaultBudgetCheckInterval
 	}
+	failures := make([]int, len(active))
 	refreshAll := func() {
-		for _, fn := range active {
-			callCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			_, _ = fn(callCtx)
+		for i, entry := range active {
+			if ctx.Err() != nil {
+				return
+			}
+			callCtx, cancel := context.WithTimeout(ctx, defaultOverflowBudgetCheckTimeout)
+			_, err := entry.check(callCtx)
 			cancel()
+			if err != nil {
+				if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+					return
+				}
+				failures[i]++
+				if encodeEvent != nil {
+					encodeEvent(map[string]any{
+						"event":                "overflow_budget_refresh_error",
+						"provider":             entry.provider,
+						"consecutive_failures": failures[i],
+						"error":                err.Error(),
+					})
+				}
+				continue
+			}
+			if failures[i] > 0 {
+				if encodeEvent != nil {
+					encodeEvent(map[string]any{
+						"event":                "overflow_budget_recovered",
+						"provider":             entry.provider,
+						"consecutive_failures": failures[i],
+					})
+				}
+				failures[i] = 0
+			}
 		}
 	}
 	wg.Add(1)
