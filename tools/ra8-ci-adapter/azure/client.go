@@ -299,10 +299,6 @@ func classifyAzureError(err error) error {
 	return fmt.Errorf("%w: %v", ErrUnavailable, err)
 }
 
-func (c *Client) setCooldown(location string) {
-	c.setCooldownDuration(location, c.cfg.cooldownDuration())
-}
-
 func (c *Client) setCooldownForError(location string, err error) {
 	d := c.cfg.cooldownDuration()
 	if isAllocationStockoutError(err) {

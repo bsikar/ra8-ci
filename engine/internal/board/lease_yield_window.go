@@ -1,7 +1,5 @@
 package board
 
-import "time"
-
 // checkYieldRequestWindow holds a retained lease's yield-request stamp to the
 // authority the lease actually had.
 //
@@ -37,10 +35,4 @@ func checkYieldRequestWindow(lease *Lease) error {
 		return &Error{Conflict, "retained lease carries a yield request from at or after its expiry"}
 	}
 	return nil
-}
-
-// yieldRequestWindow reports the span a retained yield request must fall in,
-// used by the tests to state the rule once.
-func yieldRequestWindow(lease Lease) (time.Time, time.Time) {
-	return lease.GrantedAt, lease.ExpiresAt
 }

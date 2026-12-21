@@ -772,20 +772,6 @@ const (
 	maxAgentLogChunks  = 4096
 )
 
-func validPartialStepEvidence(receipt protocol.TerminalReceipt, expectedSteps int) bool {
-	if expectedSteps < 0 || len(receipt.Steps) > expectedSteps {
-		return false
-	}
-	if len(receipt.Steps) == expectedSteps || !receipt.EvidenceComplete {
-		return true
-	}
-	if len(receipt.Steps) == 0 {
-		return false
-	}
-	last := receipt.Steps[len(receipt.Steps)-1]
-	return receipt.TimedOut || receipt.Cancelled || last.TimedOut || last.Cancelled || last.ExitCode != 0
-}
-
 func verifyReceiptLogs(ctx context.Context, tx pgx.Tx, receipt protocol.TerminalReceipt) error {
 	type stepLog struct {
 		stdout, stderr           hash.Hash

@@ -167,10 +167,6 @@ func loadControllerConfigWithDepth(path string, depth int) (controllerConfig, er
 	return cfg, nil
 }
 
-func validateControllerConfig(cfg *controllerConfig) error {
-	return validateControllerConfigWithDepth(cfg, 0)
-}
-
 func validateControllerConfigWithDepth(cfg *controllerConfig, depth int) error {
 	if strings.TrimSpace(cfg.Actor) == "" || len(cfg.Actor) > 256 ||
 		!filepath.IsAbs(cfg.RepositoryRoot) || !filepath.IsAbs(cfg.RuntimeDirectory) ||

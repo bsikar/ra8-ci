@@ -188,7 +188,7 @@ if [[ "$-" == *p* ]]; then
   # renumbered bench got pointed at the wrong device.
   #
   # --skip-build because the hexes were just built HERE and shipped above. The
-  # bench host still resolves its provisioned 13.3 toolchain for the binutils
+  # bench host still resolves its provisioned 15.2 toolchain for the binutils
   # used by image validation and per-mode verifiers; it does not rebuild them.
   # RA8_BENCH_LOCK_ID carries this script's hold across the ssh, so the suite
   # runs inside it instead of trying to take a second one.

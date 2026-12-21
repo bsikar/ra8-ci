@@ -39,8 +39,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Scope is DERIVED, never a hardcoded directory list. The previous revision
 # named ``SCAN_DIRS = (libs, src, tests, examples, port, scripts, docs)`` and so
-# silently exempted every other tracked file -- tools/ (ra8_emulator, mdl,
-# ra8_viewer, ra8_fmt), .github/, .devcontainer/, cmake/ and the whole
+# silently exempted every other tracked file -- tools/ (the host tool
+# sources), .github/, .devcontainer/, cmake/ and the whole
 # repo root -- from a ban CLAUDE.md and docs/AI_ATTRIBUTION_POLICY.md apply to
 # "any tracked file". Enumeration now comes from git ls-files via
 # first_party_paths, so a new top-level directory is policed the day it lands.
@@ -371,7 +371,7 @@ def selftest() -> int:
     expect(not _scan_text(_GOOD_FIXTURE), "legal-but-tricky fixture stays silent", failures)
 
     expect(
-        _in_scan_scope("tools/ra8_emulator/src/main.c"),
+        _in_scan_scope("tools/example_tool/src/main.c"),
         "tools/ is in scope (SCAN_DIRS once omitted it)",
         failures,
     )

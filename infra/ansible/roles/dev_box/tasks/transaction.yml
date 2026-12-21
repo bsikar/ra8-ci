@@ -470,14 +470,14 @@
   when: not ansible_check_mode
   tags: hil-runner
 
-- name: Assert the provisioned libclang binding actually imports
-  # A checker that cannot import its parser exits without checking anything --
-  # the exact hole check_annotations.py sat in for months. Keep this read-only
-  # non-vacuity probe after the provisioner, the sole Python-tool installer.
+- name: Assert the provisioned Python tool environment actually imports
+  # A checker that cannot import its dependencies exits without checking
+  # anything. Keep this read-only non-vacuity probe after the provisioner, the
+  # sole Python-tool installer.
   ansible.builtin.command:
     cmd: >-
       {{ dev_box_pins.PYTHON_TOOL_VENV }}/bin/python3
-      -c "import clang.cindex"
+      -c "import yaml"
   changed_when: false
   check_mode: false
   when: >-

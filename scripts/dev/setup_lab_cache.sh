@@ -7,9 +7,9 @@
 # Provides:
 #   1. apt-cacher-ng (Port 3142): Line-rate local caching proxy for Debian & Ubuntu .deb packages.
 #   2. Nginx Artifact Cache (Port 8080): Local HTTP cache serving pinned toolchains & binaries:
-#      - ARM GNU Toolchain 13.3.rel1 (x86_64 & aarch64)
+#      - ARM GNU Toolchain 15.2.rel1 (x86_64 & aarch64)
 #      - Doxygen 1.16.1 binary
-#      - Just 1.40.0 Windows binary
+#      - Just 1.58.0 Windows binary
 #
 # Idempotent: safe to run repeatedly.
 
@@ -232,15 +232,15 @@ fetch_pinned() {
 
 echo "Pre-seeding pinned build dependencies into $CACHE_DIR..."
 
-# Arm GNU Toolchain 13.3.rel1 x86_64
-fetch_pinned "arm-gnu-toolchain-13.3.rel1-x86_64-arm-none-eabi.tar.xz" \
-  "https://developer.arm.com/-/media/Files/downloads/gnu/13.3.rel1/binrel/arm-gnu-toolchain-13.3.rel1-x86_64-arm-none-eabi.tar.xz" \
-  "95c011cee430e64dd6087c75c800f04b9c49832cc1000127a92a97f9c8d83af4" || true
+# Arm GNU Toolchain 15.2.rel1 x86_64
+fetch_pinned "arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz" \
+  "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz" \
+  "597893282ac8c6ab1a4073977f2362990184599643b4c5ee34870a8215783a16" || true
 
-# Arm GNU Toolchain 13.3.rel1 aarch64
-fetch_pinned "arm-gnu-toolchain-13.3.rel1-aarch64-arm-none-eabi.tar.xz" \
-  "https://developer.arm.com/-/media/Files/downloads/gnu/13.3.rel1/binrel/arm-gnu-toolchain-13.3.rel1-aarch64-arm-none-eabi.tar.xz" \
-  "c8824bffd057afce2259f7618254e840715f33523a3d4e4294f471208f976764" || true
+# Arm GNU Toolchain 15.2.rel1 aarch64
+fetch_pinned "arm-gnu-toolchain-15.2.rel1-aarch64-arm-none-eabi.tar.xz" \
+  "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-aarch64-arm-none-eabi.tar.xz" \
+  "d061559d814b205ed30c5b7c577c03317ec447ca51cd5a159d26b12a5bbeb20c" || true
 
 # Doxygen 1.16.1
 fetch_pinned "doxygen-1.16.1.linux.bin.tar.gz" \
@@ -280,13 +280,10 @@ fetch_pinned "zig-p/zlinter-625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz" \
   "https://github.com/KurtWagner/zlinter/archive/625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz" \
   "86c931340ee53705fd2ab3a0341d79748337b21630f735507781b1cc375f276c" || true
 
-# Just 1.40.0 for Windows
-if [[ ! -f "just-1.40.0-x86_64-pc-windows-msvc.zip" ]]; then
-  echo "  [DOWNLOADING] just-1.40.0-x86_64-pc-windows-msvc.zip..."
-  curl -fsSL --retry 5 --retry-delay 2 \
-    "https://github.com/casey/just/releases/download/1.40.0/just-1.40.0-x86_64-pc-windows-msvc.zip" \
-    -o "just-1.40.0-x86_64-pc-windows-msvc.zip" || true
-fi
+# Just 1.58.0 for Windows (sha256-verified, atomic rename via fetch_pinned)
+fetch_pinned "just-1.58.0-x86_64-pc-windows-msvc.zip" \
+  "https://github.com/casey/just/releases/download/1.58.0/just-1.58.0-x86_64-pc-windows-msvc.zip" \
+  "759f16fb7aa17c5c8b9594b6d4a8c1a6630dfd042cf2b3ff84841454d3d188dc" || true
 
 REMOTE
 

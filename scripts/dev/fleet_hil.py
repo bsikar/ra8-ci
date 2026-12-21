@@ -32,11 +32,11 @@ DEV_RUNNER_AUTHORITY = {
     "dev_box_hil_runner_work_dir": "_work",
 }
 BENCH_AUTHORITY = {
-    "hil_bench_arm_gcc_dumpversion": "13.3.1",
-    "hil_bench_arm_gcc_prefix": "/opt/arm-gnu-toolchain-13.3",
-    "hil_bench_arm_gcc_release": "13.3.rel1",
+    "hil_bench_arm_gcc_dumpversion": "15.2.1",
+    "hil_bench_arm_gcc_prefix": "/opt/arm-gnu-toolchain-15.2",
+    "hil_bench_arm_gcc_release": "15.2.rel1",
     "hil_bench_arm_gcc_sha256_aarch64": (
-        "c8824bffd057afce2259f7618254e840715f33523a3d4e4294f471208f976764"
+        "d061559d814b205ed30c5b7c577c03317ec447ca51cd5a159d26b12a5bbeb20c"
     ),
     "hil_bench_jlink_speed": 1000,
     "hil_bench_lock_dir": "/var/lib/ra8-bench",
@@ -93,8 +93,8 @@ def runner_vars(data: dict[str, Any], host: dict[str, Any]) -> dict[str, Any]:
             **BENCH_AUTHORITY,
             **agent_vars,
             "hil_bench_arm_gcc_url": (
-                "https://developer.arm.com/-/media/Files/downloads/gnu/13.3.rel1/binrel/"
-                "arm-gnu-toolchain-13.3.rel1-aarch64-arm-none-eabi.tar.xz"
+                "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/"
+                "arm-gnu-toolchain-15.2.rel1-aarch64-arm-none-eabi.tar.xz"
             ),
             "hil_bench_repo_dir": f"/home/{host['connect']['user']}/ra8-firmware",
             "hil_bench_eth_iface": interface["name"],

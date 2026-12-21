@@ -20,12 +20,6 @@ import (
 // client is willing to send, character for character.
 const correlationHeader = correlate.Header
 
-// correlationIDBytes is the minted length in bytes before hex encoding.
-const correlationIDBytes = correlate.IDBytes
-
-// maxCorrelationID bounds an identifier a caller supplied.
-const maxCorrelationID = correlate.MaxID
-
 // withCorrelation gives every request an identifier and returns it on the
 // response before the handler runs, so a body written by any path (a problem
 // document, a normal JSON reply, or nothing at all) carries the same thread an

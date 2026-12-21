@@ -376,6 +376,9 @@ sudo rm -rf /opt/arm-gnu-toolchain-15.2
 sudo mkdir -p /opt/arm-gnu-toolchain-15.2
 sudo tar -xf /tmp/armgcc.tar.xz --strip-components=1 -C /opt/arm-gnu-toolchain-15.2
 rm -f /tmp/armgcc.tar.xz
+# Compatibility path from infra/images/manifest.json (same as the Azure/GCP/Hyper-V builders).
+sudo rm -rf /opt/arm-gnu-toolchain-13.3
+sudo ln -sfn /opt/arm-gnu-toolchain-15.2 /opt/arm-gnu-toolchain-13.3
 for bin in /opt/arm-gnu-toolchain-15.2/bin/arm-none-eabi-*; do
   sudo ln -sfn "$bin" "/usr/local/bin/$(basename "$bin")"
 done
@@ -451,7 +454,7 @@ EOF
 sudo chmod 0755 /usr/local/bin/ccache
 
 # Shared Zig global cache: pre-warm std / compiler_rt / ubsan_rt only
-# (Zig 0.17 p/<hash>.tar.gz pre-seeding breaks zig build on .lazy=true GitHub archives in tools/ra8_emulator EIL)
+# (Zig 0.17 p/<hash>.tar.gz pre-seeding breaks zig build on .lazy=true GitHub archives in the ra8-emulator EIL)
 zig_global_cache="/var/cache/ra8-zig-global"
 sudo rm -rf "$zig_global_cache"
 sudo mkdir -p "$zig_global_cache"

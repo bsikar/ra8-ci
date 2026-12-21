@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// FILE-SIZE-OK: scale-set controller runtime session, tier routing, and unclaimed-reaper regression suite
 
 package cli
 

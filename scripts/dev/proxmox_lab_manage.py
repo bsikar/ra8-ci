@@ -234,7 +234,7 @@ def find_run_key(run_id: str) -> str | None:
 
 
 def build_source_archive(output_path: str) -> int:
-    """Package working tree including tracked, submodules, and untracked files into tarball."""
+    """Package working tree including tracked and untracked files into tarball."""
     temp_dir = tempfile.mkdtemp(prefix="ra8-lab-src-")
     stage_dir = Path(temp_dir) / "stage"
     stage_dir.mkdir(parents=True, exist_ok=True)
@@ -254,20 +254,7 @@ def build_source_archive(output_path: str) -> int:
             p1.stdout.close()
         p1.wait()
 
-        # 2. Submodules
-        sub_cmd = (
-            'git submodule foreach --recursive \'mkdir -p "$stage_dir/$path" && '
-            'git archive --format=tar HEAD | tar -xpf - -C "$stage_dir/$path"\''
-        )
-        env = dict(os.environ, stage_dir=stage)
-        subprocess.run(  # noqa: S603 -- fixed bash submodule archive argv
-            ["bash", "-c", sub_cmd],  # noqa: S607 -- bash from PATH
-            cwd=str(REPO_ROOT),
-            env=env,
-            check=False,
-        )
-
-        # 3. Apply unstaged git diff
+        # 2. Apply unstaged git diff
         diff = subprocess.run(  # noqa: S603 -- fixed git diff argv
             ["git", "-C", str(REPO_ROOT), "diff", "--no-ext-diff", "--binary", "HEAD"],  # noqa: S607 -- git from PATH
             capture_output=True,
@@ -280,7 +267,7 @@ def build_source_archive(output_path: str) -> int:
             )
             p.communicate(input=diff.stdout)
 
-        # 4. Copy untracked files
+        # 3. Copy untracked files
         untracked = subprocess.run(  # noqa: S603 -- fixed git ls-files argv
             ["git", "-C", str(REPO_ROOT), "ls-files", "--others", "--exclude-standard", "-z"],  # noqa: S607 -- git from PATH
             capture_output=True,
@@ -296,7 +283,7 @@ def build_source_archive(output_path: str) -> int:
             if src_file.is_file():
                 shutil.copy2(src_file, dst_file)
 
-        # 5. Tar the staged directory into output_path
+        # 4. Tar the staged directory into output_path
         subprocess.run(  # noqa: S603 -- fixed tar archive creation argv
             ["tar", "--format=ustar", "--exclude=._*", "-cf", output_path, "-C", stage, "."],  # noqa: S607 -- tar from PATH
             env=dict(os.environ, COPYFILE_DISABLE="1"),

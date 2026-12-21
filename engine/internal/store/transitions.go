@@ -2,7 +2,6 @@ package store
 
 import (
 	"fmt"
-	"sort"
 )
 
 // The run, task and attempt state machines were never stated anywhere. Each
@@ -95,16 +94,6 @@ func (m stateMachine) allows(from, to string) bool {
 		}
 	}
 	return false
-}
-
-// states returns every state of the machine, sorted, for tests and messages.
-func (m stateMachine) states() []string {
-	all := make([]string, 0, len(m.edges))
-	for state := range m.edges {
-		all = append(all, state)
-	}
-	sort.Strings(all)
-	return all
 }
 
 // check returns nil when the transition is legal, and an ErrConflict-wrapped

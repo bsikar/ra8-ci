@@ -418,6 +418,9 @@ def _check_task_findings(check: dict[str, object] | None) -> list[str]:
     return findings
 
 
+POSTCHECK_TASK_NAME = "Assert the provisioned Python tool environment actually imports"
+
+
 def _postcheck_task_findings(task: dict[str, object] | None) -> list[str]:
     """Bind the post-provision import check to successful cache audit state."""
     expected_when = "not ansible_check_mode or (dev_box_provision_check.rc | default(0)) == 0"
@@ -470,7 +473,7 @@ def _ansible_invocation_findings(tasks: list[dict[str, object]]) -> list[str]:
 def dev_box_uv_task_findings(document: object) -> list[str]:
     """Bind Ansible check/apply modes to exact disjoint provisioner argv."""
     tasks = _tasks(document)
-    postcheck = _task_by_name(tasks, "Assert the provisioned libclang binding actually imports")
+    postcheck = _task_by_name(tasks, POSTCHECK_TASK_NAME)
     return [
         *_check_task_findings(_task_by_register(tasks, "dev_box_provision_check")),
         *_apply_task_findings(_task_by_register(tasks, "dev_box_provision")),
@@ -799,7 +802,7 @@ def _ansible_mutation_documents(
             "postcheck-unconditional",
             _task_copy_named_with_value(
                 tasks,
-                "Assert the provisioned libclang binding actually imports",
+                POSTCHECK_TASK_NAME,
                 "when",
                 value=True,
             ),
@@ -808,7 +811,7 @@ def _ansible_mutation_documents(
             "postcheck-inverted",
             _task_copy_named_with_value(
                 tasks,
-                "Assert the provisioned libclang binding actually imports",
+                POSTCHECK_TASK_NAME,
                 "when",
                 value="ansible_check_mode",
             ),

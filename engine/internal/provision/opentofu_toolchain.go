@@ -40,7 +40,3 @@ func OpenPinnedTerraformRuntime(ctx context.Context, config TerraformConfig) (*T
 	}
 	return OpenTerraformRuntime(ctx, config)
 }
-
-func pinnedOpenTofuBinarySHA256(goos, goarch string) (string, bool) {
-	return PinnedOpenTofuBinarySHA256(goos, goarch)
-}

@@ -585,7 +585,7 @@ if [[ "$-" == *p* ]]; then
       --no-config lock --check
     uv_bootstrap_apply_run "" --no-config pip check \
       --python "${venv}/bin/python3"
-    "${venv}/bin/python3" -c 'import PIL, clang.cindex, dotenv, kasa, serial, usb.core, yaml'
+    "${venv}/bin/python3" -c 'import PIL, dotenv, kasa, serial, usb.core, yaml'
     "${venv}/bin/ruff" --version
     "${venv}/bin/cmake-format" --version
     "${venv}/bin/yamllint" --version
@@ -718,7 +718,7 @@ if [[ "$-" == *p* ]]; then
       --lock "${ROOT}/uv.lock" --group ci
     PATH="${python_venv}/bin:${PATH}"
     export PATH
-    python3 -c 'import clang.cindex, yaml'
+    python3 -c 'import yaml'
     echo "verifying parity (the check the toolchain-parity gate runs):"
     python3 "${ROOT}/scripts/checks/check_tool_versions.py" --all
   }

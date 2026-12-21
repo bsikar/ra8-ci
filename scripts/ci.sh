@@ -71,8 +71,7 @@
 # GATES FAIL LOUDLY ON MISSING TOOLS -- THEY NEVER SKIP
 # ---------------------------------------------------------------------------
 # A gate whose tool is absent must FAIL, not pass. This repo has been bitten:
-# check_annotations.py exits 0 when libclang is missing, so a strict gate
-# silently reported nothing. Use require_cmd / require_python_mod below for
+# a gate that exits 0 when its parser is missing once reported nothing at all. Use require_cmd / require_python_mod below for
 # every external dependency, and never let a gate body degrade to a no-op.
 
 if [[ "$-" == *p* ]]; then

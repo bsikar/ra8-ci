@@ -156,17 +156,6 @@ func checkoutRoot(root string) (string, error) {
 	return resolved, nil
 }
 
-func runTask(ctx context.Context, root string, task catalog.Task, stdout, stderr io.Writer, grace time.Duration) (result Result, runErr error) {
-	return runTaskWithStepWriters(ctx, root, task, func(string) (io.Writer, io.Writer) {
-		return stdout, stderr
-	}, grace)
-}
-
-func runTaskWithStepWriters(ctx context.Context, root string, task catalog.Task,
-	writers func(stepName string) (io.Writer, io.Writer), grace time.Duration) (result Result, runErr error) {
-	return runBoundTask(ctx, root, task, nil, writers, grace, nil)
-}
-
 // runBoundTask runs a task whose arguments are already bound to argv. bound is
 // nil for every task in the v1 catalog, which declares no arguments.
 func runBoundTask(ctx context.Context, root string, task catalog.Task, bound []string,

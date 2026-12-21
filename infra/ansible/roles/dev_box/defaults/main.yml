@@ -70,12 +70,10 @@ dev_box_apt_base:
 
 # Gate-specific dependencies. Each one is a gate that FAILS (never skips)
 # without it, so an absent package is an unrunnable gate, not a degraded one.
-#   libcapstone-dev    -- the header tools/ra8_emulator includes
 #   gdb-multiarch, openocd -- the on-desk flash/debug inner loop
 dev_box_apt_gates:
   - gdb-multiarch
   - graphviz
-  - libcapstone-dev
   - libcurl4-openssl-dev
   - openocd
 

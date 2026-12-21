@@ -676,10 +676,6 @@ func (c ProviderConfig) operationTimeout() time.Duration {
 	return time.Duration(c.OperationTimeoutSeconds) * time.Second
 }
 
-func (c ProviderConfig) orphanMaxAge() time.Duration {
-	return time.Duration(c.OrphanMaxAgeSeconds) * time.Second
-}
-
 func (c ProviderConfig) expectedTemplateSHA256(host HostConfig) string {
 	if host.TemplateSHA256 != "" {
 		return host.TemplateSHA256

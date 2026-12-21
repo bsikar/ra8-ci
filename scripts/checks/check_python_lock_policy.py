@@ -113,11 +113,6 @@ CONSUMER_PROOF_ROWS = {
     "pyyaml": ("runtime", "scripts/checks/check_ansible_collections.py", "import yaml"),
     "cmakelang": ("dev", "scripts/ci/gates/lint.sh", "cmake-format"),
     "gcovr": ("dev", "scripts/ci/gates/tests.sh", "require_cmd gcovr"),
-    "libclang": (
-        "dev",
-        "scripts/ci/gates/checks.sh",  # PATHREF-OK: cross-repo
-        "require_python_mod clang.cindex",
-    ),
     "ruff": ("dev", "scripts/ci/gates/lint.sh", "require_tool_versions ruff"),
     "yamllint": ("dev", "scripts/ci/gates/lint.sh", "require_cmd yamllint"),
     "ansible-core": ("infra", "scripts/dev/infra.sh", "ansible-playbook"),
@@ -138,7 +133,6 @@ CONSUMER_PROOFS = {
 }
 EXTERNAL_IMPORTS = {
     "PIL": "pillow",
-    "clang": "libclang",
     "dotenv": "python-dotenv",
     "kasa": "python-kasa",
     "serial": "pyserial",
