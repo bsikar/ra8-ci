@@ -162,22 +162,31 @@ func (t *budgetTracker) loadLedgerLocked(now time.Time) error {
 	}
 	path := t.ledgerPath()
 	if path != "" {
-		if err := privatefile.Check(path); err == nil {
-			raw, readErr := os.ReadFile(path)
-			if readErr == nil && len(raw) > 0 && len(raw) <= maxBudgetLedgerBytes {
-				var parsed budgetLedger
-				if unmErr := json.Unmarshal(raw, &parsed); unmErr == nil {
-					if parsed.ActiveVMs == nil {
-						parsed.ActiveVMs = make(map[string]activeVMUsage)
-					}
-					if parsed.DailySpendByDate == nil {
-						parsed.DailySpendByDate = make(map[string]float64)
-					}
-					t.ledger = parsed
-				}
+		if err := privatefile.Check(path); err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("%w: budget ledger file policy: %v", ErrDenied, err)
 			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("%w: budget ledger file policy: %v", ErrDenied, err)
+		} else {
+			raw, readErr := os.ReadFile(path)
+			if readErr != nil {
+				return fmt.Errorf("%w: read gcp budget ledger %s: %v", ErrUnavailable, path, readErr)
+			}
+			if len(raw) > maxBudgetLedgerBytes {
+				return fmt.Errorf("%w: gcp budget ledger %s exceeds max size", ErrInvalid, path)
+			}
+			if len(strings.TrimSpace(string(raw))) > 0 {
+				var parsed budgetLedger
+				if unmErr := json.Unmarshal(raw, &parsed); unmErr != nil {
+					return fmt.Errorf("%w: decode gcp budget ledger %s: %v", ErrProtocol, path, unmErr)
+				}
+				if parsed.ActiveVMs == nil {
+					parsed.ActiveVMs = make(map[string]activeVMUsage)
+				}
+				if parsed.DailySpendByDate == nil {
+					parsed.DailySpendByDate = make(map[string]float64)
+				}
+				t.ledger = parsed
+			}
 		}
 	}
 	t.ledgerLoaded = true
@@ -200,14 +209,37 @@ func (t *budgetTracker) saveLedgerLocked(updatedAt time.Time) error {
 	if err != nil {
 		return fmt.Errorf("%w: encode gcp budget ledger: %v", ErrInvalid, err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return fmt.Errorf("%w: write gcp budget ledger temp file: %v", ErrUnavailable, err)
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".gcp-budget-ledger-*.tmp")
+	if err != nil {
+		return fmt.Errorf("%w: create temp gcp budget ledger: %v", ErrUnavailable, err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	tmpName := tmp.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("%w: chmod temp gcp budget ledger: %v", ErrUnavailable, err)
+	}
+	if _, err := tmp.Write(append(data, '\n')); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("%w: write temp gcp budget ledger: %v", ErrUnavailable, err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("%w: sync temp gcp budget ledger: %v", ErrUnavailable, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("%w: close temp gcp budget ledger: %v", ErrUnavailable, err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("%w: commit gcp budget ledger file: %v", ErrUnavailable, err)
 	}
+	cleanupTmp = false
 	return nil
 }
 
@@ -351,10 +383,10 @@ func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapsh
 }
 
 func (t *budgetTracker) CheckBillingAndBudget(ctx context.Context, forceBillingCheck bool) (labsupply.BudgetSnapshot, error) {
-	now := t.now().UTC()
 	if t == nil {
-		return labsupply.BudgetSnapshot{Provider: providerName, CheckedAt: now}, nil
+		return labsupply.BudgetSnapshot{Provider: providerName, CheckedAt: time.Now().UTC()}, nil
 	}
+	now := t.now().UTC()
 
 	t.mu.Lock()
 	defer t.mu.Unlock()

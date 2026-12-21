@@ -38,12 +38,21 @@ The playbook requires these out-of-band inputs:
   authorized mTLS clients.
 - The server and migration command use `/usr/local/bin/ra8-ci`.
 - Manage the API with `ra8-ci.service`.
-- Build the standalone release with `just engine-build /absolute/path/to/ra8-ci`.
-  Supply that executable as `ra8ci_binary_src` and verify its build revision
-  separately with `go version -m`. Run Ansible on a controller that can execute
-  the server artifact. The preflight runs its read-only `tasks --digest` command
-  with the reviewed catalog inputs and requires the reported digest to match
-  the configured pin before making changes to the VM.
+- Build the adapter-enabled release with `just adapter-build /absolute/path/to/ra8-ci`
+  (builds `tools/ra8-ci-adapter/ra8-ci`, registering the Azure, GCP, Proxmox, and
+  Hyper-V providers required by `/usr/local/bin/ra8-ci github listen`). Do not
+  deploy `just engine-build` here — that builds the adapter-free `engine/` binary
+  with zero providers registered. Supply the executable as `ra8ci_binary_src` and
+  verify its build revision separately with `go version -m`. Run Ansible on a
+  controller that can execute the server artifact. The preflight runs its
+  read-only `tasks --digest` command with the reviewed catalog inputs and
+  requires the reported digest to match the configured pin before making changes
+  to the VM.
+- Whenever `/usr/local/bin/ra8-ci` is replaced on the control plane, update
+  `runner_package.agent_binary_sha256` across all 8 Linux
+  `/etc/ra8-ci/controller-*.json` files to match the new binary's `sha256sum`
+  and restart the corresponding `ra8-ci-controller@*.service` units (otherwise
+  controller startup/dispatch rejects the mismatched binary digest).
 - For a standalone ra8-ci binary, provide `ra8ci_catalog_src` as the absolute
   path to the reviewed task manifest and `ra8ci_catalog_sha256` as the SHA-256 of
   its canonical JSON. Use the same catalog and pin on runner controllers and

@@ -58,7 +58,7 @@ python3 -B infra/images/rebuild_candidates.py --trigger pin-change --apply
 ## 3. Automated 1-VM-per-Tier Canary Smoke Gate
 
 Before any candidate image is promoted, [`infra/images/canary_gate.py`](../infra/images/canary_gate.py)
-boots **one disposable candidate VM per tier** (tagged `managed-by=agy-ci-ops`,
+boots **one disposable candidate VM per tier** (tagged `managed-by=ra8-ci`,
 `purpose=image-canary`, `channel=candidate`), verifies `/etc/ra8-ci-template-manifest.json`
 (or Windows toolchain binaries), executes `ra8-firmware` and `ra8-emulator`
 smoke checks, and destroys every canary VM inside a guaranteed cleanup block.

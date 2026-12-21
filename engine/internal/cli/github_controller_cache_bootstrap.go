@@ -179,7 +179,7 @@ func (b *sshGuestBootstrapper) configureLinuxCacheHook(ctx context.Context, vm s
 		return ""
 	}
 	if spec.reverseTunnel {
-		if err := b.ensureCacheReverseTunnel(ctx, vm, userHost, port, identityFile, knownHosts, spec.serverURL); err != nil {
+		if err := b.ensureCacheReverseTunnel(ctx, vm, userHost, port, identityFile, knownHosts, spec.serverURL, false); err != nil {
 			fmt.Fprintf(os.Stderr, "ra8-ci: cache reverse tunnel failed for %s (fail-open): %v\n", vm.InstanceID, err)
 			return ""
 		}
@@ -206,19 +206,22 @@ func (b *sshGuestBootstrapper) configureLinuxCacheHook(ctx context.Context, vm s
 		caFlag = " --ca-file /etc/ra8-ci/cache-ca.crt"
 	}
 
-	prefetchCmd := fmt.Sprintf(
-		"sudo -n -u %s /bin/bash -c 'mkdir -p %s && /usr/local/bin/ra8-ci cache prefetch --url %q --token-file /run/ra8-ci-cache/cache.token%s --repo %q --cache-dir %q --timeout %ds || true'",
-		serviceUser, cacheDir, spec.serverURL, caFlag, spec.repository, cacheDir, spec.prefetchSecs,
+	innerPrefetch := fmt.Sprintf(
+		"mkdir -p %s && /usr/local/bin/ra8-ci cache prefetch --url %s --token-file /run/ra8-ci-cache/cache.token%s --repo %s --cache-dir %s --timeout %ds || true",
+		posixSingleQuote(cacheDir), posixSingleQuote(spec.serverURL), caFlag, posixSingleQuote(spec.repository), posixSingleQuote(cacheDir), spec.prefetchSecs,
 	)
+	prefetchCmd := fmt.Sprintf("sudo -n -u %s /bin/bash -c %s", posixSingleQuote(serviceUser), posixSingleQuote(innerPrefetch))
 	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, nil, prefetchCmd); err != nil {
 		fmt.Fprintf(os.Stderr, "ra8-ci: linux cache prefetch fail-open on %s: %v: %s\n", vm.InstanceID, err, out)
 	}
 
 	if spec.syncOnExit {
-		syncScript := fmt.Sprintf("#!/bin/bash\nset -u\nsudo -n -u %s /usr/local/bin/ra8-ci cache sync --url %q --token-file /run/ra8-ci-cache/cache.token%s --repo %q --cache-dir %q --timeout %ds || true\n",
-			serviceUser, spec.serverURL, caFlag, spec.repository, cacheDir, spec.syncSecs)
-		_, _ = guestSSHRun(ctx, userHost, port, identityFile, knownHosts, strings.NewReader(syncScript),
-			"sudo -n /bin/sh -c 'cat > /run/ra8-ci-cache/sync-on-exit.sh && chmod 0755 /run/ra8-ci-cache/sync-on-exit.sh'")
+		syncScript := fmt.Sprintf("#!/bin/bash\nset -u\nsudo -n -u %s /usr/local/bin/ra8-ci cache sync --url %s --token-file /run/ra8-ci-cache/cache.token%s --repo %s --cache-dir %s --timeout %ds || true\n",
+			posixSingleQuote(serviceUser), posixSingleQuote(spec.serverURL), caFlag, posixSingleQuote(spec.repository), posixSingleQuote(cacheDir), spec.syncSecs)
+		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, strings.NewReader(syncScript),
+			"sudo -n /bin/sh -c 'cat > /run/ra8-ci-cache/sync-on-exit.sh && chmod 0755 /run/ra8-ci-cache/sync-on-exit.sh'"); err != nil {
+			fmt.Fprintf(os.Stderr, "ra8-ci: linux cache sync-on-exit install fail-open on %s: %v: %s\n", vm.InstanceID, err, out)
+		}
 	}
 
 	return "ZIG_GLOBAL_CACHE_DIR=" + cacheDir + "\n" +
@@ -239,7 +242,7 @@ func (b *sshGuestBootstrapper) configureWindowsCacheHook(ctx context.Context, vm
 		return
 	}
 	if spec.reverseTunnel {
-		if err := b.ensureCacheReverseTunnel(ctx, vm, userHost, port, identityFile, knownHosts, spec.serverURL); err != nil {
+		if err := b.ensureCacheReverseTunnel(ctx, vm, userHost, port, identityFile, knownHosts, spec.serverURL, true); err != nil {
 			fmt.Fprintf(os.Stderr, "ra8-ci: Windows cache reverse tunnel failed for %s (fail-open): %v\n", vm.InstanceID, err)
 			return
 		}
@@ -255,37 +258,67 @@ func (b *sshGuestBootstrapper) configureWindowsCacheHook(ctx context.Context, vm
 	if spec.syncOnExit {
 		syncVal = "1"
 	}
+	envScript := fmt.Sprintf(
+		"$env:ZIG_GLOBAL_CACHE_DIR = 'C:\\ProgramData\\ra8\\zig-cache'\n"+
+			"$env:RA8_CI_CACHE_URL = %s\n"+
+			"$env:RA8_CI_CACHE_TOKEN_FILE = 'C:\\ProgramData\\ra8-ci-cache\\cache.token'\n"+
+			"$env:RA8_CI_CACHE_REPO = %s\n"+
+			"$env:RA8_CI_CACHE_PREFETCH_TIMEOUT = '%ds'\n"+
+			"$env:RA8_CI_CACHE_SYNC_TIMEOUT = '%ds'\n"+
+			"$env:RA8_CI_CACHE_SYNC_ON_EXIT = '%s'\n%s",
+		psSingleQuote(spec.serverURL), psSingleQuote(spec.repository), spec.prefetchSecs, spec.syncSecs, syncVal, caEnvLine,
+	)
+	b64EnvScript := base64.StdEncoding.EncodeToString([]byte(envScript))
 	ps := fmt.Sprintf(`$ErrorActionPreference = 'Stop'
 $dir = 'C:\ProgramData\ra8-ci-cache'
 $zigDir = 'C:\ProgramData\ra8\zig-cache'
 New-Item -ItemType Directory -Force -Path $dir, $zigDir | Out-Null
-icacls $dir /inheritance:r /grant:r '%s:(OI)(CI)(F)' 'SYSTEM:(OI)(CI)(F)' | Out-Null
+icacls $dir /inheritance:r /grant:r %s 'SYSTEM:(OI)(CI)(F)' | Out-Null
 $tok = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s'))
 [IO.File]::WriteAllText((Join-Path $dir 'cache.token'), $tok, [Text.UTF8Encoding]::new($false))
-icacls (Join-Path $dir 'cache.token') /inheritance:r /grant:r '%s:(R)' 'SYSTEM:(F)' | Out-Null
+icacls (Join-Path $dir 'cache.token') /inheritance:r /grant:r %s 'SYSTEM:(F)' | Out-Null
 $b64ca = '%s'
 if (-not [string]::IsNullOrWhiteSpace($b64ca)) {
   $caBytes = [Convert]::FromBase64String($b64ca)
   [IO.File]::WriteAllBytes((Join-Path $dir 'cache-ca.crt'), $caBytes)
 }
-$envScript = @'
-$env:ZIG_GLOBAL_CACHE_DIR = 'C:\ProgramData\ra8\zig-cache'
-$env:RA8_CI_CACHE_URL = '%s'
-$env:RA8_CI_CACHE_TOKEN_FILE = 'C:\ProgramData\ra8-ci-cache\cache.token'
-$env:RA8_CI_CACHE_REPO = '%s'
-$env:RA8_CI_CACHE_PREFETCH_TIMEOUT = '%ds'
-$env:RA8_CI_CACHE_SYNC_TIMEOUT = '%ds'
-$env:RA8_CI_CACHE_SYNC_ON_EXIT = '%s'
-%s'@
+$envScript = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s'))
 [IO.File]::WriteAllText((Join-Path $dir 'cache-env.ps1'), $envScript, [Text.UTF8Encoding]::new($false))
-`, serviceUser, b64Token, serviceUser, b64CA, spec.serverURL, spec.repository, spec.prefetchSecs, spec.syncSecs, syncVal, caEnvLine)
+`, psSingleQuote(serviceUser+":(OI)(CI)(F)"), b64Token, psSingleQuote(serviceUser+":(R)"), b64CA, b64EnvScript)
 	if out, err := guestPowerShellRun(ctx, userHost, port, identityFile, knownHosts, nil, ps); err != nil {
 		fmt.Fprintf(os.Stderr, "ra8-ci: Windows cache hook delivery fail-open on %s: %v: %s\n", vm.InstanceID, err, out)
 	}
 }
 
+func posixSingleQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
+}
+
+func psSingleQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+func buildCacheTunnelProbeCmd(targetHost, targetPort string, isWindows bool) string {
+	if isWindows {
+		hostLit := psSingleQuote(targetHost)
+		return fmt.Sprintf(
+			"$ErrorActionPreference = 'SilentlyContinue'; "+
+				"$target = %s; "+
+				"$port = %s; "+
+				"for ($i = 0; $i -lt 16; $i++) { "+
+				"$match = Get-NetTCPConnection -State Listen -LocalPort $port | Where-Object { $_.LocalAddress -eq $target -or $_.LocalAddress -eq '0.0.0.0' -or $_.LocalAddress -eq '::' }; "+
+				"if ($match) { exit 0 }; "+
+				"Start-Sleep -Milliseconds 250 "+
+				"}; exit 1",
+			hostLit, targetPort,
+		)
+	}
+	filter := fmt.Sprintf("grep -qF %s", posixSingleQuote(net.JoinHostPort(targetHost, targetPort)))
+	return fmt.Sprintf(`for i in $(seq 1 16); do ss -Htnl "sport = :%s" 2>/dev/null | %s && exit 0; sleep 0.25; done; exit 1`, targetPort, filter)
+}
+
 func (b *sshGuestBootstrapper) ensureCacheReverseTunnel(ctx context.Context, vm store.RunnerVM,
-	userHost string, port int, identityFile, knownHosts, rawURL string) error {
+	userHost string, port int, identityFile, knownHosts, rawURL string, isWindows bool) error {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || u.Hostname() == "" {
 		return fmt.Errorf("invalid cache server URL %q", rawURL)
@@ -301,19 +334,24 @@ func (b *sshGuestBootstrapper) ensureCacheReverseTunnel(ctx context.Context, vm 
 	if p, err := strconv.Atoi(portStr); err != nil || p < 1 || p > 65535 {
 		return fmt.Errorf("invalid cache server port in %q", rawURL)
 	}
-	runGuest := func(c context.Context, cmd string) (string, error) {
-		return guestSSHRun(c, userHost, port, identityFile, knownHosts, nil, cmd)
-	}
-	if b.cfg.Provider != "windows" {
+	var runGuest func(context.Context, string) (string, error)
+	if isWindows {
+		runGuest = func(c context.Context, script string) (string, error) {
+			return guestPowerShellRun(c, userHost, port, identityFile, knownHosts, nil, script)
+		}
+	} else {
+		runGuest = func(c context.Context, cmd string) (string, error) {
+			return guestSSHRun(c, userHost, port, identityFile, knownHosts, nil, cmd)
+		}
 		if out, err := runGuest(ctx, linuxHILTunnelGuestCmd(u.Hostname())); err != nil {
 			return fmt.Errorf("configure guest cache tunnel on %s: %w: %s", vm.InstanceID, err, strings.TrimSpace(out))
 		}
 	}
-	return setupCacheTunnelDir(ctx, b.cfg.RuntimeDirectory, b.keys, vm, userHost, port, knownHosts, u.Hostname(), portStr, "ssh", runGuest)
+	return setupCacheTunnelDir(ctx, b.cfg.RuntimeDirectory, b.keys, vm, userHost, port, knownHosts, u.Hostname(), portStr, "ssh", isWindows, runGuest)
 }
 
 func setupCacheTunnelDir(ctx context.Context, runtimeDir string, keys *provision.SSHAccessStore, vm store.RunnerVM,
-	userHost string, port int, knownHosts, targetHost, targetPort, sshBin string,
+	userHost string, port int, knownHosts, targetHost, targetPort, sshBin string, isWindows bool,
 	runGuest func(context.Context, string) (string, error)) error {
 	if strings.TrimSpace(runtimeDir) == "" || keys == nil {
 		return errors.New("cache reverse tunnel requires runtime directory and SSH key store")
@@ -347,8 +385,7 @@ func setupCacheTunnelDir(ctx context.Context, runtimeDir string, keys *provision
 	defer cancelProbe()
 	probeDone := make(chan error, 1)
 	go func() {
-		filter := fmt.Sprintf(`grep -qF "%s"`, net.JoinHostPort(targetHost, targetPort))
-		cmd := fmt.Sprintf(`for i in $(seq 1 16); do ss -Htnl "sport = :%s" 2>/dev/null | %s && exit 0; sleep 0.25; done; exit 1`, targetPort, filter)
+		cmd := buildCacheTunnelProbeCmd(targetHost, targetPort, isWindows)
 		_, err := runGuest(probeCtx, cmd)
 		probeDone <- err
 	}()

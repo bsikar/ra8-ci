@@ -20,7 +20,7 @@ import manifest_check
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MANIFEST = REPO_ROOT / "infra" / "images" / "manifest.json"
-CANARY_MANAGED_BY = "agy-ci-ops"
+CANARY_MANAGED_BY = "ra8-ci"
 EXPECTED_TARGET_COUNT = 6
 
 LINUX_SMOKE_CMD = (

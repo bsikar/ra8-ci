@@ -541,8 +541,14 @@ func (t *budgetTracker) FinalizeIfTrackedForReservation(vmName, reservationID st
 }
 
 func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapshot, error) {
+	if t == nil {
+		return labsupply.BudgetSnapshot{
+			Provider:  providerName,
+			CheckedAt: time.Now().UTC(),
+		}, nil
+	}
 	now := t.now().UTC()
-	if t == nil || t.cfg.Budget == nil {
+	if t.cfg.Budget == nil {
 		return labsupply.BudgetSnapshot{
 			Provider:  providerName,
 			CheckedAt: now,
