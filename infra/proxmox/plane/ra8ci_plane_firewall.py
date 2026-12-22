@@ -55,6 +55,8 @@ REQUIRED = (
 MIN_PORT = 1
 MAX_PORT = 65535
 IFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
+DEFAULT_HIL_UPLOAD_IP = "10.250.20.10"
+DEFAULT_HIL_UPLOAD_PORT = 8445
 
 
 class ConfigError(ValueError):
@@ -234,8 +236,51 @@ def nft(args: list[str], script: str | None = None) -> subprocess.CompletedProce
     )
 
 
+def _selftest_hil_upload() -> list[str]:
+    """Verify the HIL artifact upload rule for the real 10.250.20.10:8445 endpoint."""
+    failures: list[str] = []
+    base = (
+        "PLANE_BRIDGE=vmbr3999\nPLANE_SUBNET=10.250.20.0/24\n"
+        f"PLANE_IP={DEFAULT_HIL_UPLOAD_IP}\nPLANE_PORT=8443\n"
+        "LAN_IF=vmbr1\nLAN_IP=192.0.2.5\nPUBLIC_PORT=8443\n"
+        "API_CLIENTS=192.0.2.20 192.0.2.30\n"
+        "CONTROLLER_IP=192.0.2.20\nCONTROLLER_PORTS=22 9000\n"
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "plane-hil.env"
+        path.write_text(
+            f"{base}PLANE_RUNNER_BRIDGE=vmbr19\nPLANE_HIL_UPLOAD_PORT={DEFAULT_HIL_UPLOAD_PORT}\n"
+        )
+        path.chmod(0o600)
+        rules = render(load(path))
+        hil_rule = (
+            'iifname "vmbr19" oifname "vmbr3999" '
+            f"ip daddr {DEFAULT_HIL_UPLOAD_IP} tcp dport {DEFAULT_HIL_UPLOAD_PORT} accept"
+        )
+        inbound_drop = 'oifname "vmbr3999" drop'
+        if hil_rule not in rules:
+            failures.append(f"missing HIL upload rule: {hil_rule}")
+        elif inbound_drop not in rules or rules.index(hil_rule) > rules.index(inbound_drop):
+            failures.append("HIL upload rule must precede inbound plane bridge drop rule")
+        for label, extra in (
+            ("PLANE_RUNNER_BRIDGE without port", "PLANE_RUNNER_BRIDGE=vmbr19\n"),
+            (
+                "PLANE_HIL_UPLOAD_PORT without bridge",
+                f"PLANE_HIL_UPLOAD_PORT={DEFAULT_HIL_UPLOAD_PORT}\n",
+            ),
+        ):
+            path.write_text(base + extra)
+            path.chmod(0o600)
+            try:
+                load(path)
+                failures.append(f"accepted incomplete HIL config ({label})")
+            except ConfigError:
+                pass
+    return failures
+
+
 def selftest() -> int:
-    """Render from documentation-only addresses and check the rules' shape."""
+    """Render synthetic and HIL upload plane fixtures and check the rules' shape."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "plane-network.env"
         path.write_text(
@@ -247,8 +292,6 @@ def selftest() -> int:
             "PLANE_HOST_SSH_PORT=22222\n"
             "PLANE_EGRESS_ENDPOINTS=192.0.2.20:32200\n"
             "PLANE_HYPERV_SSH_ENDPOINTS=192.0.2.40 192.0.2.41:2222\n"
-            "PLANE_RUNNER_BRIDGE=vmbr3998\n"
-            "PLANE_HIL_UPLOAD_PORT=8445\n"
         )
         path.chmod(0o600)
         rules = render(load(path))
@@ -281,10 +324,6 @@ def selftest() -> int:
         "udp dport { 53, 123 } accept",
         'iifname "vmbr3999" oifname "vmbr1" tcp dport { 22, 53, 80, 443 } accept',
         "masquerade",
-        (
-            'iifname "vmbr3998" oifname "vmbr3999" '
-            'ip daddr 198.51.100.10 tcp dport 8445 accept'
-        ),
     ]
     failures += [f"missing rule: {item}" for item in expect if item not in rules]
     private_drop = f'iifname "vmbr3999" ip daddr {{ {", ".join(PRIVATE_RANGES)} }} drop'
@@ -293,6 +332,7 @@ def selftest() -> int:
         failures.append("missing private drop or public TCP allow rule")
     elif rules.index(private_drop) > rules.index(public_tcp):
         failures.append("public TCP rule must follow PRIVATE_RANGES drop rule")
+    failures += _selftest_hil_upload()
     if Path(NFT).exists() and os.geteuid() == 0:
         check = nft(["-c", "-f", "-"], rules)
         if check.returncode != 0:

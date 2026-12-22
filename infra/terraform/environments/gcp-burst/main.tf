@@ -306,3 +306,43 @@ resource "google_storage_bucket" "ci_cache" {
 
   depends_on = [google_project_service.required["storage.googleapis.com"]]
 }
+
+# --- HIL Artifact Upload Egress & Optional Overlay Route (RA8CI-364) ---
+# Zero-fixed-cost parity with infra/proxmox/plane/ra8ci_plane_firewall.py
+# (PLANE_IP=10.250.20.10, PLANE_HIL_UPLOAD_PORT=8445). No Cloud NAT, VPN GW,
+# or static external IP is provisioned here.
+
+resource "google_compute_firewall" "hil_upload_egress" {
+  count = var.enable_hil_upload_egress ? 1 : 0
+
+  project            = local.resolved_project_id
+  name               = "ra8-ci-allow-hil-upload-egress"
+  network            = var.vpc_network
+  direction          = "EGRESS"
+  priority           = 900
+  destination_ranges = [var.hil_upload_endpoint_cidr]
+  target_tags        = var.hil_upload_target_tags
+  description        = "Allow tagged RA8 CI burst runners to reach the HIL artifact upload endpoint (parity with ra8ci_plane_firewall.py PLANE_HIL_UPLOAD_PORT)."
+
+  allow {
+    protocol = "tcp"
+    ports    = [tostring(var.hil_upload_port)]
+  }
+
+  depends_on = [google_project_service.required["compute.googleapis.com"]]
+}
+
+resource "google_compute_route" "hil_upload_overlay" {
+  count = var.enable_hil_upload_egress && var.hil_upload_next_hop_ip != "" ? 1 : 0
+
+  project     = local.resolved_project_id
+  name        = "ra8-ci-hil-upload-overlay-route"
+  network     = var.vpc_network
+  dest_range  = var.hil_upload_endpoint_cidr
+  next_hop_ip = var.hil_upload_next_hop_ip
+  priority    = 900
+  tags        = var.hil_upload_target_tags
+  description = "Optional WireGuard/Tailscale overlay peer route to the HIL artifact upload endpoint (leave hil_upload_next_hop_ip empty when using SSH reverse tunneling)."
+
+  depends_on = [google_project_service.required["compute.googleapis.com"]]
+}

@@ -15,3 +15,10 @@ gross_warning_budget_amount  = 80
 
 enable_cache_bucket  = false
 cache_retention_days = 7
+
+vpc_network              = "default"
+enable_hil_upload_egress = true
+hil_upload_endpoint_cidr = "10.250.20.10/32"
+hil_upload_port          = 8445
+hil_upload_target_tags   = ["ra8-ci-runner"]
+hil_upload_next_hop_ip   = ""

@@ -27,3 +27,18 @@ output "cache_bucket_name" {
   description = "Optional regional GCS cache bucket name (null if disabled)."
   value       = var.enable_cache_bucket ? google_storage_bucket.ci_cache[0].name : null
 }
+
+output "hil_upload_endpoint" {
+  description = "Configured HIL artifact upload endpoint (host:port) for burst runner parity checks."
+  value       = "${split("/", var.hil_upload_endpoint_cidr)[0]}:${var.hil_upload_port}"
+}
+
+output "hil_upload_egress_firewall_name" {
+  description = "VPC egress firewall rule allowing tagged burst runners to reach the HIL upload endpoint (null if disabled)."
+  value       = var.enable_hil_upload_egress ? google_compute_firewall.hil_upload_egress[0].name : null
+}
+
+output "hil_upload_overlay_route_name" {
+  description = "Optional overlay peer route name for direct L3 HIL upload reachability (null unless hil_upload_next_hop_ip is set)."
+  value       = var.enable_hil_upload_egress && var.hil_upload_next_hop_ip != "" ? google_compute_route.hil_upload_overlay[0].name : null
+}

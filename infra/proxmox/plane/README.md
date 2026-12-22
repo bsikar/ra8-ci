@@ -23,13 +23,23 @@ PUBLIC_PORT=8443
 API_CLIENTS=<controller address> <Tailscale subnet-router LAN address>
 CONTROLLER_IP=<controller address>
 CONTROLLER_PORTS=22 9000
+PLANE_RUNNER_BRIDGE=vmbr19
+PLANE_HIL_UPLOAD_PORT=8445
 ```
 
 What the table allows: the listed clients reach the plane API through
 `LAN_IP:PUBLIC_PORT`; the controller reaches the plane subnet on
 `CONTROLLER_PORTS` (SSH bootstrap, the state store); the plane subnet reaches the
 internet for DNS, NTP, HTTP and HTTPS only. Everything else from or to the bridge,
-including any private range and the host itself, is dropped.
+including any private range and the host itself, is dropped. When `PLANE_RUNNER_BRIDGE` and
+`PLANE_HIL_UPLOAD_PORT` (default `8445`) are set together, local ephemeral
+runners may upload HIL ELF artifacts to `PLANE_IP:PLANE_HIL_UPLOAD_PORT`
+(production endpoint `10.250.20.10:8445`). Remote cloud burst runners (GCP,
+Azure) keep `PLANE_HIL_UPLOAD_PORT` unexposed on the WAN and reach
+`10.250.20.10:8445` either via the controller's SSH reverse tunnel or an
+explicit WireGuard/Tailscale overlay peer route; see
+[`infra/terraform/environments/gcp-burst/README.md`](../../terraform/environments/gcp-burst/README.md)
+for parity details.
 
 ```sh
 python3 -I ra8ci_plane_firewall.py --selftest   # offline; as root also asks nft -c
