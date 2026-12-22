@@ -16,7 +16,7 @@
 #   azurerm_shared_image.linux[0]
 #     -> .../galleries/ra8ci_gallery/images/ra8ci-linux-ubuntu2404
 #   azurerm_shared_image.windows[0]
-#     -> .../galleries/ra8ci_gallery/images/ra8ci-win-2022
+#     -> .../galleries/ra8ci_gallery/images/ra8ci-win-2025
 #   azurerm_portal_dashboard.command_center[0]
 #     -> /subscriptions/<sub_id>/resourceGroups/rg-ra8ci-images/providers/Microsoft.Portal/dashboards/ra8-ci-command-center
 #   azurerm_consumption_budget_subscription.monthly[0]

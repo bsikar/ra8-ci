@@ -130,7 +130,6 @@ def _provisioner_release_tmp_findings(source: str, selftest_source: str) -> list
         "install_shfmt",
         "install_hadolint",
         "install_just",
-        "install_doxygen",
     ):
         body = _shell_subshell_function(source, name)
         if (

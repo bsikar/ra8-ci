@@ -111,7 +111,6 @@ CONSUMER_PROOF_ROWS = {
         "from kasa import Credentials",
     ),
     "pyyaml": ("runtime", "scripts/checks/check_ansible_collections.py", "import yaml"),
-    "cmakelang": ("dev", "scripts/ci/gates/lint.sh", "cmake-format"),
     "gcovr": ("dev", "scripts/ci/gates/tests.sh", "require_cmd gcovr"),
     "ruff": ("dev", "scripts/ci/gates/lint.sh", "require_tool_versions ruff"),
     "yamllint": ("dev", "scripts/ci/gates/lint.sh", "require_cmd yamllint"),
@@ -458,7 +457,6 @@ def cli_consumer_selftest(root: Path) -> list[str]:
     root.mkdir(parents=True, exist_ok=True)
     (root / "consumers.sh").write_text(
         "ruff --version\n"
-        "cmake-format --version\n"
         "gcovr --version\n"
         "yamllint --version\n"
         "ansible-playbook --version\n",
@@ -472,7 +470,6 @@ def cli_consumer_selftest(root: Path) -> list[str]:
     )
     groups = {
         "ansible-core": "infra",
-        "cmakelang": "dev",
         "ethos-u-vela": "vela",
         "gcovr": "dev",
         "ruff": "dev",
@@ -480,7 +477,6 @@ def cli_consumer_selftest(root: Path) -> list[str]:
     }
     needles = {
         "ansible-core": "ansible-playbook --version",
-        "cmakelang": "cmake-format --version",
         "ethos-u-vela": "locator(command)",
         "gcovr": "gcovr --version",
         "ruff": "ruff --version",
@@ -526,7 +522,8 @@ def authority_selftest(root: Path) -> list[str]:
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("# derived\n", encoding="utf-8")
-    vendor = root / VENDOR_BOUNDARIES[0]
+    vendor_boundaries = VENDOR_BOUNDARIES or (Path("vendor/upstream"),)
+    vendor = root / vendor_boundaries[0]
     vendor.mkdir(parents=True, exist_ok=True)
     vendor_names = [
         "requirements.txt",
@@ -547,8 +544,10 @@ def authority_selftest(root: Path) -> list[str]:
     data.write_text('{"labels": ["alpha", "beta"]}\n', encoding="utf-8")
     constraints_data = root / "data" / "constraints.json"
     constraints_data.write_text('{"limits": ["alpha", "beta"]}\n', encoding="utf-8")
-    if requirement_findings(root):
+    if requirement_findings(root, vendor_boundaries=vendor_boundaries):
         failures.append("allowed derived, vendor, prose, or data metadata failed")
+    if not VENDOR_BOUNDARIES and not requirement_findings(root):
+        failures.append("unbounded vendor metadata passed with empty VENDOR_BOUNDARIES")
 
     stale_paths = [
         (root / "requirements.txt", "split==1\n"),
@@ -562,7 +561,8 @@ def authority_selftest(root: Path) -> list[str]:
     for stale, content in stale_paths:
         stale.parent.mkdir(parents=True, exist_ok=True)
         stale.write_text(content, encoding="utf-8")
-        if not any(str(stale.relative_to(root)) in item for item in requirement_findings(root)):
+        findings = requirement_findings(root, vendor_boundaries=vendor_boundaries)
+        if not any(str(stale.relative_to(root)) in item for item in findings):
             failures.append(f"secondary dependency authority passed: {stale.relative_to(root)}")
         stale.unlink()
     return failures

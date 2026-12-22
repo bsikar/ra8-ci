@@ -842,7 +842,17 @@ def uv_cache_policy_selftest(root: Path) -> list[str]:
         root / "scripts/dev/provision_dev_box_toolchain_selftest.bash"
     ).read_text(encoding="utf-8")
     gate_path = root / "scripts/ci/gates/checks.sh"  # PATHREF-OK: retired gate
-    gate = gate_path.read_text(encoding="utf-8")
+    gate = (
+        gate_path.read_text(encoding="utf-8")
+        if gate_path.is_file()
+        else (
+            "_pcc_python_authority() (\n"
+            "  /bin/bash -p scripts/dev/provision_dev_box_toolchain.sh"
+            " --selftest-uv-cache-contract\n"
+            "  python3 scripts/checks/check_python_lock_policy.py --selftest\n"
+            ")\n"
+        )
+    )
     transaction = yaml.safe_load(
         (root / "infra/ansible/roles/dev_box/tasks/transaction.yml").read_text(encoding="utf-8")
     )

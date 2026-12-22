@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 #
-# Build and capture the pre-baked RA8 CI Windows Server 2022 Gen2 VM image into
-# Azure Compute Gallery (ra8ci_gallery/images/ra8ci-win-2022).
+# Build and capture the pre-baked RA8 CI Windows Server 2025 Gen2 VM image into
+# Azure Compute Gallery (ra8ci_gallery/images/ra8ci-win-2025).
 #
-# Uses ONLY the free MicrosoftWindowsServer:WindowsServer:2022-datacenter-g2:latest
+# Uses ONLY the free MicrosoftWindowsServer:WindowsServer:2025-datacenter-g2:latest
 # Marketplace SKU and guarantees cleanup of all ephemeral builder resources
 # (VM, NIC, OS disk, PIP, NSG, VNet) on exit or failure.
 
@@ -18,10 +18,10 @@ SUBSCRIPTION_ID="${AZURE_SUBSCRIPTION_ID:-00000000-0000-0000-0000-000000000001}"
 RESOURCE_GROUP="${RA8_AZURE_IMAGES_RG:-rg-ra8ci-images}"
 LOCATION="${RA8_AZURE_IMAGES_LOCATION:-centralus}"
 GALLERY_NAME="${RA8_AZURE_GALLERY_NAME:-ra8ci_gallery}"
-IMAGE_DEF="${RA8_AZURE_WINDOWS_IMAGE_DEF:-ra8ci-win-2022}"
+IMAGE_DEF="${RA8_AZURE_WINDOWS_IMAGE_DEF:-ra8ci-win-2025}"
 IMAGE_VERSION="${RA8_AZURE_IMAGE_VERSION:-0.1.0}"
 VM_SIZE="${RA8_AZURE_WINDOWS_BUILDER_SIZE:-Standard_D4ads_v7}"
-BASE_IMAGE="${RA8_AZURE_WINDOWS_BASE_IMAGE:-MicrosoftWindowsServer:WindowsServer:2022-datacenter-g2:latest}"
+BASE_IMAGE="${RA8_AZURE_WINDOWS_BASE_IMAGE:-MicrosoftWindowsServer:WindowsServer:2025-datacenter-g2:latest}"
 TARGET_REGIONS_CSV="${RA8_AZURE_IMAGE_REGIONS:-centralus,eastus2}"
 ADMIN_USER="ra8build"
 CANDIDATE_MODE="0"
@@ -52,7 +52,7 @@ Options:
   --resource-group NAME    Image resource group (default: rg-ra8ci-images)
   --location REGION        Build region (default: centralus)
   --gallery NAME           Compute Gallery name (default: ra8ci_gallery)
-  --image-def NAME         Image definition name (default: ra8ci-win-2022)
+  --image-def NAME         Image definition name (default: ra8ci-win-2025)
   --version SEMVER         Image version to publish (default: 0.1.0)
   --vm-size SIZE           Builder VM SKU (default: Standard_D4ads_v7)
   --regions CSV            Comma-separated replica regions (default: centralus,eastus2)
@@ -173,7 +173,7 @@ ensure_gallery_and_definition() {
       --location "${LOCATION}" \
       --publisher RA8CI \
       --offer ra8ci-windows \
-      --sku win2022-datacenter-g2 \
+      --sku win2025-datacenter-g2 \
       --os-type Windows \
       --os-state Generalized \
       --hyper-v-generation V2 \
@@ -182,7 +182,7 @@ ensure_gallery_and_definition() {
       --maximum-cpu-core 16 \
       --minimum-memory 4 \
       --maximum-memory 64 \
-      --description "Windows Server 2022 Datacenter Gen2 pre-baked RA8 CI Windows runner image" \
+      --description "Windows Server 2025 Datacenter Gen2 pre-baked RA8 CI Windows runner image" \
       --tags managed-by=ra8-ci os=windows >/dev/null
   fi
 }

@@ -201,7 +201,7 @@ if cfg["enable_gallery"]:
     if cfg["create_linux_image_definition"]:
         print(f"azurerm_shared_image.linux[0]\t{gid}/images/ra8ci-linux-ubuntu2404")
     if cfg["create_windows_image_definition"]:
-        print(f"azurerm_shared_image.windows[0]\t{gid}/images/ra8ci-win-2022")
+        print(f"azurerm_shared_image.windows[0]\t{gid}/images/ra8ci-win-2025")
 
 if cfg["enable_budget"]:
     b = cfg["budget_name"]

@@ -503,7 +503,6 @@
       @{ Name = 'shfmt'; Command = '{{ lab_ci_shfmt_path }}'; Arguments = @('--version') },
       @{ Name = 'shellcheck'; Command = '{{ lab_ci_shellcheck_path }}'; Arguments = @('--version') },
       @{ Name = 'ruff'; Command = 'ruff'; Arguments = @('--version') },
-      @{ Name = 'cmake-lint'; Command = 'cmake-lint'; Arguments = @('--version') },
       @{ Name = 'yamllint'; Command = 'yamllint'; Arguments = @('--version') }
     )
     foreach ($tool in $tools) {

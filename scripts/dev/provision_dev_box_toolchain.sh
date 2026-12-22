@@ -587,7 +587,6 @@ if [[ "$-" == *p* ]]; then
       --python "${venv}/bin/python3"
     "${venv}/bin/python3" -c 'import PIL, dotenv, kasa, serial, usb.core, yaml'
     "${venv}/bin/ruff" --version
-    "${venv}/bin/cmake-format" --version
     "${venv}/bin/yamllint" --version
     as_root rm -f -- "${venv}/.lock"
     as_root /usr/bin/python3 -I "${ROOT}/scripts/dev/managed_python_env.py" write \

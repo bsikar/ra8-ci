@@ -129,7 +129,7 @@
       "os": "windows",
       "builder": "infra/azure/images/build_windows_image.sh",
       "setup": "infra/azure/images/setup_windows_image.ps1",
-      "promoted_ref": "ra8ci_gallery/ra8ci-win-2022",
+      "promoted_ref": "ra8ci_gallery/ra8ci-win-2025",
       "candidate_strategy": "exclude-from-latest-tag-candidate",
       "canary_smoke": [
         "zig",

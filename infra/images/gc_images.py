@@ -193,7 +193,7 @@ class LiveCLIGCDriver:
         out: list[ImageRecord] = []
         for image_def, os_name in (
             ("ra8ci-linux-ubuntu2404", "linux"),
-            ("ra8ci-win-2022", "windows"),
+            ("ra8ci-win-2025", "windows"),
         ):
             az_bin = shutil.which("az")
             if not az_bin:

@@ -46,7 +46,7 @@ API (`serviceName eq 'Virtual Machines'`, `armRegionName eq 'centralus'`,
    ephemeral OS disks on `NvmeDisk` eliminates managed Premium SSD OS disk
    charges (`~$0.00/hr` disk cost) and speeds image boot/teardown.
 2. **Right-sized RAM**: Linux firmware/emulator builds fit comfortably in `8 GiB`
-   on `Standard_D4alds_v7` (`$0.190/hr`), while Windows Server 2022 + toolchain
+   on `Standard_D4alds_v7` (`$0.190/hr`), while Windows Server 2025 + toolchain
    jobs use `16 GiB` on `Standard_D4ads_v7` (`$0.412/hr`).
 3. **No Spot VMs / No NAT Gateways**: Free Trial / Students subscriptions do not
    rely on Spot eviction risk for multi-job CI shards, and skipping NAT Gateways

@@ -105,8 +105,6 @@ HIL_UV_SYNC_ARGV = (
 )
 CLI_DISTRIBUTIONS = {
     "ansible-playbook": "ansible-core",
-    "cmake-format": "cmakelang",
-    "cmake-lint": "cmakelang",
     "gcovr": "gcovr",
     "ruff": "ruff",
     "vela": "ethos-u-vela",
@@ -575,7 +573,10 @@ def is_dependency_authority_candidate(root: Path, path: Path) -> bool:
     }
 
 
-def requirement_findings(root: Path) -> list[str]:
+def requirement_findings(
+    root: Path,
+    vendor_boundaries: tuple[Path, ...] = VENDOR_BOUNDARIES,
+) -> list[str]:
     """Reject secondary first-party dependency authorities while preserving vendors."""
     allowed = {
         root / GALAXY_MANIFEST,
@@ -593,7 +594,7 @@ def requirement_findings(root: Path) -> list[str]:
         if path in allowed or path in {root / "pyproject.toml", root / "uv.lock"}:
             continue
         relative = path.relative_to(root)
-        if any(relative.is_relative_to(boundary) for boundary in VENDOR_BOUNDARIES):
+        if any(relative.is_relative_to(boundary) for boundary in vendor_boundaries):
             continue
         findings.append(f"stale first-party dependency authority: {relative}")
     return sorted(findings)
