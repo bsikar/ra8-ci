@@ -525,6 +525,42 @@ func (s *Store) ListActiveUnclaimedWorkflowRefs(ctx context.Context, repository 
 	return refs, nil
 }
 
+// ListActiveUnclaimedRunnerVMs returns non-released, unclaimed runner
+// reservations with a non-empty workflow_ref on a scale set (scoping to
+// repository when non-empty), ordered oldest first. Callers use this to
+// enforce HIL branch isolation while bounding stale/ghost rows by claim
+// deadline and surfacing diagnostic metadata (vmid, unknown_outcome, age).
+func (s *Store) ListActiveUnclaimedRunnerVMs(ctx context.Context, repository string, scaleSetID int64) ([]RunnerVM, error) {
+	if s == nil || s.pool == nil || ctx == nil || scaleSetID <= 0 || len(repository) > 512 {
+		return nil, ErrInvalid
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT `+runnerVMColumns+` FROM runner_vms
+		WHERE scale_set_id=$1
+		  AND ($2='' OR repository=$2)
+		  AND state <> 'released'
+		  AND claimed_at IS NULL
+		  AND workflow_ref <> ''
+		ORDER BY created_at ASC, id ASC`,
+		scaleSetID, repository)
+	if err != nil {
+		return nil, fmt.Errorf("%w: list active unclaimed runner VMs: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+	var vms []RunnerVM
+	for rows.Next() {
+		vm, scanErr := scanRunnerVM(rows)
+		if scanErr != nil {
+			return nil, fmt.Errorf("%w: scan active unclaimed runner VM: %v", ErrUnavailable, scanErr)
+		}
+		vms = append(vms, vm)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: iterate active unclaimed runner VMs: %v", ErrUnavailable, err)
+	}
+	return vms, nil
+}
+
 func (s *Store) countActiveRunnerVMsForScaleSet(ctx context.Context, repository string, scaleSetID int64) (int, error) {
 	if s == nil || s.pool == nil || ctx == nil || scaleSetID <= 0 {
 		return 0, ErrInvalid

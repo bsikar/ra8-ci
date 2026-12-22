@@ -82,6 +82,13 @@ type Options struct {
 	// OnCloudGuardrailBlocked optionally receives structured log payloads when
 	// a cloud concurrency or spend cap blocks a new VM launch.
 	OnCloudGuardrailBlocked func(map[string]any)
+	// OnBranchIsolationEvent optionally receives structured log payloads for
+	// HIL branch isolation events (branch_isolation_stale_reservation and
+	// branch_isolation_deferred).
+	OnBranchIsolationEvent func(map[string]any)
+	// Now optionally overrides the wall clock for branch-isolation deadline
+	// checks in tests. Zero means time.Now().UTC().
+	Now func() time.Time
 }
 
 // unclaimedLease is the configured provisioning lease or the default, never zero.
@@ -573,6 +580,25 @@ func (h *Handler) checkBranchDispatchAdmission(ctx context.Context, repo string,
 	if len(h.config.HILAllowedWorkflowRefs) == 0 || job.WorkflowRef == "" {
 		return nil
 	}
+	if vmLister, ok := h.ledger.(UnclaimedRunnerVMLister); ok {
+		var onStaleReapable func(store.RunnerVM)
+		if h.config.OnUnclaimedExpired != nil {
+			onStaleReapable = func(store.RunnerVM) { h.config.OnUnclaimedExpired() }
+		}
+		err := CheckBranchIsolation(ctx, vmLister, BranchIsolationCheckConfig{
+			AllowedWorkflowRefs: h.config.HILAllowedWorkflowRefs,
+			Repository:          repo,
+			ScaleSetID:          h.config.ScaleSetID,
+			MaxAge:              h.config.unclaimedLease(),
+			Now:                 h.config.Now,
+			EmitEvent:           h.config.OnBranchIsolationEvent,
+			OnStaleReapable:     onStaleReapable,
+		}, job)
+		if err != nil && errors.Is(err, ErrHILBranchConflict) && h.config.OnBranchIsolationEvent != nil && !MarkBranchIsolationDeferredEmitted(ctx) {
+			h.config.OnBranchIsolationEvent(BranchIsolationDeferredPayload(job, err))
+		}
+		return err
+	}
 	lister, ok := h.ledger.(UnclaimedWorkflowRefLister)
 	if !ok {
 		return nil
@@ -583,8 +609,16 @@ func (h *Handler) checkBranchDispatchAdmission(ctx context.Context, repo string,
 	}
 	for _, ref := range refs {
 		if h.hilDomainsConflict(ref, job.WorkflowRef) {
-			return fmt.Errorf("%w: active unclaimed runner for %q conflicts with job on %q",
-				ErrHILBranchConflict, ref, job.WorkflowRef)
+			conflictErr := &HILBranchConflictError{
+				ConflictingRef: ref,
+				JobWorkflowRef: job.WorkflowRef,
+				Repository:     repo,
+				ScaleSetID:     h.config.ScaleSetID,
+			}
+			if h.config.OnBranchIsolationEvent != nil && !MarkBranchIsolationDeferredEmitted(ctx) {
+				h.config.OnBranchIsolationEvent(BranchIsolationDeferredPayload(job, conflictErr))
+			}
+			return conflictErr
 		}
 	}
 	return nil
