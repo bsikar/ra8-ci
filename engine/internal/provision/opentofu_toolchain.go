@@ -38,5 +38,5 @@ func OpenPinnedTerraformRuntime(ctx context.Context, config TerraformConfig) (*T
 	if !ok || config.BinarySHA256 != digest {
 		return nil, errors.New("OpenTofu executable digest differs from the pinned platform binary")
 	}
-	return OpenTerraformRuntime(ctx, config)
+	return openTerraformRuntime(ctx, config)
 }

@@ -45,7 +45,7 @@ func TestMintedAzureProxmoxAndHyperVRunnerNames(t *testing.T) {
 		"ra8ci-123-1",
 	}
 	for _, name := range wantTrue {
-		if !Minted(name) {
+		if !minted(name) {
 			t.Errorf("Minted(%q) = false, want true", name)
 		}
 	}
@@ -59,7 +59,7 @@ func TestMintedAzureProxmoxAndHyperVRunnerNames(t *testing.T) {
 		"runner-az-",
 	}
 	for _, name := range wantFalse {
-		if Minted(name) {
+		if minted(name) {
 			t.Errorf("Minted(%q) = true, want false", name)
 		}
 	}
@@ -95,12 +95,12 @@ func TestRegistrationRevokerRevokesHyperVAndConfiguredOwnedNames(t *testing.T) {
 	}
 
 	revoked, err = rev.Revoke(context.Background(), RunnerRef{ID: 7652, Name: "star-hil"})
-	if !errors.Is(err, ErrForeignRunner) || revoked {
+	if !errors.Is(err, errForeignRunner) || revoked {
 		t.Fatalf("Revoke(star-hil) = (%v, %v), want (false, ErrForeignRunner)", revoked, err)
 	}
 
 	revoked, err = rev.Revoke(context.Background(), RunnerRef{ID: 7652})
-	if !errors.Is(err, ErrForeignRunner) || revoked {
+	if !errors.Is(err, errForeignRunner) || revoked {
 		t.Fatalf("Revoke(id=7652) = (%v, %v), want (false, ErrForeignRunner)", revoked, err)
 	}
 

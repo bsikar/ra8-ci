@@ -18,9 +18,9 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
-// BoardStore is the durable, cert-authorized board control surface. A test
+// boardStore is the durable, cert-authorized board control surface. A test
 // double may implement it, but production must pass the PostgreSQL store.
-type BoardStore interface {
+type boardStore interface {
 	AuthorizeBoardPeer(context.Context, *tls.ConnectionState, string, string) (store.BoardActor, error)
 	GetBoard(context.Context, string) (board.Snapshot, error)
 	ApplyBoardCommand(context.Context, store.BoardActor, board.Command, uint64, *store.NeutralSubmission, store.NeutralReceiptVerifier, time.Time) (board.Snapshot, []board.Event, error)
@@ -28,14 +28,14 @@ type BoardStore interface {
 	AuditDenied(context.Context, string, string, string) error
 }
 
-// BoardPolicy is the optional configuration the board surface runs under: the
+// boardAuthPolicy is the optional configuration the board surface runs under: the
 // catalog and trusted commit a HIL attempt is validated against, and the
 // handoff budget a yield request is planned against. A zero value leaves each
 // of those doors closed rather than open with its check skipped.
-type BoardPolicy struct {
+type boardAuthPolicy struct {
 	Catalog       *catalog.Catalog
 	TrustedCommit string
-	YieldBudget   BoardYieldBudget
+	YieldBudget   boardYieldBudget
 	Repositories  map[string]string
 
 	// HeartbeatInterval is how often a holder is expected to report
@@ -47,26 +47,26 @@ type BoardPolicy struct {
 }
 
 type boardHTTP struct {
-	store             BoardStore
+	store             boardStore
 	catalog           *catalog.Catalog
 	trustedCommit     string
-	budget            BoardYieldBudget
+	budget            boardYieldBudget
 	verifier          store.NeutralReceiptVerifier
 	repository        string
 	repositories      map[string]string
 	heartbeatInterval time.Duration
 }
 
-// RegisterBoardRoutes adds authenticated board endpoints to the server mux.
+// registerBoardRoutes adds authenticated board endpoints to the server mux.
 // A missing neutral verifier deliberately leaves release and recovery closed.
-func RegisterBoardRoutes(mux *http.ServeMux, st BoardStore, verifier store.NeutralReceiptVerifier, repository string, boardPolicy ...BoardPolicy) error {
+func registerBoardRoutes(mux *http.ServeMux, st boardStore, verifier store.NeutralReceiptVerifier, repository string, boardPolicy ...boardAuthPolicy) error {
 	if mux == nil || st == nil || strings.TrimSpace(repository) != repository {
 		return store.ErrInvalid
 	}
 	if len(boardPolicy) > 1 {
 		return store.ErrInvalid
 	}
-	var policy BoardPolicy
+	var policy boardAuthPolicy
 	if len(boardPolicy) == 1 {
 		policy = boardPolicy[0]
 	}

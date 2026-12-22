@@ -21,9 +21,9 @@ import (
 )
 
 const (
-	Version           = 1
+	version           = 1
 	MaxReceiptBytes   = 65536
-	MaxEvidenceBytes  = 16384
+	maxEvidenceBytes  = 16384
 	maxChallengeAge   = 30 * time.Second
 	maxObservationAge = 5 * time.Second
 	// maxClockSkew bounds cross-host NTP drift between the challenge issuer,
@@ -34,11 +34,11 @@ const (
 const domain = "ra8ci/board-neutral-receipt/v1\x00"
 
 var (
-	ErrInvalidChallenge  = errors.New("invalid neutral challenge")
-	ErrObservationAbsent = errors.New("physical neutral observation is absent or unsafe")
-	ErrInvalidReceipt    = errors.New("invalid neutral receipt")
-	ErrUnknownKey        = errors.New("neutral receipt signing key is not allowlisted")
-	ErrExpired           = errors.New("neutral challenge is not live")
+	errInvalidChallenge  = errors.New("invalid neutral challenge")
+	errObservationAbsent = errors.New("physical neutral observation is absent or unsafe")
+	errInvalidReceipt    = errors.New("invalid neutral receipt")
+	errUnknownKey        = errors.New("neutral receipt signing key is not allowlisted")
+	errExpired           = errors.New("neutral challenge is not live")
 )
 
 // Observation is returned only by the injected physical observer. Its
@@ -66,7 +66,7 @@ type NeutralObserver interface {
 	ObserveNeutral(context.Context, store.NeutralChallenge) (Observation, error)
 }
 
-type Payload struct {
+type receiptPayload struct {
 	Version         int    `json:"version"`
 	KeyID           string `json:"key_id"`
 	ChallengeID     string `json:"challenge_id"`
@@ -89,9 +89,9 @@ type Payload struct {
 	SignedAt        string `json:"signed_at"`
 }
 
-type Receipt struct {
-	Payload   Payload `json:"payload"`
-	Signature []byte  `json:"signature"`
+type neutralReceipt struct {
+	Payload   receiptPayload `json:"payload"`
+	Signature []byte         `json:"signature"`
 }
 
 // Producer signs only after its physical observer returns explicit neutral
@@ -106,7 +106,7 @@ type Producer struct {
 // NewProducer copies the private key. It refuses any absent physical observer.
 func NewProducer(keyID string, private ed25519.PrivateKey, observer NeutralObserver, now func() time.Time) (*Producer, error) {
 	if !validKeyID(keyID) || len(private) != ed25519.PrivateKeySize || nilObserver(observer) {
-		return nil, ErrObservationAbsent
+		return nil, errObservationAbsent
 	}
 	if now == nil {
 		now = time.Now
@@ -133,7 +133,7 @@ func nilObserver(observer NeutralObserver) bool {
 // atomically consumes the one-use challenge with the board transition.
 func (p *Producer) ProduceNeutralReceipt(ctx context.Context, challenge store.NeutralChallenge) ([]byte, error) {
 	if p == nil || nilObserver(p.observer) || len(p.private) != ed25519.PrivateKeySize || !validKeyID(p.keyID) {
-		return nil, ErrObservationAbsent
+		return nil, errObservationAbsent
 	}
 	now := p.now().UTC()
 	if err := validateChallenge(challenge, now); err != nil {
@@ -141,14 +141,14 @@ func (p *Producer) ProduceNeutralReceipt(ctx context.Context, challenge store.Ne
 	}
 	observation, err := p.observer.ObserveNeutral(ctx, challenge)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrObservationAbsent, err)
+		return nil, fmt.Errorf("%w: %v", errObservationAbsent, err)
 	}
 	now = p.now().UTC()
 	if err := validateChallenge(challenge, now); err != nil {
 		return nil, err
 	}
 	if !validObservation(challenge, observation, now) {
-		return nil, ErrObservationAbsent
+		return nil, errObservationAbsent
 	}
 	evidenceHash := sha256.Sum256(observation.Evidence)
 	payload := payloadFor(challenge, p.keyID, observation.ObservedAt.UTC(), now, hex.EncodeToString(evidenceHash[:]))
@@ -156,10 +156,10 @@ func (p *Producer) ProduceNeutralReceipt(ctx context.Context, challenge store.Ne
 	if err != nil {
 		return nil, err
 	}
-	receipt := Receipt{Payload: payload, Signature: ed25519.Sign(p.private, toSign)}
+	receipt := neutralReceipt{Payload: payload, Signature: ed25519.Sign(p.private, toSign)}
 	encoded, err := json.Marshal(receipt)
 	if err != nil || len(encoded) > MaxReceiptBytes {
-		return nil, ErrInvalidReceipt
+		return nil, errInvalidReceipt
 	}
 	return encoded, nil
 }
@@ -171,14 +171,14 @@ type Verifier struct {
 	now  func() time.Time
 }
 
-func NewVerifier(keys map[string]ed25519.PublicKey, now func() time.Time) (*Verifier, error) {
+func newVerifier(keys map[string]ed25519.PublicKey, now func() time.Time) (*Verifier, error) {
 	if len(keys) == 0 {
-		return nil, ErrUnknownKey
+		return nil, errUnknownKey
 	}
 	copyKeys := make(map[string]ed25519.PublicKey, len(keys))
 	for id, key := range keys {
 		if !validKeyID(id) || len(key) != ed25519.PublicKeySize {
-			return nil, ErrUnknownKey
+			return nil, errUnknownKey
 		}
 		copyKeys[id] = append(ed25519.PublicKey(nil), key...)
 	}
@@ -192,36 +192,36 @@ func NewVerifier(keys map[string]ed25519.PublicKey, now func() time.Time) (*Veri
 // treats a nonempty receipt or a boolean as proof.
 func (v *Verifier) VerifyNeutralReceipt(_ context.Context, challenge store.NeutralChallenge, raw []byte) error {
 	if v == nil || len(v.keys) == 0 || len(raw) == 0 || len(raw) > MaxReceiptBytes {
-		return ErrInvalidReceipt
+		return errInvalidReceipt
 	}
 	now := v.now().UTC()
 	if err := validateChallenge(challenge, now); err != nil {
 		return err
 	}
-	var receipt Receipt
+	var receipt neutralReceipt
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&receipt); err != nil {
-		return ErrInvalidReceipt
+		return errInvalidReceipt
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return ErrInvalidReceipt
+		return errInvalidReceipt
 	}
 	canonical, err := json.Marshal(receipt)
 	if err != nil || !bytes.Equal(canonical, raw) {
-		return ErrInvalidReceipt
+		return errInvalidReceipt
 	}
 	public, allowed := v.keys[receipt.Payload.KeyID]
 	if !allowed {
-		return ErrUnknownKey
+		return errUnknownKey
 	}
 	if len(receipt.Signature) != ed25519.SignatureSize || !payloadMatchesChallenge(receipt.Payload, challenge) {
-		return ErrInvalidReceipt
+		return errInvalidReceipt
 	}
 	observedAt, err := time.Parse(time.RFC3339Nano, receipt.Payload.ObservedAt)
 	if err != nil || formatTime(observedAt) != receipt.Payload.ObservedAt {
-		return ErrInvalidReceipt
+		return errInvalidReceipt
 	}
 	signedAt, err := time.Parse(time.RFC3339Nano, receipt.Payload.SignedAt)
 	if err != nil || formatTime(signedAt) != receipt.Payload.SignedAt || receipt.Payload.State != "neutral" ||
@@ -229,27 +229,27 @@ func (v *Verifier) VerifyNeutralReceipt(_ context.Context, challenge store.Neutr
 		signedAt.Before(challenge.IssuedAt.Add(-maxClockSkew)) || signedAt.After(now.Add(maxClockSkew)) ||
 		!signedAt.Before(challenge.ExpiresAt) ||
 		!evidenceWasMeasured(receipt.Payload.EvidenceSHA256) {
-		return ErrInvalidReceipt
+		return errInvalidReceipt
 	}
 	toVerify, err := signedBytes(receipt.Payload)
 	if err != nil || !ed25519.Verify(public, toVerify, receipt.Signature) {
-		return ErrInvalidReceipt
+		return errInvalidReceipt
 	}
 	return nil
 }
 
 var _ store.NeutralReceiptVerifier = (*Verifier)(nil)
 
-func signedBytes(payload Payload) ([]byte, error) {
+func signedBytes(payload receiptPayload) ([]byte, error) {
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return nil, ErrInvalidReceipt
+		return nil, errInvalidReceipt
 	}
 	return append([]byte(domain), encoded...), nil
 }
 
-func payloadFor(c store.NeutralChallenge, keyID string, observedAt, signedAt time.Time, evidenceHash string) Payload {
-	return Payload{Version: Version, KeyID: keyID, ChallengeID: c.ID, Nonce: c.Nonce,
+func payloadFor(c store.NeutralChallenge, keyID string, observedAt, signedAt time.Time, evidenceHash string) receiptPayload {
+	return receiptPayload{Version: version, KeyID: keyID, ChallengeID: c.ID, Nonce: c.Nonce,
 		BoardID: c.BoardID, Purpose: c.Purpose, LeaseID: c.LeaseID,
 		Generation: c.Generation, SnapshotVersion: c.SnapshotVersion,
 		AgentHighWater: c.AgentHighWater, FixtureRevision: c.FixtureRevision,
@@ -259,9 +259,9 @@ func payloadFor(c store.NeutralChallenge, keyID string, observedAt, signedAt tim
 		EvidenceSHA256: evidenceHash, SignedAt: formatTime(signedAt)}
 }
 
-func payloadMatchesChallenge(p Payload, c store.NeutralChallenge) bool {
+func payloadMatchesChallenge(p receiptPayload, c store.NeutralChallenge) bool {
 	expected := payloadFor(c, p.KeyID, time.Time{}, time.Time{}, "")
-	return p.Version == Version && p.KeyID != "" && p.ChallengeID == expected.ChallengeID &&
+	return p.Version == version && p.KeyID != "" && p.ChallengeID == expected.ChallengeID &&
 		p.Nonce == expected.Nonce && p.BoardID == expected.BoardID && p.Purpose == expected.Purpose &&
 		p.LeaseID == expected.LeaseID && p.Generation == expected.Generation &&
 		p.SnapshotVersion == expected.SnapshotVersion && p.AgentHighWater == expected.AgentHighWater &&
@@ -275,7 +275,7 @@ func validObservation(c store.NeutralChallenge, o Observation, now time.Time) bo
 		o.BoardID == c.BoardID && o.LeaseID == c.LeaseID &&
 		o.Generation == c.Generation && o.AgentHighWater == c.AgentHighWater &&
 		o.FixtureRevision == c.FixtureRevision && o.ProfileSHA256 == c.ProfileSHA256 &&
-		len(o.Evidence) > 0 && len(o.Evidence) <= MaxEvidenceBytes &&
+		len(o.Evidence) > 0 && len(o.Evidence) <= maxEvidenceBytes &&
 		!o.ObservedAt.IsZero() && !o.ObservedAt.Add(maxClockSkew).Before(c.IssuedAt) &&
 		!o.ObservedAt.After(now) && now.Sub(o.ObservedAt) <= maxObservationAge &&
 		o.ObservedAt.Before(c.ExpiresAt)
@@ -291,10 +291,10 @@ func validateChallenge(c store.NeutralChallenge, now time.Time) error {
 		(c.Purpose == "release" && c.Generation == 0) || c.FixtureRevision == "" || !validSHA256(c.ProfileSHA256) ||
 		c.RestorePolicy == "" || c.IssuedAt.IsZero() || c.ExpiresAt.IsZero() ||
 		!c.ExpiresAt.After(c.IssuedAt) || c.ExpiresAt.Sub(c.IssuedAt) > maxChallengeAge {
-		return ErrInvalidChallenge
+		return errInvalidChallenge
 	}
 	if now.Add(maxClockSkew).Before(c.IssuedAt) || !now.Before(c.ExpiresAt) {
-		return ErrExpired
+		return errExpired
 	}
 	return nil
 }

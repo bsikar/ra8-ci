@@ -54,7 +54,7 @@ func checkStreamEvidence(stepName, stream, digest string, bytes int64) error {
 	if digest == "" {
 		return nil
 	}
-	if !ValidSHA256(digest) {
+	if !validSHA256(digest) {
 		return fmt.Errorf("%w: step %s states a malformed %s digest", ErrInvalid, stepName, stream)
 	}
 	if bytes == 0 && digest != emptyStreamDigest {

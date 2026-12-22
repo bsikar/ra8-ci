@@ -30,15 +30,15 @@ type ArtifactOutcome string
 
 const (
 	// ArtifactAccepted stored new bytes, or closed the artifact.
-	ArtifactAccepted ArtifactOutcome = "accepted"
+	artifactAccepted ArtifactOutcome = "accepted"
 	// ArtifactDuplicate re-presented evidence already on file, unchanged.
-	ArtifactDuplicate ArtifactOutcome = "duplicate"
+	artifactDuplicate ArtifactOutcome = "duplicate"
 )
 
-// ArtifactOutcomes is the closed set, exported so a caller's switch and this
+// artifactOutcomes is the closed set, exported so a caller's switch and this
 // package cannot fall behind each other.
-func ArtifactOutcomes() []ArtifactOutcome {
-	return []ArtifactOutcome{ArtifactAccepted, ArtifactDuplicate}
+func artifactOutcomes() []ArtifactOutcome {
+	return []ArtifactOutcome{artifactAccepted, artifactDuplicate}
 }
 
 // heldArtifact is the plane's copy of one artifact under one attempt.
@@ -77,7 +77,7 @@ func artifactChunkWrite(chunk protocol.ArtifactChunk, length int64, artifact hel
 		if held.SHA256 != chunk.SHA256 || held.Offset != chunk.Offset || held.Length != length {
 			return "", fmt.Errorf("%w: artifact chunk altered under replay", ErrConflict)
 		}
-		return ArtifactDuplicate, nil
+		return artifactDuplicate, nil
 	}
 	if artifact.Closed {
 		return "", fmt.Errorf("%w: artifact already closed", ErrConflict)
@@ -92,7 +92,7 @@ func artifactChunkWrite(chunk protocol.ArtifactChunk, length int64, artifact hel
 		artifact.TotalBytes+length > protocol.MaxArtifactBytes {
 		return "", fmt.Errorf("%w: artifact exceeds its bounds", ErrConflict)
 	}
-	return ArtifactAccepted, nil
+	return artifactAccepted, nil
 }
 
 // artifactClose checks a manifest against the bytes the plane actually
@@ -118,7 +118,7 @@ func artifactClose(manifest protocol.ArtifactManifest, artifact heldArtifact, di
 		if err := checkReplayRepeatsTheCaptureStamp(manifest, artifact); err != nil {
 			return "", err
 		}
-		return ArtifactDuplicate, nil
+		return artifactDuplicate, nil
 	}
 	if artifact.Chunks != manifest.FinalSequence {
 		return "", fmt.Errorf("%w: manifest final sequence is not what was uploaded", ErrConflict)
@@ -129,7 +129,7 @@ func artifactClose(manifest protocol.ArtifactManifest, artifact heldArtifact, di
 	if digest != manifest.SHA256 {
 		return "", fmt.Errorf("%w: manifest digest is not the uploaded bytes", ErrConflict)
 	}
-	return ArtifactAccepted, nil
+	return artifactAccepted, nil
 }
 
 // SaveAgentArtifactChunk stores one ordered slice of a step's declared output
@@ -176,7 +176,7 @@ func (s *Store) SaveAgentArtifactChunk(ctx context.Context, certDER []byte, chun
 	if err != nil {
 		return "", err
 	}
-	if outcome == ArtifactAccepted {
+	if outcome == artifactAccepted {
 		if err := admitArtifactBytes(ctx, tx, chunk, artifact, length); err != nil {
 			return "", err
 		}
@@ -256,7 +256,7 @@ func (s *Store) CloseAgentArtifact(ctx context.Context, certDER []byte, manifest
 	if err != nil {
 		return "", err
 	}
-	if outcome == ArtifactAccepted {
+	if outcome == artifactAccepted {
 		tag, err := tx.Exec(ctx, `UPDATE agent_artifacts
 			SET sha256=$3, truncated=$4, captured_at=$5, closed_at=clock_timestamp(),
 			updated_at=clock_timestamp()

@@ -57,10 +57,10 @@ func artifactsWanted(result executor.Result, outputs []string) bool {
 func (agent *Agent) collectAttemptArtifacts(ctx context.Context, assignment protocol.Assignment,
 	task catalog.Task, result executor.Result, now func() time.Time) ([]protocol.ArtifactManifest, error) {
 	if agent == nil {
-		return nil, fmt.Errorf("%w: artifact collection needs an agent", ErrUnsafeAssignment)
+		return nil, fmt.Errorf("%w: artifact collection needs an agent", errUnsafeAssignment)
 	}
 	if ctx == nil || now == nil {
-		return nil, fmt.Errorf("%w: artifact collection needs a context and a clock", ErrUnsafeArtifact)
+		return nil, fmt.Errorf("%w: artifact collection needs a context and a clock", errUnsafeArtifact)
 	}
 	if !artifactsWanted(result, task.Outputs) {
 		return nil, nil
@@ -69,7 +69,7 @@ func (agent *Agent) collectAttemptArtifacts(ctx context.Context, assignment prot
 	if err != nil {
 		return nil, err
 	}
-	collector, err := NewArtifactCollector(agent.root, assignment, uploader.send, now)
+	collector, err := newArtifactCollector(agent.root, assignment, uploader.send, now)
 	if err != nil {
 		return nil, err
 	}

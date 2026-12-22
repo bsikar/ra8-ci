@@ -22,11 +22,11 @@ import (
 
 const (
 	// DefaultMaxFileBytes bounds one uploaded ELF or manifest file.
-	DefaultMaxFileBytes int64 = 64 << 20
+	defaultMaxFileBytes int64 = 64 << 20
 	// DefaultMaxTotalBytes bounds aggregate HIL artifact storage before LRU eviction.
-	DefaultMaxTotalBytes int64 = 8 << 30
+	defaultMaxTotalBytes int64 = 8 << 30
 	// DefaultTTL is the retention window after a bundle's newest write.
-	DefaultTTL = 48 * time.Hour
+	defaultTTL = 48 * time.Hour
 )
 
 var (
@@ -91,13 +91,13 @@ func New(cfg Config) (*Store, error) {
 	}
 	cfg.RootDir = filepath.Clean(cfg.RootDir)
 	if cfg.MaxFileBytes <= 0 {
-		cfg.MaxFileBytes = DefaultMaxFileBytes
+		cfg.MaxFileBytes = defaultMaxFileBytes
 	}
 	if cfg.MaxTotalBytes <= 0 {
-		cfg.MaxTotalBytes = DefaultMaxTotalBytes
+		cfg.MaxTotalBytes = defaultMaxTotalBytes
 	}
 	if cfg.TTL <= 0 {
-		cfg.TTL = DefaultTTL
+		cfg.TTL = defaultTTL
 	}
 	if err := os.MkdirAll(cfg.RootDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create hil artifact root %s: %w", cfg.RootDir, err)

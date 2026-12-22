@@ -51,11 +51,11 @@ type Client struct {
 func NewClient(cfg ClientConfig) (*Client, error) {
 	rawURL := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	if rawURL == "" {
-		return nil, fmt.Errorf("%w: cache server URL is required", ErrInvalid)
+		return nil, fmt.Errorf("%w: cache server URL is required", errInvalid)
 	}
 	parsed, err := url.Parse(rawURL)
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
-		return nil, fmt.Errorf("%w: invalid cache server URL %q", ErrInvalid, cfg.BaseURL)
+		return nil, fmt.Errorf("%w: invalid cache server URL %q", errInvalid, cfg.BaseURL)
 	}
 	reqTimeout := cfg.RequestTimeout
 	if reqTimeout <= 0 {
@@ -78,7 +78,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(caPEM) {
-			return nil, fmt.Errorf("%w: cache CA bundle contains no certificates", ErrInvalid)
+			return nil, fmt.Errorf("%w: cache CA bundle contains no certificates", errInvalid)
 		}
 		transport.TLSClientConfig = &tls.Config{
 			MinVersion: tls.VersionTLS12,
@@ -101,7 +101,7 @@ func (c *Client) resolveToken() (string, error) {
 		return c.token, nil
 	}
 	if c.tokenFile == "" {
-		return "", ErrInvalidToken
+		return "", errInvalidToken
 	}
 	raw, err := os.ReadFile(c.tokenFile)
 	if err != nil {
@@ -109,7 +109,7 @@ func (c *Client) resolveToken() (string, error) {
 	}
 	tok := strings.TrimSpace(string(raw))
 	if tok == "" {
-		return "", ErrInvalidToken
+		return "", errInvalidToken
 	}
 	return tok, nil
 }
@@ -135,10 +135,10 @@ func (c *Client) doRequest(ctx context.Context, client *http.Client, method, pat
 
 // GetManifest fetches a repository-scoped cache manifest.
 func (c *Client) GetManifest(ctx context.Context, owner, repo, key string) (Manifest, error) {
-	if _, err := ValidateRepo(owner, repo); err != nil {
+	if _, err := validateRepo(owner, repo); err != nil {
 		return Manifest{}, err
 	}
-	validKey, err := ValidateManifestKey(key)
+	validKey, err := validateManifestKey(key)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -151,33 +151,33 @@ func (c *Client) GetManifest(ctx context.Context, owner, repo, key string) (Mani
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return Manifest{}, ErrNotFound
+		return Manifest{}, errNotFound
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return Manifest{}, ErrInvalidToken
+		return Manifest{}, errInvalidToken
 	}
 	if resp.StatusCode == http.StatusForbidden {
-		return Manifest{}, ErrForbidden
+		return Manifest{}, errForbidden
 	}
 	if resp.StatusCode != http.StatusOK {
 		return Manifest{}, fmt.Errorf("cache GET manifest status %d", resp.StatusCode)
 	}
 	var m Manifest
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&m); err != nil {
-		return Manifest{}, fmt.Errorf("%w: invalid manifest JSON: %v", ErrCorruptObject, err)
+		return Manifest{}, fmt.Errorf("%w: invalid manifest JSON: %v", errCorruptObject, err)
 	}
 	if m.Repository != owner+"/"+repo || !sha256HexPattern.MatchString(m.BlobSHA256) {
-		return Manifest{}, fmt.Errorf("%w: manifest failed repository/digest check", ErrCorruptObject)
+		return Manifest{}, fmt.Errorf("%w: manifest failed repository/digest check", errCorruptObject)
 	}
 	return m, nil
 }
 
 // PutManifest stores a repository-scoped cache manifest.
 func (c *Client) PutManifest(ctx context.Context, owner, repo, key string, m Manifest) (Manifest, error) {
-	if _, err := ValidateRepo(owner, repo); err != nil {
+	if _, err := validateRepo(owner, repo); err != nil {
 		return Manifest{}, err
 	}
-	validKey, err := ValidateManifestKey(key)
+	validKey, err := validateManifestKey(key)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -196,10 +196,10 @@ func (c *Client) PutManifest(ctx context.Context, owner, repo, key string, m Man
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden {
-		return Manifest{}, ErrForbidden
+		return Manifest{}, errForbidden
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return Manifest{}, ErrInvalidToken
+		return Manifest{}, errInvalidToken
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
@@ -214,10 +214,10 @@ func (c *Client) PutManifest(ctx context.Context, owner, repo, key string, m Man
 
 // HeadBlob checks whether a blob exists on the remote cache server.
 func (c *Client) HeadBlob(ctx context.Context, owner, repo, shaHex string) (bool, error) {
-	if _, err := ValidateRepo(owner, repo); err != nil {
+	if _, err := validateRepo(owner, repo); err != nil {
 		return false, err
 	}
-	digest, err := ValidateDigest(shaHex)
+	digest, err := validateDigest(shaHex)
 	if err != nil {
 		return false, err
 	}
@@ -241,10 +241,10 @@ func (c *Client) HeadBlob(ctx context.Context, owner, repo, shaHex string) (bool
 // GetBlobToFile downloads a blob, verifies its SHA-256 equals shaHex before moving
 // into dstPath, and removes any tampered temporary file on mismatch.
 func (c *Client) GetBlobToFile(ctx context.Context, owner, repo, shaHex, dstPath string) (int64, error) {
-	if _, err := ValidateRepo(owner, repo); err != nil {
+	if _, err := validateRepo(owner, repo); err != nil {
 		return 0, err
 	}
-	digest, err := ValidateDigest(shaHex)
+	digest, err := validateDigest(shaHex)
 	if err != nil {
 		return 0, err
 	}
@@ -257,13 +257,13 @@ func (c *Client) GetBlobToFile(ctx context.Context, owner, repo, shaHex, dstPath
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return 0, ErrNotFound
+		return 0, errNotFound
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return 0, ErrInvalidToken
+		return 0, errInvalidToken
 	}
 	if resp.StatusCode == http.StatusForbidden {
-		return 0, ErrForbidden
+		return 0, errForbidden
 	}
 	if resp.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("cache GET blob status %d", resp.StatusCode)
@@ -286,12 +286,12 @@ func (c *Client) GetBlobToFile(ctx context.Context, owner, repo, shaHex, dstPath
 	}
 	if n > DefaultMaxObjectBytes {
 		cleanupTmp()
-		return 0, ErrTooLarge
+		return 0, errTooLarge
 	}
 	gotSHA := hex.EncodeToString(hasher.Sum(nil))
 	if gotSHA != digest {
 		cleanupTmp()
-		return 0, fmt.Errorf("%w: remote blob digest %s != expected %s", ErrCorruptObject, gotSHA, digest)
+		return 0, fmt.Errorf("%w: remote blob digest %s != expected %s", errCorruptObject, gotSHA, digest)
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpPath)
@@ -328,10 +328,10 @@ func (c *Client) GetBlobToFile(ctx context.Context, owner, repo, shaHex, dstPath
 
 // PutBlobFile uploads filePath as a content-addressed blob after verifying its digest.
 func (c *Client) PutBlobFile(ctx context.Context, owner, repo, shaHex, filePath string) (PutResult, error) {
-	if _, err := ValidateRepo(owner, repo); err != nil {
+	if _, err := validateRepo(owner, repo); err != nil {
 		return PutResult{}, err
 	}
-	digest, err := ValidateDigest(shaHex)
+	digest, err := validateDigest(shaHex)
 	if err != nil {
 		return PutResult{}, err
 	}
@@ -357,10 +357,10 @@ func (c *Client) PutBlobFile(ctx context.Context, owner, repo, shaHex, filePath 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden {
-		return PutResult{}, ErrForbidden
+		return PutResult{}, errForbidden
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return PutResult{}, ErrInvalidToken
+		return PutResult{}, errInvalidToken
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
@@ -396,15 +396,15 @@ func (c *Client) GetMetrics(ctx context.Context) (MetricsSnapshot, error) {
 func ParseRepoSlug(slug string) (string, string, error) {
 	owner, repo, ok := strings.Cut(strings.TrimSpace(slug), "/")
 	if !ok {
-		return "", "", fmt.Errorf("%w: repository must be owner/repo", ErrInvalid)
+		return "", "", fmt.Errorf("%w: repository must be owner/repo", errInvalid)
 	}
-	if _, err := ValidateRepo(owner, repo); err != nil {
+	if _, err := validateRepo(owner, repo); err != nil {
 		return "", "", err
 	}
 	return owner, repo, nil
 }
 
-// IsAuthError reports whether err is a token/permission rejection.
-func IsAuthError(err error) bool {
-	return errors.Is(err, ErrInvalidToken) || errors.Is(err, ErrForbidden)
+// isAuthError reports whether err is a token/permission rejection.
+func isAuthError(err error) bool {
+	return errors.Is(err, errInvalidToken) || errors.Is(err, errForbidden)
 }

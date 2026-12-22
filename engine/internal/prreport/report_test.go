@@ -54,7 +54,7 @@ func TestRenderMarkdownSummarizesFailuresSizesAndBenchmarks(t *testing.T) {
 	if !rep.HasRegressionsOrFailures() {
 		t.Fatal("expected HasRegressionsOrFailures=true")
 	}
-	md := RenderMarkdown(rep)
+	md := renderMarkdown(rep)
 	for _, want := range []string{
 		CommentMarker,
 		"## ra8-ci PR Report: FAIL",

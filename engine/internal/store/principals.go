@@ -15,10 +15,10 @@ import "slices"
 
 // Principal kinds recorded in api_principals.kind.
 const (
-	KindHuman      = "human"
-	KindGitHubApp  = "github_app"
-	KindAgent      = "agent"
-	KindBoardAgent = "board_agent"
+	kindHuman      = "human"
+	kindGitHubApp  = "github_app"
+	kindAgent      = "agent"
+	kindBoardAgent = "board_agent"
 )
 
 // Permissions the client HTTP surface asks AuthorizeCertificate for. These are
@@ -27,7 +27,7 @@ const (
 const (
 	PermissionRead           = "read"
 	PermissionSubmit         = "submit"
-	PermissionTerraformState = "terraform_state"
+	permissionTerraformState = "terraform_state"
 )
 
 type clientAPIRule struct {
@@ -40,58 +40,58 @@ type clientAPIRule struct {
 var clientAPIRules = map[string]clientAPIRule{
 	PermissionRead: {
 		roles: []string{"observer", "submitter", "operator"},
-		kinds: []string{KindHuman, KindGitHubApp},
+		kinds: []string{kindHuman, kindGitHubApp},
 	},
 	PermissionSubmit: {
 		roles: []string{"submitter", "operator"},
-		kinds: []string{KindHuman, KindGitHubApp},
+		kinds: []string{kindHuman, kindGitHubApp},
 	},
-	PermissionTerraformState: {
+	permissionTerraformState: {
 		roles: []string{"terraform_state"},
-		kinds: []string{KindHuman, KindGitHubApp},
+		kinds: []string{kindHuman, kindGitHubApp},
 	},
 }
 
-// PrincipalKinds returns every kind api_principals.kind admits.
-func PrincipalKinds() []string {
-	return []string{KindHuman, KindGitHubApp, KindAgent, KindBoardAgent}
+// principalKinds returns every kind api_principals.kind admits.
+func principalKinds() []string {
+	return []string{kindHuman, kindGitHubApp, kindAgent, kindBoardAgent}
 }
 
-// ValidPrincipalKind reports whether kind is one the schema admits.
-func ValidPrincipalKind(kind string) bool {
-	return slices.Contains(PrincipalKinds(), kind)
+// validPrincipalKind reports whether kind is one the schema admits.
+func validPrincipalKind(kind string) bool {
+	return slices.Contains(principalKinds(), kind)
 }
 
-// APIPermissions returns the permissions the client surface offers, in a
+// apiPermissions returns the permissions the client surface offers, in a
 // stable order so a caller's switch cannot silently fall behind this file.
-func APIPermissions() []string {
-	return []string{PermissionRead, PermissionSubmit, PermissionTerraformState}
+func apiPermissions() []string {
+	return []string{PermissionRead, PermissionSubmit, permissionTerraformState}
 }
 
-// ValidAPIPermission reports whether permission is one the client surface offers.
-func ValidAPIPermission(permission string) bool {
+// validAPIPermission reports whether permission is one the client surface offers.
+func validAPIPermission(permission string) bool {
 	_, ok := clientAPIRules[permission]
 	return ok
 }
 
-// GrantRolesForPermission returns the grant roles that satisfy permission. The
+// grantRolesForPermission returns the grant roles that satisfy permission. The
 // slice is a copy: a caller cannot widen the rule through the result.
-func GrantRolesForPermission(permission string) []string {
+func grantRolesForPermission(permission string) []string {
 	return slices.Clone(clientAPIRules[permission].roles)
 }
 
-// PrincipalKindsForPermission returns the principal kinds allowed to exercise
+// principalKindsForPermission returns the principal kinds allowed to exercise
 // permission on the client surface. The slice is a copy.
-func PrincipalKindsForPermission(permission string) []string {
+func principalKindsForPermission(permission string) []string {
 	return slices.Clone(clientAPIRules[permission].kinds)
 }
 
-// ClientAPIGrantAllowed is the decision itself: may a principal of this kind
+// clientAPIGrantAllowed is the decision itself: may a principal of this kind
 // exercise this permission through this grant role? An unknown permission,
 // kind or role is refused rather than ignored.
-func ClientAPIGrantAllowed(kind, role, permission string) bool {
+func clientAPIGrantAllowed(kind, role, permission string) bool {
 	rule, ok := clientAPIRules[permission]
-	if !ok || !ValidPrincipalKind(kind) {
+	if !ok || !validPrincipalKind(kind) {
 		return false
 	}
 	return slices.Contains(rule.kinds, kind) && slices.Contains(rule.roles, role)

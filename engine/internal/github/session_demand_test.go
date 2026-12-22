@@ -75,7 +75,7 @@ func TestControllerSessionObserveDemandRecordsEnabledScaleSetJobs(t *testing.T) 
 		scaleSetID: 7,
 	}
 	handler := &scriptedDispatchHandler{}
-	cs, err := ComposeControllerSession(sess, &trackingInbox{}, stubAdmission{}, 4, time.Minute,
+	cs, err := composeControllerSession(sess, &trackingInbox{}, stubAdmission{}, 4, time.Minute,
 		func(*Session) (Handler, error) { return handler, nil })
 	if err != nil {
 		t.Fatalf("ComposeControllerSession() error = %v", err)

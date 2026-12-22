@@ -108,7 +108,7 @@ func (s *Store) reapOneAgentAssignment(ctx context.Context, definitions *catalog
 	// this lock: another writer got there first, so there is nothing to
 	// fence. AttemptReapable is the machine's own answer to "can this still
 	// be lost", which is what the candidate query selects for.
-	if !AttemptReapable(state) {
+	if !attemptReapable(state) {
 		return false, nil
 	}
 	if !databaseNow.After(deadline.Add(agentReaperGrace)) {
@@ -119,10 +119,10 @@ func (s *Store) reapOneAgentAssignment(ctx context.Context, definitions *catalog
 	// a failure here is a race worth reporting rather than a write to drop
 	// on the floor: the audit below claims the task moved.
 	next := reapedTaskState(retryable(definitions, taskName, catalogSHA, attemptNo))
-	if err := CheckTaskTransition(taskState, next); err != nil {
+	if err := checkTaskTransition(taskState, next); err != nil {
 		return false, err
 	}
-	if err := CheckAttemptTransition(state, "lost"); err != nil {
+	if err := checkAttemptTransition(state, "lost"); err != nil {
 		return false, err
 	}
 	_, err = tx.Exec(ctx, `UPDATE task_attempts SET state='lost',

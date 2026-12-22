@@ -39,10 +39,10 @@ import (
 // judges the sum only; each half is already judged where it enters.
 func checkReservedRecoveryIsOperable(recoveryMargin, flashRestoreBound time.Duration) error {
 	if flashRestoreBound < 0 {
-		return fmt.Errorf("%w: pinned HIL timing states a negative flash restore bound", ErrInvalidAgent)
+		return fmt.Errorf("%w: pinned HIL timing states a negative flash restore bound", errInvalidAgent)
 	}
 	if recoveryMargin+flashRestoreBound > maxBoardOperation {
-		return fmt.Errorf("%w: recovery reserved at the HIL observation step exceeds the maximum board operation", ErrInvalidAgent)
+		return fmt.Errorf("%w: recovery reserved at the HIL observation step exceeds the maximum board operation", errInvalidAgent)
 	}
 	return nil
 }

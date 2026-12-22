@@ -137,7 +137,7 @@ func holderHeartbeat(s *Snapshot, c HolderHeartbeat, now time.Time) (bool, error
 		return false, err
 	}
 	if !liveHolderPhase(s.Phase) {
-		return false, &Error{Conflict, "board is not held"}
+		return false, &Error{conflict, "board is not held"}
 	}
 	// A beat delivered out of order must not make the holder look less
 	// recently seen than it already is, so the later observation stands.

@@ -59,10 +59,10 @@ type Inbox interface {
 	Save(context.Context, Message) error
 }
 
-// GuardedClient makes the upstream listener's acknowledge-before-handler order
+// guardedClient makes the upstream listener's acknowledge-before-handler order
 // safe against loss of an unrecorded message. The inbox must replay saved
 // messages independently on restart; this wrapper does not execute callbacks.
-type GuardedClient struct {
+type guardedClient struct {
 	inner      listener.Client
 	inbox      Inbox
 	scaleSetID int
@@ -70,20 +70,20 @@ type GuardedClient struct {
 	recorded   map[int]string
 }
 
-var _ listener.Client = (*GuardedClient)(nil)
+var _ listener.Client = (*guardedClient)(nil)
 
-// NewGuardedClient rejects missing dependencies and invalid scale-set identity.
-func NewGuardedClient(inner listener.Client, inbox Inbox, scaleSetID int) (*GuardedClient, error) {
+// newGuardedClient rejects missing dependencies and invalid scale-set identity.
+func newGuardedClient(inner listener.Client, inbox Inbox, scaleSetID int) (*guardedClient, error) {
 	if inner == nil || inbox == nil || scaleSetID <= 0 {
 		return nil, errors.New("github message client requires client, inbox, and positive scale-set ID")
 	}
-	return &GuardedClient{
+	return &guardedClient{
 		inner: inner, inbox: inbox, scaleSetID: scaleSetID, recorded: make(map[int]string),
 	}, nil
 }
 
 // GetMessage commits a normalized response before exposing it to the listener.
-func (c *GuardedClient) GetMessage(ctx context.Context, lastMessageID, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+func (c *guardedClient) GetMessage(ctx context.Context, lastMessageID, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
 	msg, err := c.inner.GetMessage(ctx, lastMessageID, maxCapacity)
 	if err != nil || msg == nil {
 		return msg, err
@@ -110,7 +110,7 @@ func (c *GuardedClient) GetMessage(ctx context.Context, lastMessageID, maxCapaci
 // sequence number and the queue belongs to the session, so a record written
 // down under a session the client has since replaced says nothing about the
 // message carrying that number today.
-func (c *GuardedClient) DeleteMessage(ctx context.Context, messageID int) error {
+func (c *guardedClient) DeleteMessage(ctx context.Context, messageID int) error {
 	c.mu.Lock()
 	recorded := c.recorded[messageID]
 	c.mu.Unlock()
@@ -131,12 +131,12 @@ func (c *GuardedClient) DeleteMessage(ctx context.Context, messageID int) error 
 }
 
 // AcquireJobs delegates only after the listener has acknowledged a saved message.
-func (c *GuardedClient) AcquireJobs(ctx context.Context, requestIDs []int64) ([]int64, error) {
+func (c *guardedClient) AcquireJobs(ctx context.Context, requestIDs []int64) ([]int64, error) {
 	return c.inner.AcquireJobs(ctx, requestIDs)
 }
 
 // Session exposes upstream session metadata to the official listener.
-func (c *GuardedClient) Session() scaleset.RunnerScaleSetSession {
+func (c *guardedClient) Session() scaleset.RunnerScaleSetSession {
 	return c.inner.Session()
 }
 

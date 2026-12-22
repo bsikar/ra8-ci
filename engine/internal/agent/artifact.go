@@ -21,31 +21,31 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/protocol"
 )
 
-// ErrUnsafeArtifact is a guest-side refusal: the declared output is not a
+// errUnsafeArtifact is a guest-side refusal: the declared output is not a
 // plain file inside the checkout, so the agent will not read it at all.
-var ErrUnsafeArtifact = errors.New("agent refused an unsafe artifact path")
+var errUnsafeArtifact = errors.New("agent refused an unsafe artifact path")
 
-// SendArtifactChunk uploads one validated chunk. A failure ends collection of
+// sendArtifactChunk uploads one validated chunk. A failure ends collection of
 // the whole set: a partially uploaded artifact must not be closed by a
 // manifest claiming bytes the plane never received.
-type SendArtifactChunk func(context.Context, protocol.ArtifactChunk) error
+type sendArtifactChunk func(context.Context, protocol.ArtifactChunk) error
 
-// ArtifactCollector turns a step's declared outputs into the wire contract in
+// artifactCollector turns a step's declared outputs into the wire contract in
 // internal/protocol. It reads, it never writes, and it never deletes the file
 // it collected: a failed attempt's artifacts stay on the guest for the image
 // teardown to carry or discard.
-type ArtifactCollector struct {
+type artifactCollector struct {
 	root       string
 	assignment protocol.Assignment
-	send       SendArtifactChunk
+	send       sendArtifactChunk
 	now        func() time.Time
 }
 
-// NewArtifactCollector refuses a partial wiring, since a collector with no
+// newArtifactCollector refuses a partial wiring, since a collector with no
 // uploader would report artifacts the plane never got.
-func NewArtifactCollector(root string, assignment protocol.Assignment, send SendArtifactChunk, now func() time.Time) (*ArtifactCollector, error) {
+func newArtifactCollector(root string, assignment protocol.Assignment, send sendArtifactChunk, now func() time.Time) (*artifactCollector, error) {
 	if root == "" || send == nil || now == nil {
-		return nil, fmt.Errorf("%w: collector needs a checkout, an uploader and a clock", ErrUnsafeAssignment)
+		return nil, fmt.Errorf("%w: collector needs a checkout, an uploader and a clock", errUnsafeAssignment)
 	}
 	if err := assignment.Validate(); err != nil {
 		return nil, err
@@ -54,7 +54,7 @@ func NewArtifactCollector(root string, assignment protocol.Assignment, send Send
 	if err != nil {
 		return nil, err
 	}
-	return &ArtifactCollector{root: resolved, assignment: assignment, send: send, now: now}, nil
+	return &artifactCollector{root: resolved, assignment: assignment, send: send, now: now}, nil
 }
 
 // Collect streams every declared output that exists and returns the manifests
@@ -62,9 +62,9 @@ func NewArtifactCollector(root string, assignment protocol.Assignment, send Send
 // is not an error: a step that fails early legitimately leaves nothing behind,
 // and failing the attempt on a missing file would lose the evidence that
 // explains why.
-func (collector *ArtifactCollector) Collect(ctx context.Context, stepName string, outputs []string) ([]protocol.ArtifactManifest, error) {
+func (collector *artifactCollector) Collect(ctx context.Context, stepName string, outputs []string) ([]protocol.ArtifactManifest, error) {
 	if ctx == nil || stepName == "" {
-		return nil, fmt.Errorf("%w: collection needs a context and a step", ErrUnsafeArtifact)
+		return nil, fmt.Errorf("%w: collection needs a context and a step", errUnsafeArtifact)
 	}
 	manifests := make([]protocol.ArtifactManifest, 0, len(outputs))
 	for _, output := range outputs {
@@ -83,7 +83,7 @@ func (collector *ArtifactCollector) Collect(ctx context.Context, stepName string
 		}
 	}
 	if err := protocol.ValidateArtifactSet(manifests); err != nil {
-		return nil, fmt.Errorf("%w: collected set exceeds the attempt contract", ErrUnsafeArtifact)
+		return nil, fmt.Errorf("%w: collected set exceeds the attempt contract", errUnsafeArtifact)
 	}
 	return manifests, nil
 }
@@ -96,34 +96,34 @@ func (collector *ArtifactCollector) Collect(ctx context.Context, stepName string
 // error. The pattern is re-judged here against the same rules the catalog
 // applies, because the collector is the door that actually opens, and a
 // checkout the catalog never saw must not widen what an entry can reach.
-func (collector *ArtifactCollector) expandOutput(output string) ([]string, error) {
+func (collector *artifactCollector) expandOutput(output string) ([]string, error) {
 	if !catalog.ValidOutputPattern(output) {
-		return nil, fmt.Errorf("%w: %q", ErrUnsafeArtifact, output)
+		return nil, fmt.Errorf("%w: %q", errUnsafeArtifact, output)
 	}
 	if !catalog.IsOutputGlob(output) {
 		return []string{output}, nil
 	}
 	hits, err := filepath.Glob(filepath.Join(collector.root, filepath.FromSlash(output)))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %q is not a valid glob: %v", ErrUnsafeArtifact, output, err)
+		return nil, fmt.Errorf("%w: %q is not a valid glob: %v", errUnsafeArtifact, output, err)
 	}
 	matches := make([]string, 0, len(hits))
 	for _, hit := range hits {
 		rel, err := filepath.Rel(collector.root, hit)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %q: %v", ErrUnsafeArtifact, output, err)
+			return nil, fmt.Errorf("%w: %q: %v", errUnsafeArtifact, output, err)
 		}
 		if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return nil, fmt.Errorf("%w: %q matched %q outside the checkout", ErrUnsafeArtifact, output, rel)
+			return nil, fmt.Errorf("%w: %q matched %q outside the checkout", errUnsafeArtifact, output, rel)
 		}
 		matches = append(matches, filepath.ToSlash(rel))
 	}
 	return matches, nil
 }
 
-func (collector *ArtifactCollector) collectOne(ctx context.Context, stepName, output string) (protocol.ArtifactManifest, bool, error) {
+func (collector *artifactCollector) collectOne(ctx context.Context, stepName, output string) (protocol.ArtifactManifest, bool, error) {
 	if !protocol.ValidArtifactPath(output) {
-		return protocol.ArtifactManifest{}, false, fmt.Errorf("%w: %q", ErrUnsafeArtifact, output)
+		return protocol.ArtifactManifest{}, false, fmt.Errorf("%w: %q", errUnsafeArtifact, output)
 	}
 	root, err := os.OpenRoot(collector.root)
 	if err != nil {
@@ -135,7 +135,7 @@ func (collector *ArtifactCollector) collectOne(ctx context.Context, stepName, ou
 		return protocol.ArtifactManifest{}, false, nil
 	}
 	if errors.Is(err, checkoutartifact.ErrUnsafe) {
-		return protocol.ArtifactManifest{}, false, fmt.Errorf("%w: %v", ErrUnsafeArtifact, err)
+		return protocol.ArtifactManifest{}, false, fmt.Errorf("%w: %v", errUnsafeArtifact, err)
 	}
 	if err != nil {
 		return protocol.ArtifactManifest{}, false, err
@@ -148,7 +148,7 @@ func (collector *ArtifactCollector) collectOne(ctx context.Context, stepName, ou
 	return manifest, true, nil
 }
 
-func (collector *ArtifactCollector) stream(ctx context.Context, stepName, output string, reader io.Reader) (protocol.ArtifactManifest, error) {
+func (collector *artifactCollector) stream(ctx context.Context, stepName, output string, reader io.Reader) (protocol.ArtifactManifest, error) {
 	whole := sha256.New()
 	buffer := make([]byte, protocol.MaxArtifactChunkBytes)
 	var offset, sequence int64
@@ -173,7 +173,7 @@ func (collector *ArtifactCollector) stream(ctx context.Context, stepName, output
 				SHA256:            hex.EncodeToString(sum[:]),
 			}
 			if err := chunk.Validate(); err != nil {
-				return protocol.ArtifactManifest{}, fmt.Errorf("%w: %q chunk %d", ErrUnsafeArtifact, output, sequence)
+				return protocol.ArtifactManifest{}, fmt.Errorf("%w: %q chunk %d", errUnsafeArtifact, output, sequence)
 			}
 			if err := collector.send(ctx, chunk); err != nil {
 				return protocol.ArtifactManifest{}, err
@@ -199,7 +199,7 @@ func (collector *ArtifactCollector) stream(ctx context.Context, stepName, output
 	if offset == 0 {
 		// An empty file carries no evidence and the contract has no message
 		// for zero bytes. Skipping it keeps the manifest honest.
-		return protocol.ArtifactManifest{}, fmt.Errorf("%w: %q is empty", ErrUnsafeArtifact, output)
+		return protocol.ArtifactManifest{}, fmt.Errorf("%w: %q is empty", errUnsafeArtifact, output)
 	}
 	manifest := protocol.ArtifactManifest{
 		SchemaVersion:     protocol.Version,
@@ -216,7 +216,7 @@ func (collector *ArtifactCollector) stream(ctx context.Context, stepName, output
 		CapturedAt:        collector.now().UTC(),
 	}
 	if err := manifest.Validate(); err != nil {
-		return protocol.ArtifactManifest{}, fmt.Errorf("%w: %q manifest", ErrUnsafeArtifact, output)
+		return protocol.ArtifactManifest{}, fmt.Errorf("%w: %q manifest", errUnsafeArtifact, output)
 	}
 	return manifest, nil
 }

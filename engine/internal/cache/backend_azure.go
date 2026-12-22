@@ -22,8 +22,8 @@ import (
 
 const azureAPIVersion = "2023-11-03"
 
-// AzureBlobBackend stores cache objects in Azure Blob Storage via SharedKey or SAS.
-type AzureBlobBackend struct {
+// azureBlobBackend stores cache objects in Azure Blob Storage via SharedKey or SAS.
+type azureBlobBackend struct {
 	cfg        AzureBlobConfig
 	baseURL    *url.URL
 	accountKey []byte
@@ -31,33 +31,33 @@ type AzureBlobBackend struct {
 	now        func() time.Time
 }
 
-// NewAzureBlobBackend validates AzureBlobConfig and creates an Azure Blob ObjectBackend.
-func NewAzureBlobBackend(cfg AzureBlobConfig) (*AzureBlobBackend, error) {
+// newAzureBlobBackend validates AzureBlobConfig and creates an Azure Blob ObjectBackend.
+func newAzureBlobBackend(cfg AzureBlobConfig) (*azureBlobBackend, error) {
 	parsed, err := url.Parse(strings.TrimSpace(cfg.Endpoint))
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
-		return nil, fmt.Errorf("%w: invalid Azure Blob endpoint %q", ErrInvalid, cfg.Endpoint)
+		return nil, fmt.Errorf("%w: invalid Azure Blob endpoint %q", errInvalid, cfg.Endpoint)
 	}
 	if parsed.Scheme == "http" && !isLoopbackHost(parsed.Hostname()) {
-		return nil, fmt.Errorf("%w: non-loopback HTTP Azure Blob endpoint is not allowed", ErrInvalid)
+		return nil, fmt.Errorf("%w: non-loopback HTTP Azure Blob endpoint is not allowed", errInvalid)
 	}
 	if strings.TrimSpace(cfg.Container) == "" {
-		return nil, fmt.Errorf("%w: Azure Blob container is required", ErrInvalid)
+		return nil, fmt.Errorf("%w: Azure Blob container is required", errInvalid)
 	}
 	var keyBytes []byte
 	if strings.TrimSpace(cfg.SASToken) == "" {
 		if strings.TrimSpace(cfg.AccountName) == "" || strings.TrimSpace(cfg.AccountKey) == "" {
-			return nil, fmt.Errorf("%w: Azure Blob requires sas_token or account_name + account_key", ErrInvalid)
+			return nil, fmt.Errorf("%w: Azure Blob requires sas_token or account_name + account_key", errInvalid)
 		}
 		keyBytes, err = base64.StdEncoding.DecodeString(strings.TrimSpace(cfg.AccountKey))
 		if err != nil {
-			return nil, fmt.Errorf("%w: invalid Azure Blob account_key: %v", ErrInvalid, err)
+			return nil, fmt.Errorf("%w: invalid Azure Blob account_key: %v", errInvalid, err)
 		}
 	}
 	client, err := buildBackendHTTPClient(cfg.CAFile)
 	if err != nil {
 		return nil, err
 	}
-	return &AzureBlobBackend{
+	return &azureBlobBackend{
 		cfg:        cfg,
 		baseURL:    parsed,
 		accountKey: keyBytes,
@@ -66,9 +66,9 @@ func NewAzureBlobBackend(cfg AzureBlobConfig) (*AzureBlobBackend, error) {
 	}, nil
 }
 
-func (b *AzureBlobBackend) Name() string { return "azure-blob" }
+func (b *azureBlobBackend) Name() string { return "azure-blob" }
 
-func (b *AzureBlobBackend) blobPath(key string) string {
+func (b *azureBlobBackend) blobPath(key string) string {
 	clean := strings.TrimPrefix(path.Clean("/"+strings.TrimSpace(key)), "/")
 	prefix := strings.Trim(strings.TrimSpace(b.cfg.Prefix), "/")
 	if prefix == "" {
@@ -77,7 +77,7 @@ func (b *AzureBlobBackend) blobPath(key string) string {
 	return prefix + "/" + clean
 }
 
-func (b *AzureBlobBackend) stripPrefix(fullKey string) string {
+func (b *azureBlobBackend) stripPrefix(fullKey string) string {
 	prefix := strings.Trim(strings.TrimSpace(b.cfg.Prefix), "/")
 	if prefix == "" {
 		return fullKey
@@ -85,7 +85,7 @@ func (b *AzureBlobBackend) stripPrefix(fullKey string) string {
 	return strings.TrimPrefix(fullKey, prefix+"/")
 }
 
-func (b *AzureBlobBackend) buildRequest(ctx context.Context, method, blobName string, query url.Values, body io.Reader, contentLength int64, extraHeaders map[string]string) (*http.Request, error) {
+func (b *azureBlobBackend) buildRequest(ctx context.Context, method, blobName string, query url.Values, body io.Reader, contentLength int64, extraHeaders map[string]string) (*http.Request, error) {
 	u := *b.baseURL
 	basePath := strings.TrimRight(u.Path, "/")
 	if blobName != "" {
@@ -96,7 +96,7 @@ func (b *AzureBlobBackend) buildRequest(ctx context.Context, method, blobName st
 	if sas := strings.TrimPrefix(strings.TrimSpace(b.cfg.SASToken), "?"); sas != "" {
 		sasVals, err := url.ParseQuery(sas)
 		if err != nil {
-			return nil, fmt.Errorf("%w: invalid Azure SAS token", ErrInvalid)
+			return nil, fmt.Errorf("%w: invalid Azure SAS token", errInvalid)
 		}
 		for k, vals := range sasVals {
 			for _, v := range vals {
@@ -181,7 +181,7 @@ func signAzureSharedKey(req *http.Request, account string, key []byte, contentLe
 	req.Header.Set("Authorization", "SharedKey "+account+":"+sig)
 }
 
-func (b *AzureBlobBackend) Get(ctx context.Context, key string) (io.ReadCloser, int64, error) {
+func (b *azureBlobBackend) Get(ctx context.Context, key string) (io.ReadCloser, int64, error) {
 	req, err := b.buildRequest(ctx, http.MethodGet, b.blobPath(key), url.Values{}, nil, -1, nil)
 	if err != nil {
 		return nil, 0, err
@@ -192,7 +192,7 @@ func (b *AzureBlobBackend) Get(ctx context.Context, key string) (io.ReadCloser, 
 	}
 	if resp.StatusCode == http.StatusNotFound {
 		_ = resp.Body.Close()
-		return nil, 0, ErrNotFound
+		return nil, 0, errNotFound
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
@@ -202,7 +202,7 @@ func (b *AzureBlobBackend) Get(ctx context.Context, key string) (io.ReadCloser, 
 	return resp.Body, resp.ContentLength, nil
 }
 
-func (b *AzureBlobBackend) Head(ctx context.Context, key string) (ObjectInfo, bool, error) {
+func (b *azureBlobBackend) Head(ctx context.Context, key string) (ObjectInfo, bool, error) {
 	req, err := b.buildRequest(ctx, http.MethodHead, b.blobPath(key), url.Values{}, nil, -1, nil)
 	if err != nil {
 		return ObjectInfo{}, false, err
@@ -222,7 +222,7 @@ func (b *AzureBlobBackend) Head(ctx context.Context, key string) (ObjectInfo, bo
 	return ObjectInfo{Key: key, SizeBytes: resp.ContentLength, ModifiedAt: mod.UTC()}, true, nil
 }
 
-func (b *AzureBlobBackend) Put(ctx context.Context, key string, r io.Reader, size int64, _ string) error {
+func (b *azureBlobBackend) Put(ctx context.Context, key string, r io.Reader, size int64, _ string) error {
 	headers := map[string]string{
 		"x-ms-blob-type": "BlockBlob",
 	}
@@ -242,7 +242,7 @@ func (b *AzureBlobBackend) Put(ctx context.Context, key string, r io.Reader, siz
 	return nil
 }
 
-func (b *AzureBlobBackend) Delete(ctx context.Context, key string) error {
+func (b *azureBlobBackend) Delete(ctx context.Context, key string) error {
 	req, err := b.buildRequest(ctx, http.MethodDelete, b.blobPath(key), url.Values{}, nil, -1, nil)
 	if err != nil {
 		return err
@@ -259,7 +259,7 @@ func (b *AzureBlobBackend) Delete(ctx context.Context, key string) error {
 	return fmt.Errorf("azure DELETE %s: status %d: %s", key, resp.StatusCode, strings.TrimSpace(string(msg)))
 }
 
-func (b *AzureBlobBackend) Touch(_ context.Context, _ string, _ time.Time) error {
+func (b *azureBlobBackend) Touch(_ context.Context, _ string, _ time.Time) error {
 	return nil
 }
 
@@ -276,7 +276,7 @@ type azureBlobEnumeration struct {
 	NextMarker string `xml:"NextMarker"`
 }
 
-func (b *AzureBlobBackend) List(ctx context.Context, prefix string) ([]ObjectInfo, error) {
+func (b *azureBlobBackend) List(ctx context.Context, prefix string) ([]ObjectInfo, error) {
 	fullPrefix := b.blobPath(prefix)
 	if prefix == "" && strings.Trim(b.cfg.Prefix, "/") == "" {
 		fullPrefix = ""

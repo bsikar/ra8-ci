@@ -92,8 +92,8 @@ func ParseEmulatorReport(path string) (EmulatorReport, error) {
 	return rep, nil
 }
 
-// CoverageReport represents JSON output emitted by MC/DC coverage tools.
-type CoverageReport struct {
+// coverageReport represents JSON output emitted by MC/DC coverage tools.
+type coverageReport struct {
 	MCDCCoveragePct float64 `json:"mcdc_coverage_pct,omitempty"`
 	CoveragePct     float64 `json:"coverage_pct,omitempty"`
 	Covered         int64   `json:"covered,omitempty"`
@@ -106,7 +106,7 @@ func ParseCoverageReport(path string) (float64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("read coverage JSON %q: %w", path, err)
 	}
-	var rep CoverageReport
+	var rep coverageReport
 	if err := json.Unmarshal(raw, &rep); err != nil {
 		return 0, fmt.Errorf("decode coverage JSON %q: %w", path, err)
 	}

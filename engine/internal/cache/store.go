@@ -97,7 +97,7 @@ func NewStore(ctx context.Context, cfg Config) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewStoreWithBackend(ctx, cfg, backend)
+	return newStoreWithBackend(ctx, cfg, backend)
 }
 
 func openBackend(cfg Config) (ObjectBackend, error) {
@@ -107,20 +107,20 @@ func openBackend(cfg Config) (ObjectBackend, error) {
 	}
 	switch kind {
 	case "local":
-		return NewLocalBackend(cfg.RootDir)
+		return newLocalBackend(cfg.RootDir)
 	case "s3":
-		return NewS3Backend(cfg.S3)
+		return newS3Backend(cfg.S3)
 	case "azure-blob":
-		return NewAzureBlobBackend(cfg.AzureBlob)
+		return newAzureBlobBackend(cfg.AzureBlob)
 	default:
-		return nil, fmt.Errorf("%w: unsupported backend %q", ErrInvalid, cfg.Backend)
+		return nil, fmt.Errorf("%w: unsupported backend %q", errInvalid, cfg.Backend)
 	}
 }
 
-// NewStoreWithBackend creates a Store backed by an explicit ObjectBackend.
-func NewStoreWithBackend(ctx context.Context, cfg Config, backend ObjectBackend) (*Store, error) {
+// newStoreWithBackend creates a Store backed by an explicit ObjectBackend.
+func newStoreWithBackend(ctx context.Context, cfg Config, backend ObjectBackend) (*Store, error) {
 	if backend == nil {
-		return nil, fmt.Errorf("%w: backend is required", ErrInvalid)
+		return nil, fmt.Errorf("%w: backend is required", errInvalid)
 	}
 	if cfg.MaxTotalBytes <= 0 {
 		cfg.MaxTotalBytes = DefaultMaxTotalBytes
@@ -129,10 +129,10 @@ func NewStoreWithBackend(ctx context.Context, cfg Config, backend ObjectBackend)
 		cfg.MaxObjectBytes = DefaultMaxObjectBytes
 	}
 	if cfg.MaxRepoBytes < 0 {
-		return nil, fmt.Errorf("%w: max_repo_bytes must be >= 0", ErrInvalid)
+		return nil, fmt.Errorf("%w: max_repo_bytes must be >= 0", errInvalid)
 	}
 	if cfg.TTL < 0 {
-		return nil, fmt.Errorf("%w: ttl must be >= 0", ErrInvalid)
+		return nil, fmt.Errorf("%w: ttl must be >= 0", errInvalid)
 	}
 	nowFn := cfg.Now
 	if nowFn == nil {
@@ -160,29 +160,29 @@ func (s *Store) MaxObjectBytes() int64 {
 	return s.cfg.MaxObjectBytes
 }
 
-// ValidateRepo validates owner and repo segments and returns "owner/repo".
-func ValidateRepo(owner, repo string) (string, error) {
+// validateRepo validates owner and repo segments and returns "owner/repo".
+func validateRepo(owner, repo string) (string, error) {
 	if !segmentPattern.MatchString(owner) || !segmentPattern.MatchString(repo) ||
 		strings.Contains(owner, "..") || strings.Contains(repo, "..") {
-		return "", fmt.Errorf("%w: invalid owner/repo", ErrInvalid)
+		return "", fmt.Errorf("%w: invalid owner/repo", errInvalid)
 	}
 	return owner + "/" + repo, nil
 }
 
-// ValidateDigest validates and normalizes a 64-char lowercase SHA-256 hex string.
-func ValidateDigest(shaHex string) (string, error) {
+// validateDigest validates and normalizes a 64-char lowercase SHA-256 hex string.
+func validateDigest(shaHex string) (string, error) {
 	norm := strings.ToLower(strings.TrimSpace(shaHex))
 	if !sha256HexPattern.MatchString(norm) {
-		return "", fmt.Errorf("%w: invalid sha256 digest", ErrInvalid)
+		return "", fmt.Errorf("%w: invalid sha256 digest", errInvalid)
 	}
 	return norm, nil
 }
 
-// ValidateManifestKey validates a logical manifest key.
-func ValidateManifestKey(key string) (string, error) {
+// validateManifestKey validates a logical manifest key.
+func validateManifestKey(key string) (string, error) {
 	trimmed := strings.TrimSpace(key)
 	if !manifestKeyPattern.MatchString(trimmed) || strings.Contains(trimmed, "..") || strings.HasPrefix(trimmed, ".") {
-		return "", fmt.Errorf("%w: invalid manifest key", ErrInvalid)
+		return "", fmt.Errorf("%w: invalid manifest key", errInvalid)
 	}
 	return trimmed, nil
 }
@@ -200,11 +200,11 @@ func parseBlobBackendKey(key string) (repoSlug, shaHex string, ok bool) {
 	if len(parts) != 6 || parts[0] != "repos" || parts[3] != "blobs" {
 		return "", "", false
 	}
-	slug, err := ValidateRepo(parts[1], parts[2])
+	slug, err := validateRepo(parts[1], parts[2])
 	if err != nil {
 		return "", "", false
 	}
-	digest, err := ValidateDigest(parts[5])
+	digest, err := validateDigest(parts[5])
 	if err != nil || parts[4] != digest[:2] {
 		return "", "", false
 	}
@@ -263,11 +263,11 @@ func (s *Store) rebuildIndex(ctx context.Context) error {
 // PutBlob streams r, verifies its SHA-256 equals expectedSHA, persists it under
 // owner/repo, and enforces bounded LRU quotas.
 func (s *Store) PutBlob(ctx context.Context, owner, repo, expectedSHA string, r io.Reader) (PutResult, error) {
-	repoSlug, err := ValidateRepo(owner, repo)
+	repoSlug, err := validateRepo(owner, repo)
 	if err != nil {
 		return PutResult{}, err
 	}
-	shaHex, err := ValidateDigest(expectedSHA)
+	shaHex, err := validateDigest(expectedSHA)
 	if err != nil {
 		return PutResult{}, err
 	}
@@ -290,12 +290,12 @@ func (s *Store) PutBlob(ctx context.Context, owner, repo, expectedSHA string, r 
 	}
 	if n > s.cfg.MaxObjectBytes {
 		cleanupTmp()
-		return PutResult{}, ErrTooLarge
+		return PutResult{}, errTooLarge
 	}
 	gotSHA := hex.EncodeToString(hasher.Sum(nil))
 	if gotSHA != shaHex {
 		cleanupTmp()
-		return PutResult{}, fmt.Errorf("%w: got %s want %s", ErrDigestMismatch, gotSHA, shaHex)
+		return PutResult{}, fmt.Errorf("%w: got %s want %s", errDigestMismatch, gotSHA, shaHex)
 	}
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		cleanupTmp()
@@ -377,11 +377,11 @@ func (s *Store) PutBlob(ctx context.Context, owner, repo, expectedSHA string, r 
 // GetBlob retrieves a stored blob, verifies its SHA-256 integrity, updates LRU
 // access time, and records cache hit/miss/corrupt metrics.
 func (s *Store) GetBlob(ctx context.Context, owner, repo, expectedSHA string) (io.ReadCloser, int64, error) {
-	repoSlug, err := ValidateRepo(owner, repo)
+	repoSlug, err := validateRepo(owner, repo)
 	if err != nil {
 		return nil, 0, err
 	}
-	shaHex, err := ValidateDigest(expectedSHA)
+	shaHex, err := validateDigest(expectedSHA)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -390,9 +390,9 @@ func (s *Store) GetBlob(ctx context.Context, owner, repo, expectedSHA string) (i
 
 	rc, _, err := s.backend.Get(ctx, bKey)
 	if err != nil {
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, errNotFound) {
 			s.recordMiss(repoSlug, id)
-			return nil, 0, ErrNotFound
+			return nil, 0, errNotFound
 		}
 		return nil, 0, err
 	}
@@ -415,7 +415,7 @@ func (s *Store) GetBlob(ctx context.Context, owner, repo, expectedSHA string) (i
 		_ = os.Remove(tmpPath)
 		_ = s.backend.Delete(ctx, bKey)
 		s.recordCorrupt(repoSlug, id)
-		return nil, 0, ErrCorruptObject
+		return nil, 0, errCorruptObject
 	}
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		_ = tmp.Close()
@@ -431,11 +431,11 @@ func (s *Store) GetBlob(ctx context.Context, owner, repo, expectedSHA string) (i
 
 // HeadBlob reports whether a blob exists in owner/repo without streaming its body.
 func (s *Store) HeadBlob(ctx context.Context, owner, repo, expectedSHA string) (int64, bool, error) {
-	repoSlug, err := ValidateRepo(owner, repo)
+	repoSlug, err := validateRepo(owner, repo)
 	if err != nil {
 		return 0, false, err
 	}
-	shaHex, err := ValidateDigest(expectedSHA)
+	shaHex, err := validateDigest(expectedSHA)
 	if err != nil {
 		return 0, false, err
 	}
@@ -458,15 +458,15 @@ func (s *Store) HeadBlob(ctx context.Context, owner, repo, expectedSHA string) (
 
 // PutManifest stores a repository-scoped logical cache manifest pointing to a blob.
 func (s *Store) PutManifest(ctx context.Context, owner, repo, key string, m Manifest) (Manifest, error) {
-	repoSlug, err := ValidateRepo(owner, repo)
+	repoSlug, err := validateRepo(owner, repo)
 	if err != nil {
 		return Manifest{}, err
 	}
-	validKey, err := ValidateManifestKey(key)
+	validKey, err := validateManifestKey(key)
 	if err != nil {
 		return Manifest{}, err
 	}
-	blobSHA, err := ValidateDigest(m.BlobSHA256)
+	blobSHA, err := validateDigest(m.BlobSHA256)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -475,7 +475,7 @@ func (s *Store) PutManifest(ctx context.Context, owner, repo, key string, m Mani
 		return Manifest{}, err
 	}
 	if !ok {
-		return Manifest{}, fmt.Errorf("%w: referenced blob %s not found in repository %s", ErrNotFound, blobSHA, repoSlug)
+		return Manifest{}, fmt.Errorf("%w: referenced blob %s not found in repository %s", errNotFound, blobSHA, repoSlug)
 	}
 	now := s.now().UTC()
 	if m.CreatedAt.IsZero() {
@@ -501,20 +501,20 @@ func (s *Store) PutManifest(ctx context.Context, owner, repo, key string, m Mani
 
 // GetManifest retrieves a repository-scoped logical cache manifest.
 func (s *Store) GetManifest(ctx context.Context, owner, repo, key string) (Manifest, error) {
-	repoSlug, err := ValidateRepo(owner, repo)
+	repoSlug, err := validateRepo(owner, repo)
 	if err != nil {
 		return Manifest{}, err
 	}
-	validKey, err := ValidateManifestKey(key)
+	validKey, err := validateManifestKey(key)
 	if err != nil {
 		return Manifest{}, err
 	}
 	mKey := manifestBackendKey(owner, repo, validKey)
 	rc, _, err := s.backend.Get(ctx, mKey)
 	if err != nil {
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, errNotFound) {
 			s.recordManifestMiss(repoSlug)
-			return Manifest{}, ErrNotFound
+			return Manifest{}, errNotFound
 		}
 		return Manifest{}, err
 	}
@@ -527,21 +527,21 @@ func (s *Store) GetManifest(ctx context.Context, owner, repo, key string) (Manif
 	var m Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
 		s.recordManifestMiss(repoSlug)
-		return Manifest{}, ErrCorruptObject
+		return Manifest{}, errCorruptObject
 	}
 	if m.Repository != repoSlug || !sha256HexPattern.MatchString(m.BlobSHA256) {
 		s.recordManifestMiss(repoSlug)
-		return Manifest{}, ErrCorruptObject
+		return Manifest{}, errCorruptObject
 	}
 	return m, nil
 }
 
 // DeleteManifest deletes a repository-scoped logical cache manifest.
 func (s *Store) DeleteManifest(ctx context.Context, owner, repo, key string) error {
-	if _, err := ValidateRepo(owner, repo); err != nil {
+	if _, err := validateRepo(owner, repo); err != nil {
 		return err
 	}
-	validKey, err := ValidateManifestKey(key)
+	validKey, err := validateManifestKey(key)
 	if err != nil {
 		return err
 	}

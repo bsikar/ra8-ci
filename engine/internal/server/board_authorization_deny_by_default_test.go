@@ -84,7 +84,7 @@ func boardRequest(t *testing.T, mux *http.ServeMux, boardID string) *httptest.Re
 }
 
 func TestLoadBoardRepositoriesWithoutDeploymentFile(t *testing.T) {
-	repositories, err := LoadBoardRepositories("")
+	repositories, err := loadBoardRepositories("")
 	if err != nil {
 		t.Fatalf("an unset deployment file must not be an error: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestLoadDeploymentRequiresAVersionAndAGrantMap(t *testing.T) {
 func TestGrantMapDeniesAnOmittedBoard(t *testing.T) {
 	mux := http.NewServeMux()
 	st := &recordingBoardStore{}
-	err := RegisterBoardRoutes(mux, st, nil, "", BoardPolicy{Repositories: map[string]string{"bench-a": "owner/repo"}})
+	err := registerBoardRoutes(mux, st, nil, "", boardAuthPolicy{Repositories: map[string]string{"bench-a": "owner/repo"}})
 	if err != nil {
 		t.Fatalf("register board routes: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestGrantMapDeniesAnOmittedBoard(t *testing.T) {
 func TestGrantMapGrantsAMappedBoard(t *testing.T) {
 	mux := http.NewServeMux()
 	st := &recordingBoardStore{}
-	err := RegisterBoardRoutes(mux, st, nil, "", BoardPolicy{Repositories: map[string]string{"bench-a": "owner/repo"}})
+	err := registerBoardRoutes(mux, st, nil, "", boardAuthPolicy{Repositories: map[string]string{"bench-a": "owner/repo"}})
 	if err != nil {
 		t.Fatalf("register board routes: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestGrantMapGrantsAMappedBoard(t *testing.T) {
 func TestAnEmptyGrantMapDisablesBoardDispatch(t *testing.T) {
 	mux := http.NewServeMux()
 	st := &recordingBoardStore{}
-	err := RegisterBoardRoutes(mux, st, nil, "", BoardPolicy{Repositories: map[string]string{}})
+	err := registerBoardRoutes(mux, st, nil, "", boardAuthPolicy{Repositories: map[string]string{}})
 	if err != nil {
 		t.Fatalf("an empty grant map is valid deny-by-default, got %v", err)
 	}
@@ -180,7 +180,7 @@ func TestAnEmptyGrantMapDisablesBoardDispatch(t *testing.T) {
 
 func TestNilGrantMapWithoutRepositoryIsRefusedAtRegistration(t *testing.T) {
 	mux := http.NewServeMux()
-	err := RegisterBoardRoutes(mux, &recordingBoardStore{}, nil, "", BoardPolicy{})
+	err := registerBoardRoutes(mux, &recordingBoardStore{}, nil, "", boardAuthPolicy{})
 	if !errors.Is(err, store.ErrInvalid) {
 		t.Fatalf("a nil grant map with no repository fallback must be refused at registration, got %v", err)
 	}
@@ -192,13 +192,13 @@ func TestDeploymentFileGrantsReachThePolicy(t *testing.T) {
 	if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
 		t.Fatalf("write deployment file: %v", err)
 	}
-	repositories, err := LoadBoardRepositories(path)
+	repositories, err := loadBoardRepositories(path)
 	if err != nil {
 		t.Fatalf("load deployment file: %v", err)
 	}
 	mux := http.NewServeMux()
 	st := &recordingBoardStore{}
-	if err := RegisterBoardRoutes(mux, st, nil, "", BoardPolicy{Repositories: repositories}); err != nil {
+	if err := registerBoardRoutes(mux, st, nil, "", boardAuthPolicy{Repositories: repositories}); err != nil {
 		t.Fatalf("register board routes: %v", err)
 	}
 	if recorder := boardRequest(t, mux, "bench-a"); recorder.Code != http.StatusOK {

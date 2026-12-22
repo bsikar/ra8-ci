@@ -18,24 +18,24 @@ func enqueue(s *Snapshot, c Enqueue, now time.Time, events *[]Event) error {
 		if sameLeaseRequest(*s.Lease, w) {
 			return nil
 		}
-		return &Error{Conflict, "request or lease ID belongs to current grant"}
+		return &Error{conflict, "request or lease ID belongs to current grant"}
 	}
 	for _, existing := range s.Queue {
 		if existing.ID == w.ID {
 			if sameWaiter(existing, w) {
 				return nil
 			}
-			return &Error{Conflict, "request ID collision"}
+			return &Error{conflict, "request ID collision"}
 		}
 		if existing.LeaseID == w.LeaseID {
-			return &Error{Conflict, "lease ID collision"}
+			return &Error{conflict, "lease ID collision"}
 		}
 	}
-	if len(s.Queue) >= MaxWaiters {
+	if len(s.Queue) >= maxWaiters {
 		return &Error{Denied, "board wait queue is full"}
 	}
 	if s.NextSequence == math.MaxUint64 {
-		return &Error{Conflict, "queue sequence exhausted"}
+		return &Error{conflict, "queue sequence exhausted"}
 	}
 	s.NextSequence++
 	w.Sequence = s.NextSequence
@@ -45,7 +45,7 @@ func enqueue(s *Snapshot, c Enqueue, now time.Time, events *[]Event) error {
 	if s.Phase == Active && s.Lease != nil && w.Class > s.Lease.Class {
 		s.Phase = YieldRequested
 		s.Lease.YieldRequestedAt = now
-		*events = append(*events, event(s, YieldAsked, now, c.Actor, w.ID, s.Lease.ID, "higher-priority waiter"))
+		*events = append(*events, event(s, yieldAsked, now, c.Actor, w.ID, s.Lease.ID, "higher-priority waiter"))
 	}
 	return grantNext(s, now, c.Actor, events)
 }
@@ -65,7 +65,7 @@ func cancel(s *Snapshot, c CancelWaiter, now time.Time, events *[]Event) error {
 	for i, w := range s.Queue {
 		if w.ID == c.WaiterID {
 			s.Queue = append(s.Queue[:i], s.Queue[i+1:]...)
-			*events = append(*events, event(s, WaitCancelled, now, c.Actor, w.ID, w.LeaseID, "withdrawn"))
+			*events = append(*events, event(s, waitCancelled, now, c.Actor, w.ID, w.LeaseID, "withdrawn"))
 			if s.Phase == YieldRequested && !higherWaiting(*s) {
 				s.Phase = Active
 				s.Lease.YieldRequestedAt = time.Time{}
@@ -76,7 +76,7 @@ func cancel(s *Snapshot, c CancelWaiter, now time.Time, events *[]Event) error {
 			return nil
 		}
 	}
-	return &Error{Conflict, "waiter is not queued"}
+	return &Error{conflict, "waiter is not queued"}
 }
 
 func acknowledge(s *Snapshot, c AcknowledgeGrant, now time.Time, events *[]Event) error {
@@ -90,7 +90,7 @@ func acknowledge(s *Snapshot, c AcknowledgeGrant, now time.Time, events *[]Event
 		return nil
 	}
 	if s.Phase != GrantPending {
-		return &Error{Conflict, "grant is not pending"}
+		return &Error{conflict, "grant is not pending"}
 	}
 	if c.InstalledGeneration > s.Generation {
 		s.AgentHighWater = c.InstalledGeneration
@@ -101,11 +101,11 @@ func acknowledge(s *Snapshot, c AcknowledgeGrant, now time.Time, events *[]Event
 	}
 	s.AgentHighWater = c.InstalledGeneration
 	s.Phase = Active
-	*events = append(*events, event(s, GrantAcknowledged, now, c.Actor, s.Lease.WaiterID, s.Lease.ID, "agent installed generation"))
+	*events = append(*events, event(s, grantAcknowledged, now, c.Actor, s.Lease.WaiterID, s.Lease.ID, "agent installed generation"))
 	if higherWaiting(*s) {
 		s.Phase = YieldRequested
 		s.Lease.YieldRequestedAt = now
-		*events = append(*events, event(s, YieldAsked, now, c.Actor, "", s.Lease.ID, "higher-priority waiter"))
+		*events = append(*events, event(s, yieldAsked, now, c.Actor, "", s.Lease.ID, "higher-priority waiter"))
 	}
 	return nil
 }
@@ -119,7 +119,7 @@ func admitYield(s Snapshot, waiterID string) error {
 		return &Error{InvalidArgument, "missing actor or waiter ID"}
 	}
 	if s.Lease == nil || (s.Phase != Active && s.Phase != YieldRequested && s.Phase != Draining) {
-		return &Error{Conflict, "no active holder to ask"}
+		return &Error{conflict, "no active holder to ask"}
 	}
 	for _, w := range s.Queue {
 		if w.ID == waiterID && w.Class > s.Lease.Class {
@@ -165,7 +165,7 @@ func requestYield(s *Snapshot, c RequestYield, now time.Time, events *[]Event) e
 		// move it.
 		s.Lease.HandoffTarget = c.ShownTarget
 		s.Lease.HandoffCohort = c.Cohort
-		*events = append(*events, event(s, YieldAsked, now, c.Actor, c.WaiterID, s.Lease.ID, "higher-priority waiter"))
+		*events = append(*events, event(s, yieldAsked, now, c.Actor, c.WaiterID, s.Lease.ID, "higher-priority waiter"))
 	} else {
 		// The board was already asked, so nothing is asked again here.
 		// The promise the requester was shown is still written down when
@@ -184,10 +184,10 @@ func beginDrain(s *Snapshot, c BeginDrain, now time.Time, events *[]Event) error
 		return err
 	}
 	if s.Phase != YieldRequested {
-		return &Error{Conflict, "yield was not requested"}
+		return &Error{conflict, "yield was not requested"}
 	}
 	s.Phase = Draining
-	*events = append(*events, event(s, DrainStarted, now, c.Actor, s.Lease.WaiterID, s.Lease.ID, "safe checkpoint reached"))
+	*events = append(*events, event(s, drainStarted, now, c.Actor, s.Lease.WaiterID, s.Lease.ID, "safe checkpoint reached"))
 	return nil
 }
 
@@ -199,7 +199,7 @@ func release(s *Snapshot, c Release, now time.Time, events *[]Event) error {
 		return err
 	}
 	if s.Phase != Active && s.Phase != YieldRequested && s.Phase != Draining {
-		return &Error{Conflict, "lease is not active"}
+		return &Error{conflict, "lease is not active"}
 	}
 	if c.NeutralReceipt == "" {
 		s.Phase = RecoveryRequired
@@ -221,7 +221,7 @@ func extend(s *Snapshot, c Extend, now time.Time, events *[]Event) error {
 		return err
 	}
 	if s.Phase != Active && s.Phase != YieldRequested && s.Phase != Draining {
-		return &Error{Conflict, "lease is not active"}
+		return &Error{conflict, "lease is not active"}
 	}
 	if c.Reason == "" || c.NewExpiry.IsZero() || !c.NewExpiry.After(s.Lease.ExpiresAt) {
 		return &Error{InvalidArgument, "extension needs reason and later expiry"}
@@ -237,11 +237,11 @@ func extend(s *Snapshot, c Extend, now time.Time, events *[]Event) error {
 		s.Lease.ContendedExtensionUsed += additional
 	}
 	if s.Lease.DeadlineVersion == math.MaxUint64 {
-		return &Error{Conflict, "deadline version exhausted"}
+		return &Error{conflict, "deadline version exhausted"}
 	}
 	s.Lease.ExpiresAt = c.NewExpiry
 	s.Lease.DeadlineVersion++
-	*events = append(*events, event(s, LeaseExtended, now, c.Actor, s.Lease.WaiterID, s.Lease.ID, c.Reason))
+	*events = append(*events, event(s, leaseExtended, now, c.Actor, s.Lease.WaiterID, s.Lease.ID, c.Reason))
 	return nil
 }
 
@@ -265,7 +265,7 @@ func beginRecovery(s *Snapshot, c BeginRecovery, now time.Time, events *[]Event)
 		return &Error{InvalidArgument, "recovery requires actor, plan, and reason"}
 	}
 	if s.Phase != RecoveryRequired && s.Phase != Quarantined {
-		return &Error{Conflict, "board is not awaiting recovery"}
+		return &Error{conflict, "board is not awaiting recovery"}
 	}
 	s.Phase = Recovering
 	*events = append(*events, event(s, RecoveryStarted, now, c.Actor, "", leaseID(s), c.PlanID+": "+c.Reason))
@@ -277,14 +277,14 @@ func completeRecovery(s *Snapshot, c CompleteRecovery, now time.Time, events *[]
 		return &Error{InvalidArgument, "recovery requires actor and neutral receipt"}
 	}
 	if s.Phase != Recovering {
-		return &Error{Conflict, "recovery is not in progress"}
+		return &Error{conflict, "recovery is not in progress"}
 	}
 	if c.AgentHighWater < s.AgentHighWater {
 		return quarantine(s, c.Actor, "agent high-water regressed during recovery", now, events)
 	}
 	if c.AgentHighWater > s.Generation {
 		s.Generation = c.AgentHighWater
-		*events = append(*events, event(s, GenerationReconciled, now, c.Actor, "", leaseID(s), "operator recovery advanced server generation"))
+		*events = append(*events, event(s, generationReconciled, now, c.Actor, "", leaseID(s), "operator recovery advanced server generation"))
 	}
 	s.AgentHighWater = c.AgentHighWater
 	s.Lease = nil
@@ -317,7 +317,7 @@ func observeGeneration(s *Snapshot, c ObserveAgentGeneration, now time.Time, eve
 	}
 	if c.HighWater != s.AgentHighWater {
 		s.AgentHighWater = c.HighWater
-		*events = append(*events, event(s, AgentObserved, now, c.Actor, "", leaseID(s), "high-water advanced"))
+		*events = append(*events, event(s, agentObserved, now, c.Actor, "", leaseID(s), "high-water advanced"))
 	}
 	return nil
 }
@@ -344,7 +344,7 @@ func grantNext(s *Snapshot, now time.Time, actor string, events *[]Event) error 
 		return &Error{RecoveryNecessary, "agent generation exceeds database"}
 	}
 	if s.Generation == math.MaxUint64 {
-		return &Error{Conflict, "lease generation exhausted"}
+		return &Error{conflict, "lease generation exhausted"}
 	}
 	best := 0
 	for i := 1; i < len(s.Queue); i++ {
@@ -357,7 +357,7 @@ func grantNext(s *Snapshot, now time.Time, actor string, events *[]Event) error 
 	s.Generation++
 	s.Lease = &Lease{ID: w.LeaseID, WaiterID: w.ID, Holder: w.Holder, Class: w.Class, Reason: w.Reason, Generation: s.Generation, GrantedAt: now, ExpiresAt: now.Add(w.Duration), RequestedDuration: w.Duration, DeadlineVersion: 1}
 	s.Phase = GrantPending
-	*events = append(*events, event(s, GrantCreated, now, actor, w.ID, w.LeaseID, w.Reason))
+	*events = append(*events, event(s, grantCreated, now, actor, w.ID, w.LeaseID, w.Reason))
 	return nil
 }
 
@@ -369,7 +369,7 @@ func current(s *Snapshot, leaseID string, generation uint64, now time.Time) erro
 		return &Error{StaleGeneration, "lease token is stale"}
 	}
 	if !now.Before(s.Lease.ExpiresAt) {
-		return &Error{Expired, "lease has expired"}
+		return &Error{expired, "lease has expired"}
 	}
 	return nil
 }
@@ -408,8 +408,8 @@ func leaseID(s *Snapshot) string {
 // MaxClockOffset is the largest acceptable measured worst-case UTC offset.
 const MaxClockOffset = 2 * time.Second
 
-// ClockSafetyMargin is subtracted in addition to the measured offset.
-const ClockSafetyMargin = 2 * time.Second
+// clockSafetyMargin is subtracted in addition to the measured offset.
+const clockSafetyMargin = 2 * time.Second
 
 // DeadlineFence is an in-process monotonic deadline for one installed grant.
 // It is not durable: a process restart must obtain a fresh authenticated grant
@@ -441,10 +441,10 @@ func RefreshDeadline(previous DeadlineFence, generation, version uint64, expiryU
 		return DeadlineFence{}, &Error{StaleGeneration, "deadline fence generation or version is stale"}
 	}
 	if localNow.IsZero() || !localNow.Before(previous.Until) {
-		return DeadlineFence{}, &Error{Expired, "local monotonic deadline has passed"}
+		return DeadlineFence{}, &Error{expired, "local monotonic deadline has passed"}
 	}
 	if authorizedExtension && version <= previous.Version {
-		return DeadlineFence{}, &Error{Conflict, "extension requires a higher deadline version"}
+		return DeadlineFence{}, &Error{conflict, "extension requires a higher deadline version"}
 	}
 	until, err := calculateDeadline(expiryUTC, localNow, offsetBound)
 	if err != nil {
@@ -467,10 +467,10 @@ func (f DeadlineFence) CanStartSegment(generation uint64, localNow time.Time, bo
 		return &Error{StaleGeneration, "local deadline fence is absent or stale"}
 	}
 	if !localNow.Before(f.Until) {
-		return &Error{Expired, "local monotonic deadline has passed"}
+		return &Error{expired, "local monotonic deadline has passed"}
 	}
 	if bound > f.Until.Sub(localNow)-recoveryMargin {
-		return &Error{Deadline, "insufficient monotonic lease time for segment and recovery"}
+		return &Error{deadline, "insufficient monotonic lease time for segment and recovery"}
 	}
 	return nil
 }
@@ -479,9 +479,9 @@ func calculateDeadline(expiryUTC, localNow time.Time, offsetBound time.Duration)
 	if expiryUTC.IsZero() || localNow.IsZero() || offsetBound < 0 || offsetBound > MaxClockOffset {
 		return time.Time{}, &Error{InvalidArgument, "invalid or unbounded UTC offset"}
 	}
-	remaining := expiryUTC.Sub(localNow) - offsetBound - ClockSafetyMargin
+	remaining := expiryUTC.Sub(localNow) - offsetBound - clockSafetyMargin
 	if remaining <= 0 {
-		return time.Time{}, &Error{Expired, "conservative local deadline has passed"}
+		return time.Time{}, &Error{expired, "conservative local deadline has passed"}
 	}
 	return localNow.Add(remaining), nil
 }
@@ -491,24 +491,24 @@ func Validate(s Snapshot) error {
 	if s.BoardID == "" {
 		return &Error{InvalidArgument, "empty board ID"}
 	}
-	if len(s.Queue) > MaxWaiters {
-		return &Error{Conflict, "board wait queue exceeds maximum"}
+	if len(s.Queue) > maxWaiters {
+		return &Error{conflict, "board wait queue exceeds maximum"}
 	}
 	if s.AgentHighWater > s.Generation && s.Phase != Quarantined && s.Phase != Recovering {
-		return &Error{Conflict, "agent high-water exceeds server generation outside quarantine"}
+		return &Error{conflict, "agent high-water exceeds server generation outside quarantine"}
 	}
 	if s.Lease != nil {
 		lease := s.Lease
 		if lease.ID == "" || lease.WaiterID == "" || lease.Holder == "" || lease.Reason == "" || lease.Generation == 0 || !validClass(lease.Class) || lease.GrantedAt.IsZero() || lease.RequestedDuration <= 0 || lease.RequestedDuration > classCeiling(lease.Class) || lease.DeadlineVersion == 0 || !lease.ExpiresAt.After(lease.GrantedAt) || lease.ExpiresAt.After(lease.GrantedAt.Add(classCeiling(lease.Class))) || lease.ContendedExtensionUsed < 0 || lease.ContendedExtensionUsed > 10*time.Minute {
-			return &Error{Conflict, "invalid retained lease"}
+			return &Error{conflict, "invalid retained lease"}
 		}
 		if lease.Generation > s.Generation {
-			return &Error{Conflict, "lease generation exceeds board generation"}
+			return &Error{conflict, "lease generation exceeds board generation"}
 		}
 		// A beat stamped before the grant it belongs to is evidence of a
 		// replayed or misattributed report, not of a live holder.
 		if !lease.LastHeartbeatAt.IsZero() && lease.LastHeartbeatAt.Before(lease.GrantedAt) {
-			return &Error{Conflict, "retained lease carries a heartbeat from before its grant"}
+			return &Error{conflict, "retained lease carries a heartbeat from before its grant"}
 		}
 		// The other end of the same window. holderHeartbeat records a beat
 		// only through current(), which refuses one at or after the expiry
@@ -520,7 +520,7 @@ func Validate(s Snapshot) error {
 		// its authority ended, which is the single fact the liveness report
 		// exists to keep separate from expiry.
 		if !lease.LastHeartbeatAt.IsZero() && !lease.LastHeartbeatAt.Before(lease.ExpiresAt) {
-			return &Error{Conflict, "retained lease carries a heartbeat from at or after its expiry"}
+			return &Error{conflict, "retained lease carries a heartbeat from at or after its expiry"}
 		}
 		// The same window, for the stamp the handoff clock starts from.
 		if err := checkYieldRequestWindow(lease); err != nil {
@@ -540,20 +540,20 @@ func Validate(s Snapshot) error {
 		}
 
 		if lease.HandoffTarget < 0 || lease.HandoffTarget > MaxHandoffBound {
-			return &Error{Conflict, "retained lease carries an out-of-range handoff target"}
+			return &Error{conflict, "retained lease carries an out-of-range handoff target"}
 		}
 		// A target with no request behind it is a promise nobody made. It
 		// would read as an outstanding deadline to anything measuring the
 		// handoff, so it is refused rather than ignored.
 		if lease.HandoffTarget != 0 && lease.YieldRequestedAt.IsZero() {
-			return &Error{Conflict, "retained lease carries a handoff target without a yield request"}
+			return &Error{conflict, "retained lease carries a handoff target without a yield request"}
 		}
 		if lease.HandoffCohort != (YieldCohort{}) {
 			if lease.YieldRequestedAt.IsZero() {
-				return &Error{Conflict, "retained lease carries a handoff cohort without a yield request"}
+				return &Error{conflict, "retained lease carries a handoff cohort without a yield request"}
 			}
 			if err := ValidateYieldCohort(lease.HandoffCohort); err != nil {
-				return &Error{Conflict, "retained lease carries an invalid handoff cohort"}
+				return &Error{conflict, "retained lease carries an invalid handoff cohort"}
 			}
 			// The recorded cohort is the bucket the completed handoff is
 			// filed against, so one naming another board sends this
@@ -562,26 +562,26 @@ func Validate(s Snapshot) error {
 			// lease as evidence, which is where a bad row is most likely
 			// to sit unread until something measures it.
 			if err := checkCohortNamesBoard(lease.HandoffCohort, s.BoardID); err != nil {
-				return &Error{Conflict, "retained lease carries a handoff cohort for another board"}
+				return &Error{conflict, "retained lease carries a handoff cohort for another board"}
 			}
 		} else if lease.HandoffTarget != 0 {
-			return &Error{Conflict, "retained lease carries a handoff target without its cohort"}
+			return &Error{conflict, "retained lease carries a handoff target without its cohort"}
 		}
 	}
 	switch s.Phase {
 	case Ready:
 		if s.Lease != nil {
-			return &Error{Conflict, "ready board retains lease"}
+			return &Error{conflict, "ready board retains lease"}
 		}
 	case GrantPending, Active, YieldRequested, Draining:
 		if s.Lease == nil || s.Lease.Generation != s.Generation {
-			return &Error{Conflict, "live phase lacks valid current lease"}
+			return &Error{conflict, "live phase lacks valid current lease"}
 		}
 		if s.Phase != GrantPending && s.AgentHighWater != s.Generation {
-			return &Error{Conflict, "active grant has not been installed by agent"}
+			return &Error{conflict, "active grant has not been installed by agent"}
 		}
 		if (s.Phase == YieldRequested || s.Phase == Draining) && s.Lease.YieldRequestedAt.IsZero() {
-			return &Error{Conflict, "yield phase lacks request time"}
+			return &Error{conflict, "yield phase lacks request time"}
 		}
 		if err := checkYieldStampNeedsAYieldPhase(s.Phase, s.Lease); err != nil {
 			return err
@@ -596,19 +596,19 @@ func Validate(s Snapshot) error {
 	sequences := make(map[uint64]struct{}, len(s.Queue))
 	for _, w := range s.Queue {
 		if w.ID == "" || w.LeaseID == "" || w.Holder == "" || w.Reason == "" || !validClass(w.Class) || w.Duration <= 0 || w.Duration > classCeiling(w.Class) || w.QueuedAt.IsZero() || w.Sequence == 0 || w.Sequence > s.NextSequence {
-			return &Error{Conflict, "invalid waiter"}
+			return &Error{conflict, "invalid waiter"}
 		}
 		if s.Lease != nil && (w.ID == s.Lease.WaiterID || w.LeaseID == s.Lease.ID) {
-			return &Error{Conflict, "queued waiter collides with retained lease"}
+			return &Error{conflict, "queued waiter collides with retained lease"}
 		}
 		if _, found := ids[w.ID]; found {
-			return &Error{Conflict, "duplicate waiter ID"}
+			return &Error{conflict, "duplicate waiter ID"}
 		}
 		if _, found := leaseIDs[w.LeaseID]; found {
-			return &Error{Conflict, "duplicate queued lease ID"}
+			return &Error{conflict, "duplicate queued lease ID"}
 		}
 		if _, found := sequences[w.Sequence]; found {
-			return &Error{Conflict, "duplicate queue sequence"}
+			return &Error{conflict, "duplicate queue sequence"}
 		}
 		ids[w.ID] = struct{}{}
 		leaseIDs[w.LeaseID] = struct{}{}

@@ -41,8 +41,8 @@ type EventRecorder interface {
 	Record(ctx context.Context, event Event) error
 }
 
-// WebhookConfig configures the GitHub App receiver.
-type WebhookConfig struct {
+// webhookConfig configures the GitHub App receiver.
+type webhookConfig struct {
 	// Secret is the webhook secret configured on the GitHub App. An
 	// endpoint without one would accept demand from anybody.
 	Secret []byte
@@ -56,20 +56,20 @@ type WebhookConfig struct {
 	Now func() time.Time
 }
 
-// Webhook is the workflow_job receiver. It answers GitHub the way GitHub
+// webhook is the workflow_job receiver. It answers GitHub the way GitHub
 // reads answers: a 2xx means stop retrying, so anything this plane has
 // durably taken or deliberately ignored is a 2xx, and only a failure that a
 // retry could fix is a 5xx.
-type Webhook struct {
+type webhook struct {
 	secret   []byte
 	recorder EventRecorder
 	adapter  string
 	now      func() time.Time
 }
 
-// NewWebhook validates the configuration up front: an endpoint that came up
+// newWebhook validates the configuration up front: an endpoint that came up
 // without a secret is not one to discover at the first delivery.
-func NewWebhook(config WebhookConfig) (*Webhook, error) {
+func newWebhook(config webhookConfig) (*webhook, error) {
 	adapter := config.Adapter
 	if adapter == "" {
 		adapter = WebhookAdapter
@@ -88,13 +88,13 @@ func NewWebhook(config WebhookConfig) (*Webhook, error) {
 	}
 	secret := make([]byte, len(config.Secret))
 	copy(secret, config.Secret)
-	return &Webhook{secret: secret, recorder: config.Recorder, adapter: adapter, now: now}, nil
+	return &webhook{secret: secret, recorder: config.Recorder, adapter: adapter, now: now}, nil
 }
 
 // signed reports whether header authenticates body under the shared secret.
 // The comparison is constant time, and a malformed header is simply not a
 // signature.
-func (h *Webhook) signed(header string, body []byte) bool {
+func (h *webhook) signed(header string, body []byte) bool {
 	if !strings.HasPrefix(header, signaturePrefix) {
 		return false
 	}
@@ -115,7 +115,7 @@ func jsonContentType(value string) bool {
 // ServeHTTP takes one delivery. The order is deliberate: reject what can be
 // rejected without reading a body, read a bounded body, authenticate those
 // exact bytes, and only then parse them.
-func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (h *webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h == nil || r == nil {
 		http.Error(w, "webhook unavailable", http.StatusInternalServerError)
 		return
@@ -135,7 +135,7 @@ func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing or malformed delivery id", http.StatusBadRequest)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxPayloadBytes))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPayloadBytes))
 	if err != nil {
 		http.Error(w, "delivery body exceeds the accepted size", http.StatusRequestEntityTooLarge)
 		return
@@ -159,9 +159,9 @@ func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	normalized, err := NormalizeWorkflowJob(h.adapter, deliveryID, body, h.now())
+	normalized, err := normalizeWorkflowJob(h.adapter, deliveryID, body, h.now())
 	switch {
-	case errors.Is(err, ErrIgnored):
+	case errors.Is(err, errIgnored):
 		w.WriteHeader(http.StatusNoContent)
 		return
 	case err != nil:
@@ -178,10 +178,10 @@ func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// SignDelivery produces the header value GitHub would send for body under
+// signDelivery produces the header value GitHub would send for body under
 // secret. It exists so tests and local tooling sign deliveries the same way
 // the endpoint verifies them, rather than each reimplementing the scheme.
-func SignDelivery(secret, body []byte) string {
+func signDelivery(secret, body []byte) string {
 	mac := hmac.New(sha256.New, secret)
 	mac.Write(body)
 	return signaturePrefix + hex.EncodeToString(mac.Sum(nil))

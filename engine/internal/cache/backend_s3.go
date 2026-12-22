@@ -21,25 +21,25 @@ import (
 	"time"
 )
 
-// S3Backend stores cache objects in an S3-compatible service (MinIO, SeaweedFS S3).
-type S3Backend struct {
+// s3Backend stores cache objects in an S3-compatible service (MinIO, SeaweedFS S3).
+type s3Backend struct {
 	cfg        S3Config
 	baseURL    *url.URL
 	httpClient *http.Client
 	now        func() time.Time
 }
 
-// NewS3Backend validates S3Config and returns an S3-compatible ObjectBackend.
-func NewS3Backend(cfg S3Config) (*S3Backend, error) {
+// newS3Backend validates S3Config and returns an S3-compatible ObjectBackend.
+func newS3Backend(cfg S3Config) (*s3Backend, error) {
 	parsed, err := url.Parse(strings.TrimSpace(cfg.Endpoint))
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
-		return nil, fmt.Errorf("%w: invalid S3 endpoint %q", ErrInvalid, cfg.Endpoint)
+		return nil, fmt.Errorf("%w: invalid S3 endpoint %q", errInvalid, cfg.Endpoint)
 	}
 	if parsed.Scheme == "http" && !cfg.AllowInsecureHTTP && !isLoopbackHost(parsed.Hostname()) {
-		return nil, fmt.Errorf("%w: non-loopback HTTP S3 endpoint requires AllowInsecureHTTP", ErrInvalid)
+		return nil, fmt.Errorf("%w: non-loopback HTTP S3 endpoint requires AllowInsecureHTTP", errInvalid)
 	}
 	if strings.TrimSpace(cfg.Bucket) == "" || strings.TrimSpace(cfg.AccessKey) == "" || strings.TrimSpace(cfg.SecretKey) == "" {
-		return nil, fmt.Errorf("%w: S3 bucket, access_key, and secret_key are required", ErrInvalid)
+		return nil, fmt.Errorf("%w: S3 bucket, access_key, and secret_key are required", errInvalid)
 	}
 	if strings.TrimSpace(cfg.Region) == "" {
 		cfg.Region = "us-east-1"
@@ -48,7 +48,7 @@ func NewS3Backend(cfg S3Config) (*S3Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &S3Backend{
+	return &s3Backend{
 		cfg:        cfg,
 		baseURL:    parsed,
 		httpClient: client,
@@ -64,9 +64,9 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func (b *S3Backend) Name() string { return "s3" }
+func (b *s3Backend) Name() string { return "s3" }
 
-func (b *S3Backend) objectKey(key string) string {
+func (b *s3Backend) objectKey(key string) string {
 	clean := strings.TrimPrefix(path.Clean("/"+strings.TrimSpace(key)), "/")
 	prefix := strings.Trim(strings.TrimSpace(b.cfg.Prefix), "/")
 	if prefix == "" {
@@ -75,7 +75,7 @@ func (b *S3Backend) objectKey(key string) string {
 	return prefix + "/" + clean
 }
 
-func (b *S3Backend) stripPrefix(fullKey string) string {
+func (b *s3Backend) stripPrefix(fullKey string) string {
 	prefix := strings.Trim(strings.TrimSpace(b.cfg.Prefix), "/")
 	if prefix == "" {
 		return fullKey
@@ -83,7 +83,7 @@ func (b *S3Backend) stripPrefix(fullKey string) string {
 	return strings.TrimPrefix(fullKey, prefix+"/")
 }
 
-func (b *S3Backend) buildRequest(ctx context.Context, method, fullKey string, query url.Values, body io.Reader, contentLength int64, payloadSHA256 string) (*http.Request, error) {
+func (b *s3Backend) buildRequest(ctx context.Context, method, fullKey string, query url.Values, body io.Reader, contentLength int64, payloadSHA256 string) (*http.Request, error) {
 	u := *b.baseURL
 	basePath := strings.TrimRight(u.Path, "/")
 	if b.cfg.UsePathStyle || isLoopbackHost(u.Hostname()) || net.ParseIP(u.Hostname()) != nil {
@@ -224,7 +224,7 @@ func hmacSHA256(key []byte, msg string) []byte {
 	return mac.Sum(nil)
 }
 
-func (b *S3Backend) Get(ctx context.Context, key string) (io.ReadCloser, int64, error) {
+func (b *s3Backend) Get(ctx context.Context, key string) (io.ReadCloser, int64, error) {
 	req, err := b.buildRequest(ctx, http.MethodGet, b.objectKey(key), nil, nil, 0, sha256HexBytes(nil))
 	if err != nil {
 		return nil, 0, err
@@ -235,7 +235,7 @@ func (b *S3Backend) Get(ctx context.Context, key string) (io.ReadCloser, int64, 
 	}
 	if resp.StatusCode == http.StatusNotFound {
 		_ = resp.Body.Close()
-		return nil, 0, ErrNotFound
+		return nil, 0, errNotFound
 	}
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
@@ -245,7 +245,7 @@ func (b *S3Backend) Get(ctx context.Context, key string) (io.ReadCloser, int64, 
 	return resp.Body, resp.ContentLength, nil
 }
 
-func (b *S3Backend) Head(ctx context.Context, key string) (ObjectInfo, bool, error) {
+func (b *s3Backend) Head(ctx context.Context, key string) (ObjectInfo, bool, error) {
 	req, err := b.buildRequest(ctx, http.MethodHead, b.objectKey(key), nil, nil, 0, sha256HexBytes(nil))
 	if err != nil {
 		return ObjectInfo{}, false, err
@@ -271,7 +271,7 @@ func (b *S3Backend) Head(ctx context.Context, key string) (ObjectInfo, bool, err
 	return ObjectInfo{Key: key, SizeBytes: size, ModifiedAt: mod.UTC()}, true, nil
 }
 
-func (b *S3Backend) Put(ctx context.Context, key string, r io.Reader, size int64, sha256Hex string) error {
+func (b *s3Backend) Put(ctx context.Context, key string, r io.Reader, size int64, sha256Hex string) error {
 	payloadHash := sha256Hex
 	if payloadHash == "" {
 		payloadHash = "UNSIGNED-PAYLOAD"
@@ -292,7 +292,7 @@ func (b *S3Backend) Put(ctx context.Context, key string, r io.Reader, size int64
 	return nil
 }
 
-func (b *S3Backend) Delete(ctx context.Context, key string) error {
+func (b *s3Backend) Delete(ctx context.Context, key string) error {
 	req, err := b.buildRequest(ctx, http.MethodDelete, b.objectKey(key), nil, nil, 0, sha256HexBytes(nil))
 	if err != nil {
 		return err
@@ -309,7 +309,7 @@ func (b *S3Backend) Delete(ctx context.Context, key string) error {
 	return fmt.Errorf("s3 DELETE %s: status %d: %s", key, resp.StatusCode, strings.TrimSpace(string(msg)))
 }
 
-func (b *S3Backend) Touch(_ context.Context, _ string, _ time.Time) error {
+func (b *s3Backend) Touch(_ context.Context, _ string, _ time.Time) error {
 	// S3 objects are immutable; LRU order is maintained in the server index.
 	return nil
 }
@@ -324,7 +324,7 @@ type listBucketV2Result struct {
 	} `xml:"Contents"`
 }
 
-func (b *S3Backend) List(ctx context.Context, prefix string) ([]ObjectInfo, error) {
+func (b *s3Backend) List(ctx context.Context, prefix string) ([]ObjectInfo, error) {
 	fullPrefix := b.objectKey(prefix)
 	if prefix == "" && strings.Trim(b.cfg.Prefix, "/") == "" {
 		fullPrefix = ""

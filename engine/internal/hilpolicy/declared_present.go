@@ -27,16 +27,16 @@ import (
 // is a declaration this reader cannot read, and it is refused. A name that is
 // not there is an absence, the ordinary case, and still found=false.
 
-// ErrUnresolvableConfig means a HIL configuration is present under a name
+// errUnresolvableConfig means a HIL configuration is present under a name
 // that does not resolve. It is exported so a caller can tell an unreadable
 // declaration from a missing one without matching on message text.
-var ErrUnresolvableConfig = errors.New("HIL config exists but does not resolve")
+var errUnresolvableConfig = errors.New("HIL config exists but does not resolve")
 
-// ErrUnreadableDeclaration means a HIL configuration names HIL_TIMEOUT_S in a
+// errUnreadableDeclaration means a HIL configuration names HIL_TIMEOUT_S in a
 // spelling this reader does not interpret. It is exported for the same reason
 // ErrUnresolvableConfig is: the caller has to tell an unreadable declaration
 // from a missing one without matching on message text.
-var ErrUnreadableDeclaration = errors.New("HIL config declares HIL_TIMEOUT_S in an unread spelling")
+var errUnreadableDeclaration = errors.New("HIL config declares HIL_TIMEOUT_S in an unread spelling")
 
 // configIsAbsent reports whether an app's hil.conf is genuinely not there,
 // given that resolving it already failed with os.ErrNotExist.

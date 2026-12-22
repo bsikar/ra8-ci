@@ -45,11 +45,11 @@ const (
 	externalIDDigits = 32
 )
 
-// ErrCheckRunExternalIDUnbuildable is returned for a run whose name or commit
+// errCheckRunExternalIDUnbuildable is returned for a run whose name or commit
 // this package would refuse to publish anyway.
-var ErrCheckRunExternalIDUnbuildable = errors.New("cannot build a check run external identifier")
+var errCheckRunExternalIDUnbuildable = errors.New("cannot build a check run external identifier")
 
-// CheckRunExternalID is this plane's own identifier for one task's check run
+// checkRunExternalID is this plane's own identifier for one task's check run
 // on one commit.
 //
 // It is derived from the check run name and the commit, and from nothing else.
@@ -62,25 +62,25 @@ var ErrCheckRunExternalIDUnbuildable = errors.New("cannot build a check run exte
 // The commit is compared case-insensitively everywhere else in this package,
 // so it is lowered before it is hashed and a SHA in either case produces one
 // identifier.
-func CheckRunExternalID(run TaskCheckRun) (string, error) {
+func checkRunExternalID(run TaskCheckRun) (string, error) {
 	if run.Name == "" || !validCommitSHA(run.HeadSHA) {
-		return "", fmt.Errorf("%w: name %q commit %q", ErrCheckRunExternalIDUnbuildable, run.Name, run.HeadSHA)
+		return "", fmt.Errorf("%w: name %q commit %q", errCheckRunExternalIDUnbuildable, run.Name, run.HeadSHA)
 	}
 	digest := sha256.Sum256([]byte(externalIDDomain + "\x00" + run.Name + "\x00" + lowerASCII(run.HeadSHA)))
 	return externalIDVersion + "-" + hex.EncodeToString(digest[:])[:externalIDDigits], nil
 }
 
-// SameCheckRunExternalID reports whether a published run carries the
+// sameCheckRunExternalID reports whether a published run carries the
 // identifier one intended run computes.
 //
 // A published run with no identifier is not a match. It is either a run posted
 // before this field existed or a run posted by something else, and both are
 // states an operator has to see rather than have answered for them.
-func SameCheckRunExternalID(intended TaskCheckRun, published PublishedCheckRun) bool {
+func sameCheckRunExternalID(intended TaskCheckRun, published PublishedCheckRun) bool {
 	if published.ExternalID == "" {
 		return false
 	}
-	identifier, err := CheckRunExternalID(intended)
+	identifier, err := checkRunExternalID(intended)
 	if err != nil {
 		return false
 	}

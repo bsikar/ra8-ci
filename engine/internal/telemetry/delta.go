@@ -164,17 +164,17 @@ func computeDeltaTarget(source, target string, b, h Point) DeltaTarget {
 		DeltaMCDCCoveragePP:  round2(h.MCDCCoveragePct - b.MCDCCoveragePct),
 	}
 
-	if b.ELFSections.FlashBytes > 0 && h.ELFSections.FlashBytes > 0 && dt.DeltaFlashPct > SizeBloatAlertThresholdPct {
-		dt.AlertReasons = append(dt.AlertReasons, fmt.Sprintf("flash +%.2f%% (>%.0f%%)", dt.DeltaFlashPct, SizeBloatAlertThresholdPct))
+	if b.ELFSections.FlashBytes > 0 && h.ELFSections.FlashBytes > 0 && dt.DeltaFlashPct > sizeBloatAlertThresholdPct {
+		dt.AlertReasons = append(dt.AlertReasons, fmt.Sprintf("flash +%.2f%% (>%.0f%%)", dt.DeltaFlashPct, sizeBloatAlertThresholdPct))
 	}
-	if b.ELFSections.RAMBytes > 0 && h.ELFSections.RAMBytes > 0 && dt.DeltaRAMPct > SizeBloatAlertThresholdPct {
-		dt.AlertReasons = append(dt.AlertReasons, fmt.Sprintf("ram +%.2f%% (>%.0f%%)", dt.DeltaRAMPct, SizeBloatAlertThresholdPct))
+	if b.ELFSections.RAMBytes > 0 && h.ELFSections.RAMBytes > 0 && dt.DeltaRAMPct > sizeBloatAlertThresholdPct {
+		dt.AlertReasons = append(dt.AlertReasons, fmt.Sprintf("ram +%.2f%% (>%.0f%%)", dt.DeltaRAMPct, sizeBloatAlertThresholdPct))
 	}
-	if b.EmulatorMIPS > 0 && h.EmulatorMIPS > 0 && dt.DeltaEmulatorMIPSPct < -PerfDropAlertThresholdPct {
-		dt.AlertReasons = append(dt.AlertReasons, fmt.Sprintf("mips %.2f%% (<-%.0f%%)", dt.DeltaEmulatorMIPSPct, PerfDropAlertThresholdPct))
+	if b.EmulatorMIPS > 0 && h.EmulatorMIPS > 0 && dt.DeltaEmulatorMIPSPct < -perfDropAlertThresholdPct {
+		dt.AlertReasons = append(dt.AlertReasons, fmt.Sprintf("mips %.2f%% (<-%.0f%%)", dt.DeltaEmulatorMIPSPct, perfDropAlertThresholdPct))
 	}
-	if b.TestDurationMS > 0 && h.TestDurationMS > 0 && dt.DeltaTestDurationPct > PerfDropAlertThresholdPct {
-		dt.AlertReasons = append(dt.AlertReasons, fmt.Sprintf("duration +%.2f%% (>%.0f%%)", dt.DeltaTestDurationPct, PerfDropAlertThresholdPct))
+	if b.TestDurationMS > 0 && h.TestDurationMS > 0 && dt.DeltaTestDurationPct > perfDropAlertThresholdPct {
+		dt.AlertReasons = append(dt.AlertReasons, fmt.Sprintf("duration +%.2f%% (>%.0f%%)", dt.DeltaTestDurationPct, perfDropAlertThresholdPct))
 	}
 	return dt
 }

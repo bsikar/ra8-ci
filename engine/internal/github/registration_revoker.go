@@ -25,10 +25,10 @@ import (
 // revoke registrations that are already gone, and answers that nothing was
 // there rather than failing.
 
-// ErrForeignRunner is a runner this control plane did not mint, or one whose
+// errForeignRunner is a runner this control plane did not mint, or one whose
 // identity does not match the reservation asking for its removal. It is a
 // refusal, never a retry: something else owns that runner.
-var ErrForeignRunner = errors.New("refusing to revoke a runner this plane does not own")
+var errForeignRunner = errors.New("refusing to revoke a runner this plane does not own")
 
 // RunnerRef is what a reservation knows about the registration it was issued.
 // Either half may be missing: a reservation that never got as far as
@@ -52,7 +52,7 @@ func (r RunnerRef) Registered() bool {
 // else, whatever a stale reservation row says.
 var scalerVMRunnerName = regexp.MustCompile(`^runner-(9[0-9]{3}|az-[a-z0-9-]+|hv-[a-z0-9-]+|[0-9]{2})$`)
 
-func Minted(name string) bool {
+func minted(name string) bool {
 	if !runnerIdentityName.MatchString(name) {
 		return false
 	}
@@ -116,7 +116,7 @@ func (r *RegistrationRevoker) owns(name string) bool {
 	if !runnerIdentityName.MatchString(name) {
 		return false
 	}
-	if Minted(name) {
+	if minted(name) {
 		return true
 	}
 	_, ok := r.ownedNames[name]
@@ -150,15 +150,15 @@ func (r *RegistrationRevoker) Revoke(ctx context.Context, ref RunnerRef) (bool, 
 		return false, nil
 	}
 	if !r.owns(runner.Name) {
-		return false, fmt.Errorf("%w: runner %d is named %q", ErrForeignRunner, runner.ID, runner.Name)
+		return false, fmt.Errorf("%w: runner %d is named %q", errForeignRunner, runner.ID, runner.Name)
 	}
 	if ref.ID > 0 && runner.ID != ref.ID {
 		return false, fmt.Errorf("%w: reservation holds runner %d, the forge holds %d",
-			ErrForeignRunner, ref.ID, runner.ID)
+			errForeignRunner, ref.ID, runner.ID)
 	}
 	if ref.Name != "" && runner.Name != ref.Name {
 		return false, fmt.Errorf("%w: reservation holds runner %q, the forge holds %q",
-			ErrForeignRunner, ref.Name, runner.Name)
+			errForeignRunner, ref.Name, runner.Name)
 	}
 	if err := r.runners.RemoveRunner(ctx, runner.ID); err != nil {
 		return false, fmt.Errorf("revoke runner %d: %w", runner.ID, err)
@@ -173,7 +173,7 @@ func (r *RegistrationRevoker) Revoke(ctx context.Context, ref RunnerRef) (bool, 
 func (r *RegistrationRevoker) lookup(ctx context.Context, ref RunnerRef) (RunnerIdentity, bool, error) {
 	if ref.Name != "" {
 		if !r.owns(ref.Name) {
-			return RunnerIdentity{}, false, fmt.Errorf("%w: reservation names %q", ErrForeignRunner, ref.Name)
+			return RunnerIdentity{}, false, fmt.Errorf("%w: reservation names %q", errForeignRunner, ref.Name)
 		}
 		runner, exists, err := r.runners.RunnerByName(ctx, ref.Name)
 		if err != nil {

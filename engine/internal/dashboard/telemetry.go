@@ -15,9 +15,9 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/telemetry"
 )
 
-// TelemetryStoreReader is optionally implemented by stores that persist
+// telemetryStoreReader is optionally implemented by stores that persist
 // commit-by-commit telemetry and per-PR cloud cost analytics.
-type TelemetryStoreReader interface {
+type telemetryStoreReader interface {
 	QueryTelemetryTrends(ctx context.Context, q store.TelemetryTrendQuery) (store.TelemetryTrendsResult, error)
 	QueryTelemetryCosts(ctx context.Context, q store.TelemetryCostQuery) (store.TelemetryCostsResult, error)
 }
@@ -30,7 +30,7 @@ func (h *Handler) handleTelemetryTrends(w http.ResponseWriter, r *http.Request) 
 	days := parseQueryIntBounded(q.Get("days"), 30, 1, 365)
 	limit := parseQueryIntBounded(q.Get("limit"), 200, 1, 500)
 
-	reader, ok := h.store.(TelemetryStoreReader)
+	reader, ok := h.store.(telemetryStoreReader)
 	if !ok {
 		_ = json.NewEncoder(w).Encode(store.TelemetryTrendsResult{
 			Points:  []telemetry.Point{},
@@ -64,7 +64,7 @@ func (h *Handler) handleTelemetryCosts(w http.ResponseWriter, r *http.Request) {
 	days := parseQueryIntBounded(q.Get("days"), 30, 1, 365)
 	limit := parseQueryIntBounded(q.Get("limit"), 50, 1, 200)
 
-	reader, ok := h.store.(TelemetryStoreReader)
+	reader, ok := h.store.(telemetryStoreReader)
 	if !ok {
 		_ = json.NewEncoder(w).Encode(store.TelemetryCostsResult{
 			PRCosts:         []store.PRCostSummary{},
@@ -86,7 +86,7 @@ func (h *Handler) handleTelemetryCosts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) appendTelemetryAlerts(ctx context.Context, alerts *[]AlertItem) {
-	reader, ok := h.store.(TelemetryStoreReader)
+	reader, ok := h.store.(telemetryStoreReader)
 	if !ok {
 		return
 	}

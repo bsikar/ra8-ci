@@ -16,7 +16,7 @@ import (
 func acquireStateLock(path string) (func(), error) {
 	fd, err := syscall.Open(path, syscall.O_CREAT|syscall.O_RDWR|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
-		return nil, ErrUnsafeState
+		return nil, errUnsafeState
 	}
 	file := os.NewFile(uintptr(fd), path)
 	info, err := file.Stat()
@@ -24,11 +24,11 @@ func acquireStateLock(path string) (func(), error) {
 	if err != nil || linkErr != nil || !info.Mode().IsRegular() ||
 		info.Mode().Perm()&0o077 != 0 || !os.SameFile(info, linkInfo) {
 		_ = file.Close()
-		return nil, ErrUnsafeState
+		return nil, errUnsafeState
 	}
 	if err := syscall.Flock(fd, syscall.LOCK_EX); err != nil {
 		_ = file.Close()
-		return nil, ErrUnsafeState
+		return nil, errUnsafeState
 	}
 	return func() {
 		_ = syscall.Flock(fd, syscall.LOCK_UN)

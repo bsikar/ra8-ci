@@ -87,9 +87,9 @@ type TerraformSession struct {
 	environment   []string
 }
 
-// OpenTerraformRuntime validates the immutable Terraform executable and its
+// openTerraformRuntime validates the immutable Terraform executable and its
 // exact version. It performs no provider or infrastructure operation.
-func OpenTerraformRuntime(ctx context.Context, config TerraformConfig) (*TerraformRuntime, error) {
+func openTerraformRuntime(ctx context.Context, config TerraformConfig) (*TerraformRuntime, error) {
 	if ctx == nil || !filepath.IsAbs(config.BinaryPath) ||
 		!terraformSHA256Pattern.MatchString(config.BinarySHA256) ||
 		!terraformVersionPattern.MatchString(config.Version) ||
@@ -185,7 +185,7 @@ func (runtime *TerraformRuntime) WithSession(ctx context.Context, reservationID 
 	backend := runtime.config.Backend
 	backend.ReservationID = reservationID
 	backend.OperationTimeout = runtime.config.OperationTimeout
-	backendEnvironment, err := HTTPBackendEnvironment(backend)
+	backendEnvironment, err := httpBackendEnvironment(backend)
 	if err != nil {
 		return err
 	}
@@ -227,7 +227,7 @@ func (runtime *TerraformRuntime) WithSession(ctx context.Context, reservationID 
 		baseEnvironment = wrapperEnvironment(runtime.config, baseEnvironment)
 	}
 	overlay := append(backendEnvironment, tokenEnvironment...)
-	environment, err := OverlayEnvironment(baseEnvironment, overlay)
+	environment, err := overlayEnvironment(baseEnvironment, overlay)
 	if err != nil {
 		return err
 	}

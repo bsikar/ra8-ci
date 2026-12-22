@@ -103,9 +103,9 @@ func (l *trackingLedger) ListExpiredUnclaimedRunnerVMsForRepo(_ context.Context,
 
 func vmToPtr(vm store.RunnerVM) *store.RunnerVM { return &vm }
 
-var _ RepoScopedLedger = (*trackingLedger)(nil)
-var _ RepoExpiredUnclaimedLister = (*trackingLedger)(nil)
-var _ UnclaimedWorkflowRefLister = (*trackingLedger)(nil)
+var _ repoScopedLedger = (*trackingLedger)(nil)
+var _ repoExpiredUnclaimedLister = (*trackingLedger)(nil)
+var _ unclaimedWorkflowRefLister = (*trackingLedger)(nil)
 
 func newTrackingTestHandler(t *testing.T, ledger *trackingLedger, repo string, hilRefs []string, woke *int) (*Handler, *stubRunnerAdmin, *lifecycleStubProvider) {
 	t.Helper()

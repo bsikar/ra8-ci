@@ -210,10 +210,10 @@ func TestTokenSignVerifyAndLoadKeyFile(t *testing.T) {
 	if got != claims {
 		t.Fatalf("VerifyUploadToken() = %+v, want %+v", got, claims)
 	}
-	if _, err := VerifyUploadToken(loaded, tok, now.Add(15*time.Minute)); !errors.Is(err, ErrInvalidToken) {
+	if _, err := VerifyUploadToken(loaded, tok, now.Add(15*time.Minute)); !errors.Is(err, errInvalidToken) {
 		t.Fatalf("expired token error = %v, want ErrInvalidToken", err)
 	}
-	if _, err := VerifyUploadToken(loaded, tok+"tamper", now); !errors.Is(err, ErrInvalidToken) {
+	if _, err := VerifyUploadToken(loaded, tok+"tamper", now); !errors.Is(err, errInvalidToken) {
 		t.Fatalf("tampered token error = %v, want ErrInvalidToken", err)
 	}
 }

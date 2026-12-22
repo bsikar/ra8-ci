@@ -79,15 +79,15 @@ func recordedDemand(outcome DemandOutcome, err error) error {
 		return fmt.Errorf("record demand event: %w", err)
 	}
 	switch outcome {
-	case DemandAccepted, DemandSuperseded, DemandStale, DemandDuplicate:
+	case demandAccepted, demandSuperseded, demandStale, demandDuplicate:
 		return nil
 	default:
 		return fmt.Errorf("%w: unrecognized demand outcome %q", ErrUnavailable, outcome)
 	}
 }
 
-// DemandOutcomes is every outcome a write can report, so a test (and the
+// demandOutcomes is every outcome a write can report, so a test (and the
 // switch above) cannot silently fall behind a new one.
-func DemandOutcomes() []DemandOutcome {
-	return []DemandOutcome{DemandAccepted, DemandSuperseded, DemandStale, DemandDuplicate}
+func demandOutcomes() []DemandOutcome {
+	return []DemandOutcome{demandAccepted, demandSuperseded, demandStale, demandDuplicate}
 }

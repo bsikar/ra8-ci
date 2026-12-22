@@ -174,7 +174,7 @@ func TestNightlySubcommandsDryRunAndRouteCheck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("nightly route-check: %v", err)
 	}
-	var dec NightlyRouteDecision
+	var dec nightlyRouteDecision
 	if err := json.Unmarshal(out.Bytes(), &dec); err != nil {
 		t.Fatalf("decode route-check JSON: %v", err)
 	}

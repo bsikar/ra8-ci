@@ -36,7 +36,7 @@ func (c *Client) FetchPinnedArtifact(ctx context.Context, boardID, attemptID, pa
 	if err != nil {
 		return nil, fmt.Errorf("%w: HTTP request: %v", ErrInvalidRequest, err)
 	}
-	if id := CorrelationIDFrom(ctx); validCorrelationID(id) {
+	if id := correlationIDFrom(ctx); validCorrelationID(id) {
 		req.Header.Set(correlationHeader, id)
 	} else if minted := newCorrelationID(); minted != "" {
 		req.Header.Set(correlationHeader, minted)
@@ -54,7 +54,7 @@ func (c *Client) FetchPinnedArtifact(ctx context.Context, boardID, attemptID, pa
 			CorrelationID string `json:"correlation_id"`
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes+1)).Decode(&problem)
-		return nil, &HTTPError{Status: resp.StatusCode, Code: problem.Code,
+		return nil, &httpError{Status: resp.StatusCode, Code: problem.Code,
 			Detail: problem.Detail, Retryable: problem.Retryable,
 			CorrelationID: servedCorrelationID(resp.Header.Get(correlationHeader), problem.CorrelationID)}
 	}

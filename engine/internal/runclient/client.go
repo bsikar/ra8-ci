@@ -30,27 +30,27 @@ import (
 
 const maxResponseBytes = 1 << 20
 
-// ErrInvalidCorrelationID names an identifier the server would refuse to echo.
+// errInvalidCorrelationID names an identifier the server would refuse to echo.
 // It is reported rather than sanitised: a caller that believes it pinned a
 // thread across the requests of one job, and silently got a different one on
 // every request, is worse off than one told its identifier was unusable.
-var ErrInvalidCorrelationID = errors.New("invalid run API correlation identifier")
+var errInvalidCorrelationID = errors.New("invalid run API correlation identifier")
 
-// WithCorrelationID pins one identifier to every request made under the
+// withCorrelationID pins one identifier to every request made under the
 // returned context. A CI job that submits a run, polls it and reads its logs
 // makes many requests about one piece of work; pinning is what ties them
 // together in the server output an operator later reads. Without it each
 // request carries its own freshly minted thread.
-func WithCorrelationID(ctx context.Context, id string) (context.Context, error) {
+func withCorrelationID(ctx context.Context, id string) (context.Context, error) {
 	pinned, ok := correlate.WithID(ctx, id)
 	if !ok {
-		return pinned, ErrInvalidCorrelationID
+		return pinned, errInvalidCorrelationID
 	}
 	return pinned, nil
 }
 
-// CorrelationIDFrom reports the identifier pinned to ctx, or "" when none is.
-func CorrelationIDFrom(ctx context.Context) string { return correlate.IDFrom(ctx) }
+// correlationIDFrom reports the identifier pinned to ctx, or "" when none is.
+func correlationIDFrom(ctx context.Context) string { return correlate.IDFrom(ctx) }
 
 // Config contains the server endpoint and the caller's mutually authenticated identity.
 type Config struct {

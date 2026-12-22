@@ -14,28 +14,28 @@ import (
 
 const defaultOrphanRegisteredGracePeriod = 5 * time.Minute
 
-// RunnerExistenceChecker checks whether a GitHub runner ID is still registered
+// runnerExistenceChecker checks whether a GitHub runner ID is still registered
 // in the scale set.
-type RunnerExistenceChecker interface {
+type runnerExistenceChecker interface {
 	RunnerExists(ctx context.Context, runnerID int64) (bool, error)
 }
 
-// OrphanedRegisteredLedger is the optional ledger extension used to find and
+// orphanedRegisteredLedger is the optional ledger extension used to find and
 // close claimed registered reservations whose GitHub runner and provider VM
 // are both absent.
-type OrphanedRegisteredLedger interface {
+type orphanedRegisteredLedger interface {
 	ListActiveRegisteredRunnerVMs(ctx context.Context, scaleSetID int64, olderThan time.Time, limit int) ([]store.RunnerVM, error)
 	ReleaseOrphanedRegisteredRunnerVM(ctx context.Context, actor, reservationID string, generation int64) (store.RunnerVM, error)
 }
 
-// RepoOrphanedRegisteredLedger scopes active registered reservation queries by
+// repoOrphanedRegisteredLedger scopes active registered reservation queries by
 // repository and scale_set_id.
-type RepoOrphanedRegisteredLedger interface {
+type repoOrphanedRegisteredLedger interface {
 	ListActiveRegisteredRunnerVMsForRepo(ctx context.Context, repository string, scaleSetID int64, olderThan time.Time, limit int) ([]store.RunnerVM, error)
 }
 
-var _ OrphanedRegisteredLedger = (*store.Store)(nil)
-var _ RepoOrphanedRegisteredLedger = (*store.Store)(nil)
+var _ orphanedRegisteredLedger = (*store.Store)(nil)
+var _ repoOrphanedRegisteredLedger = (*store.Store)(nil)
 
 func (h *Handler) orphanRegisteredGracePeriod() time.Duration {
 	if h.config.OrphanRegisteredGracePeriod > 0 {
@@ -45,11 +45,11 @@ func (h *Handler) orphanRegisteredGracePeriod() time.Duration {
 }
 
 func (h *Handler) reconcileOrphanedRegistered(ctx context.Context) error {
-	ledger, ok := h.ledger.(OrphanedRegisteredLedger)
+	ledger, ok := h.ledger.(orphanedRegisteredLedger)
 	if !ok {
 		return nil
 	}
-	checker, ok := h.runners.(RunnerExistenceChecker)
+	checker, ok := h.runners.(runnerExistenceChecker)
 	if !ok {
 		return nil
 	}
@@ -59,7 +59,7 @@ func (h *Handler) reconcileOrphanedRegistered(ctx context.Context) error {
 		err        error
 	)
 	if h.config.Repository != "" {
-		if scoped, ok := h.ledger.(RepoOrphanedRegisteredLedger); ok {
+		if scoped, ok := h.ledger.(repoOrphanedRegisteredLedger); ok {
 			candidates, err = scoped.ListActiveRegisteredRunnerVMsForRepo(ctx, h.config.Repository, h.config.ScaleSetID, olderThan, h.config.MaxReconcileBatch)
 		} else {
 			candidates, err = ledger.ListActiveRegisteredRunnerVMs(ctx, h.config.ScaleSetID, olderThan, h.config.MaxReconcileBatch)

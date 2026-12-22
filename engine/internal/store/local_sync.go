@@ -209,7 +209,7 @@ func validateLocalRun(in LocalRunInput) error {
 		!executorErrorATextColumnCanHold(in.ExecutorError) || len(in.Steps) > 128 ||
 		// Every exit code this record states, the run's and each step's, held
 		// to a number a child could have reported. See
-		// an_exit_a_runner_could_report.go for why the store states it too.
+		// invariants.go for why the store states it too.
 		!exitCodesNameAChildThatRan(in) {
 		return fmt.Errorf("%w: invalid local run metadata", ErrInvalid)
 	}

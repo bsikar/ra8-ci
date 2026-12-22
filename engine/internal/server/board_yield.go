@@ -26,20 +26,20 @@ import (
 // to "how long will this take" is exactly what the dynamic yield budget exists
 // to prevent, so the ordering here is the property, not a convenience.
 
-// HandoffBudget is the trusted input to an estimate: which history is
+// handoffBudget is the trusted input to an estimate: which history is
 // comparable, what the task declares about its own indivisible work, and the
 // samples themselves. None of it comes from the requester.
-type HandoffBudget struct {
+type handoffBudget struct {
 	Cohort  board.YieldCohort
 	Bounds  board.DeclaredHandoffBounds
 	Samples []board.YieldSample
 }
 
-// BoardYieldBudget supplies the handoff budget for a board about to be asked
+// boardYieldBudget supplies the handoff budget for a board about to be asked
 // to yield. It takes the snapshot rather than a board ID because the cohort
 // depends on what the board is doing right now, not only on which board it is.
-type BoardYieldBudget interface {
-	HandoffBudget(context.Context, board.Snapshot) (HandoffBudget, error)
+type boardYieldBudget interface {
+	HandoffBudget(context.Context, board.Snapshot) (handoffBudget, error)
 }
 
 // yieldDispatch decides which standard this request is held to, from the

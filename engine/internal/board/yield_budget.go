@@ -21,7 +21,7 @@ const (
 	// safety bound, and deliberately never a fallback here: a task that
 	// declares no bounds has an unknown ETA and EstimateHandoff refuses it
 	// rather than quietly answering thirty seconds.
-	DefaultHandoffTarget = 30 * time.Second
+	defaultHandoffTarget = 30 * time.Second
 
 	// MinimumHandoffSamples is the comparable-history floor below which the
 	// declared bounds are used unchanged. It matches the HIL estimator's floor
@@ -34,12 +34,12 @@ const (
 	// HandoffQuantile is the conservative high quantile taken over comparable
 	// request-to-neutral latencies, by nearest rank (never interpolated: an
 	// interpolated quantile invents a latency nobody measured).
-	HandoffQuantile = 0.95
+	handoffQuantile = 0.95
 
 	// HandoffMargin is added to the quantile. It covers the sampling gap
 	// between the last observed handoff and the next one, not clock skew,
 	// which DeadlineFence handles separately.
-	HandoffMargin = 5 * time.Second
+	handoffMargin = 5 * time.Second
 
 	// MaxHandoffBound caps a declared bound and the resulting estimate.
 	MaxHandoffBound = time.Hour
@@ -147,8 +147,8 @@ func (b DeclaredHandoffBounds) SafetyBound() time.Duration {
 	return b.SafeStepBound + b.RestoreProbeBound
 }
 
-// ValidateHandoffBounds refuses undeclared or unusable bounds.
-func ValidateHandoffBounds(bounds DeclaredHandoffBounds) error {
+// validateHandoffBounds refuses undeclared or unusable bounds.
+func validateHandoffBounds(bounds DeclaredHandoffBounds) error {
 	if bounds.SafeStepBound <= 0 || bounds.RestoreProbeBound <= 0 {
 		return &Error{InvalidArgument, "board task declares no safe-step and restore bounds, so its handoff ETA is unknown"}
 	}
@@ -163,8 +163,8 @@ func ValidateHandoffBounds(bounds DeclaredHandoffBounds) error {
 type HandoffSource string
 
 const (
-	HandoffFromHistory        HandoffSource = "history"
-	HandoffFromDeclaredBounds HandoffSource = "declared"
+	handoffFromHistory        HandoffSource = "history"
+	handoffFromDeclaredBounds HandoffSource = "declared"
 )
 
 // HandoffEstimate is the visible dynamic handoff estimate. Cohort, sample
@@ -186,7 +186,7 @@ type HandoffEstimate struct {
 	NewestSample time.Time
 }
 
-// EstimateHandoff produces the dynamic yield budget for one cohort.
+// estimateHandoff produces the dynamic yield budget for one cohort.
 //
 // With fewer than MinimumHandoffSamples comparable completed handoffs the
 // declared bounds are used unchanged. With enough history the estimate is the
@@ -196,11 +196,11 @@ type HandoffEstimate struct {
 // own indivisible work. Samples from another cohort are ignored, censored rows
 // are counted but never measured, and a row that claims completion without a
 // usable pair of timestamps is refused outright rather than silently dropped.
-func EstimateHandoff(cohort YieldCohort, bounds DeclaredHandoffBounds, samples []YieldSample, now time.Time) (HandoffEstimate, error) {
+func estimateHandoff(cohort YieldCohort, bounds DeclaredHandoffBounds, samples []YieldSample, now time.Time) (HandoffEstimate, error) {
 	if err := ValidateYieldCohort(cohort); err != nil {
 		return HandoffEstimate{}, err
 	}
-	if err := ValidateHandoffBounds(bounds); err != nil {
+	if err := validateHandoffBounds(bounds); err != nil {
 		return HandoffEstimate{}, err
 	}
 	if now.IsZero() {
@@ -214,8 +214,8 @@ func EstimateHandoff(cohort YieldCohort, bounds DeclaredHandoffBounds, samples [
 	estimate := HandoffEstimate{
 		Cohort:      cohort,
 		Target:      declared,
-		Source:      HandoffFromDeclaredBounds,
-		Quantile:    HandoffQuantile,
+		Source:      handoffFromDeclaredBounds,
+		Quantile:    handoffQuantile,
 		SafetyBound: declared,
 	}
 
@@ -260,15 +260,15 @@ func EstimateHandoff(cohort YieldCohort, bounds DeclaredHandoffBounds, samples [
 	}
 
 	slices.Sort(latencies)
-	target := nearestRank(latencies, HandoffQuantile) + HandoffMargin
+	target := nearestRank(latencies, handoffQuantile) + handoffMargin
 	if target > MaxHandoffBound {
 		target = MaxHandoffBound
 	}
 	if target < declared {
 		target = declared
 	}
-	estimate.Source = HandoffFromHistory
-	estimate.Margin = HandoffMargin
+	estimate.Source = handoffFromHistory
+	estimate.Margin = handoffMargin
 	estimate.Target = target
 	return estimate, nil
 }
@@ -276,7 +276,7 @@ func EstimateHandoff(cohort YieldCohort, bounds DeclaredHandoffBounds, samples [
 // Provenance is the one-line explanation shown beside the ETA.
 func (e HandoffEstimate) Provenance(now time.Time) string {
 	cohort := fmt.Sprintf("cohort board=%s fixture=%s task=%s", e.Cohort.BoardID, e.Cohort.FixtureRevision, e.Cohort.TaskName)
-	if e.Source != HandoffFromHistory {
+	if e.Source != handoffFromHistory {
 		return fmt.Sprintf("%s from declared bounds (%d comparable samples, %d censored, %d stale); %s",
 			e.Target, e.Samples, e.Censored, e.Stale, cohort)
 	}

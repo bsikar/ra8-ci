@@ -56,7 +56,7 @@ func UpsertPRComment(ctx context.Context, cfg GitHubCommentConfig, report Report
 	if report.PRNumber <= 0 {
 		return CommentResult{}, errors.New("pr_number must be positive")
 	}
-	body := RenderMarkdown(report)
+	body := renderMarkdown(report)
 	if cfg.DryRun {
 		return CommentResult{Action: "dry-run", Body: body}, nil
 	}

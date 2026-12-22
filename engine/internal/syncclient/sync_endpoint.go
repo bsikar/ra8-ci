@@ -8,8 +8,8 @@ import (
 	"net/url"
 )
 
-// SyncPath is the one endpoint this client posts finished local evidence to.
-const SyncPath = "/v1/local-runs/sync"
+// syncPath is the one endpoint this client posts finished local evidence to.
+const syncPath = "/v1/local-runs/sync"
 
 // syncEndpoint turns a configured base URL into the address the outbox is
 // uploaded to, refusing anything that is not a bare HTTPS origin.
@@ -55,7 +55,7 @@ func syncEndpoint(baseURL string) (string, error) {
 	}
 	endpoint := *parsed
 	endpoint.ForceQuery = false
-	endpoint.Path = SyncPath
+	endpoint.Path = syncPath
 	endpoint.RawPath = ""
 	return endpoint.String(), nil
 }

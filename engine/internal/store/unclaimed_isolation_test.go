@@ -15,12 +15,12 @@ func TestValidPostBootIdleTimeoutBounds(t *testing.T) {
 	if DefaultPostBootIdleTimeout != 2*time.Minute {
 		t.Fatalf("DefaultPostBootIdleTimeout = %s, want 2m", DefaultPostBootIdleTimeout)
 	}
-	for _, valid := range []time.Duration{MinPostBootIdleTimeout, DefaultPostBootIdleTimeout, MaxPostBootIdleTimeout} {
+	for _, valid := range []time.Duration{minPostBootIdleTimeout, DefaultPostBootIdleTimeout, maxPostBootIdleTimeout} {
 		if !ValidPostBootIdleTimeout(valid) {
 			t.Fatalf("ValidPostBootIdleTimeout(%s) = false, want true", valid)
 		}
 	}
-	for _, invalid := range []time.Duration{0, -time.Second, MinPostBootIdleTimeout - time.Millisecond, MaxPostBootIdleTimeout + time.Millisecond} {
+	for _, invalid := range []time.Duration{0, -time.Second, minPostBootIdleTimeout - time.Millisecond, maxPostBootIdleTimeout + time.Millisecond} {
 		if ValidPostBootIdleTimeout(invalid) {
 			t.Fatalf("ValidPostBootIdleTimeout(%s) = true, want false", invalid)
 		}
@@ -59,7 +59,7 @@ func TestValidRunnerVMBootstrapEvidencePostBootIdleTimeout(t *testing.T) {
 	if !validRunnerVMBootstrapEvidence(ev, now) {
 		t.Fatal("validRunnerVMBootstrapEvidence rejected valid PostBootIdleTimeout")
 	}
-	ev.PostBootIdleTimeout = MinPostBootIdleTimeout - time.Second
+	ev.PostBootIdleTimeout = minPostBootIdleTimeout - time.Second
 	if validRunnerVMBootstrapEvidence(ev, now) {
 		t.Fatal("validRunnerVMBootstrapEvidence accepted PostBootIdleTimeout below minimum")
 	}

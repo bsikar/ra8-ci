@@ -13,15 +13,15 @@ import (
 	"github.com/bsikar/ra8-ci/engine/labsupply"
 )
 
-// DefaultNightlyCloudBudgetThresholdPercent is the daily cloud budget ceiling
+// defaultNightlyCloudBudgetThresholdPercent is the daily cloud budget ceiling
 // (80%) above which nightly scheduled jobs automatically bypass cloud tiers and
 // route to local Proxmox/Hyper-V capacity (RA8CI-340).
-const DefaultNightlyCloudBudgetThresholdPercent = 80.0
+const defaultNightlyCloudBudgetThresholdPercent = 80.0
 
-// NightlyRoutingInput captures the spend, cap, and slot state evaluated when
+// nightlyRoutingInput captures the spend, cap, and slot state evaluated when
 // deciding whether a nightly job may use a cloud provider or must route to
 // local Proxmox/Hyper-V capacity.
-type NightlyRoutingInput struct {
+type nightlyRoutingInput struct {
 	PrimaryProvider        string
 	OverflowProviders      []string
 	ThresholdPercent       float64
@@ -33,9 +33,9 @@ type NightlyRoutingInput struct {
 	OverflowAvailableSlots map[string]int
 }
 
-// NightlyRouteDecision describes the selected provider and the budget ratio
+// nightlyRouteDecision describes the selected provider and the budget ratio
 // that produced the decision.
-type NightlyRouteDecision struct {
+type nightlyRouteDecision struct {
 	SelectedProvider       string  `json:"selected_provider"`
 	ReroutedToLocal        bool    `json:"rerouted_to_local"`
 	Reason                 string  `json:"reason"`
@@ -43,9 +43,9 @@ type NightlyRouteDecision struct {
 	ThresholdPercent       float64 `json:"threshold_percent"`
 }
 
-// IsNightlyJob reports whether job belongs to a scheduled or nightly workflow
+// isNightlyJob reports whether job belongs to a scheduled or nightly workflow
 // subject to the nightly cloud budget guardrail.
-func IsNightlyJob(job github.Job) bool {
+func isNightlyJob(job github.Job) bool {
 	if strings.EqualFold(strings.TrimSpace(job.EventName), "schedule") {
 		return true
 	}
@@ -62,16 +62,16 @@ func IsNightlyJob(job github.Job) bool {
 	return false
 }
 
-// EvaluateNightlyBudgetRouting determines whether a nightly job can run on
+// evaluateNightlyBudgetRouting determines whether a nightly job can run on
 // PrimaryProvider or must reroute to local overflow providers (Proxmox/Hyper-V)
 // because daily cloud spend exceeds ThresholdPercent (default 80%).
-func EvaluateNightlyBudgetRouting(in NightlyRoutingInput) NightlyRouteDecision {
+func evaluateNightlyBudgetRouting(in nightlyRoutingInput) nightlyRouteDecision {
 	threshold := in.ThresholdPercent
 	if threshold <= 0 || threshold > 100 {
-		threshold = DefaultNightlyCloudBudgetThresholdPercent
+		threshold = defaultNightlyCloudBudgetThresholdPercent
 	}
 	pctUsed := effectiveDailyCloudPercent(in.SpendSummary, in.DailySpendCapUSD, in.BudgetSnapshot)
-	decision := NightlyRouteDecision{
+	decision := nightlyRouteDecision{
 		DailyBudgetPercentUsed: pctUsed,
 		ThresholdPercent:       threshold,
 	}
@@ -157,10 +157,10 @@ func nightlyPrimaryEligibilityProbe(
 		return nil
 	}
 	if thresholdPct <= 0 || thresholdPct > 100 {
-		thresholdPct = DefaultNightlyCloudBudgetThresholdPercent
+		thresholdPct = defaultNightlyCloudBudgetThresholdPercent
 	}
 	return func(ctx context.Context, job github.Job) (bool, string) {
-		if !IsNightlyJob(job) {
+		if !isNightlyJob(job) {
 			return true, ""
 		}
 		var summary store.CloudSpendSummary
@@ -175,7 +175,7 @@ func nightlyPrimaryEligibilityProbe(
 				snapPtr = &snap
 			}
 		}
-		dec := EvaluateNightlyBudgetRouting(NightlyRoutingInput{
+		dec := evaluateNightlyBudgetRouting(nightlyRoutingInput{
 			PrimaryProvider:       cfg.Provider,
 			ThresholdPercent:      thresholdPct,
 			SpendSummary:          summary,
@@ -196,7 +196,7 @@ func emitNightlyBudgetRerouteEvent(
 	encodeEvent func(any),
 	cfg controllerConfig,
 	job github.Job,
-	dec NightlyRouteDecision,
+	dec nightlyRouteDecision,
 	summary store.CloudSpendSummary,
 ) {
 	if encodeEvent == nil {

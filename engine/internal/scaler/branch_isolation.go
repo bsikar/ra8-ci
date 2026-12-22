@@ -64,10 +64,10 @@ func (e *HILBranchConflictError) Unwrap() error {
 	return ErrHILBranchConflict
 }
 
-// WorkflowRefBranch extracts the human-readable branch name from a GitHub
+// workflowRefBranch extracts the human-readable branch name from a GitHub
 // workflow_ref (for example ".../.github/workflows/ci.yml@refs/heads/main" ->
 // "main"), falling back to the ref after "@" or the raw workflowRef.
-func WorkflowRefBranch(workflowRef string) string {
+func workflowRefBranch(workflowRef string) string {
 	if _, branch, ok := strings.Cut(workflowRef, "@refs/heads/"); ok && branch != "" {
 		return branch
 	}
@@ -77,10 +77,10 @@ func WorkflowRefBranch(workflowRef string) string {
 	return workflowRef
 }
 
-// UnclaimedReservationAge returns the non-negative age of an unclaimed
+// unclaimedReservationAge returns the non-negative age of an unclaimed
 // reservation relative to now, preferring CreatedAt and falling back to
 // UpdatedAt when CreatedAt is zero.
-func UnclaimedReservationAge(vm store.RunnerVM, now time.Time) time.Duration {
+func unclaimedReservationAge(vm store.RunnerVM, now time.Time) time.Duration {
 	refTime := vm.CreatedAt
 	if refTime.IsZero() {
 		refTime = vm.UpdatedAt
@@ -95,13 +95,13 @@ func UnclaimedReservationAge(vm store.RunnerVM, now time.Time) time.Duration {
 	return age
 }
 
-// UnclaimedReservationStale reports whether an unclaimed reservation has
+// unclaimedReservationStale reports whether an unclaimed reservation has
 // exceeded its claim deadline (UnclaimedDeadline <= now) or its maximum allowed
 // age (age >= maxAge). Fresh in-flight reservations — including active
 // unknown_outcome=true provisioning operations within deadline — return false
 // so legitimate HIL branch isolation is preserved.
-func UnclaimedReservationStale(vm store.RunnerVM, now time.Time, maxAge time.Duration) (bool, time.Duration) {
-	age := UnclaimedReservationAge(vm, now)
+func unclaimedReservationStale(vm store.RunnerVM, now time.Time, maxAge time.Duration) (bool, time.Duration) {
+	age := unclaimedReservationAge(vm, now)
 	if maxAge <= 0 {
 		maxAge = DefaultBranchIsolationMaxAge
 	}
@@ -231,7 +231,7 @@ func CheckBranchIsolation(
 		if !HILDomainsConflict(cfg.AllowedWorkflowRefs, vm.WorkflowRef, job.WorkflowRef) {
 			continue
 		}
-		stale, age := UnclaimedReservationStale(vm, now, maxAge)
+		stale, age := unclaimedReservationStale(vm, now, maxAge)
 		ageSeconds := int64(age / time.Second)
 		vmid := vm.ID
 		if vmid == "" {
@@ -258,7 +258,7 @@ func CheckBranchIsolation(
 					"age_seconds":      ageSeconds,
 					"repository":       repo,
 					"scale_set_id":     scaleSetID,
-					"branch":           WorkflowRefBranch(vm.WorkflowRef),
+					"branch":           workflowRefBranch(vm.WorkflowRef),
 					"workflow_ref":     vm.WorkflowRef,
 					"job_workflow_ref": job.WorkflowRef,
 				}

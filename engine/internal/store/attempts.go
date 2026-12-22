@@ -54,7 +54,7 @@ func (s *Store) StartAttempt(ctx context.Context, in StartAttemptInput) (Attempt
 	// The claim is a task transition: scheduled -> running is the only edge
 	// into running, so the machine states the guard this site used to spell
 	// out for itself.
-	if err := CheckTaskTransition(state, "running"); err != nil {
+	if err := checkTaskTransition(state, "running"); err != nil {
 		return Attempt{}, err
 	}
 	var boardLeaseID any
@@ -141,7 +141,7 @@ func (s *Store) StartAttempt(ctx context.Context, in StartAttemptInput) (Attempt
 	}
 	// queued -> running is the run machine's only edge into running; a run
 	// already running or terminal simply has nothing to start.
-	if CheckRunTransition(previousRunState, "running") == nil {
+	if checkRunTransition(previousRunState, "running") == nil {
 		_, err = tx.Exec(ctx, `UPDATE runs SET state='running', started_at=clock_timestamp(), version=version+1 WHERE id=$1 AND state='queued'`, runID)
 		if err != nil {
 			return Attempt{}, fmt.Errorf("%w: start run: %v", ErrUnavailable, err)
@@ -329,7 +329,7 @@ func (s *Store) FinishAttempt(ctx context.Context, in FinishAttemptInput) error 
 	if state != "running" {
 		return fmt.Errorf("%w: attempt is %s", ErrConflict, state)
 	}
-	if err := CheckAttemptTransition(state, in.Result); err != nil {
+	if err := checkAttemptTransition(state, in.Result); err != nil {
 		return err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE task_attempts SET state=$2, ended_at=clock_timestamp(),
@@ -352,7 +352,7 @@ func (s *Store) FinishAttempt(ctx context.Context, in FinishAttemptInput) error 
 		return fmt.Errorf("%w: task is %s", ErrConflict, taskState)
 	}
 	taskResult := taskResultFor(in.Result, in.EvidenceComplete)
-	if err := CheckTaskTransition(taskState, taskResult); err != nil {
+	if err := checkTaskTransition(taskState, taskResult); err != nil {
 		return err
 	}
 	tag, err = tx.Exec(ctx, `UPDATE tasks SET state=$2, ended_at=clock_timestamp(), version=version+1
@@ -462,7 +462,7 @@ func closeRunIfTerminal(ctx context.Context, tx pgx.Tx, runID, actor string) err
 	} else if unsuccessful != 0 {
 		result = "failed"
 	}
-	if err := CheckRunTransition(previousState, "terminal"); err != nil {
+	if err := checkRunTransition(previousState, "terminal"); err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE runs SET state='terminal', execution_result=$2,

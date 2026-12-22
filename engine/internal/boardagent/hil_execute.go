@@ -36,7 +36,7 @@ func (a *Agent) RunHILAttempt(ctx context.Context, token boardclient.LeaseToken,
 		assignment.Task.HIL.BoardID != a.boardID || !assignment.Task.SupportsOS("linux") || catalog.ValidateTask(assignment.Task) != nil ||
 		assignment.CatalogSHA256 == "" || safetyMaximum < 0 || safetyMaximum > time.Hour ||
 		recoveryMargin < 0 || recoveryMargin > maxBoardOperation {
-		return store.BoardHILCompletion{}, ErrInvalidAgent
+		return store.BoardHILCompletion{}, errInvalidAgent
 	}
 	attemptCtx, cancel := context.WithDeadline(ctx, assignment.Attempt.DeadlineAt)
 	defer cancel()
@@ -63,7 +63,7 @@ func (a *Agent) RunHILAttempt(ctx context.Context, token boardclient.LeaseToken,
 	decision := hilspec.Decision{}
 	executionErr := error(nil)
 	if assignment.HILTiming == nil {
-		executionErr = fmt.Errorf("%w: server did not pin HIL timing evidence", ErrInvalidAgent)
+		executionErr = fmt.Errorf("%w: server did not pin HIL timing evidence", errInvalidAgent)
 	} else {
 		decision = assignment.HILTiming.Decision
 		spec, err := hilspec.Load(checkoutRoot, assignment.Task.HIL.ManifestPath)
@@ -86,7 +86,7 @@ func (a *Agent) RunHILAttempt(ctx context.Context, token boardclient.LeaseToken,
 			decision.ValidityWindow, assignment.Attempt.DeadlineAt.Sub(assignment.Attempt.StartedAt))
 	}
 	if executionErr == nil && decision.ValidityWindow > assignment.Attempt.DeadlineAt.Sub(assignment.Attempt.StartedAt) {
-		executionErr = fmt.Errorf("%w: HIL observation budget exceeds persisted attempt deadline", ErrInvalidAgent)
+		executionErr = fmt.Errorf("%w: HIL observation budget exceeds persisted attempt deadline", errInvalidAgent)
 	}
 	// The pinned artifact is fetched and verified before any step runs, so
 	// the flash step can never execute against bytes nobody pinned. The
@@ -217,10 +217,10 @@ func (a *Agent) RunHILAttempt(ctx context.Context, token boardclient.LeaseToken,
 
 func validateHILSafetyMaximum(decision hilspec.Decision, safetyMaximum time.Duration) error {
 	if safetyMaximum < 0 || safetyMaximum > time.Hour {
-		return ErrInvalidAgent
+		return errInvalidAgent
 	}
 	if safetyMaximum > 0 && decision.ValidityWindow > safetyMaximum {
-		return fmt.Errorf("%w: server HIL validity window exceeds the local safety maximum", ErrInvalidAgent)
+		return fmt.Errorf("%w: server HIL validity window exceeds the local safety maximum", errInvalidAgent)
 	}
 	return nil
 }

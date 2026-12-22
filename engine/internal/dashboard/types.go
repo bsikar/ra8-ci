@@ -21,9 +21,9 @@ type StoreReader interface {
 	ListDashboardProviderStats(ctx context.Context) ([]store.DashboardProviderStat, error)
 }
 
-// BoardStoreReader is an optional StoreReader extension that exposes persisted
+// boardStoreReader is an optional StoreReader extension that exposes persisted
 // HIL board snapshots for recovery and disconnect alerting.
-type BoardStoreReader interface {
+type boardStoreReader interface {
 	ListDashboardBoards(ctx context.Context) ([]board.Snapshot, error)
 }
 

@@ -157,7 +157,7 @@ func TestEvaluateRegressionsThresholds(t *testing.T) {
 func TestBuildDeltaReportDeterministic(t *testing.T) {
 	base := []Point{
 		{
-			Source: SourceEmulator, Target: "ra8-emulator::suites",
+			Source: sourceEmulator, Target: "ra8-emulator::suites",
 			CommitSHA: strings.Repeat("a", 40), TestDurationMS: 2000, EmulatorMIPS: 50.0, MCDCCoveragePct: 80.0,
 		},
 		{
@@ -175,7 +175,7 @@ func TestBuildDeltaReportDeterministic(t *testing.T) {
 			TestDurationMS: 1050, MCDCCoveragePct: 91.5,
 		},
 		{
-			Source: SourceEmulator, Target: "ra8-emulator::suites",
+			Source: sourceEmulator, Target: "ra8-emulator::suites",
 			CommitSHA: strings.Repeat("b", 40), TestDurationMS: 1900, EmulatorMIPS: 52.5, MCDCCoveragePct: 81.0,
 		},
 	}

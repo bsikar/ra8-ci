@@ -32,10 +32,10 @@ import (
 // the contradiction visible in the pass report; ending somebody's board on a
 // name match would not be recoverable.
 
-// ErrUnclaimedLeaseHeld means the bench holds a live lease under an identity
+// errUnclaimedLeaseHeld means the bench holds a live lease under an identity
 // belonging to a reservation nobody claimed. It is a contradiction between
 // the ledger and the bench, so the sequence stops and the row stays queued.
-var ErrUnclaimedLeaseHeld = errors.New("bench holds a live lease for an unclaimed reservation")
+var errUnclaimedLeaseHeld = errors.New("bench holds a live lease for an unclaimed reservation")
 
 // BoardLeaseLookup is the bench read behind the step. *store.Store satisfies
 // it; the seam exists so the guard can be tested without a database and so a
@@ -88,7 +88,7 @@ func (g *UnclaimedLeaseGuard) ReleaseReservationLease(ctx context.Context, vm st
 			return fmt.Errorf("read bench leases for %s: %w", holder, err)
 		}
 		return fmt.Errorf("%w: reservation %s, holder %s, lease %s on board %s (%s, %s priority)",
-			ErrUnclaimedLeaseHeld, vm.ID, holder, lease.ID, lease.BoardID, lease.State, lease.Priority)
+			errUnclaimedLeaseHeld, vm.ID, holder, lease.ID, lease.BoardID, lease.State, lease.Priority)
 	}
 	return nil
 }

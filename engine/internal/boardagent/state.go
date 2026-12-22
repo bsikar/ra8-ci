@@ -19,9 +19,9 @@ import (
 )
 
 var (
-	ErrUnsafeState        = errors.New("unsafe board-agent state file")
-	ErrGenerationInvalid  = errors.New("invalid board-agent generation")
-	ErrGenerationRollback = errors.New("board-agent generation cannot move backward")
+	errUnsafeState        = errors.New("unsafe board-agent state file")
+	errGenerationInvalid  = errors.New("invalid board-agent generation")
+	errGenerationRollback = errors.New("board-agent generation cannot move backward")
 )
 
 // HighWaterStore persists the highest installed server generation.
@@ -41,29 +41,29 @@ type FileHighWater struct {
 // NewFileHighWater binds a protected state file to one board identity.
 func NewFileHighWater(path, boardID string) (*FileHighWater, error) {
 	if !validBoardID(boardID) || path == "" {
-		return nil, ErrUnsafeState
+		return nil, errUnsafeState
 	}
 	absolute, err := filepath.Abs(path)
 	if err != nil {
-		return nil, ErrUnsafeState
+		return nil, errUnsafeState
 	}
 	directory := filepath.Dir(absolute)
 	resolved, err := filepath.EvalSymlinks(directory)
 	if err != nil || filepath.Clean(resolved) != filepath.Clean(directory) {
-		return nil, ErrUnsafeState
+		return nil, errUnsafeState
 	}
 	dirInfo, err := os.Lstat(directory)
 	if err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 ||
 		privatefile.CheckDirectory(directory) != nil {
-		return nil, ErrUnsafeState
+		return nil, errUnsafeState
 	}
 	if fileInfo, err := os.Lstat(absolute); err == nil {
 		if !fileInfo.Mode().IsRegular() || fileInfo.Mode()&os.ModeSymlink != 0 ||
 			privatefile.Check(absolute) != nil {
-			return nil, ErrUnsafeState
+			return nil, errUnsafeState
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, ErrUnsafeState
+		return nil, errUnsafeState
 	}
 	return &FileHighWater{path: absolute, boardID: boardID}, nil
 }
@@ -72,7 +72,7 @@ func NewFileHighWater(path, boardID string) (*FileHighWater, error) {
 // exact board binding, file identity, permissions, schema, and canonical form.
 func (s *FileHighWater) Load() (uint64, error) {
 	if s == nil {
-		return 0, ErrUnsafeState
+		return 0, errUnsafeState
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -91,39 +91,39 @@ func (s *FileHighWater) loadLocked() (uint64, error) {
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
 		info.Size() < 1 || info.Size() > 512 || privatefile.Check(s.path) != nil {
-		return 0, ErrUnsafeState
+		return 0, errUnsafeState
 	}
 	file, err := os.Open(s.path)
 	if err != nil {
-		return 0, ErrUnsafeState
+		return 0, errUnsafeState
 	}
 	defer file.Close()
 	opened, err := file.Stat()
 	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) ||
 		opened.Size() < 1 || opened.Size() > 512 || privatefile.CheckFile(file) != nil {
-		return 0, ErrUnsafeState
+		return 0, errUnsafeState
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, 513))
 	if err != nil || len(raw) > 512 {
-		return 0, ErrUnsafeState
+		return 0, errUnsafeState
 	}
 	fields := make(map[string]string, 3)
 	for _, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
 		key, value, found := strings.Cut(line, "=")
 		if !found || key == "" || value == "" {
-			return 0, ErrUnsafeState
+			return 0, errUnsafeState
 		}
 		if _, duplicate := fields[key]; duplicate {
-			return 0, ErrUnsafeState
+			return 0, errUnsafeState
 		}
 		fields[key] = value
 	}
 	if len(fields) != 3 || fields["schema_version"] != "1" || fields["board_id"] != s.boardID {
-		return 0, ErrUnsafeState
+		return 0, errUnsafeState
 	}
 	highWater, err := strconv.ParseUint(fields["high_water"], 10, 64)
 	if err != nil || strconv.FormatUint(highWater, 10) != fields["high_water"] {
-		return 0, ErrUnsafeState
+		return 0, errUnsafeState
 	}
 	return highWater, nil
 }
@@ -132,7 +132,7 @@ func (s *FileHighWater) loadLocked() (uint64, error) {
 // that grant to the server. Equal writes are idempotent; lower values fail.
 func (s *FileHighWater) Advance(generation uint64) error {
 	if s == nil || generation == 0 {
-		return ErrGenerationInvalid
+		return errGenerationInvalid
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -146,7 +146,7 @@ func (s *FileHighWater) Advance(generation uint64) error {
 		return err
 	}
 	if generation < current {
-		return ErrGenerationRollback
+		return errGenerationRollback
 	}
 	if generation == current {
 		return nil
@@ -155,30 +155,30 @@ func (s *FileHighWater) Advance(generation uint64) error {
 	directory := filepath.Dir(s.path)
 	temporary, err := os.CreateTemp(directory, ".ra8-ci-board-state-*.tmp")
 	if err != nil {
-		return ErrUnsafeState
+		return errUnsafeState
 	}
 	tempPath := temporary.Name()
 	defer func() { _ = os.Remove(tempPath) }()
 	if err := privatefile.RestrictFile(temporary); err != nil {
 		_ = temporary.Close()
-		return fmt.Errorf("%w: protect temporary record: %v", ErrUnsafeState, err)
+		return fmt.Errorf("%w: protect temporary record: %v", errUnsafeState, err)
 	}
 	if _, err := temporary.WriteString(data); err != nil {
 		_ = temporary.Close()
-		return ErrUnsafeState
+		return errUnsafeState
 	}
 	if err := temporary.Sync(); err != nil {
 		_ = temporary.Close()
-		return ErrUnsafeState
+		return errUnsafeState
 	}
 	if err := temporary.Close(); err != nil {
-		return ErrUnsafeState
+		return errUnsafeState
 	}
 	if err := os.Rename(tempPath, s.path); err != nil {
-		return ErrUnsafeState
+		return errUnsafeState
 	}
 	if err := syncBoardStateDirectory(directory); err != nil {
-		return ErrUnsafeState
+		return errUnsafeState
 	}
 	return nil
 }

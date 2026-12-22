@@ -22,15 +22,15 @@ type DemandOutcome string
 
 const (
 	// DemandAccepted is the first sight of this unit of demand.
-	DemandAccepted DemandOutcome = "accepted"
+	demandAccepted DemandOutcome = "accepted"
 	// DemandSuperseded is a later phase replacing what was held.
-	DemandSuperseded DemandOutcome = "superseded"
+	demandSuperseded DemandOutcome = "superseded"
 	// DemandStale is a delivery that arrived after a later phase already
 	// did, or the same phase a second time: the row is left alone.
-	DemandStale DemandOutcome = "stale"
+	demandStale DemandOutcome = "stale"
 	// DemandDuplicate is a delivery id already recorded for this unit of
 	// demand. GitHub retries deliveries, so this is expected traffic.
-	DemandDuplicate DemandOutcome = "duplicate"
+	demandDuplicate DemandOutcome = "duplicate"
 )
 
 // DemandRecord is a stored unit of demand: the event, plus when it was first
@@ -48,12 +48,12 @@ type DemandRecord struct {
 // ranking: one place decides what supersedes what.
 func demandWrite(incoming demand.Event, held demand.Event, exists bool) DemandOutcome {
 	if !exists {
-		return DemandAccepted
+		return demandAccepted
 	}
 	if incoming.Supersedes(held) {
-		return DemandSuperseded
+		return demandSuperseded
 	}
-	return DemandStale
+	return demandStale
 }
 
 func demandLabels(labels []string) (json.RawMessage, error) {
@@ -112,7 +112,7 @@ func (s *Store) RecordDemandEvent(ctx context.Context, event demand.Event) (Dema
 		event.CommitSHA, labels, nullableText(event.RunnerName), nullableText(event.Conclusion),
 		event.QueuedAt, nullableTime(event.StartedAt), nullableTime(event.CompletedAt),
 		event.ObservedAt).Scan(&inserted)
-	outcome := DemandAccepted
+	outcome := demandAccepted
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		outcome, err = s.moveDemandRow(ctx, tx, key, event, labels)
@@ -130,7 +130,7 @@ func (s *Store) RecordDemandEvent(ctx context.Context, event demand.Event) (Dema
 	if duplicate {
 		// The row was already at this delivery's phase, so the write
 		// above was a no-op; report the delivery for what it is.
-		outcome = DemandDuplicate
+		outcome = demandDuplicate
 	} else if err := appendAudit(ctx, tx, "demand:"+event.Adapter, "demand.event."+string(outcome),
 		"demand", key, "ok", "", string(event.Phase), "", map[string]any{
 			"delivery_id": event.DeliveryID, "repository": event.FullRepository()}); err != nil {
@@ -154,7 +154,7 @@ func (s *Store) moveDemandRow(ctx context.Context, tx pgx.Tx, key string,
 	}
 	held := demand.Event{JobID: event.JobID, RunAttempt: event.RunAttempt, Phase: demand.Phase(heldPhase)}
 	outcome := demandWrite(event, held, true)
-	if outcome != DemandSuperseded {
+	if outcome != demandSuperseded {
 		return outcome, nil
 	}
 	// The queue time is the earliest any delivery reported for this unit of

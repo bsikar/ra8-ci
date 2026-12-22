@@ -23,10 +23,10 @@ const ReconcileAdapter = "actions-jobs-api"
 // to report, not a list to walk to the end.
 const maxReconcileFailures = 8
 
-// JobSnapshot is what the jobs API says about one job right now. It carries
+// jobSnapshot is what the jobs API says about one job right now. It carries
 // only the fields a poll can move: identity comes from the demand already on
 // file, because the poll is asked about a specific job id.
-type JobSnapshot struct {
+type jobSnapshot struct {
 	Phase       Phase
 	Conclusion  string
 	RunnerName  string
@@ -34,11 +34,11 @@ type JobSnapshot struct {
 	CompletedAt time.Time
 }
 
-// JobSource reads the current state of one job. The Actions jobs API is the
+// jobSource reads the current state of one job. The Actions jobs API is the
 // production implementation; a mocked adapter is the tested one. A job the
 // forge no longer knows about is a normal false result, not an error.
-type JobSource interface {
-	Job(ctx context.Context, owner, repository string, jobID int64) (JobSnapshot, bool, error)
+type jobSource interface {
+	Job(ctx context.Context, owner, repository string, jobID int64) (jobSnapshot, bool, error)
 }
 
 // OpenDemandStore is the persistence side of the pass. The method names are
@@ -49,9 +49,9 @@ type OpenDemandStore interface {
 	Record(ctx context.Context, event Event) error
 }
 
-// ReconcilerConfig configures one reconciliation pass.
-type ReconcilerConfig struct {
-	Source JobSource
+// reconcilerConfig configures one reconciliation pass.
+type reconcilerConfig struct {
+	Source jobSource
 	Store  OpenDemandStore
 	// Adapter defaults to ReconcileAdapter.
 	Adapter string
@@ -69,9 +69,9 @@ type ReconcilerConfig struct {
 	Now func() time.Time
 }
 
-// Report is what one pass did. Every counter names a decision, so a pass
+// reconcileReport is what one pass did. Every counter names a decision, so a pass
 // that changed nothing still says why.
-type Report struct {
+type reconcileReport struct {
 	// Scanned is the open demand the pass read.
 	Scanned int
 	// Waiting is demand left alone inside the grace window, or missing
@@ -93,11 +93,11 @@ type Report struct {
 	Truncated bool
 }
 
-// Reconciler turns a dropped delivery into a late run. GitHub delivers
+// reconciler turns a dropped delivery into a late run. GitHub delivers
 // workflow_job at least once, which also means at most zero: a completion
 // that never arrives leaves demand open forever unless something asks.
-type Reconciler struct {
-	source       JobSource
+type reconciler struct {
+	source       jobSource
 	store        OpenDemandStore
 	adapter      string
 	grace        time.Duration
@@ -106,9 +106,9 @@ type Reconciler struct {
 	now          func() time.Time
 }
 
-// NewReconciler validates the configuration up front so a pass cannot run
+// newReconciler validates the configuration up front so a pass cannot run
 // half-configured against a live forge.
-func NewReconciler(config ReconcilerConfig) (*Reconciler, error) {
+func newReconciler(config reconcilerConfig) (*reconciler, error) {
 	adapter := config.Adapter
 	if adapter == "" {
 		adapter = ReconcileAdapter
@@ -129,7 +129,7 @@ func NewReconciler(config ReconcilerConfig) (*Reconciler, error) {
 	case config.BatchSize < 1 || config.BatchSize > 1000:
 		return nil, errors.New("reconciler batch size must be between one and a thousand")
 	}
-	return &Reconciler{source: config.Source, store: config.Store, adapter: adapter,
+	return &reconciler{source: config.Source, store: config.Store, adapter: adapter,
 		grace: config.Grace, missingAfter: config.MissingAfter,
 		batchSize: config.BatchSize, now: now}, nil
 }
@@ -156,7 +156,7 @@ func replaceKeySeparator(key string) string {
 // repository and queue time come from the held event because the poll asked
 // about that job; only what a poll can legitimately learn is taken from the
 // snapshot.
-func (e Event) observed(adapter string, snapshot JobSnapshot, observedAt time.Time) (Event, error) {
+func (e Event) observed(adapter string, snapshot jobSnapshot, observedAt time.Time) (Event, error) {
 	if !snapshot.Phase.valid() {
 		return Event{}, fmt.Errorf("%w: snapshot phase %q", ErrInvalid, snapshot.Phase)
 	}
@@ -206,19 +206,19 @@ func (e Event) concluded(adapter string, at time.Time) (Event, error) {
 // been quiet for longer than the grace window. A source failure on one unit
 // of demand is counted and skipped rather than abandoning the rest; only a
 // store failure, or a source that keeps failing, ends the pass.
-func (r *Reconciler) Pass(ctx context.Context) (Report, error) {
+func (r *reconciler) Pass(ctx context.Context) (reconcileReport, error) {
 	if r == nil || ctx == nil {
-		return Report{}, errors.New("invalid reconciliation pass")
+		return reconcileReport{}, errors.New("invalid reconciliation pass")
 	}
 	open, err := r.store.ListOpen(ctx, r.batchSize)
 	if err != nil {
-		return Report{}, fmt.Errorf("list open demand: %w", err)
+		return reconcileReport{}, fmt.Errorf("list open demand: %w", err)
 	}
 	truncated, err := checkOpenDemandFitsTheBatch(open, r.batchSize)
 	if err != nil {
-		return Report{}, err
+		return reconcileReport{}, err
 	}
-	report := Report{Scanned: len(open), Truncated: truncated}
+	report := reconcileReport{Scanned: len(open), Truncated: truncated}
 	var firstFailure error
 	for _, held := range open {
 		now := r.now().UTC()
@@ -277,7 +277,7 @@ const (
 
 // decide is the pass's judgement with no I/O in it: given what is held, what
 // the forge says, and the time, what should be written.
-func (r *Reconciler) decide(held Event, snapshot JobSnapshot, found bool, now time.Time) (Event, decision, error) {
+func (r *reconciler) decide(held Event, snapshot jobSnapshot, found bool, now time.Time) (Event, decision, error) {
 	if !found {
 		if now.Sub(held.QueuedAt) < r.missingAfter {
 			return Event{}, decisionWaiting, nil
@@ -298,8 +298,8 @@ func (r *Reconciler) decide(held Event, snapshot JobSnapshot, found bool, now ti
 	return next, decisionAdvanced, nil
 }
 
-// JobKey formats the identity of a job the way Event.Key does, for a caller
+// jobKey formats the identity of a job the way Event.Key does, for a caller
 // holding the parts rather than an event.
-func JobKey(jobID int64, runAttempt int) string {
+func jobKey(jobID int64, runAttempt int) string {
 	return strconv.FormatInt(jobID, 10) + "/" + strconv.Itoa(runAttempt)
 }

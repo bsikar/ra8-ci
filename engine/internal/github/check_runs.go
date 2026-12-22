@@ -49,7 +49,7 @@ type CheckRunMode int
 const (
 	// ModeShadow publishes under the shadow namespace and reports neutral
 	// whatever the task did, so the run cannot move a pull request.
-	ModeShadow CheckRunMode = iota
+	modeShadow CheckRunMode = iota
 	// ModeAuthoritative publishes under the required namespace and reports
 	// the conclusion the plane observed.
 	ModeAuthoritative
@@ -58,7 +58,7 @@ const (
 // String names the mode for errors and logs.
 func (m CheckRunMode) String() string {
 	switch m {
-	case ModeShadow:
+	case modeShadow:
 		return "shadow"
 	case ModeAuthoritative:
 		return "authoritative"
@@ -69,19 +69,19 @@ func (m CheckRunMode) String() string {
 
 var (
 	// ErrInvalidCheckRunMode is returned for a mode outside the two above.
-	ErrInvalidCheckRunMode = errors.New("unknown check run mode")
+	errInvalidCheckRunMode = errors.New("unknown check run mode")
 	// ErrInvalidCheckRunTask is returned for a task name outside the
 	// catalog's name rule.
-	ErrInvalidCheckRunTask = errors.New("invalid catalog task name for a check run")
+	errInvalidCheckRunTask = errors.New("invalid catalog task name for a check run")
 	// ErrInvalidCheckRunSHA is returned for a head SHA that is not a
 	// 40-character hexadecimal commit.
-	ErrInvalidCheckRunSHA = errors.New("invalid head SHA for a check run")
+	errInvalidCheckRunSHA = errors.New("invalid head SHA for a check run")
 	// ErrUnknownTaskState is returned for a task state this file has no
 	// mapping for, rather than guessing one.
-	ErrUnknownTaskState = errors.New("no check run conclusion for task state")
+	errUnknownTaskState = errors.New("no check run conclusion for task state")
 	// ErrTaskStateNotTerminal is returned when a conclusion is asked for a
 	// task that has not ended.
-	ErrTaskStateNotTerminal = errors.New("task state is not an outcome")
+	errTaskStateNotTerminal = errors.New("task state is not an outcome")
 )
 
 // observedConclusions maps every terminal state of the task machine in
@@ -121,37 +121,37 @@ var nonBlockingConclusions = map[string]bool{
 // task did. The observed conclusion travels in the run's title instead.
 const shadowConclusion = "neutral"
 
-// CheckRunName returns the name a check run for this task is published under.
+// checkRunName returns the name a check run for this task is published under.
 // The two namespaces never collide: an authoritative name continues with a
 // space after "ra8ci" and a shadow name continues with a hyphen, so no task
 // name can produce one from the other. TestNoShadowNameIsAnAuthoritativeName
 // pins it over the whole embedded catalog.
-func CheckRunName(mode CheckRunMode, task string) (string, error) {
-	if mode != ModeShadow && mode != ModeAuthoritative {
-		return "", fmt.Errorf("%w: %s", ErrInvalidCheckRunMode, mode)
+func checkRunName(mode CheckRunMode, task string) (string, error) {
+	if mode != modeShadow && mode != ModeAuthoritative {
+		return "", fmt.Errorf("%w: %s", errInvalidCheckRunMode, mode)
 	}
 	if !validCheckRunTask(task) {
-		return "", fmt.Errorf("%w: %q", ErrInvalidCheckRunTask, task)
+		return "", fmt.Errorf("%w: %q", errInvalidCheckRunTask, task)
 	}
 	namespace := checkRunNamespace
-	if mode == ModeShadow {
+	if mode == modeShadow {
 		namespace = shadowCheckRunNamespace
 	}
 	return namespace + checkRunNameSeparator + task, nil
 }
 
-// ObservedConclusion reports the conclusion the plane actually observed for a
+// observedConclusion reports the conclusion the plane actually observed for a
 // terminal task state, whatever mode a publisher is running in. A comparison
 // against Actions is made against this, not against what was posted.
-func ObservedConclusion(state string) (string, error) {
+func observedConclusion(state string) (string, error) {
 	conclusion, mapped := observedConclusions[state]
 	if mapped {
 		return conclusion, nil
 	}
 	if knownTaskState(state) {
-		return "", fmt.Errorf("%w: %q", ErrTaskStateNotTerminal, state)
+		return "", fmt.Errorf("%w: %q", errTaskStateNotTerminal, state)
 	}
-	return "", fmt.Errorf("%w: %q", ErrUnknownTaskState, state)
+	return "", fmt.Errorf("%w: %q", errUnknownTaskState, state)
 }
 
 // TaskCheckRun is one completed check run, ready to be posted. It carries only
@@ -177,14 +177,14 @@ type TaskCheckRun struct {
 // and the observed conclusion is stated in the title so the comparison the
 // issue asks for can be made from the check run itself.
 func NewTaskCheckRun(mode CheckRunMode, task, headSHA, state string) (TaskCheckRun, error) {
-	name, err := CheckRunName(mode, task)
+	name, err := checkRunName(mode, task)
 	if err != nil {
 		return TaskCheckRun{}, err
 	}
 	if !validCommitSHA(headSHA) {
-		return TaskCheckRun{}, fmt.Errorf("%w: %q", ErrInvalidCheckRunSHA, headSHA)
+		return TaskCheckRun{}, fmt.Errorf("%w: %q", errInvalidCheckRunSHA, headSHA)
 	}
-	observed, err := ObservedConclusion(state)
+	observed, err := observedConclusion(state)
 	if err != nil {
 		return TaskCheckRun{}, err
 	}
@@ -197,7 +197,7 @@ func NewTaskCheckRun(mode CheckRunMode, task, headSHA, state string) (TaskCheckR
 		Mode:       mode,
 		Observed:   observed,
 	}
-	if mode == ModeShadow {
+	if mode == modeShadow {
 		run.Conclusion = shadowConclusion
 		run.Title = fmt.Sprintf("shadow: %s would report %s", task, observed)
 	}

@@ -21,8 +21,8 @@ import (
 	"time"
 )
 
-// Pin represents one version-pinned dependency and its upstream status.
-type Pin struct {
+// stalenessPin represents one version-pinned dependency and its upstream status.
+type stalenessPin struct {
 	Authority string `json:"authority"`
 	Name      string `json:"name"`
 	Pinned    string `json:"pinned"`
@@ -32,20 +32,20 @@ type Pin struct {
 	Status    string `json:"status"`
 }
 
-// Inventory is a collection of tracked version pins.
-type Inventory struct {
-	Pins []Pin `json:"pins"`
+// inventory is a collection of tracked version pins.
+type inventory struct {
+	Pins []stalenessPin `json:"pins"`
 }
 
-// QueryResult represents the dynamically evaluated upstream state for a pin.
-type QueryResult struct {
+// queryResult represents the dynamically evaluated upstream state for a pin.
+type queryResult struct {
 	Latest string
 	Age    string
 	Status string // "current", "stale", "snapshot", "unknown"
 }
 
-// Resolver queries upstream authorities to evaluate pin staleness.
-type Resolver struct {
+// stalenessResolver queries upstream authorities to evaluate pin staleness.
+type stalenessResolver struct {
 	client        *http.Client
 	now           func() time.Time
 	githubBaseURL string
@@ -53,9 +53,9 @@ type Resolver struct {
 	goDevBaseURL  string
 }
 
-// NewResolver constructs a Resolver configured for live production queries.
-func NewResolver() *Resolver {
-	return &Resolver{
+// newResolver constructs a Resolver configured for live production queries.
+func newResolver() *stalenessResolver {
+	return &stalenessResolver{
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 		},
@@ -63,8 +63,8 @@ func NewResolver() *Resolver {
 	}
 }
 
-// Load reads the configured pin inventory.
-func Load(path string) (*Inventory, error) {
+// load reads the configured pin inventory.
+func load(path string) (*inventory, error) {
 	var data []byte
 	if strings.TrimSpace(path) != "" {
 		b, err := os.ReadFile(path)
@@ -76,7 +76,7 @@ func Load(path string) (*Inventory, error) {
 		return nil, errors.New("configure an explicit pin inventory with --inventory")
 	}
 
-	var inv Inventory
+	var inv inventory
 	if err := json.Unmarshal(data, &inv); err != nil {
 		return nil, fmt.Errorf("parse inventory JSON: %w", err)
 	}
@@ -86,8 +86,8 @@ func Load(path string) (*Inventory, error) {
 // Query evaluates a single pin against its designated upstream authority.
 // If the upstream query fails or cannot be resolved, the snapshot value is
 // retained and visibly labeled with status "snapshot" or "unknown".
-func (r *Resolver) Query(ctx context.Context, pin Pin) QueryResult {
-	snapshot := QueryResult{
+func (r *stalenessResolver) Query(ctx context.Context, pin stalenessPin) queryResult {
+	snapshot := queryResult{
 		Latest: pin.Latest,
 		Age:    pin.Age,
 		Status: "snapshot",
@@ -98,7 +98,7 @@ func (r *Resolver) Query(ctx context.Context, pin Pin) QueryResult {
 		return snapshot
 	}
 
-	var res QueryResult
+	var res queryResult
 	var err error
 
 	switch {
@@ -149,10 +149,10 @@ func normalizeVersion(tag, pinned, name string) string {
 	return tag
 }
 
-func (r *Resolver) queryGitHub(ctx context.Context, pin Pin) (QueryResult, error) {
+func (r *stalenessResolver) queryGitHub(ctx context.Context, pin stalenessPin) (queryResult, error) {
 	owner, repo, err := parseGitHubRepo(pin.Upstream)
 	if err != nil {
-		return QueryResult{}, err
+		return queryResult{}, err
 	}
 
 	endpoint := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", owner, repo)
@@ -162,7 +162,7 @@ func (r *Resolver) queryGitHub(ctx context.Context, pin Pin) (QueryResult, error
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return QueryResult{}, err
+		return queryResult{}, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
@@ -174,12 +174,12 @@ func (r *Resolver) queryGitHub(ctx context.Context, pin Pin) (QueryResult, error
 
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return QueryResult{}, err
+		return queryResult{}, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return QueryResult{}, fmt.Errorf("github api status %s", resp.Status)
+		return queryResult{}, fmt.Errorf("github api status %s", resp.Status)
 	}
 
 	var ghResp struct {
@@ -187,7 +187,7 @@ func (r *Resolver) queryGitHub(ctx context.Context, pin Pin) (QueryResult, error
 		PublishedAt string `json:"published_at"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&ghResp); err != nil {
-		return QueryResult{}, err
+		return queryResult{}, err
 	}
 
 	latest := normalizeVersion(ghResp.TagName, pin.Pinned, pin.Name)
@@ -207,7 +207,7 @@ func (r *Resolver) queryGitHub(ctx context.Context, pin Pin) (QueryResult, error
 		status = "stale"
 	}
 
-	return QueryResult{
+	return queryResult{
 		Latest: latest,
 		Age:    age,
 		Status: status,
@@ -229,10 +229,10 @@ func pypiPackage(u, pinName string) string {
 	return pinName
 }
 
-func (r *Resolver) queryPyPI(ctx context.Context, pin Pin) (QueryResult, error) {
+func (r *stalenessResolver) queryPyPI(ctx context.Context, pin stalenessPin) (queryResult, error) {
 	pkg := pypiPackage(pin.Upstream, pin.Name)
 	if pkg == "" {
-		return QueryResult{}, errors.New("empty pypi package name")
+		return queryResult{}, errors.New("empty pypi package name")
 	}
 
 	endpoint := fmt.Sprintf("https://pypi.org/pypi/%s/json", url.PathEscape(pkg))
@@ -242,19 +242,19 @@ func (r *Resolver) queryPyPI(ctx context.Context, pin Pin) (QueryResult, error) 
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return QueryResult{}, err
+		return queryResult{}, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
 
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return QueryResult{}, err
+		return queryResult{}, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return QueryResult{}, fmt.Errorf("pypi api status %s", resp.Status)
+		return queryResult{}, fmt.Errorf("pypi api status %s", resp.Status)
 	}
 
 	var pypiResp struct {
@@ -267,12 +267,12 @@ func (r *Resolver) queryPyPI(ctx context.Context, pin Pin) (QueryResult, error) 
 		} `json:"releases"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&pypiResp); err != nil {
-		return QueryResult{}, err
+		return queryResult{}, err
 	}
 
 	latest := pypiResp.Info.Version
 	if latest == "" {
-		return QueryResult{}, errors.New("empty version from pypi")
+		return queryResult{}, errors.New("empty version from pypi")
 	}
 
 	age := pin.Age
@@ -301,14 +301,14 @@ func (r *Resolver) queryPyPI(ctx context.Context, pin Pin) (QueryResult, error) 
 		status = "stale"
 	}
 
-	return QueryResult{
+	return queryResult{
 		Latest: latest,
 		Age:    age,
 		Status: status,
 	}, nil
 }
 
-func (r *Resolver) queryGoDev(ctx context.Context, pin Pin) (QueryResult, error) {
+func (r *stalenessResolver) queryGoDev(ctx context.Context, pin stalenessPin) (queryResult, error) {
 	endpoint := "https://go.dev/dl/?mode=json"
 	if r.goDevBaseURL != "" {
 		endpoint = strings.TrimRight(r.goDevBaseURL, "/") + "/dl/?mode=json"
@@ -316,19 +316,19 @@ func (r *Resolver) queryGoDev(ctx context.Context, pin Pin) (QueryResult, error)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return QueryResult{}, err
+		return queryResult{}, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
 
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return QueryResult{}, err
+		return queryResult{}, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return QueryResult{}, fmt.Errorf("go.dev status %s", resp.Status)
+		return queryResult{}, fmt.Errorf("go.dev status %s", resp.Status)
 	}
 
 	var releases []struct {
@@ -336,7 +336,7 @@ func (r *Resolver) queryGoDev(ctx context.Context, pin Pin) (QueryResult, error)
 		Stable  bool   `json:"stable"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
-		return QueryResult{}, err
+		return queryResult{}, err
 	}
 
 	var latest string
@@ -350,7 +350,7 @@ func (r *Resolver) queryGoDev(ctx context.Context, pin Pin) (QueryResult, error)
 		latest = releases[0].Version
 	}
 	if latest == "" {
-		return QueryResult{}, errors.New("no stable go versions found")
+		return queryResult{}, errors.New("no stable go versions found")
 	}
 
 	if !strings.HasPrefix(pin.Pinned, "go") {
@@ -362,14 +362,14 @@ func (r *Resolver) queryGoDev(ctx context.Context, pin Pin) (QueryResult, error)
 		status = "stale"
 	}
 
-	return QueryResult{
+	return queryResult{
 		Latest: latest,
 		Age:    pin.Age,
 		Status: status,
 	}, nil
 }
 
-func (r *Resolver) queryGenericHTTP(ctx context.Context, pin Pin) (QueryResult, error) {
+func (r *stalenessResolver) queryGenericHTTP(ctx context.Context, pin stalenessPin) (queryResult, error) {
 	targetURL := pin.Upstream
 	if !strings.HasPrefix(targetURL, "http://") && !strings.HasPrefix(targetURL, "https://") {
 		targetURL = "https://" + targetURL
@@ -377,7 +377,7 @@ func (r *Resolver) queryGenericHTTP(ctx context.Context, pin Pin) (QueryResult, 
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, targetURL, nil)
 	if err != nil {
-		return QueryResult{}, err
+		return queryResult{}, err
 	}
 	req.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
 
@@ -386,18 +386,18 @@ func (r *Resolver) queryGenericHTTP(ctx context.Context, pin Pin) (QueryResult, 
 		// Fallback to GET in case server rejects HEAD requests
 		req2, err2 := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 		if err2 != nil {
-			return QueryResult{}, err
+			return queryResult{}, err
 		}
 		req2.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
 		resp, err = r.client.Do(req2)
 		if err != nil {
-			return QueryResult{}, err
+			return queryResult{}, err
 		}
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		return QueryResult{}, fmt.Errorf("generic http status %s", resp.Status)
+		return queryResult{}, fmt.Errorf("generic http status %s", resp.Status)
 	}
 
 	age := pin.Age
@@ -412,7 +412,7 @@ func (r *Resolver) queryGenericHTTP(ctx context.Context, pin Pin) (QueryResult, 
 
 	// For generic web targets where version cannot be determined safely,
 	// retain snapshot latest and mark status as snapshot.
-	return QueryResult{
+	return queryResult{
 		Latest: pin.Latest,
 		Age:    age,
 		Status: "snapshot",
@@ -420,9 +420,9 @@ func (r *Resolver) queryGenericHTTP(ctx context.Context, pin Pin) (QueryResult, 
 }
 
 // ResolveInventory resolves the status of all pins concurrently using a bounded worker pool.
-func (r *Resolver) ResolveInventory(ctx context.Context, inv *Inventory) *Inventory {
-	out := &Inventory{
-		Pins: make([]Pin, len(inv.Pins)),
+func (r *stalenessResolver) ResolveInventory(ctx context.Context, inv *inventory) *inventory {
+	out := &inventory{
+		Pins: make([]stalenessPin, len(inv.Pins)),
 	}
 	copy(out.Pins, inv.Pins)
 
@@ -432,11 +432,11 @@ func (r *Resolver) ResolveInventory(ctx context.Context, inv *Inventory) *Invent
 
 	type workItem struct {
 		idx int
-		pin Pin
+		pin stalenessPin
 	}
 	type workResult struct {
 		idx int
-		res QueryResult
+		res queryResult
 	}
 
 	jobs := make(chan workItem, len(out.Pins))
@@ -479,10 +479,10 @@ func (r *Resolver) ResolveInventory(ctx context.Context, inv *Inventory) *Invent
 	return out
 }
 
-// FilterInventory filters pins by authority substring/equality and/or only-stale status.
-func FilterInventory(inv *Inventory, authorityFilter string, onlyStale bool) *Inventory {
+// filterInventory filters pins by authority substring/equality and/or only-stale status.
+func filterInventory(inv *inventory, authorityFilter string, onlyStale bool) *inventory {
 	auth := strings.TrimSpace(authorityFilter)
-	var filtered []Pin
+	var filtered []stalenessPin
 	for _, p := range inv.Pins {
 		if auth != "" {
 			if !strings.EqualFold(p.Authority, auth) && !strings.Contains(strings.ToLower(p.Authority), strings.ToLower(auth)) {
@@ -496,11 +496,11 @@ func FilterInventory(inv *Inventory, authorityFilter string, onlyStale bool) *In
 		}
 		filtered = append(filtered, p)
 	}
-	return &Inventory{Pins: filtered}
+	return &inventory{Pins: filtered}
 }
 
-// RenderTable writes an aligned plain-text table to w.
-func RenderTable(w io.Writer, inv *Inventory) error {
+// renderTable writes an aligned plain-text table to w.
+func renderTable(w io.Writer, inv *inventory) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "AUTHORITY\tNAME\tPINNED\tLATEST\tAGE\tSTATUS")
 	for _, p := range inv.Pins {
@@ -510,8 +510,8 @@ func RenderTable(w io.Writer, inv *Inventory) error {
 	return tw.Flush()
 }
 
-// RenderJSON writes indented JSON to w.
-func RenderJSON(w io.Writer, inv *Inventory) error {
+// renderJSON writes indented JSON to w.
+func renderJSON(w io.Writer, inv *inventory) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(inv)
@@ -519,10 +519,10 @@ func RenderJSON(w io.Writer, inv *Inventory) error {
 
 // Run executes the staleness command with the default live resolver.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	return runWithResolver(ctx, args, stdout, stderr, NewResolver())
+	return runWithResolver(ctx, args, stdout, stderr, newResolver())
 }
 
-func runWithResolver(ctx context.Context, args []string, stdout, stderr io.Writer, resolver *Resolver) int {
+func runWithResolver(ctx context.Context, args []string, stdout, stderr io.Writer, resolver *stalenessResolver) int {
 	fs := flag.NewFlagSet("staleness", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
@@ -547,24 +547,24 @@ func runWithResolver(ctx context.Context, args []string, stdout, stderr io.Write
 		return runSelftest(stdout, stderr)
 	}
 
-	inv, err := Load(inventoryPath)
+	inv, err := load(inventoryPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "staleness: %v\n", err)
 		return 1
 	}
 
 	resolved := resolver.ResolveInventory(ctx, inv)
-	filtered := FilterInventory(resolved, authorityFilter, onlyStale)
+	filtered := filterInventory(resolved, authorityFilter, onlyStale)
 
 	if jsonOutput {
-		if err := RenderJSON(stdout, filtered); err != nil {
+		if err := renderJSON(stdout, filtered); err != nil {
 			fmt.Fprintf(stderr, "staleness: render json: %v\n", err)
 			return 1
 		}
 		return 0
 	}
 
-	if err := RenderTable(stdout, filtered); err != nil {
+	if err := renderTable(stdout, filtered); err != nil {
 		fmt.Fprintf(stderr, "staleness: render table: %v\n", err)
 		return 1
 	}
@@ -573,13 +573,13 @@ func runWithResolver(ctx context.Context, args []string, stdout, stderr io.Write
 
 func runSelftest(stdout, stderr io.Writer) int {
 	nowFixed := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	resolver := &Resolver{
+	resolver := &stalenessResolver{
 		client: &http.Client{Timeout: 5 * time.Second},
 		now:    func() time.Time { return nowFixed },
 	}
 
-	inv := &Inventory{
-		Pins: []Pin{
+	inv := &inventory{
+		Pins: []stalenessPin{
 			{
 				Authority: "test authority",
 				Name:      "test-pkg",
@@ -599,20 +599,20 @@ func runSelftest(stdout, stderr io.Writer) int {
 		},
 	}
 
-	filteredStale := FilterInventory(inv, "", true)
+	filteredStale := filterInventory(inv, "", true)
 	if len(filteredStale.Pins) != 1 || filteredStale.Pins[0].Name != "stale-pkg" {
 		fmt.Fprintf(stderr, "selftest: only-stale filter failed\n")
 		return 1
 	}
 
-	filteredAuth := FilterInventory(inv, "test authority", false)
+	filteredAuth := filterInventory(inv, "test authority", false)
 	if len(filteredAuth.Pins) != 2 {
 		fmt.Fprintf(stderr, "selftest: authority filter failed\n")
 		return 1
 	}
 
 	var buf strings.Builder
-	if err := RenderTable(&buf, filteredStale); err != nil {
+	if err := renderTable(&buf, filteredStale); err != nil {
 		fmt.Fprintf(stderr, "selftest: table render failed: %v\n", err)
 		return 1
 	}
@@ -622,7 +622,7 @@ func runSelftest(stdout, stderr io.Writer) int {
 	}
 
 	buf.Reset()
-	if err := RenderJSON(&buf, filteredStale); err != nil {
+	if err := renderJSON(&buf, filteredStale); err != nil {
 		fmt.Fprintf(stderr, "selftest: json render failed: %v\n", err)
 		return 1
 	}
@@ -632,7 +632,7 @@ func runSelftest(stdout, stderr io.Writer) int {
 	}
 
 	// Verify query failure behavior keeps snapshot values and sets status snapshot
-	failPin := Pin{
+	failPin := stalenessPin{
 		Authority: "broken",
 		Name:      "broken-pkg",
 		Pinned:    "1.0.0",

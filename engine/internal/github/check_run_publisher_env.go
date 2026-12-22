@@ -31,10 +31,10 @@ const EnvCheckRunRepository = "RA8_CI_GITHUB_CHECK_RUN_REPOSITORY"
 // checkRunCredentialNames are the App credentials a check-run publisher
 // shares with the scale-set session.
 var checkRunCredentialNames = []string{
-	EnvAppClientID,
-	EnvInstallationID,
-	EnvPrivateKeyFile,
-	EnvOwner,
+	envAppClientID,
+	envInstallationID,
+	envPrivateKeyFile,
+	envOwner,
 }
 
 // LoadCheckRunPublisherConfigFromEnv reads the credentials a check-run
@@ -60,14 +60,14 @@ func LoadCheckRunPublisherConfigFromEnv(mode CheckRunMode) (CheckRunPublisherCon
 	// The mode is checked before the environment is read further, so a
 	// process asking for a mode this build will not run refuses without
 	// having looked at credentials.
-	if mode != ModeShadow && mode != ModeAuthoritative {
-		return CheckRunPublisherConfig{}, false, fmt.Errorf("%w: %s", ErrInvalidCheckRunMode, mode)
+	if mode != modeShadow && mode != ModeAuthoritative {
+		return CheckRunPublisherConfig{}, false, fmt.Errorf("%w: %s", errInvalidCheckRunMode, mode)
 	}
 	if err := usableEnvironmentValue(EnvCheckRunRepository, repository, true); err != nil {
 		return CheckRunPublisherConfig{}, false, err
 	}
 	if !repositoryPart.MatchString(repository) {
-		return CheckRunPublisherConfig{}, false, &EnvConfigError{
+		return CheckRunPublisherConfig{}, false, &envConfigError{
 			Variable: EnvCheckRunRepository,
 			Problem:  "must be a repository name on its own, not an owner/name pair",
 		}
@@ -81,21 +81,21 @@ func LoadCheckRunPublisherConfigFromEnv(mode CheckRunMode) (CheckRunPublisherCon
 		}
 		values[name] = value
 	}
-	if !ownerName.MatchString(values[EnvOwner]) {
-		return CheckRunPublisherConfig{}, false, &EnvConfigError{
-			Variable: EnvOwner,
+	if !ownerName.MatchString(values[envOwner]) {
+		return CheckRunPublisherConfig{}, false, &envConfigError{
+			Variable: envOwner,
 			Problem:  "must be a GitHub account name",
 		}
 	}
-	installationID, err := parseEnvironmentInt(EnvInstallationID, values[EnvInstallationID], 1, int64(^uint64(0)>>1))
+	installationID, err := parseEnvironmentInt(envInstallationID, values[envInstallationID], 1, int64(^uint64(0)>>1))
 	if err != nil {
 		return CheckRunPublisherConfig{}, false, err
 	}
 	return CheckRunPublisherConfig{
-		AppClientID:    values[EnvAppClientID],
+		AppClientID:    values[envAppClientID],
 		InstallationID: installationID,
-		PrivateKeyFile: values[EnvPrivateKeyFile],
-		Owner:          values[EnvOwner],
+		PrivateKeyFile: values[envPrivateKeyFile],
+		Owner:          values[envOwner],
 		Repository:     repository,
 		Mode:           mode,
 	}, true, nil
@@ -108,11 +108,11 @@ func LoadCheckRunPublisherConfigFromEnv(mode CheckRunMode) (CheckRunPublisherCon
 func usableEnvironmentValue(name, value string, present bool) error {
 	switch {
 	case !present:
-		return &EnvConfigError{Variable: name, Problem: "required when check-run publishing is configured"}
+		return &envConfigError{Variable: name, Problem: "required when check-run publishing is configured"}
 	case value == "":
-		return &EnvConfigError{Variable: name, Problem: "must not be empty"}
+		return &envConfigError{Variable: name, Problem: "must not be empty"}
 	case strings.IndexFunc(value, unicode.IsSpace) >= 0:
-		return &EnvConfigError{Variable: name, Problem: "must not contain whitespace"}
+		return &envConfigError{Variable: name, Problem: "must not contain whitespace"}
 	}
 	return nil
 }

@@ -27,11 +27,11 @@ import (
 const providerName = "container"
 
 func init() {
-	labsupply.Register(providerName, Driver{})
+	labsupply.Register(providerName, driver{})
 }
 
-// Config is the provider_config schema for the built-in "container" driver.
-type Config struct {
+// config is the provider_config schema for the built-in "container" driver.
+type config struct {
 	Runtime      string            `json:"runtime"`
 	Image        string            `json:"image"`
 	Location     string            `json:"location,omitempty"`
@@ -47,23 +47,23 @@ type Config struct {
 	Labels       map[string]string `json:"labels,omitempty"`
 }
 
-// CommandRunner runs a container CLI command and captures stdout, stderr, and exit code.
-type CommandRunner func(ctx context.Context, binary string, args ...string) (stdout, stderr string, exitCode int, err error)
+// commandRunner runs a container CLI command and captures stdout, stderr, and exit code.
+type commandRunner func(ctx context.Context, binary string, args ...string) (stdout, stderr string, exitCode int, err error)
 
-// Driver implements labsupply.Driver for local Podman or Docker containers.
-type Driver struct {
+// driver implements labsupply.Driver for local Podman or Docker containers.
+type driver struct {
 	LookPath func(file string) (string, error)
-	RunCmd   CommandRunner
+	RunCmd   commandRunner
 }
 
-func (d Driver) lookPath() func(string) (string, error) {
+func (d driver) lookPath() func(string) (string, error) {
 	if d.LookPath != nil {
 		return d.LookPath
 	}
 	return exec.LookPath
 }
 
-func (d Driver) runCmd() CommandRunner {
+func (d driver) runCmd() commandRunner {
 	if d.RunCmd != nil {
 		return d.RunCmd
 	}
@@ -89,10 +89,10 @@ func defaultCommandRunner(ctx context.Context, binary string, args ...string) (s
 }
 
 // ResolveConfig validates container provider_config JSON and derives a ResolvedTopology.
-func (d Driver) ResolveConfig(raw json.RawMessage) (labsupply.ResolvedTopology, error) {
+func (d driver) ResolveConfig(raw json.RawMessage) (labsupply.ResolvedTopology, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	var cfg Config
+	var cfg config
 	if err := dec.Decode(&cfg); err != nil {
 		return labsupply.ResolvedTopology{}, fmt.Errorf("container provider_config: %w", err)
 	}
@@ -193,8 +193,8 @@ func (d Driver) ResolveConfig(raw json.RawMessage) (labsupply.ResolvedTopology, 
 }
 
 // Gather checks that the configured container CLI executable is present on PATH.
-func (d Driver) Gather(_ context.Context, _ labsupply.GatherInput, topology labsupply.ResolvedTopology) (labsupply.Runtime, func(), error) {
-	cfg, ok := topology.ProviderParsed.(Config)
+func (d driver) Gather(_ context.Context, _ labsupply.GatherInput, topology labsupply.ResolvedTopology) (labsupply.Runtime, func(), error) {
+	cfg, ok := topology.ProviderParsed.(config)
 	if !ok {
 		return labsupply.Runtime{}, nil, errors.New("container Gather requires ResolvedTopology from containerdriver")
 	}
@@ -215,8 +215,8 @@ func (d Driver) Gather(_ context.Context, _ labsupply.GatherInput, topology labs
 }
 
 // NewController constructs a scaleset.Controller backed by Podman or Docker.
-func (d Driver) NewController(_ context.Context, rt labsupply.Runtime, topology labsupply.ResolvedTopology) (scaleset.Controller, error) {
-	cfg, ok := topology.ProviderParsed.(Config)
+func (d driver) NewController(_ context.Context, rt labsupply.Runtime, topology labsupply.ResolvedTopology) (scaleset.Controller, error) {
+	cfg, ok := topology.ProviderParsed.(config)
 	if !ok {
 		return nil, errors.New("container NewController requires ResolvedTopology from containerdriver")
 	}
@@ -224,7 +224,7 @@ func (d Driver) NewController(_ context.Context, rt labsupply.Runtime, topology 
 	if binary == "" {
 		binary = cfg.Runtime
 	}
-	return &Controller{
+	return &controller{
 		binary:   binary,
 		cfg:      cfg,
 		topology: topology,
@@ -232,12 +232,12 @@ func (d Driver) NewController(_ context.Context, rt labsupply.Runtime, topology 
 	}, nil
 }
 
-// Controller drives ephemeral container runner instances behind scaleset.Controller.
-type Controller struct {
+// controller drives ephemeral container runner instances behind scaleset.Controller.
+type controller struct {
 	binary   string
-	cfg      Config
+	cfg      config
 	topology labsupply.ResolvedTopology
-	run      CommandRunner
+	run      commandRunner
 }
 
 type inspectRecord struct {
@@ -251,7 +251,7 @@ type inspectRecord struct {
 	} `json:"State"`
 }
 
-func (c *Controller) containerName(id scaleset.Identity) (string, error) {
+func (c *controller) containerName(id scaleset.Identity) (string, error) {
 	if profile, ok := c.topology.Profiles[id.InstanceID]; ok && profile.Name != "" {
 		return profile.Name, nil
 	}
@@ -261,7 +261,7 @@ func (c *Controller) containerName(id scaleset.Identity) (string, error) {
 	return "", fmt.Errorf("%w: unknown container slot %q", scaleset.ErrInvalid, id.InstanceID)
 }
 
-func (c *Controller) GetTemplate(ctx context.Context, templateID string) (scaleset.Template, error) {
+func (c *controller) GetTemplate(ctx context.Context, templateID string) (scaleset.Template, error) {
 	image := templateID
 	if image == "" {
 		image = c.cfg.Image
@@ -286,7 +286,7 @@ func (c *Controller) GetTemplate(ctx context.Context, templateID string) (scales
 	}, nil
 }
 
-func (c *Controller) OccupiedInstances(ctx context.Context) ([]string, error) {
+func (c *controller) OccupiedInstances(ctx context.Context) ([]string, error) {
 	stdout, stderr, code, err := c.run(
 		ctx,
 		c.binary,
@@ -307,7 +307,7 @@ func (c *Controller) OccupiedInstances(ctx context.Context) ([]string, error) {
 	return occupied, nil
 }
 
-func (c *Controller) NetworkPresent(ctx context.Context, name string) (bool, error) {
+func (c *controller) NetworkPresent(ctx context.Context, name string) (bool, error) {
 	if name == "" {
 		name = c.cfg.Network
 	}
@@ -325,11 +325,11 @@ func (c *Controller) NetworkPresent(ctx context.Context, name string) (bool, err
 	return true, nil
 }
 
-func (c *Controller) ClearInheritedProtection(context.Context, scaleset.Identity) error {
+func (c *controller) ClearInheritedProtection(context.Context, scaleset.Identity) error {
 	return nil
 }
 
-func (c *Controller) Get(ctx context.Context, id scaleset.Identity) (scaleset.VM, error) {
+func (c *controller) Get(ctx context.Context, id scaleset.Identity) (scaleset.VM, error) {
 	name, err := c.containerName(id)
 	if err != nil {
 		return scaleset.VM{}, err
@@ -372,7 +372,7 @@ func (c *Controller) Get(ctx context.Context, id scaleset.Identity) (scaleset.VM
 	}, nil
 }
 
-func (c *Controller) Clone(ctx context.Context, _ scaleset.Action, spec scaleset.CloneSpec) (scaleset.Result, error) {
+func (c *controller) Clone(ctx context.Context, _ scaleset.Action, spec scaleset.CloneSpec) (scaleset.Result, error) {
 	name, err := c.containerName(spec.Target)
 	if err != nil {
 		return scaleset.Result{}, err
@@ -420,7 +420,7 @@ func (c *Controller) Clone(ctx context.Context, _ scaleset.Action, spec scaleset
 	return scaleset.Result{VM: &vm, ProviderTaskID: name}, nil
 }
 
-func (c *Controller) Start(ctx context.Context, _ scaleset.Action, id scaleset.Identity) (scaleset.Result, error) {
+func (c *controller) Start(ctx context.Context, _ scaleset.Action, id scaleset.Identity) (scaleset.Result, error) {
 	existing, err := c.Get(ctx, id)
 	if err != nil {
 		return scaleset.Result{}, err
@@ -439,7 +439,7 @@ func (c *Controller) Start(ctx context.Context, _ scaleset.Action, id scaleset.I
 	return scaleset.Result{VM: &vm, ProviderTaskID: existing.Identity.Name}, nil
 }
 
-func (c *Controller) Stop(ctx context.Context, _ scaleset.Action, id scaleset.Identity, proof scaleset.IdleProof) (scaleset.Result, error) {
+func (c *controller) Stop(ctx context.Context, _ scaleset.Action, id scaleset.Identity, proof scaleset.IdleProof) (scaleset.Result, error) {
 	if !proof.Drained || !proof.NoActiveJob {
 		return scaleset.Result{}, fmt.Errorf("%w: idle proof must confirm drained runner with no active job", scaleset.ErrDenied)
 	}
@@ -461,7 +461,7 @@ func (c *Controller) Stop(ctx context.Context, _ scaleset.Action, id scaleset.Id
 	return scaleset.Result{VM: &vm, ProviderTaskID: existing.Identity.Name}, nil
 }
 
-func (c *Controller) Destroy(ctx context.Context, _ scaleset.Action, id scaleset.Identity, proof scaleset.DestroyProof) (scaleset.Result, error) {
+func (c *controller) Destroy(ctx context.Context, _ scaleset.Action, id scaleset.Identity, proof scaleset.DestroyProof) (scaleset.Result, error) {
 	if !proof.RunnerDeregistered || !proof.StateReconciled {
 		return scaleset.Result{}, fmt.Errorf("%w: destroy requires deregistered runner and reconciled state", scaleset.ErrDenied)
 	}
@@ -479,7 +479,7 @@ func (c *Controller) Destroy(ctx context.Context, _ scaleset.Action, id scaleset
 	return scaleset.Result{ProviderTaskID: existing.Identity.Name}, nil
 }
 
-func (c *Controller) Reconcile(ctx context.Context, _ string, id scaleset.Identity, desiredStatus, _ string) (scaleset.Result, error) {
+func (c *controller) Reconcile(ctx context.Context, _ string, id scaleset.Identity, desiredStatus, _ string) (scaleset.Result, error) {
 	existing, err := c.Get(ctx, id)
 	if err != nil {
 		return scaleset.Result{}, err

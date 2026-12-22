@@ -30,11 +30,11 @@ import "os"
 // and refusing those before the open is the reason os.Stat runs first.
 func confirmSignalFile(judged os.FileInfo, file *os.File) error {
 	if judged == nil || file == nil {
-		return ErrInvalidProfile
+		return errInvalidProfile
 	}
 	opened, err := file.Stat()
 	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(judged, opened) {
-		return ErrInvalidProfile
+		return errInvalidProfile
 	}
 	return nil
 }

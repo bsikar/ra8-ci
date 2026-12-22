@@ -31,11 +31,11 @@ const (
 )
 
 var (
-	ErrDirty          = errors.New("source checkout is dirty")
-	ErrPinMismatch    = errors.New("submodule commit differs from pinned gitlink")
-	ErrUnsafePath     = errors.New("unsafe submodule path")
-	ErrSourceMismatch = errors.New("source snapshot mismatch")
-	ErrGit            = errors.New("source Git operation failed")
+	errDirty          = errors.New("source checkout is dirty")
+	errPinMismatch    = errors.New("submodule commit differs from pinned gitlink")
+	errUnsafePath     = errors.New("unsafe submodule path")
+	errSourceMismatch = errors.New("source snapshot mismatch")
+	errGit            = errors.New("source Git operation failed")
 
 	gitLookPath = exec.LookPath
 	gitCommand  = newGitCommand
@@ -71,26 +71,26 @@ type gitLink struct {
 // All checkouts must be initialized, at their pinned commits, and clean.
 func Snapshot(ctx context.Context, root string) (Result, error) {
 	if ctx == nil || root == "" {
-		return Result{}, fmt.Errorf("%w: missing context or checkout", ErrGit)
+		return Result{}, fmt.Errorf("%w: missing context or checkout", errGit)
 	}
 	absolute, err := filepath.Abs(root)
 	if err != nil {
-		return Result{}, fmt.Errorf("%w: root: %v", ErrGit, err)
+		return Result{}, fmt.Errorf("%w: root: %v", errGit, err)
 	}
 	canonicalRoot, err := filepath.EvalSymlinks(absolute)
 	if err != nil {
-		return Result{}, fmt.Errorf("%w: root: %v", ErrGit, err)
+		return Result{}, fmt.Errorf("%w: root: %v", errGit, err)
 	}
 	gitPath, err := gitLookPath("git")
 	if err != nil {
-		return Result{}, fmt.Errorf("%w: git is missing: %v", ErrGit, err)
+		return Result{}, fmt.Errorf("%w: git is missing: %v", errGit, err)
 	}
 	gitPath, err = filepath.EvalSymlinks(gitPath)
 	if err != nil || !filepath.IsAbs(gitPath) {
-		return Result{}, fmt.Errorf("%w: git executable path is not canonical", ErrGit)
+		return Result{}, fmt.Errorf("%w: git executable path is not canonical", errGit)
 	}
 	if inside(canonicalRoot, gitPath) {
-		return Result{}, fmt.Errorf("%w: git executable is inside checkout", ErrUnsafePath)
+		return Result{}, fmt.Errorf("%w: git executable is inside checkout", errUnsafePath)
 	}
 	entries := make([]Entry, 0, 2)
 	if err := inspectTree(ctx, gitPath, canonicalRoot, canonicalRoot, "", "", 0, &entries); err != nil {
@@ -98,19 +98,19 @@ func Snapshot(ctx context.Context, root string) (Result, error) {
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
 	if len(entries) == 0 || entries[0].Path != "" {
-		return Result{}, fmt.Errorf("%w: root entry is missing", ErrGit)
+		return Result{}, fmt.Errorf("%w: root entry is missing", errGit)
 	}
 	for index := 1; index < len(entries); index++ {
 		for previous := 0; previous < index; previous++ {
 			if strings.EqualFold(entries[previous].Path, entries[index].Path) {
-				return Result{}, fmt.Errorf("%w: colliding submodule paths", ErrUnsafePath)
+				return Result{}, fmt.Errorf("%w: colliding submodule paths", errUnsafePath)
 			}
 		}
 	}
 	manifest := Manifest{Algorithm: Algorithm, Entries: entries}
 	canonical, err := json.Marshal(manifest)
 	if err != nil {
-		return Result{}, fmt.Errorf("%w: encode manifest: %v", ErrGit, err)
+		return Result{}, fmt.Errorf("%w: encode manifest: %v", errGit, err)
 	}
 	sum := sha256.Sum256(canonical)
 	return Result{RootCommit: entries[0].Commit, Manifest: manifest, ManifestJSON: canonical, Digest: hex.EncodeToString(sum[:])}, nil
@@ -119,21 +119,21 @@ func Snapshot(ctx context.Context, root string) (Result, error) {
 // Verify compares a live checkout with the server's exact source identity.
 func Verify(ctx context.Context, root, expectedCommit, expectedDigest string) (Result, error) {
 	if !validObjectID(expectedCommit) || !validSHA256(expectedDigest) {
-		return Result{}, ErrSourceMismatch
+		return Result{}, errSourceMismatch
 	}
 	result, err := Snapshot(ctx, root)
 	if err != nil {
 		return Result{}, err
 	}
 	if result.RootCommit != expectedCommit || result.Digest != expectedDigest {
-		return Result{}, ErrSourceMismatch
+		return Result{}, errSourceMismatch
 	}
 	return result, nil
 }
 
 func inspectTree(ctx context.Context, gitPath, root, directory, relative, expectedCommit string, depth int, entries *[]Entry) error {
 	if depth > maxDepth || len(*entries) >= maxEntries {
-		return fmt.Errorf("%w: submodule graph exceeds bounds", ErrUnsafePath)
+		return fmt.Errorf("%w: submodule graph exceeds bounds", errUnsafePath)
 	}
 	commitOutput, err := runGit(ctx, gitPath, directory, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
@@ -141,17 +141,17 @@ func inspectTree(ctx context.Context, gitPath, root, directory, relative, expect
 	}
 	commit := strings.TrimSpace(string(commitOutput))
 	if !validObjectID(commit) {
-		return fmt.Errorf("%w: invalid commit at %q", ErrGit, relative)
+		return fmt.Errorf("%w: invalid commit at %q", errGit, relative)
 	}
 	if expectedCommit != "" && commit != expectedCommit {
-		return fmt.Errorf("%w: %q has %s, expected %s", ErrPinMismatch, relative, commit, expectedCommit)
+		return fmt.Errorf("%w: %q has %s, expected %s", errPinMismatch, relative, commit, expectedCommit)
 	}
 	status, err := runGit(ctx, gitPath, directory, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all")
 	if err != nil {
 		return err
 	}
 	if len(status) != 0 {
-		return fmt.Errorf("%w: %q", ErrDirty, relative)
+		return fmt.Errorf("%w: %q", errDirty, relative)
 	}
 	archiveDigest, err := archiveSHA256(ctx, gitPath, directory)
 	if err != nil {
@@ -177,14 +177,14 @@ func inspectTree(ctx context.Context, gitPath, root, directory, relative, expect
 		childDirectory := filepath.Join(root, filepath.FromSlash(childRelative))
 		resolved, err := filepath.EvalSymlinks(childDirectory)
 		if err != nil || !inside(root, resolved) || resolved == root {
-			return fmt.Errorf("%w: uninitialized or escaping submodule %q", ErrUnsafePath, childRelative)
+			return fmt.Errorf("%w: uninitialized or escaping submodule %q", errUnsafePath, childRelative)
 		}
 		info, err := os.Stat(resolved)
 		if err != nil || !info.IsDir() {
-			return fmt.Errorf("%w: submodule %q is not a directory", ErrUnsafePath, childRelative)
+			return fmt.Errorf("%w: submodule %q is not a directory", errUnsafePath, childRelative)
 		}
 		if _, err := os.Lstat(filepath.Join(resolved, ".git")); err != nil {
-			return fmt.Errorf("%w: submodule %q is not initialized", ErrUnsafePath, childRelative)
+			return fmt.Errorf("%w: submodule %q is not initialized", errUnsafePath, childRelative)
 		}
 		if err := inspectTree(ctx, gitPath, root, resolved, childRelative, link.commit, depth+1, entries); err != nil {
 			return err
@@ -201,17 +201,17 @@ func parseGitlinks(tree []byte) ([]gitLink, error) {
 		}
 		separator := bytes.IndexByte(record, '\t')
 		if separator < 0 {
-			return nil, fmt.Errorf("%w: malformed ls-tree record", ErrGit)
+			return nil, fmt.Errorf("%w: malformed ls-tree record", errGit)
 		}
 		header := strings.Fields(string(record[:separator]))
 		if len(header) != 3 {
-			return nil, fmt.Errorf("%w: malformed ls-tree header", ErrGit)
+			return nil, fmt.Errorf("%w: malformed ls-tree header", errGit)
 		}
 		if header[0] != "160000" {
 			continue
 		}
 		if header[1] != "commit" || !validObjectID(header[2]) {
-			return nil, fmt.Errorf("%w: invalid gitlink", ErrGit)
+			return nil, fmt.Errorf("%w: invalid gitlink", errGit)
 		}
 		linkPath := string(record[separator+1:])
 		if err := validateRelativePath(linkPath); err != nil {
@@ -225,16 +225,16 @@ func parseGitlinks(tree []byte) ([]gitLink, error) {
 func validateRelativePath(value string) error {
 	if value == "" || !utf8.ValidString(value) || strings.ContainsAny(value, "\\:\x00\r\n") ||
 		path.IsAbs(value) || path.Clean(value) != value {
-		return fmt.Errorf("%w: %q", ErrUnsafePath, value)
+		return fmt.Errorf("%w: %q", errUnsafePath, value)
 	}
 	for _, component := range strings.Split(value, "/") {
 		if component == "" || component == "." || component == ".." {
-			return fmt.Errorf("%w: %q", ErrUnsafePath, value)
+			return fmt.Errorf("%w: %q", errUnsafePath, value)
 		}
 	}
 	for _, char := range value {
 		if char < 32 || char == 127 {
-			return fmt.Errorf("%w: control character in path", ErrUnsafePath)
+			return fmt.Errorf("%w: control character in path", errUnsafePath)
 		}
 	}
 	return nil
@@ -271,10 +271,10 @@ func archiveSHA256(ctx context.Context, gitPath, directory string) (string, erro
 	cmd.Stdout = hash
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%w: archive %q: %v: %s", ErrGit, directory, err, stderr.String())
+		return "", fmt.Errorf("%w: archive %q: %v: %s", errGit, directory, err, stderr.String())
 	}
 	if stderr.Len() != 0 {
-		return "", fmt.Errorf("%w: archive warning at %q: %s", ErrGit, directory, stderr.String())
+		return "", fmt.Errorf("%w: archive warning at %q: %s", errGit, directory, stderr.String())
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
@@ -285,10 +285,10 @@ func runGit(ctx context.Context, gitPath, directory string, args ...string) ([]b
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("%w: git %s at %q: %v: %s", ErrGit, args[0], directory, err, stderr.String())
+		return nil, fmt.Errorf("%w: git %s at %q: %v: %s", errGit, args[0], directory, err, stderr.String())
 	}
 	if stderr.Len() != 0 {
-		return nil, fmt.Errorf("%w: git %s warning at %q: %s", ErrGit, args[0], directory, stderr.String())
+		return nil, fmt.Errorf("%w: git %s warning at %q: %s", errGit, args[0], directory, stderr.String())
 	}
 	return stdout.Bytes(), nil
 }
@@ -318,7 +318,7 @@ type boundedBuffer struct {
 
 func (buffer *boundedBuffer) Write(data []byte) (int, error) {
 	if buffer.Len()+len(data) > maxGitOutput {
-		return 0, fmt.Errorf("%w: Git output exceeds %d bytes", ErrGit, maxGitOutput)
+		return 0, fmt.Errorf("%w: Git output exceeds %d bytes", errGit, maxGitOutput)
 	}
 	return buffer.Buffer.Write(data)
 }

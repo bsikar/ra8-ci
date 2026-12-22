@@ -13,13 +13,13 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
-// DashboardAuthorizer checks whether a caller may access the read-only fleet
+// dashboardAuthorizer checks whether a caller may access the read-only fleet
 // dashboard surface across repositories.
-type DashboardAuthorizer interface {
+type dashboardAuthorizer interface {
 	AuthorizeDashboardRead(*http.Request) (string, error)
 }
 
-func (a MTLSAuthorizer) AuthorizeDashboardRead(r *http.Request) (string, error) {
+func (a mtlsAuthorizer) AuthorizeDashboardRead(r *http.Request) (string, error) {
 	if a.Store == nil || r.TLS == nil || len(r.TLS.VerifiedChains) == 0 ||
 		len(r.TLS.VerifiedChains[0]) == 0 || len(r.TLS.PeerCertificates) == 0 ||
 		len(r.TLS.PeerCertificates[0].Raw) == 0 {
@@ -91,7 +91,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) authorizeDashboardRead(r *http.Request) (string, error) {
-	if da, ok := s.auth.(DashboardAuthorizer); ok {
+	if da, ok := s.auth.(dashboardAuthorizer); ok {
 		return da.AuthorizeDashboardRead(r)
 	}
 	return "", store.ErrDenied

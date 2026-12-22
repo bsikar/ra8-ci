@@ -26,7 +26,7 @@ const (
 
 	ScopeRead      = "read"
 	ScopeReadWrite = "readwrite"
-	ScopeMetrics   = "metrics"
+	scopeMetrics   = "metrics"
 )
 
 var tokenRepoPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
@@ -40,19 +40,19 @@ type TokenClaims struct {
 	ExpiresAt     int64  `json:"exp"`
 }
 
-// DecodeKey validates and decodes a base64-encoded HMAC signing key.
-func DecodeKey(raw []byte) ([]byte, error) {
+// decodeKey validates and decodes a base64-encoded HMAC signing key.
+func decodeKey(raw []byte) ([]byte, error) {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" {
-		return nil, fmt.Errorf("%w: cache signing key is empty", ErrInvalid)
+		return nil, fmt.Errorf("%w: cache signing key is empty", errInvalid)
 	}
 	decoded, err := base64.StdEncoding.Strict().DecodeString(trimmed)
 	if err != nil {
-		return nil, fmt.Errorf("%w: decode cache signing key: %v", ErrInvalid, err)
+		return nil, fmt.Errorf("%w: decode cache signing key: %v", errInvalid, err)
 	}
 	if len(decoded) < MinKeyBytes {
 		clear(decoded)
-		return nil, fmt.Errorf("%w: cache signing key must be at least %d bytes", ErrInvalid, MinKeyBytes)
+		return nil, fmt.Errorf("%w: cache signing key must be at least %d bytes", errInvalid, MinKeyBytes)
 	}
 	return decoded, nil
 }
@@ -60,7 +60,7 @@ func DecodeKey(raw []byte) ([]byte, error) {
 // LoadKeyFile reads an owner-only base64 HMAC signing key file.
 func LoadKeyFile(path string) ([]byte, error) {
 	if strings.TrimSpace(path) == "" {
-		return nil, fmt.Errorf("%w: cache key path is required", ErrInvalid)
+		return nil, fmt.Errorf("%w: cache key path is required", errInvalid)
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -84,24 +84,24 @@ func LoadKeyFile(path string) ([]byte, error) {
 	if err != nil || int64(len(encoded)) != opened.Size() {
 		return nil, errors.New("read cache signing key")
 	}
-	return DecodeKey(encoded)
+	return decodeKey(encoded)
 }
 
 func validateClaims(claims TokenClaims) (TokenClaims, error) {
 	if claims.Version != 1 || claims.ExpiresAt <= 0 {
-		return TokenClaims{}, fmt.Errorf("%w: invalid token version or expiry", ErrInvalid)
+		return TokenClaims{}, fmt.Errorf("%w: invalid token version or expiry", errInvalid)
 	}
 	switch claims.Scope {
 	case ScopeRead, ScopeReadWrite:
 		if !tokenRepoPattern.MatchString(claims.Repository) {
-			return TokenClaims{}, fmt.Errorf("%w: repository-scoped token requires owner/repo", ErrInvalid)
+			return TokenClaims{}, fmt.Errorf("%w: repository-scoped token requires owner/repo", errInvalid)
 		}
-	case ScopeMetrics:
+	case scopeMetrics:
 		if claims.Repository != "*" && !tokenRepoPattern.MatchString(claims.Repository) {
-			return TokenClaims{}, fmt.Errorf("%w: invalid metrics token repository", ErrInvalid)
+			return TokenClaims{}, fmt.Errorf("%w: invalid metrics token repository", errInvalid)
 		}
 	default:
-		return TokenClaims{}, fmt.Errorf("%w: unsupported token scope %q", ErrInvalid, claims.Scope)
+		return TokenClaims{}, fmt.Errorf("%w: unsupported token scope %q", errInvalid, claims.Scope)
 	}
 	return claims, nil
 }
@@ -109,7 +109,7 @@ func validateClaims(claims TokenClaims) (TokenClaims, error) {
 // SignToken marshals and HMAC-SHA256-signs TokenClaims.
 func SignToken(key []byte, claims TokenClaims) (string, error) {
 	if len(key) < MinKeyBytes {
-		return "", fmt.Errorf("%w: HMAC key too short", ErrInvalid)
+		return "", fmt.Errorf("%w: HMAC key too short", errInvalid)
 	}
 	norm, err := validateClaims(claims)
 	if err != nil {
@@ -127,45 +127,45 @@ func SignToken(key []byte, claims TokenClaims) (string, error) {
 // VerifyToken checks signature, structure, and expiration of token at now.
 func VerifyToken(key []byte, token string, now time.Time) (TokenClaims, error) {
 	if len(key) < MinKeyBytes || len(token) == 0 || len(token) > maxTokenBytes {
-		return TokenClaims{}, ErrInvalidToken
+		return TokenClaims{}, errInvalidToken
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
 	payload, sigText, ok := strings.Cut(token, ".")
 	if !ok || payload == "" || sigText == "" || strings.Contains(sigText, ".") {
-		return TokenClaims{}, ErrInvalidToken
+		return TokenClaims{}, errInvalidToken
 	}
 	gotSig, err := base64.RawURLEncoding.DecodeString(sigText)
 	if err != nil {
-		return TokenClaims{}, ErrInvalidToken
+		return TokenClaims{}, errInvalidToken
 	}
 	if !hmac.Equal(gotSig, computeTokenMAC(key, payload)) {
-		return TokenClaims{}, ErrInvalidToken
+		return TokenClaims{}, errInvalidToken
 	}
 	rawClaims, err := base64.RawURLEncoding.DecodeString(payload)
 	if err != nil {
-		return TokenClaims{}, ErrInvalidToken
+		return TokenClaims{}, errInvalidToken
 	}
 	var claims TokenClaims
 	dec := json.NewDecoder(strings.NewReader(string(rawClaims)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&claims); err != nil {
-		return TokenClaims{}, ErrInvalidToken
+		return TokenClaims{}, errInvalidToken
 	}
 	norm, err := validateClaims(claims)
 	if err != nil {
-		return TokenClaims{}, ErrInvalidToken
+		return TokenClaims{}, errInvalidToken
 	}
 	if now.Unix() >= norm.ExpiresAt {
-		return TokenClaims{}, ErrInvalidToken
+		return TokenClaims{}, errInvalidToken
 	}
 	return norm, nil
 }
 
 // Allows reports whether claims permit access to targetRepo for writing (when write=true).
 func (c TokenClaims) Allows(targetRepo string, write bool) bool {
-	if c.Scope == ScopeMetrics {
+	if c.Scope == scopeMetrics {
 		return false
 	}
 	if write && c.Scope != ScopeReadWrite {

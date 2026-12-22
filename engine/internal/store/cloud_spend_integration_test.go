@@ -75,17 +75,17 @@ func TestCloudConcurrencyAndSpendCapsIntegration(t *testing.T) {
 	}
 
 	guard := CloudGuardrailOptions{MaxCloudVMs: 2, HourlyCostUSD: 0.50}
-	vm1, created, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", makeAzureInput("az-1", "centralus", "az-01", "ra8-az-01"), MinUnclaimedLease, guard)
+	vm1, created, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", makeAzureInput("az-1", "centralus", "az-01", "ra8-az-01"), minUnclaimedLease, guard)
 	if err != nil || !created || vm1.HourlyCostUSD != 0.50 {
 		t.Fatalf("first azure reservation = (%+v, %v, %v)", vm1, created, err)
 	}
-	vm2, created, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", makeAzureInput("az-2", "eastus2", "az-02", "ra8-az-02"), MinUnclaimedLease, guard)
+	vm2, created, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", makeAzureInput("az-2", "eastus2", "az-02", "ra8-az-02"), minUnclaimedLease, guard)
 	if err != nil || !created {
 		t.Fatalf("second azure reservation = (%+v, %v, %v)", vm2, created, err)
 	}
 
 	// Cross-region 3rd cloud VM is blocked by max_cloud_vms=2.
-	if _, _, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", makeAzureInput("az-3", "westus2", "az-03", "ra8-az-03"), MinUnclaimedLease, guard); !errors.Is(err, ErrCapacityReached) {
+	if _, _, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", makeAzureInput("az-3", "westus2", "az-03", "ra8-az-03"), minUnclaimedLease, guard); !errors.Is(err, ErrCapacityReached) {
 		t.Fatalf("third azure reservation err = %v, want ErrCapacityReached", err)
 	}
 
@@ -97,7 +97,7 @@ func TestCloudConcurrencyAndSpendCapsIntegration(t *testing.T) {
 		Scope: "ra8-tf-lab", Storage: "ra8-tf-lab", Name: "ra8-lab-ci-9020", TemplateID: "9001",
 		TemplateName: "ra8-lab-debian-template", TemplateDigest: strings.Repeat("b", 40),
 	}
-	pveVM, created, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", pveIn, MinUnclaimedLease, guard)
+	pveVM, created, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", pveIn, minUnclaimedLease, guard)
 	if err != nil || !created || pveVM.HourlyCostUSD != 0 {
 		t.Fatalf("proxmox overflow reservation = (%+v, %v, %v)", pveVM, created, err)
 	}
@@ -137,19 +137,19 @@ func TestCloudConcurrencyAndSpendCapsIntegration(t *testing.T) {
 
 	// Daily cap ($1.50) blocks new cloud launch with ErrCloudSpendCapReached.
 	dailyGuard := CloudGuardrailOptions{HourlyCostUSD: 0.50, DailySpendCapUSD: 1.50}
-	if _, _, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", makeAzureInput("az-daily", "centralus", "az-04", "ra8-az-04"), MinUnclaimedLease, dailyGuard); !errors.Is(err, ErrCloudSpendCapReached) {
+	if _, _, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", makeAzureInput("az-daily", "centralus", "az-04", "ra8-az-04"), minUnclaimedLease, dailyGuard); !errors.Is(err, ErrCloudSpendCapReached) {
 		t.Fatalf("daily cap reservation err = %v, want ErrCloudSpendCapReached", err)
 	}
 
 	// Monthly cap ($4.50) blocks even when daily cap is higher ($10.00).
 	monthlyGuard := CloudGuardrailOptions{HourlyCostUSD: 0.50, DailySpendCapUSD: 10.0, MonthlySpendCapUSD: 4.50}
-	if _, _, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", makeAzureInput("az-monthly", "centralus", "az-05", "ra8-az-05"), MinUnclaimedLease, monthlyGuard); !errors.Is(err, ErrCloudSpendCapReached) {
+	if _, _, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", makeAzureInput("az-monthly", "centralus", "az-05", "ra8-az-05"), minUnclaimedLease, monthlyGuard); !errors.Is(err, ErrCloudSpendCapReached) {
 		t.Fatalf("monthly cap reservation err = %v, want ErrCloudSpendCapReached", err)
 	}
 
 	// Under both caps succeeds.
 	okGuard := CloudGuardrailOptions{MaxCloudVMs: 2, HourlyCostUSD: 0.50, DailySpendCapUSD: 10.0, MonthlySpendCapUSD: 20.0}
-	vmOK, created, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", makeAzureInput("az-ok", "centralus", "az-06", "ra8-az-06"), MinUnclaimedLease, okGuard)
+	vmOK, created, err := st.ReserveRunnerVMWithGuardrails(ctx, "test", makeAzureInput("az-ok", "centralus", "az-06", "ra8-az-06"), minUnclaimedLease, okGuard)
 	if err != nil || !created || vmOK.HourlyCostUSD != 0.50 {
 		t.Fatalf("under-cap reservation = (%+v, %v, %v)", vmOK, created, err)
 	}

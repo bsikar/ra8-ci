@@ -29,18 +29,18 @@ const (
 	YieldOperator YieldDispatch = "operator"
 )
 
-// HandoffUnknown is the source of a plan with no ETA: the task declared no
+// handoffUnknown is the source of a plan with no ETA: the task declared no
 // safe-step and restore bounds and has no history to stand in for them.
 // EstimateHandoff never returns it, since it refuses such a cohort outright.
-const HandoffUnknown HandoffSource = "unknown"
+const handoffUnknown HandoffSource = "unknown"
 
-// HandoffAsPromised is the source of a target that was already shown to a
+// handoffAsPromised is the source of a target that was already shown to a
 // requester and recorded on the lease. It outranks a fresh estimate for as
 // long as the request is outstanding: more history arriving mid-handoff is a
 // reason to learn, never a reason to move a deadline somebody was already
 // given. EstimateHandoff never returns it either; only a recorded request
 // does.
-const HandoffAsPromised HandoffSource = "promised"
+const handoffAsPromised HandoffSource = "promised"
 
 // YieldPlan is the answer to "may this yield be asked for, and what do I tell
 // the requester". It is advisory: Apply still enforces the transition, and a
@@ -66,7 +66,7 @@ type YieldPlan struct {
 
 // Known reports whether the plan carries an ETA at all.
 func (p YieldPlan) Known() bool {
-	return p.Estimate.Source != HandoffUnknown && p.Estimate.Target > 0
+	return p.Estimate.Source != handoffUnknown && p.Estimate.Target > 0
 }
 
 // ShownTarget is the estimate the requester was shown, to be passed to
@@ -145,15 +145,15 @@ func PlanYield(s Snapshot, waiterID string, dispatch YieldDispatch, cohort Yield
 		plan.RequestedAt = s.Lease.YieldRequestedAt
 	}
 
-	if err := ValidateHandoffBounds(bounds); err != nil {
+	if err := validateHandoffBounds(bounds); err != nil {
 		if dispatch == YieldAutomatic {
 			return YieldPlan{}, err
 		}
-		plan.Estimate = HandoffEstimate{Cohort: cohort, Source: HandoffUnknown}
+		plan.Estimate = HandoffEstimate{Cohort: cohort, Source: handoffUnknown}
 		return promised(plan, s), nil
 	}
 
-	estimate, err := EstimateHandoff(cohort, bounds, samples, now)
+	estimate, err := estimateHandoff(cohort, bounds, samples, now)
 	if err != nil {
 		return YieldPlan{}, err
 	}
@@ -175,7 +175,7 @@ func promised(plan YieldPlan, s Snapshot) YieldPlan {
 		return plan
 	}
 	plan.Estimate.Target = s.Lease.HandoffTarget
-	plan.Estimate.Source = HandoffAsPromised
+	plan.Estimate.Source = handoffAsPromised
 	plan.ExpectedNeutralAt = plan.RequestedAt.Add(s.Lease.HandoffTarget)
 	return plan
 }

@@ -173,11 +173,11 @@ type Provisioner = scaleset.Provider
 // Callers must defer the job without overflowing it to another tier.
 var ErrHILBranchConflict = fmt.Errorf("%w: HIL branch isolation conflict", store.ErrCapacityReached)
 
-// UnclaimedWorkflowRefLister is an optional extension of Ledger that returns
+// unclaimedWorkflowRefLister is an optional extension of Ledger that returns
 // distinct workflow_ref values of active, unclaimed runner reservations on a
 // scale set so HIL-capable scale sets do not launch conflicting privilege
 // domains concurrently.
-type UnclaimedWorkflowRefLister interface {
+type unclaimedWorkflowRefLister interface {
 	ListActiveUnclaimedWorkflowRefs(ctx context.Context, repository string, scaleSetID int64) ([]string, error)
 }
 
@@ -230,16 +230,16 @@ type Handler struct {
 var _ MetadataResolver = (*github.MetadataResolver)(nil)
 var _ github.Handler = (*Handler)(nil)
 
-// RepoScopedLedger is an optional extension of Ledger that isolates
+// repoScopedLedger is an optional extension of Ledger that isolates
 // scale_set_id queries by repository.
-type RepoScopedLedger interface {
+type repoScopedLedger interface {
 	GetRunnerVMByRepoJob(context.Context, string, int64, string) (store.RunnerVM, error)
 	GetRunnerVMByRepoExternalRunner(context.Context, string, int64, int64, string) (store.RunnerVM, error)
 	ListUnresolvedRunnerVMsForRepo(context.Context, string, int64, int) ([]store.RunnerVM, error)
 }
 
 var _ Ledger = (*store.Store)(nil)
-var _ RepoScopedLedger = (*store.Store)(nil)
+var _ repoScopedLedger = (*store.Store)(nil)
 
 // NewHandler fails closed until every external trust boundary has an
 // implementation and the disposable VM/template approvals are exact.
@@ -468,7 +468,7 @@ func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
 		err     error
 	)
 	if h.config.Repository != "" {
-		if scoped, ok := h.ledger.(RepoScopedLedger); ok {
+		if scoped, ok := h.ledger.(repoScopedLedger); ok {
 			pending, err = scoped.ListUnresolvedRunnerVMsForRepo(ctx, h.config.Repository, h.config.ScaleSetID, h.config.MaxReconcileBatch)
 		} else {
 			pending, err = h.ledger.ListUnresolvedRunnerVMs(ctx, h.config.ScaleSetID, h.config.MaxReconcileBatch)
@@ -573,7 +573,7 @@ func (h *Handler) rejectForeignRepository(job github.Job) error {
 
 func (h *Handler) getRunnerVMByJob(ctx context.Context, repo, jobID string) (store.RunnerVM, error) {
 	if repo != "" {
-		if scoped, ok := h.ledger.(RepoScopedLedger); ok {
+		if scoped, ok := h.ledger.(repoScopedLedger); ok {
 			return scoped.GetRunnerVMByRepoJob(ctx, repo, h.config.ScaleSetID, jobID)
 		}
 	}
@@ -582,7 +582,7 @@ func (h *Handler) getRunnerVMByJob(ctx context.Context, repo, jobID string) (sto
 
 func (h *Handler) getRunnerVMByExternalRunner(ctx context.Context, repo string, runnerID int64, runnerName string) (store.RunnerVM, error) {
 	if repo != "" {
-		if scoped, ok := h.ledger.(RepoScopedLedger); ok {
+		if scoped, ok := h.ledger.(repoScopedLedger); ok {
 			return scoped.GetRunnerVMByRepoExternalRunner(ctx, repo, h.config.ScaleSetID, runnerID, runnerName)
 		}
 	}
@@ -616,7 +616,7 @@ func (h *Handler) checkBranchDispatchAdmission(ctx context.Context, repo string,
 		}
 		return err
 	}
-	lister, ok := h.ledger.(UnclaimedWorkflowRefLister)
+	lister, ok := h.ledger.(unclaimedWorkflowRefLister)
 	if !ok {
 		return nil
 	}

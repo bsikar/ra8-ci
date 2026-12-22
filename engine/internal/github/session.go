@@ -207,9 +207,9 @@ type ControllerSession struct {
 	session    *Session
 }
 
-// OpenController connects to the explicitly configured official scale set and
+// openController connects to the explicitly configured official scale set and
 // constructs the durable, admission-checked controller around it.
-func OpenController(ctx context.Context, config SessionConfig, inbox ReplayInbox,
+func openController(ctx context.Context, config SessionConfig, inbox ReplayInbox,
 	handler Handler, admission Admission, processTimeout time.Duration) (*ControllerSession, error) {
 	return OpenControllerWithHandlerFactory(ctx, config, inbox, admission, processTimeout,
 		func(*Session) (Handler, error) { return handler, nil })
@@ -229,7 +229,7 @@ func OpenControllerWithHandlerFactory(ctx context.Context, config SessionConfig,
 	if err != nil {
 		return nil, err
 	}
-	return ComposeControllerSession(session, inbox, admission, config.MaxRunners, processTimeout, factory)
+	return composeControllerSession(session, inbox, admission, config.MaxRunners, processTimeout, factory)
 }
 
 // newControllerSession is used only after composition builds the controller from the same session.
@@ -261,10 +261,10 @@ func (s *ControllerSession) SetCapacityFunc(fn CapacityFunc) {
 	s.controller.SetCapacityFunc(fn)
 }
 
-// ComposeControllerSession binds an already-open session to a newly built
+// composeControllerSession binds an already-open session to a newly built
 // handler and controller. This seam supports safe production dependency
 // composition and deterministic tests without making HTTP calls.
-func ComposeControllerSession(session *Session, inbox ReplayInbox, admission Admission,
+func composeControllerSession(session *Session, inbox ReplayInbox, admission Admission,
 	maxRunners int, processTimeout time.Duration, factory HandlerFactory) (*ControllerSession, error) {
 	if session == nil || session.Client == nil || session.close == nil || session.scaleSetID <= 0 ||
 		inbox == nil || admission == nil || factory == nil {

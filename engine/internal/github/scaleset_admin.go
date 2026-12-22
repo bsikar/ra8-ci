@@ -15,17 +15,17 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/envnames"
 )
 
-// EnvScaleSetName configures the GitHub runner scale-set name for creation and
+// envScaleSetName configures the GitHub runner scale-set name for creation and
 // idempotent lookup.
-const EnvScaleSetName = "RA8_CI_GITHUB_SCALE_SET_NAME"
+const envScaleSetName = "RA8_CI_GITHUB_SCALE_SET_NAME"
 
 var scaleSetRegistrationEnvironmentNames = []string{
-	EnvConfigURL,
-	EnvAppClientID,
-	EnvInstallationID,
-	EnvPrivateKeyFile,
-	EnvOwner,
-	EnvScaleSetName,
+	envConfigURL,
+	envAppClientID,
+	envInstallationID,
+	envPrivateKeyFile,
+	envOwner,
+	envScaleSetName,
 }
 
 // ScaleSetRegistrationConfig contains identity for creating or ensuring a
@@ -64,35 +64,35 @@ func LoadScaleSetRegistrationConfigFromEnv() (ScaleSetRegistrationConfig, bool, 
 	}
 	for _, name := range scaleSetRegistrationEnvironmentNames {
 		if !present[name] {
-			return ScaleSetRegistrationConfig{}, false, &EnvConfigError{
+			return ScaleSetRegistrationConfig{}, false, &envConfigError{
 				Variable: name,
 				Problem:  "required when GitHub scale-set registration is configured",
 			}
 		}
 		if values[name] == "" {
-			return ScaleSetRegistrationConfig{}, false, &EnvConfigError{Variable: name, Problem: "must not be empty"}
+			return ScaleSetRegistrationConfig{}, false, &envConfigError{Variable: name, Problem: "must not be empty"}
 		}
 		if strings.IndexFunc(values[name], unicode.IsSpace) >= 0 {
-			return ScaleSetRegistrationConfig{}, false, &EnvConfigError{Variable: name, Problem: "must not contain whitespace"}
+			return ScaleSetRegistrationConfig{}, false, &envConfigError{Variable: name, Problem: "must not contain whitespace"}
 		}
 	}
-	installationID, err := parseEnvironmentInt(EnvInstallationID, values[EnvInstallationID], 1, int64(^uint64(0)>>1))
+	installationID, err := parseEnvironmentInt(envInstallationID, values[envInstallationID], 1, int64(^uint64(0)>>1))
 	if err != nil {
 		return ScaleSetRegistrationConfig{}, false, err
 	}
-	if !runnerIdentityName.MatchString(values[EnvScaleSetName]) {
-		return ScaleSetRegistrationConfig{}, false, &EnvConfigError{
-			Variable: EnvScaleSetName,
+	if !runnerIdentityName.MatchString(values[envScaleSetName]) {
+		return ScaleSetRegistrationConfig{}, false, &envConfigError{
+			Variable: envScaleSetName,
 			Problem:  "must match [A-Za-z0-9][A-Za-z0-9-]{0,63}",
 		}
 	}
 	return ScaleSetRegistrationConfig{
-		GitHubConfigURL: values[EnvConfigURL],
-		AppClientID:     values[EnvAppClientID],
+		GitHubConfigURL: values[envConfigURL],
+		AppClientID:     values[envAppClientID],
 		InstallationID:  installationID,
-		PrivateKeyFile:  values[EnvPrivateKeyFile],
-		Owner:           values[EnvOwner],
-		ScaleSetName:    values[EnvScaleSetName],
+		PrivateKeyFile:  values[envPrivateKeyFile],
+		Owner:           values[envOwner],
+		ScaleSetName:    values[envScaleSetName],
 	}, true, nil
 }
 

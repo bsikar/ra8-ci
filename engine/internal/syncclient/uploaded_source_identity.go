@@ -10,9 +10,9 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/spool"
 )
 
-// ErrUnstatedSourceIdentity is the refusal of a record whose schema version
+// errUnstatedSourceIdentity is the refusal of a record whose schema version
 // claims a source identity the record does not carry.
-var ErrUnstatedSourceIdentity = errors.New("local record states no usable source identity")
+var errUnstatedSourceIdentity = errors.New("local record states no usable source identity")
 
 // A record's schema version IS its claim to carry a source identity. The
 // spool writes version 2 exactly when a repository was named
@@ -52,18 +52,18 @@ func checkUploadedSourceIdentityIsStated(entry spool.Entry) error {
 	source := entry.Source
 	switch {
 	case source.Repository == "":
-		return fmt.Errorf("%w: no repository", ErrUnstatedSourceIdentity)
+		return fmt.Errorf("%w: no repository", errUnstatedSourceIdentity)
 	case !hexOfLength(source.CommitSHA, 40):
-		return fmt.Errorf("%w: commit %q is not a 40-hex SHA", ErrUnstatedSourceIdentity, source.CommitSHA)
+		return fmt.Errorf("%w: commit %q is not a 40-hex SHA", errUnstatedSourceIdentity, source.CommitSHA)
 	case source.Verification != "verified" && source.Verification != "unverified":
 		return fmt.Errorf("%w: verification %q is neither verified nor unverified",
-			ErrUnstatedSourceIdentity, source.Verification)
+			errUnstatedSourceIdentity, source.Verification)
 	case source.Verification == "verified" && !hexOfLength(source.SnapshotSHA256, 64):
 		return fmt.Errorf("%w: verified record carries snapshot %q, not a 64-hex SHA",
-			ErrUnstatedSourceIdentity, source.SnapshotSHA256)
+			errUnstatedSourceIdentity, source.SnapshotSHA256)
 	case source.Verification == "unverified" && source.SnapshotSHA256 != "":
 		return fmt.Errorf("%w: unverified record carries a snapshot digest",
-			ErrUnstatedSourceIdentity)
+			errUnstatedSourceIdentity)
 	}
 	return nil
 }

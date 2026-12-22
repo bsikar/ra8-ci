@@ -81,7 +81,7 @@ exit 1
 			timeout:      5 * time.Second,
 			args:         []string{"apply", "-input=false"},
 			wantKind:     TerraformErrorAuth,
-			wantSentinel: ErrTerraformAuth,
+			wantSentinel: errTerraformAuth,
 			wantExitCode: 1,
 			wantSubstr:   "Terraform command failed; reconcile state before retry",
 		},
@@ -94,7 +94,7 @@ exit 1
 			timeout:      5 * time.Second,
 			args:         []string{"plan", "-input=false"},
 			wantKind:     TerraformErrorStateLock,
-			wantSentinel: ErrTerraformStateLock,
+			wantSentinel: errTerraformStateLock,
 			wantExitCode: 1,
 			wantSubstr:   "Terraform command failed; reconcile state before retry",
 		},
@@ -107,7 +107,7 @@ exit 0
 			timeout:      80 * time.Millisecond,
 			args:         []string{"apply", "-input=false"},
 			wantKind:     TerraformErrorTimeout,
-			wantSentinel: ErrTerraformTimeout,
+			wantSentinel: errTerraformTimeout,
 			wantExitCode: -1,
 			wantSubstr:   "Terraform command exceeded its deadline",
 		},
@@ -120,7 +120,7 @@ exit 1
 			timeout:      5 * time.Second,
 			args:         []string{"apply", "-input=false"},
 			wantKind:     TerraformErrorTimeout,
-			wantSentinel: ErrTerraformTimeout,
+			wantSentinel: errTerraformTimeout,
 			wantExitCode: 1,
 			wantSubstr:   "Terraform command exceeded its deadline",
 		},
@@ -133,7 +133,7 @@ exit 1
 			timeout:      5 * time.Second,
 			args:         []string{"apply", "-input=false"},
 			wantKind:     TerraformErrorStateDrift,
-			wantSentinel: ErrTerraformStateDrift,
+			wantSentinel: errTerraformStateDrift,
 			wantExitCode: 1,
 			wantSubstr:   "Terraform command failed; reconcile state before retry",
 		},
@@ -146,7 +146,7 @@ exit 2
 			timeout:      5 * time.Second,
 			args:         []string{"apply", "-input=false"},
 			wantKind:     TerraformErrorExitCode,
-			wantSentinel: ErrTerraformExitCode,
+			wantSentinel: errTerraformExitCode,
 			wantExitCode: 2,
 			wantSubstr:   "Terraform command failed; reconcile state before retry",
 		},
@@ -172,7 +172,7 @@ exit 2
 			if tfErr.ExitCode != tc.wantExitCode {
 				t.Fatalf("ExitCode = %d, want %d", tfErr.ExitCode, tc.wantExitCode)
 			}
-			if !errors.Is(err, ErrTerraformCommand) {
+			if !errors.Is(err, errTerraformCommand) {
 				t.Fatalf("errors.Is(err, ErrTerraformCommand) = false")
 			}
 			if !errors.Is(err, tc.wantSentinel) {
@@ -203,7 +203,7 @@ func TestTerraformSessionRunUnknownAndParentCancel(t *testing.T) {
 	session.runtime.config.BinaryPath = filepath.Join(t.TempDir(), "does-not-exist-tofu")
 	err := session.run(context.Background(), nil, "init")
 	var tfErr *TerraformError
-	if !errors.As(err, &tfErr) || tfErr.Kind != TerraformErrorUnknown || !errors.Is(err, ErrTerraformUnknown) {
+	if !errors.As(err, &tfErr) || tfErr.Kind != terraformErrorUnknown || !errors.Is(err, errTerraformUnknown) {
 		t.Fatalf("missing binary err = %v, want TerraformErrorUnknown", err)
 	}
 	if tfErr.ExitCode != -1 {
@@ -253,7 +253,7 @@ exit 1
 	for _, dir := range []string{"", diagDir} {
 		session := newFakeTofuSession(t, script, 5*time.Second, dir)
 		err := session.run(context.Background(), nil, "apply")
-		if !errors.Is(err, ErrTerraformAuth) {
+		if !errors.Is(err, errTerraformAuth) {
 			t.Fatalf("diag=%q err = %v, want ErrTerraformAuth", dir, err)
 		}
 		rendered := strings.Join([]string{
@@ -312,7 +312,7 @@ func (l *lockedStateLedger) RunnerVMTerraformStateLocked(context.Context, string
 
 func TestReconcileLockedStateAndDriftReturnTypedTerraformErrors(t *testing.T) {
 	_, driftErr := terraformLifecycleOutcome("clone", true, true, "")
-	if !errors.Is(driftErr, ErrTerraformStateDrift) || !IsRecoverableTerraformError(driftErr) {
+	if !errors.Is(driftErr, errTerraformStateDrift) || !IsRecoverableTerraformError(driftErr) {
 		t.Fatalf("terraformLifecycleOutcome drift err = %v, want recoverable ErrTerraformStateDrift", driftErr)
 	}
 	if !strings.Contains(driftErr.Error(), "Terraform state and independent provider observation are inconsistent") {
@@ -374,7 +374,7 @@ func TestReconcileLockedStateAndDriftReturnTypedTerraformErrors(t *testing.T) {
 		RunID:               store.ReservationRunID(vmID),
 	}
 	_, err := p.Reconcile(context.Background(), opID, identity, "clone", "")
-	if !errors.Is(err, ErrTerraformStateLock) || !IsRecoverableTerraformError(err) {
+	if !errors.Is(err, errTerraformStateLock) || !IsRecoverableTerraformError(err) {
 		t.Fatalf("locked Reconcile err = %v, want recoverable ErrTerraformStateLock", err)
 	}
 	if !strings.Contains(err.Error(), "Terraform state lock is still held; outcome remains unknown") {

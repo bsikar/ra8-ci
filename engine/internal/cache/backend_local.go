@@ -15,15 +15,15 @@ import (
 	"time"
 )
 
-// LocalBackend stores objects on local disk with atomic rename staging.
-type LocalBackend struct {
+// localBackend stores objects on local disk with atomic rename staging.
+type localBackend struct {
 	rootDir string
 }
 
-// NewLocalBackend creates a filesystem-backed ObjectBackend under rootDir.
-func NewLocalBackend(rootDir string) (*LocalBackend, error) {
+// newLocalBackend creates a filesystem-backed ObjectBackend under rootDir.
+func newLocalBackend(rootDir string) (*localBackend, error) {
 	if strings.TrimSpace(rootDir) == "" || !filepath.IsAbs(rootDir) {
-		return nil, fmt.Errorf("%w: local cache root must be an absolute path", ErrInvalid)
+		return nil, fmt.Errorf("%w: local cache root must be an absolute path", errInvalid)
 	}
 	cleaned := filepath.Clean(rootDir)
 	if err := os.MkdirAll(cleaned, 0o750); err != nil {
@@ -34,27 +34,27 @@ func NewLocalBackend(rootDir string) (*LocalBackend, error) {
 		return nil, fmt.Errorf("stat local cache root %s: %w", cleaned, err)
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("%w: local cache root must be a non-symlink directory", ErrInvalid)
+		return nil, fmt.Errorf("%w: local cache root must be a non-symlink directory", errInvalid)
 	}
-	return &LocalBackend{rootDir: cleaned}, nil
+	return &localBackend{rootDir: cleaned}, nil
 }
 
-func (b *LocalBackend) Name() string { return "local" }
+func (b *localBackend) Name() string { return "local" }
 
-func (b *LocalBackend) resolveKey(key string) (string, error) {
+func (b *localBackend) resolveKey(key string) (string, error) {
 	cleaned := filepath.Clean(filepath.FromSlash(strings.TrimPrefix(key, "/")))
 	if cleaned == "." || cleaned == "" || strings.HasPrefix(cleaned, "..") || filepath.IsAbs(cleaned) {
-		return "", fmt.Errorf("%w: invalid object key %q", ErrInvalid, key)
+		return "", fmt.Errorf("%w: invalid object key %q", errInvalid, key)
 	}
 	full := filepath.Join(b.rootDir, cleaned)
 	rel, err := filepath.Rel(b.rootDir, full)
 	if err != nil || strings.HasPrefix(rel, "..") {
-		return "", fmt.Errorf("%w: object key escapes cache root", ErrInvalid)
+		return "", fmt.Errorf("%w: object key escapes cache root", errInvalid)
 	}
 	return full, nil
 }
 
-func (b *LocalBackend) Get(_ context.Context, key string) (io.ReadCloser, int64, error) {
+func (b *localBackend) Get(_ context.Context, key string) (io.ReadCloser, int64, error) {
 	path, err := b.resolveKey(key)
 	if err != nil {
 		return nil, 0, err
@@ -62,24 +62,24 @@ func (b *LocalBackend) Get(_ context.Context, key string) (io.ReadCloser, int64,
 	info, err := os.Lstat(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, 0, ErrNotFound
+			return nil, 0, errNotFound
 		}
 		return nil, 0, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, 0, ErrNotFound
+		return nil, 0, errNotFound
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, 0, ErrNotFound
+			return nil, 0, errNotFound
 		}
 		return nil, 0, err
 	}
 	return f, info.Size(), nil
 }
 
-func (b *LocalBackend) Head(_ context.Context, key string) (ObjectInfo, bool, error) {
+func (b *localBackend) Head(_ context.Context, key string) (ObjectInfo, bool, error) {
 	path, err := b.resolveKey(key)
 	if err != nil {
 		return ObjectInfo{}, false, err
@@ -101,7 +101,7 @@ func (b *LocalBackend) Head(_ context.Context, key string) (ObjectInfo, bool, er
 	}, true, nil
 }
 
-func (b *LocalBackend) Put(_ context.Context, key string, r io.Reader, _ int64, _ string) error {
+func (b *localBackend) Put(_ context.Context, key string, r io.Reader, _ int64, _ string) error {
 	path, err := b.resolveKey(key)
 	if err != nil {
 		return err
@@ -138,7 +138,7 @@ func (b *LocalBackend) Put(_ context.Context, key string, r io.Reader, _ int64, 
 	return nil
 }
 
-func (b *LocalBackend) Delete(_ context.Context, key string) error {
+func (b *localBackend) Delete(_ context.Context, key string) error {
 	path, err := b.resolveKey(key)
 	if err != nil {
 		return err
@@ -150,7 +150,7 @@ func (b *LocalBackend) Delete(_ context.Context, key string) error {
 	return err
 }
 
-func (b *LocalBackend) Touch(_ context.Context, key string, at time.Time) error {
+func (b *localBackend) Touch(_ context.Context, key string, at time.Time) error {
 	path, err := b.resolveKey(key)
 	if err != nil {
 		return err
@@ -160,12 +160,12 @@ func (b *LocalBackend) Touch(_ context.Context, key string, at time.Time) error 
 	}
 	err = os.Chtimes(path, at, at)
 	if errors.Is(err, os.ErrNotExist) {
-		return ErrNotFound
+		return errNotFound
 	}
 	return err
 }
 
-func (b *LocalBackend) List(_ context.Context, prefix string) ([]ObjectInfo, error) {
+func (b *localBackend) List(_ context.Context, prefix string) ([]ObjectInfo, error) {
 	startDir := b.rootDir
 	if strings.TrimSpace(prefix) != "" {
 		candidate, err := b.resolveKey(strings.TrimSuffix(prefix, "/"))

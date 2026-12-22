@@ -29,7 +29,7 @@ const (
 
 var (
 	// ErrInvalidToken indicates a malformed, expired, or unauthentic upload token.
-	ErrInvalidToken = errors.New("hilstore: invalid upload token")
+	errInvalidToken = errors.New("hilstore: invalid upload token")
 
 	tokenRepoPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 	tokenSHAPattern  = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
@@ -46,8 +46,8 @@ type UploadTokenClaims struct {
 	ExpiresAt     int64  `json:"exp"`
 }
 
-// DecodeKey validates and decodes a base64-encoded HMAC key.
-func DecodeKey(raw []byte) ([]byte, error) {
+// decodeKey validates and decodes a base64-encoded HMAC key.
+func decodeKey(raw []byte) ([]byte, error) {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" {
 		return nil, fmt.Errorf("%w: upload key is empty", ErrInvalid)
@@ -90,7 +90,7 @@ func LoadKeyFile(path string) ([]byte, error) {
 	if err != nil || int64(len(encoded)) != opened.Size() {
 		return nil, errors.New("read HIL upload key")
 	}
-	return DecodeKey(encoded)
+	return decodeKey(encoded)
 }
 
 func validateClaims(claims UploadTokenClaims) (UploadTokenClaims, error) {
@@ -128,39 +128,39 @@ func SignUploadToken(key []byte, claims UploadTokenClaims) (string, error) {
 // VerifyUploadToken verifies signature, structure, and expiration of token at now.
 func VerifyUploadToken(key []byte, token string, now time.Time) (UploadTokenClaims, error) {
 	if len(key) < MinKeyBytes || len(token) == 0 || len(token) > maxTokenBytes {
-		return UploadTokenClaims{}, ErrInvalidToken
+		return UploadTokenClaims{}, errInvalidToken
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
 	payload, sigText, ok := strings.Cut(token, ".")
 	if !ok || payload == "" || sigText == "" || strings.Contains(sigText, ".") {
-		return UploadTokenClaims{}, ErrInvalidToken
+		return UploadTokenClaims{}, errInvalidToken
 	}
 	gotSig, err := base64.RawURLEncoding.DecodeString(sigText)
 	if err != nil {
-		return UploadTokenClaims{}, ErrInvalidToken
+		return UploadTokenClaims{}, errInvalidToken
 	}
 	wantMAC := computeTokenMAC(key, payload)
 	if !hmac.Equal(gotSig, wantMAC) {
-		return UploadTokenClaims{}, ErrInvalidToken
+		return UploadTokenClaims{}, errInvalidToken
 	}
 	rawClaims, err := base64.RawURLEncoding.DecodeString(payload)
 	if err != nil {
-		return UploadTokenClaims{}, ErrInvalidToken
+		return UploadTokenClaims{}, errInvalidToken
 	}
 	var claims UploadTokenClaims
 	dec := json.NewDecoder(strings.NewReader(string(rawClaims)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&claims); err != nil {
-		return UploadTokenClaims{}, ErrInvalidToken
+		return UploadTokenClaims{}, errInvalidToken
 	}
 	norm, err := validateClaims(claims)
 	if err != nil {
-		return UploadTokenClaims{}, ErrInvalidToken
+		return UploadTokenClaims{}, errInvalidToken
 	}
 	if now.Unix() >= norm.ExpiresAt {
-		return UploadTokenClaims{}, ErrInvalidToken
+		return UploadTokenClaims{}, errInvalidToken
 	}
 	return norm, nil
 }

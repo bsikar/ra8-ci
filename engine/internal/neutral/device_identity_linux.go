@@ -55,14 +55,14 @@ func checkHeldDescriptorIsNotTheFixture(devRoot, resolved string, fixtures map[u
 	}
 	info, err := os.Stat(resolved)
 	if err != nil {
-		return ErrObservationAbsent
+		return errObservationAbsent
 	}
 	number, ok := deviceNumber(info)
 	if !ok {
 		return nil
 	}
 	if fixtures[number] {
-		return ErrHardwareBusy
+		return errHardwareBusy
 	}
 	return nil
 }

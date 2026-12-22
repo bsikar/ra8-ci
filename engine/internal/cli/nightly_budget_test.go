@@ -15,7 +15,7 @@ import (
 )
 
 func TestEvaluateNightlyBudgetRoutingThresholdBoundaries(t *testing.T) {
-	base := NightlyRoutingInput{
+	base := nightlyRoutingInput{
 		PrimaryProvider:       "azure",
 		OverflowProviders:     []string{"proxmox", "hyperv"},
 		DailySpendCapUSD:      25.0,
@@ -30,7 +30,7 @@ func TestEvaluateNightlyBudgetRoutingThresholdBoundaries(t *testing.T) {
 	// Below 80% ($19.99 / $25.00 = 79.96%) -> stays on primary cloud.
 	under := base
 	under.SpendSummary = store.CloudSpendSummary{Spend24hUSD: 19.99, Spend30dUSD: 50.0}
-	dUnder := EvaluateNightlyBudgetRouting(under)
+	dUnder := evaluateNightlyBudgetRouting(under)
 	if dUnder.ReroutedToLocal || dUnder.SelectedProvider != "azure" || dUnder.Reason != "within_budget" {
 		t.Fatalf("below 80%% should stay on azure, got %+v", dUnder)
 	}
@@ -38,7 +38,7 @@ func TestEvaluateNightlyBudgetRoutingThresholdBoundaries(t *testing.T) {
 	// Exactly 80% ($20.00 / $25.00 = 80.0%) -> stays on primary cloud (>80% triggers reroute).
 	at80 := base
 	at80.SpendSummary = store.CloudSpendSummary{Spend24hUSD: 20.00, Spend30dUSD: 50.0}
-	dAt80 := EvaluateNightlyBudgetRouting(at80)
+	dAt80 := evaluateNightlyBudgetRouting(at80)
 	if dAt80.ReroutedToLocal || dAt80.SelectedProvider != "azure" {
 		t.Fatalf("at exact 80%% should stay on azure, got %+v", dAt80)
 	}
@@ -46,7 +46,7 @@ func TestEvaluateNightlyBudgetRoutingThresholdBoundaries(t *testing.T) {
 	// Exceeds 80% ($20.05 / $25.00 = 80.2%) -> routes to Proxmox.
 	over80 := base
 	over80.SpendSummary = store.CloudSpendSummary{Spend24hUSD: 20.05, Spend30dUSD: 50.0}
-	dOver80 := EvaluateNightlyBudgetRouting(over80)
+	dOver80 := evaluateNightlyBudgetRouting(over80)
 	if !dOver80.ReroutedToLocal || dOver80.SelectedProvider != "proxmox" || dOver80.Reason != "nightly_cloud_budget_exceeded" {
 		t.Fatalf("above 80%% should route to proxmox, got %+v", dOver80)
 	}
@@ -54,7 +54,7 @@ func TestEvaluateNightlyBudgetRoutingThresholdBoundaries(t *testing.T) {
 	// When Proxmox is full (0 slots), routes to Hyper-V.
 	noPve := over80
 	noPve.OverflowAvailableSlots = map[string]int{"proxmox": 0, "hyperv": 2}
-	dHyperV := EvaluateNightlyBudgetRouting(noPve)
+	dHyperV := evaluateNightlyBudgetRouting(noPve)
 	if !dHyperV.ReroutedToLocal || dHyperV.SelectedProvider != "hyperv" {
 		t.Fatalf("when proxmox full should route to hyperv, got %+v", dHyperV)
 	}
@@ -67,7 +67,7 @@ func TestEvaluateNightlyBudgetRoutingThresholdBoundaries(t *testing.T) {
 		DailyLimitUSD: 20.00,
 		PercentUsed:   82.5,
 	}
-	dSnap := EvaluateNightlyBudgetRouting(snapOver)
+	dSnap := evaluateNightlyBudgetRouting(snapOver)
 	if !dSnap.ReroutedToLocal || dSnap.SelectedProvider != "proxmox" || dSnap.Reason != "nightly_cloud_budget_exceeded" {
 		t.Fatalf("snapshot >80%% should route to proxmox, got %+v", dSnap)
 	}
@@ -98,7 +98,7 @@ func TestHybridControllerReroutesNightlyJobsToProxmoxOrHyperVAbove80Percent(t *t
 		primaryAvailableSlots: func(context.Context) (int, error) { return 4, nil },
 		primaryEligibleForJob: nightlyPrimaryEligibilityProbe(
 			cfg,
-			DefaultNightlyCloudBudgetThresholdPercent,
+			defaultNightlyCloudBudgetThresholdPercent,
 			func(context.Context) (store.CloudSpendSummary, error) { return summary, nil },
 			nil,
 			func(v any) {

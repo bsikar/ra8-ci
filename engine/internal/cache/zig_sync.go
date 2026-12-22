@@ -56,10 +56,10 @@ type SyncResult struct {
 	Warning          string `json:"warning,omitempty"`
 }
 
-// ResolveZigManifestKeys derives a deterministic primary cache key (from OS,
+// resolveZigManifestKeys derives a deterministic primary cache key (from OS,
 // arch, Zig version, and build.zig / build.zig.zon inputs) and a branch-agnostic
 // fallback key.
-func ResolveZigManifestKeys(opts ZigSyncOptions) (string, string, error) {
+func resolveZigManifestKeys(opts ZigSyncOptions) (string, string, error) {
 	osName := strings.TrimSpace(opts.OS)
 	if osName == "" {
 		osName = runtime.GOOS
@@ -78,14 +78,14 @@ func ResolveZigManifestKeys(opts ZigSyncOptions) (string, string, error) {
 	}
 	fallback := fmt.Sprintf("zig-%s-%s-%s-%s-latest", scope, sanitizeKeyToken(osName), sanitizeKeyToken(arch), sanitizeKeyToken(zigVer))
 	if strings.TrimSpace(opts.FallbackKey) != "" {
-		validFB, err := ValidateManifestKey(opts.FallbackKey)
+		validFB, err := validateManifestKey(opts.FallbackKey)
 		if err != nil {
 			return "", "", err
 		}
 		fallback = validFB
 	}
 	if strings.TrimSpace(opts.Key) != "" {
-		validKey, err := ValidateManifestKey(opts.Key)
+		validKey, err := validateManifestKey(opts.Key)
 		if err != nil {
 			return "", "", err
 		}
@@ -164,15 +164,15 @@ func hashWorkspaceZigInputs(workspace, osName, arch, zigVer, scope string) strin
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// PackDirectory creates a deterministic gzip-compressed tar archive of srcDir
+// packDirectory creates a deterministic gzip-compressed tar archive of srcDir
 // and returns its SHA-256 hex digest, compressed byte size, and file count.
-func PackDirectory(srcDir, outPath string) (string, int64, int, error) {
+func packDirectory(srcDir, outPath string) (string, int64, int, error) {
 	info, err := os.Stat(srcDir)
 	if err != nil {
 		return "", 0, 0, err
 	}
 	if !info.IsDir() {
-		return "", 0, 0, fmt.Errorf("%w: cache dir %s is not a directory", ErrInvalid, srcDir)
+		return "", 0, 0, fmt.Errorf("%w: cache dir %s is not a directory", errInvalid, srcDir)
 	}
 	type fileItem struct {
 		abs  string
@@ -288,10 +288,10 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// UnpackArchiveVerified verifies tarGzPath SHA-256 equals expectedSHA, then
+// unpackArchiveVerified verifies tarGzPath SHA-256 equals expectedSHA, then
 // safely extracts regular files into destDir without path traversal or symlink escapes.
-func UnpackArchiveVerified(tarGzPath, expectedSHA, destDir string) (int, error) {
-	digest, err := ValidateDigest(expectedSHA)
+func unpackArchiveVerified(tarGzPath, expectedSHA, destDir string) (int, error) {
+	digest, err := validateDigest(expectedSHA)
 	if err != nil {
 		return 0, err
 	}
@@ -305,7 +305,7 @@ func UnpackArchiveVerified(tarGzPath, expectedSHA, destDir string) (int, error) 
 		return 0, err
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != digest {
-		return 0, fmt.Errorf("%w: archive sha256 %s != expected %s", ErrCorruptObject, got, digest)
+		return 0, fmt.Errorf("%w: archive sha256 %s != expected %s", errCorruptObject, got, digest)
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return 0, err
@@ -319,7 +319,7 @@ func UnpackArchiveVerified(tarGzPath, expectedSHA, destDir string) (int, error) 
 	}
 	gr, err := gzip.NewReader(f)
 	if err != nil {
-		return 0, fmt.Errorf("%w: invalid gzip archive: %v", ErrCorruptObject, err)
+		return 0, fmt.Errorf("%w: invalid gzip archive: %v", errCorruptObject, err)
 	}
 	defer gr.Close()
 
@@ -332,11 +332,11 @@ func UnpackArchiveVerified(tarGzPath, expectedSHA, destDir string) (int, error) 
 			break
 		}
 		if err != nil {
-			return filesCount, fmt.Errorf("%w: invalid tar stream: %v", ErrCorruptObject, err)
+			return filesCount, fmt.Errorf("%w: invalid tar stream: %v", errCorruptObject, err)
 		}
 		targetPath, ok := safeArchiveTarget(cleanDest, hdr.Name)
 		if !ok {
-			return filesCount, fmt.Errorf("%w: unsafe archive entry %q", ErrCorruptObject, hdr.Name)
+			return filesCount, fmt.Errorf("%w: unsafe archive entry %q", errCorruptObject, hdr.Name)
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
@@ -345,7 +345,7 @@ func UnpackArchiveVerified(tarGzPath, expectedSHA, destDir string) (int, error) 
 			}
 		case tar.TypeReg:
 			if hdr.Size < 0 || totalExtracted+hdr.Size > maxExtractedArchiveBytes {
-				return filesCount, ErrTooLarge
+				return filesCount, errTooLarge
 			}
 			if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
 				return filesCount, err
@@ -356,7 +356,7 @@ func UnpackArchiveVerified(tarGzPath, expectedSHA, destDir string) (int, error) 
 			totalExtracted += hdr.Size
 			filesCount++
 		default:
-			return filesCount, fmt.Errorf("%w: unsupported archive entry type %q for %s", ErrCorruptObject, hdr.Typeflag, hdr.Name)
+			return filesCount, fmt.Errorf("%w: unsupported archive entry type %q for %s", errCorruptObject, hdr.Typeflag, hdr.Name)
 		}
 	}
 	return filesCount, nil
@@ -391,7 +391,7 @@ func writeExtractedFile(dst string, r io.Reader, size int64, mode os.FileMode) e
 	n, err := io.CopyN(tmp, r, size)
 	if err != nil || n != size {
 		cleanup()
-		return fmt.Errorf("%w: truncated tar entry %s", ErrCorruptObject, dst)
+		return fmt.Errorf("%w: truncated tar entry %s", errCorruptObject, dst)
 	}
 	if err := tmp.Chmod(mode); err != nil {
 		cleanup()
@@ -423,7 +423,7 @@ func PrefetchZigCache(ctx context.Context, client *Client, opts ZigSyncOptions) 
 		res.Warning = err.Error()
 		return res
 	}
-	primaryKey, fallbackKey, err := ResolveZigManifestKeys(opts)
+	primaryKey, fallbackKey, err := resolveZigManifestKeys(opts)
 	if err != nil {
 		res.FailOpen = true
 		res.Warning = err.Error()
@@ -432,7 +432,7 @@ func PrefetchZigCache(ctx context.Context, client *Client, opts ZigSyncOptions) 
 	res.Key = primaryKey
 
 	manifest, err := client.GetManifest(ctx, owner, repo, primaryKey)
-	if err != nil && errors.Is(err, ErrNotFound) && fallbackKey != "" && fallbackKey != primaryKey {
+	if err != nil && errors.Is(err, errNotFound) && fallbackKey != "" && fallbackKey != primaryKey {
 		manifest, err = client.GetManifest(ctx, owner, repo, fallbackKey)
 		if err == nil {
 			res.FallbackUsed = true
@@ -441,7 +441,7 @@ func PrefetchZigCache(ctx context.Context, client *Client, opts ZigSyncOptions) 
 	}
 	if err != nil {
 		res.FailOpen = true
-		if errors.Is(err, ErrCorruptObject) {
+		if errors.Is(err, errCorruptObject) {
 			res.Corrupt = true
 		}
 		res.Warning = fmt.Sprintf("cache prefetch miss/fail-open (%s): %v", res.Key, err)
@@ -461,13 +461,13 @@ func PrefetchZigCache(ctx context.Context, client *Client, opts ZigSyncOptions) 
 	n, err := client.GetBlobToFile(ctx, owner, repo, manifest.BlobSHA256, tmpPath)
 	if err != nil {
 		res.FailOpen = true
-		if errors.Is(err, ErrCorruptObject) || errors.Is(err, ErrDigestMismatch) {
+		if errors.Is(err, errCorruptObject) || errors.Is(err, errDigestMismatch) {
 			res.Corrupt = true
 		}
 		res.Warning = fmt.Sprintf("cache blob fetch fail-open (%s): %v", manifest.BlobSHA256, err)
 		return res
 	}
-	files, err := UnpackArchiveVerified(tmpPath, manifest.BlobSHA256, opts.CacheDir)
+	files, err := unpackArchiveVerified(tmpPath, manifest.BlobSHA256, opts.CacheDir)
 	if err != nil {
 		res.FailOpen = true
 		res.Corrupt = true
@@ -499,7 +499,7 @@ func SyncZigCache(ctx context.Context, client *Client, opts ZigSyncOptions) Sync
 		res.Warning = err.Error()
 		return res
 	}
-	primaryKey, fallbackKey, err := ResolveZigManifestKeys(opts)
+	primaryKey, fallbackKey, err := resolveZigManifestKeys(opts)
 	if err != nil {
 		res.FailOpen = true
 		res.Warning = err.Error()
@@ -523,7 +523,7 @@ func SyncZigCache(ctx context.Context, client *Client, opts ZigSyncOptions) Sync
 	_ = tmpArchive.Close()
 	defer func() { _ = os.Remove(tmpPath) }()
 
-	shaHex, sizeBytes, filesCount, err := PackDirectory(opts.CacheDir, tmpPath)
+	shaHex, sizeBytes, filesCount, err := packDirectory(opts.CacheDir, tmpPath)
 	if err != nil {
 		res.FailOpen = true
 		res.Warning = fmt.Sprintf("pack Zig cache fail-open: %v", err)

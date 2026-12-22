@@ -81,10 +81,10 @@ func TestTokenSignVerifyAndRepoIsolation(t *testing.T) {
 		t.Fatal("read-only scope must allow read and deny write")
 	}
 
-	if _, err := VerifyToken(key, rwTok, now.Add(2*time.Hour)); !errors.Is(err, ErrInvalidToken) {
+	if _, err := VerifyToken(key, rwTok, now.Add(2*time.Hour)); !errors.Is(err, errInvalidToken) {
 		t.Fatalf("expected ErrInvalidToken for expired token, got %v", err)
 	}
-	if _, err := VerifyToken(key, rwTok+"x", now); !errors.Is(err, ErrInvalidToken) {
+	if _, err := VerifyToken(key, rwTok+"x", now); !errors.Is(err, errInvalidToken) {
 		t.Fatalf("expected ErrInvalidToken for tampered token, got %v", err)
 	}
 
@@ -157,7 +157,7 @@ func TestStoreLRUEvictionAndCorruptQuarantine(t *testing.T) {
 	}
 
 	// Digest mismatch on PutBlob is rejected.
-	if _, err := st.PutBlob(ctx, "bsikar", "ra8-firmware", shaB, bytes.NewReader(blobA)); !errors.Is(err, ErrDigestMismatch) {
+	if _, err := st.PutBlob(ctx, "bsikar", "ra8-firmware", shaB, bytes.NewReader(blobA)); !errors.Is(err, errDigestMismatch) {
 		t.Fatalf("expected ErrDigestMismatch, got %v", err)
 	}
 
@@ -166,7 +166,7 @@ func TestStoreLRUEvictionAndCorruptQuarantine(t *testing.T) {
 	if err := os.WriteFile(cPath, bytes.Repeat([]byte("X"), 10), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := st.GetBlob(ctx, "bsikar", "ra8-firmware", shaC); !errors.Is(err, ErrCorruptObject) {
+	if _, _, err := st.GetBlob(ctx, "bsikar", "ra8-firmware", shaC); !errors.Is(err, errCorruptObject) {
 		t.Fatalf("expected ErrCorruptObject on tampered disk blob, got %v", err)
 	}
 	if _, err := os.Stat(cPath); !errors.Is(err, os.ErrNotExist) {
@@ -210,7 +210,7 @@ func TestHTTPServerAuthIsolationAndMetrics(t *testing.T) {
 		Version: 1, Repository: "bsikar/ra8-emulator", Scope: ScopeReadWrite, ExpiresAt: now.Add(time.Hour).Unix(),
 	})
 	metricsTok, _ := SignToken(key, TokenClaims{
-		Version: 1, Repository: "*", Scope: ScopeMetrics, ExpiresAt: now.Add(time.Hour).Unix(),
+		Version: 1, Repository: "*", Scope: scopeMetrics, ExpiresAt: now.Add(time.Hour).Unix(),
 	})
 
 	fwClient, _ := NewClient(ClientConfig{BaseURL: ts.URL, Token: fwTok})
@@ -221,7 +221,7 @@ func TestHTTPServerAuthIsolationAndMetrics(t *testing.T) {
 	tmp := filepath.Join(t.TempDir(), "obj.bin")
 	payload := []byte("firmware-zig-object")
 	_ = os.WriteFile(tmp, payload, 0o600)
-	if _, err := fwClient.PutBlobFile(ctx, "bsikar", "ra8-emulator", sha256Of(payload), tmp); !errors.Is(err, ErrForbidden) {
+	if _, err := fwClient.PutBlobFile(ctx, "bsikar", "ra8-emulator", sha256Of(payload), tmp); !errors.Is(err, errForbidden) {
 		t.Fatalf("expected ErrForbidden on cross-repo PUT, got %v", err)
 	}
 
@@ -229,7 +229,7 @@ func TestHTTPServerAuthIsolationAndMetrics(t *testing.T) {
 	if _, err := fwClient.PutBlobFile(ctx, "bsikar", "ra8-firmware", sha256Of(payload), tmp); err != nil {
 		t.Fatalf("PutBlobFile: %v", err)
 	}
-	if _, err := emuClient.GetBlobToFile(ctx, "bsikar", "ra8-firmware", sha256Of(payload), filepath.Join(t.TempDir(), "out")); !errors.Is(err, ErrForbidden) {
+	if _, err := emuClient.GetBlobToFile(ctx, "bsikar", "ra8-firmware", sha256Of(payload), filepath.Join(t.TempDir(), "out")); !errors.Is(err, errForbidden) {
 		t.Fatalf("expected ErrForbidden on cross-repo GET, got %v", err)
 	}
 
@@ -431,7 +431,7 @@ func TestS3AndAzureBlobBackends(t *testing.T) {
 	}))
 	defer s3Srv.Close()
 
-	s3b, err := NewS3Backend(S3Config{
+	s3b, err := newS3Backend(S3Config{
 		Endpoint:     s3Srv.URL,
 		Bucket:       "my-bucket",
 		Prefix:       "zig",
@@ -508,7 +508,7 @@ func TestS3AndAzureBlobBackends(t *testing.T) {
 	}))
 	defer azSrv.Close()
 
-	azb, err := NewAzureBlobBackend(AzureBlobConfig{
+	azb, err := newAzureBlobBackend(AzureBlobConfig{
 		Endpoint:    azSrv.URL,
 		Container:   "zig-cache",
 		AccountName: "devstore",

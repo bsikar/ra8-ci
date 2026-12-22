@@ -46,11 +46,11 @@ func (r *recordingUnclaimedRevoker) RevokeRegistration(_ context.Context, vm sto
 }
 
 func (r *recordingUnclaimedRevoker) DestroyGuest(_ context.Context, vm store.RunnerVM) error {
-	return r.record(StepDestroyGuest, vm)
+	return r.record(stepDestroyGuest, vm)
 }
 
 func (r *recordingUnclaimedRevoker) ReleaseLease(_ context.Context, vm store.RunnerVM) error {
-	return r.record(StepReleaseLease, vm)
+	return r.record(stepReleaseLease, vm)
 }
 
 func (r *recordingUnclaimedRevoker) AbandonAttempt(_ context.Context, vm store.RunnerVM) error {
@@ -109,8 +109,8 @@ func TestHandlerReapUnclaimedRunsFullSequence(t *testing.T) {
 	}
 	wantCalls := []string{
 		StepRevokeRegistration + ":" + candidate.ID,
-		StepDestroyGuest + ":" + candidate.ID,
-		StepReleaseLease + ":" + candidate.ID,
+		stepDestroyGuest + ":" + candidate.ID,
+		stepReleaseLease + ":" + candidate.ID,
 		StepAbandonAttempt + ":" + candidate.ID,
 	}
 	if !slices.Equal(revoker.calls, wantCalls) {
@@ -168,7 +168,7 @@ func TestHandlerReapUnclaimedPartialFailureStopsAtFailingStep(t *testing.T) {
 		},
 	}
 	revoker := &recordingUnclaimedRevoker{
-		failOnStep: StepDestroyGuest,
+		failOnStep: stepDestroyGuest,
 		failErr:    errors.New("hypervisor unreachable"),
 	}
 	h := newUnclaimedPassTestHandler(ledger)
@@ -180,12 +180,12 @@ func TestHandlerReapUnclaimedPartialFailureStopsAtFailingStep(t *testing.T) {
 	if report.Scanned != 1 || report.Partial != 1 || report.Reaped != 0 {
 		t.Fatalf("unexpected report: %+v", report)
 	}
-	if report.Steps[StepRevokeRegistration] != 1 || report.Steps[StepDestroyGuest] != 0 {
+	if report.Steps[StepRevokeRegistration] != 1 || report.Steps[stepDestroyGuest] != 0 {
 		t.Fatalf("unexpected step counts: %+v", report.Steps)
 	}
 	wantCalls := []string{
 		StepRevokeRegistration + ":" + candidate.ID,
-		StepDestroyGuest + ":" + candidate.ID,
+		stepDestroyGuest + ":" + candidate.ID,
 	}
 	if !slices.Equal(revoker.calls, wantCalls) {
 		t.Fatalf("revoker calls = %v, want %v", revoker.calls, wantCalls)

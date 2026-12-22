@@ -7,21 +7,21 @@ package envnames
 
 import "os"
 
-// Lookup reads name (the un-prefixed setting, for example CATALOG_FILE) under
+// lookup reads name (the un-prefixed setting, for example CATALOG_FILE) under
 // RA8_CI_<name>.
-func Lookup(name string) (value string, set bool) {
+func lookup(name string) (value string, set bool) {
 	return os.LookupEnv("RA8_CI_" + name)
 }
 
 // Get is Lookup with an empty string when unset.
 func Get(name string) string {
-	value, _ := Lookup(name)
+	value, _ := lookup(name)
 	return value
 }
 
-// Defined reports whether RA8_CI_<name> is set in the process environment.
-func Defined(name string) bool {
-	_, set := Lookup(name)
+// defined reports whether RA8_CI_<name> is set in the process environment.
+func defined(name string) bool {
+	_, set := lookup(name)
 	return set
 }
 

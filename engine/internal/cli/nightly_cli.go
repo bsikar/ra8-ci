@@ -374,7 +374,7 @@ func nightlyRouteCheckCommand(_ context.Context, args []string, out io.Writer) e
 	dailyCap := flags.Float64("daily-cap", 25.0, "daily cloud spend cap USD")
 	monthlySpend := flags.Float64("monthly-spend", 0, "rolling 30d cloud spend USD")
 	monthlyCap := flags.Float64("monthly-cap", 180.0, "monthly cloud spend cap USD")
-	threshold := flags.Float64("threshold", DefaultNightlyCloudBudgetThresholdPercent, "daily cloud budget reroute threshold percentage")
+	threshold := flags.Float64("threshold", defaultNightlyCloudBudgetThresholdPercent, "daily cloud budget reroute threshold percentage")
 	primarySlots := flags.Int("primary-slots", 4, "available primary cloud slots")
 	proxmoxSlots := flags.Int("proxmox-slots", 4, "available Proxmox overflow slots")
 	hypervSlots := flags.Int("hyperv-slots", 2, "available Hyper-V overflow slots")
@@ -382,7 +382,7 @@ func nightlyRouteCheckCommand(_ context.Context, args []string, out io.Writer) e
 		return err
 	}
 
-	dec := EvaluateNightlyBudgetRouting(NightlyRoutingInput{
+	dec := evaluateNightlyBudgetRouting(nightlyRoutingInput{
 		PrimaryProvider:       strings.TrimSpace(*provider),
 		OverflowProviders:     []string{"proxmox", "hyperv"},
 		ThresholdPercent:      *threshold,

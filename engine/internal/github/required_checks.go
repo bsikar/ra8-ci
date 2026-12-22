@@ -22,18 +22,18 @@ import (
 var (
 	// ErrRequiredCheckTaskInvalid is returned for a task name outside the
 	// catalog's name rule.
-	ErrRequiredCheckTaskInvalid = errors.New("invalid catalog task name for a required check")
+	errRequiredCheckTaskInvalid = errors.New("invalid catalog task name for a required check")
 	// ErrRequiredCheckContextInvalid is returned for a currently-required
 	// context that is empty or carries surrounding whitespace, neither of
 	// which is a name GitHub posts.
-	ErrRequiredCheckContextInvalid = errors.New("invalid required status check context")
+	errRequiredCheckContextInvalid = errors.New("invalid required status check context")
 	// ErrRequiredCheckSetAmbiguous is returned when the same task or the
 	// same context is named twice, rather than silently keeping one.
-	ErrRequiredCheckSetAmbiguous = errors.New("required check set names the same thing twice")
+	errRequiredCheckSetAmbiguous = errors.New("required check set names the same thing twice")
 	// ErrNoRequiredCheckTasks is returned for an empty task set. A plan
 	// built from no tasks proposes tearing the whole gate down, which is
 	// what a failed catalog load looks like.
-	ErrNoRequiredCheckTasks = errors.New("no catalog tasks to require")
+	errNoRequiredCheckTasks = errors.New("no catalog tasks to require")
 )
 
 // RequiredCheckPlan is what branch protection's required-context list would
@@ -68,24 +68,24 @@ func (p RequiredCheckPlan) NoChange() bool { return len(p.Add) == 0 && len(p.Rem
 // and this is that hold expressed as something a deployment cannot get wrong by
 // pointing branch protection at whatever it happens to be publishing.
 func PlanRequiredChecks(mode CheckRunMode, tasks []string, currentlyRequired []string) (RequiredCheckPlan, error) {
-	if mode != ModeShadow && mode != ModeAuthoritative {
-		return RequiredCheckPlan{}, fmt.Errorf("%w: %s", ErrInvalidCheckRunMode, mode)
+	if mode != modeShadow && mode != ModeAuthoritative {
+		return RequiredCheckPlan{}, fmt.Errorf("%w: %s", errInvalidCheckRunMode, mode)
 	}
 	if len(tasks) == 0 {
-		return RequiredCheckPlan{}, ErrNoRequiredCheckTasks
+		return RequiredCheckPlan{}, errNoRequiredCheckTasks
 	}
 
 	wanted := make(map[string]string, len(tasks))
 	seenTask := make(map[string]bool, len(tasks))
 	for _, task := range tasks {
 		if !validCheckRunTask(task) {
-			return RequiredCheckPlan{}, fmt.Errorf("%w: %q", ErrRequiredCheckTaskInvalid, task)
+			return RequiredCheckPlan{}, fmt.Errorf("%w: %q", errRequiredCheckTaskInvalid, task)
 		}
 		if seenTask[task] {
-			return RequiredCheckPlan{}, fmt.Errorf("%w: task %q", ErrRequiredCheckSetAmbiguous, task)
+			return RequiredCheckPlan{}, fmt.Errorf("%w: task %q", errRequiredCheckSetAmbiguous, task)
 		}
 		seenTask[task] = true
-		name, err := CheckRunName(ModeAuthoritative, task)
+		name, err := checkRunName(ModeAuthoritative, task)
 		if err != nil {
 			return RequiredCheckPlan{}, err
 		}
@@ -96,10 +96,10 @@ func PlanRequiredChecks(mode CheckRunMode, tasks []string, currentlyRequired []s
 	required := make(map[string]bool, len(currentlyRequired))
 	for _, context := range currentlyRequired {
 		if context == "" || strings.TrimSpace(context) != context {
-			return RequiredCheckPlan{}, fmt.Errorf("%w: %q", ErrRequiredCheckContextInvalid, context)
+			return RequiredCheckPlan{}, fmt.Errorf("%w: %q", errRequiredCheckContextInvalid, context)
 		}
 		if required[context] {
-			return RequiredCheckPlan{}, fmt.Errorf("%w: context %q", ErrRequiredCheckSetAmbiguous, context)
+			return RequiredCheckPlan{}, fmt.Errorf("%w: context %q", errRequiredCheckSetAmbiguous, context)
 		}
 		required[context] = true
 
@@ -111,7 +111,7 @@ func PlanRequiredChecks(mode CheckRunMode, tasks []string, currentlyRequired []s
 			plan.Remove = append(plan.Remove, context)
 		case contextAuthoritative:
 			switch {
-			case mode == ModeShadow:
+			case mode == modeShadow:
 				// This deployment publishes no authoritative run,
 				// so the context would never be answered and every
 				// pull request would wait on it forever.
