@@ -82,6 +82,17 @@ type Options struct {
 	// OnCloudGuardrailBlocked optionally receives structured log payloads when
 	// a cloud concurrency or spend cap blocks a new VM launch.
 	OnCloudGuardrailBlocked func(map[string]any)
+	// OnBranchIsolationEvent optionally receives structured log payloads for
+	// HIL branch isolation events (branch_isolation_stale_reservation and
+	// branch_isolation_deferred).
+	OnBranchIsolationEvent func(map[string]any)
+	// Now optionally overrides the wall clock for branch-isolation deadline
+	// checks in tests. Zero means time.Now().UTC().
+	Now func() time.Time
+	// OnTerraformQuarantined optionally receives structured log payloads when
+	// a recoverable Terraform failure leaves a single reservation quarantined
+	// (unknown_outcome=true) instead of terminating the controller process.
+	OnTerraformQuarantined func(map[string]any)
 }
 
 // unclaimedLease is the configured provisioning lease or the default, never zero.
@@ -320,6 +331,9 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 				logRejectedScalerJob(job, err)
 				continue
 			}
+			if h.quarantineTerraformFailure(ctx, "assigned", canonical.JobID, nil, err) {
+				continue
+			}
 			return fmt.Errorf("assigned job %s: %w", job.JobID, err)
 		}
 	}
@@ -357,6 +371,9 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 				logRejectedScalerJob(job, err)
 				continue
 			}
+			if h.quarantineTerraformFailure(ctx, "started", canonical.JobID, nil, err) {
+				continue
+			}
 			return fmt.Errorf("started job %s: %w", job.JobID, err)
 		}
 	}
@@ -377,6 +394,9 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 			return fmt.Errorf("correlate completed job %s: %w", job.JobID, err)
 		}
 		if err := h.completed(ctx, canonical); err != nil {
+			if h.quarantineTerraformFailure(ctx, "completed", canonical.JobID, nil, err) {
+				continue
+			}
 			return fmt.Errorf("completed job %s: %w", job.JobID, err)
 		}
 	}
@@ -464,6 +484,10 @@ func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
 			continue
 		}
 		if _, err := h.reconcileOne(ctx, reservation); err != nil {
+			res := reservation
+			if h.quarantineTerraformFailure(ctx, "reconcile", reservation.JobID, &res, err) {
+				continue
+			}
 			return fmt.Errorf("reconcile reservation %s: %w", reservation.ID, err)
 		}
 	}
@@ -573,6 +597,25 @@ func (h *Handler) checkBranchDispatchAdmission(ctx context.Context, repo string,
 	if len(h.config.HILAllowedWorkflowRefs) == 0 || job.WorkflowRef == "" {
 		return nil
 	}
+	if vmLister, ok := h.ledger.(UnclaimedRunnerVMLister); ok {
+		var onStaleReapable func(store.RunnerVM)
+		if h.config.OnUnclaimedExpired != nil {
+			onStaleReapable = func(store.RunnerVM) { h.config.OnUnclaimedExpired() }
+		}
+		err := CheckBranchIsolation(ctx, vmLister, BranchIsolationCheckConfig{
+			AllowedWorkflowRefs: h.config.HILAllowedWorkflowRefs,
+			Repository:          repo,
+			ScaleSetID:          h.config.ScaleSetID,
+			MaxAge:              h.config.unclaimedLease(),
+			Now:                 h.config.Now,
+			EmitEvent:           h.config.OnBranchIsolationEvent,
+			OnStaleReapable:     onStaleReapable,
+		}, job)
+		if err != nil && errors.Is(err, ErrHILBranchConflict) && h.config.OnBranchIsolationEvent != nil && !MarkBranchIsolationDeferredEmitted(ctx) {
+			h.config.OnBranchIsolationEvent(BranchIsolationDeferredPayload(job, err))
+		}
+		return err
+	}
 	lister, ok := h.ledger.(UnclaimedWorkflowRefLister)
 	if !ok {
 		return nil
@@ -583,8 +626,16 @@ func (h *Handler) checkBranchDispatchAdmission(ctx context.Context, repo string,
 	}
 	for _, ref := range refs {
 		if h.hilDomainsConflict(ref, job.WorkflowRef) {
-			return fmt.Errorf("%w: active unclaimed runner for %q conflicts with job on %q",
-				ErrHILBranchConflict, ref, job.WorkflowRef)
+			conflictErr := &HILBranchConflictError{
+				ConflictingRef: ref,
+				JobWorkflowRef: job.WorkflowRef,
+				Repository:     repo,
+				ScaleSetID:     h.config.ScaleSetID,
+			}
+			if h.config.OnBranchIsolationEvent != nil && !MarkBranchIsolationDeferredEmitted(ctx) {
+				h.config.OnBranchIsolationEvent(BranchIsolationDeferredPayload(job, conflictErr))
+			}
+			return conflictErr
 		}
 	}
 	return nil
@@ -637,17 +688,26 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 	existing, err := h.getRunnerVMByJob(ctx, repo, job.JobID)
 	if err == nil {
 		if existing.Provider != "" && existing.Provider != h.config.Provider {
-			if !h.matchesMessage(existing, job) {
+			if existing.State == "released" && existing.ClaimedAt == nil {
+				// A reaped unclaimed reservation on another provider (e.g. failed primary
+				// attempt) must not block overflow-tier reservation now that partial unique
+				// indexes exclude state='released' rows (RA8CI-360).
+				err = store.ErrNotFound
+			} else {
+				if !h.matchesMessage(existing, job) {
+					return store.RunnerVM{}, errors.New("replayed GitHub job changed immutable VM reservation")
+				}
+				return existing, nil
+			}
+		}
+		if err == nil {
+			input, err := h.jobInput(ctx, job, existing.InstanceID)
+			if err != nil || input != existing.RunnerVMInput {
 				return store.RunnerVM{}, errors.New("replayed GitHub job changed immutable VM reservation")
 			}
-			return existing, nil
+			_, err = h.identity(existing)
+			return existing, err
 		}
-		input, err := h.jobInput(ctx, job, existing.InstanceID)
-		if err != nil || input != existing.RunnerVMInput {
-			return store.RunnerVM{}, errors.New("replayed GitHub job changed immutable VM reservation")
-		}
-		_, err = h.identity(existing)
-		return existing, err
 	}
 	if !errors.Is(err, store.ErrNotFound) {
 		return store.RunnerVM{}, err
@@ -674,6 +734,11 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 		}
 		concurrent, lookupErr := h.getRunnerVMByJob(ctx, repo, job.JobID)
 		if lookupErr == nil {
+			if concurrent.State == "released" && concurrent.ClaimedAt == nil &&
+				concurrent.Provider != "" && concurrent.Provider != h.config.Provider {
+				// Historical released unclaimed row on another provider; ErrConflict was on instanceID.
+				continue
+			}
 			if concurrent.RunnerVMInput != input {
 				return store.RunnerVM{}, errors.New("concurrent reservation changed job identity")
 			}

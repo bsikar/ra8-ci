@@ -4,6 +4,8 @@
 package store
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -60,5 +62,19 @@ func TestValidRunnerVMBootstrapEvidencePostBootIdleTimeout(t *testing.T) {
 	ev.PostBootIdleTimeout = MinPostBootIdleTimeout - time.Second
 	if validRunnerVMBootstrapEvidence(ev, now) {
 		t.Fatal("validRunnerVMBootstrapEvidence accepted PostBootIdleTimeout below minimum")
+	}
+}
+
+func TestListActiveUnclaimedRunnerVMsValidation(t *testing.T) {
+	var nilStore *Store
+	if _, err := nilStore.ListActiveUnclaimedRunnerVMs(context.Background(), "bsikar/ra8-firmware", 5); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("nil store err = %v, want ErrInvalid", err)
+	}
+	s := &Store{}
+	if _, err := s.ListActiveUnclaimedRunnerVMs(context.Background(), "bsikar/ra8-firmware", 0); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("invalid scaleSetID err = %v, want ErrInvalid", err)
+	}
+	if _, err := s.ListActiveUnclaimedRunnerVMs(context.Background(), strings.Repeat("a", 513), 5); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("oversized repo err = %v, want ErrInvalid", err)
 	}
 }

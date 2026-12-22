@@ -761,6 +761,8 @@ func runSingleControllerSession(
 				DailySpendCapUSD:        ctrlCfg.DailySpendCapUSD,
 				MonthlySpendCapUSD:      ctrlCfg.MonthlySpendCapUSD,
 				OnCloudGuardrailBlocked: func(ev map[string]any) { encodeEvent(ev) },
+				OnBranchIsolationEvent:  func(ev map[string]any) { encodeEvent(ev) },
+				OnTerraformQuarantined:  func(ev map[string]any) { encodeEvent(ev) },
 			}, st, stack.provisioner, deps.metadata, bootstrapper, runnerObserver, policy)
 			if err != nil {
 				return nil, err
@@ -814,6 +816,8 @@ func runSingleControllerSession(
 						PostBootIdleTimeout:    time.Duration(ovCfg.PostBootIdleTimeoutSeconds) * time.Second,
 						HILAllowedWorkflowRefs: ovHILRefs,
 						OnUnclaimedExpired:     wakeReaper,
+						OnBranchIsolationEvent: func(ev map[string]any) { encodeEvent(ev) },
+						OnTerraformQuarantined: func(ev map[string]any) { encodeEvent(ev) },
 					}, st, ovStack.provisioner, deps.metadata, ovBootstrapper, ovObserver, ovPolicy)
 					if err != nil {
 						return nil, err
@@ -843,22 +847,25 @@ func runSingleControllerSession(
 						},
 					})
 				}
-				var checkBranchConflict func(context.Context, github.Job) error
-				if len(hilAllowedRefs) > 0 && st != nil {
-					allowedRefs := append([]string(nil), hilAllowedRefs...)
-					checkBranchConflict = func(callCtx context.Context, job github.Job) error {
-						refs, refErr := st.ListActiveUnclaimedWorkflowRefs(callCtx, repoSlug, scaleSetID)
-						if refErr != nil {
-							return fmt.Errorf("check active unclaimed workflow refs: %w", refErr)
-						}
-						for _, ref := range refs {
-							if scaler.HILDomainsConflict(allowedRefs, ref, job.WorkflowRef) {
-								return fmt.Errorf("%w: active unclaimed runner for %q conflicts with job on %q",
-									scaler.ErrHILBranchConflict, ref, job.WorkflowRef)
-							}
-						}
-						return nil
+				leaseSeconds := make([]int, 0, 1+len(overflowTiers))
+				leaseSeconds = append(leaseSeconds, ctrlCfg.UnclaimedLeaseSeconds)
+				for _, tier := range overflowTiers {
+					if tier != nil {
+						leaseSeconds = append(leaseSeconds, tier.cfg.UnclaimedLeaseSeconds)
 					}
+				}
+				var checkBranchConflict func(context.Context, github.Job) error
+				if st != nil {
+					checkBranchConflict = newHybridBranchConflictChecker(
+						st,
+						hilAllowedRefs,
+						repoSlug,
+						scaleSetID,
+						maxBranchIsolationAge(leaseSeconds...),
+						nil,
+						encodeEvent,
+						wakeReaper,
+					)
 				}
 				return &hybridControllerHandler{
 					mu:              &lifecycleMu,
@@ -873,10 +880,13 @@ func runSingleControllerSession(
 						if lookupErr != nil {
 							return "", false, lookupErr
 						}
+						if vm.State == "released" && vm.ClaimedAt == nil {
+							return "", false, nil
+						}
 						return vm.Provider, true, nil
 					},
 					reapFailedReservation: func(callCtx context.Context, prov string, job github.Job) error {
-						vm, lookupErr := st.GetRunnerVMByRepoJob(callCtx, repoSlug, scaleSetID, job.JobID)
+						vm, lookupErr := st.GetActiveRunnerVMByRepoJob(callCtx, repoSlug, scaleSetID, job.JobID)
 						if errors.Is(lookupErr, store.ErrNotFound) {
 							return nil
 						}
@@ -1453,4 +1463,52 @@ func startOverflowBudgetRefresher(
 			}
 		}
 	}()
+}
+
+func maxBranchIsolationAge(leaseSeconds ...int) time.Duration {
+	var maxAge time.Duration
+	for _, secs := range leaseSeconds {
+		if d := time.Duration(secs) * time.Second; d > maxAge {
+			maxAge = d
+		}
+	}
+	if maxAge <= 0 {
+		return scaler.DefaultBranchIsolationMaxAge
+	}
+	return maxAge
+}
+
+func newHybridBranchConflictChecker(
+	lister scaler.UnclaimedRunnerVMLister,
+	hilAllowedRefs []string,
+	repoSlug string,
+	scaleSetID int64,
+	maxAge time.Duration,
+	now func() time.Time,
+	encodeEvent func(any),
+	wakeReaper func(),
+) func(context.Context, github.Job) error {
+	if len(hilAllowedRefs) == 0 || lister == nil {
+		return nil
+	}
+	allowedRefs := append([]string(nil), hilAllowedRefs...)
+	var emit func(map[string]any)
+	if encodeEvent != nil {
+		emit = func(ev map[string]any) { encodeEvent(ev) }
+	}
+	var onStaleReapable func(store.RunnerVM)
+	if wakeReaper != nil {
+		onStaleReapable = func(store.RunnerVM) { wakeReaper() }
+	}
+	return func(callCtx context.Context, job github.Job) error {
+		return scaler.CheckBranchIsolation(callCtx, lister, scaler.BranchIsolationCheckConfig{
+			AllowedWorkflowRefs: allowedRefs,
+			Repository:          repoSlug,
+			ScaleSetID:          scaleSetID,
+			MaxAge:              maxAge,
+			Now:                 now,
+			EmitEvent:           emit,
+			OnStaleReapable:     onStaleReapable,
+		}, job)
+	}
 }

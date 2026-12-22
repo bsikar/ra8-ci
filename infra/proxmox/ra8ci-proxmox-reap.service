@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+# Installed from scripts/dev/proxmox_lab_orphans.py to /usr/local/sbin/proxmox_lab_orphans.py.
+# Defaults to --dry-run for safe reporting. To enable live reaping after verifying
+# SSH access and candidate selection against pve, override ExecStart with a
+# systemd drop-in (/etc/systemd/system/ra8ci-proxmox-reap.service.d/override.conf)
+# that omits --dry-run.
+[Unit]
+Description=Reap orphaned .tfstate-free ra8-ci runner VMs on Proxmox
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ra8ci_service
+Group=ra8ci_service
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/proxmox_lab_orphans.py --ssh-alias pve --dry-run all
+NoNewPrivileges=yes
+PrivateTmp=yes

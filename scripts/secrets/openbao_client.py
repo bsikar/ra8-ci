@@ -30,6 +30,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 
 _DEFAULT_CREDS = Path.home() / ".config" / "hil" / "openbao.env"
@@ -186,6 +187,68 @@ class OpenBaoClient:
             {"X-Vault-Token": self.login()},
             {"custom_metadata": custom_metadata},
         )
+
+    def lookup_secret_id(
+        self,
+        role_name: str,
+        *,
+        secret_id_accessor: str | None = None,
+        warn_threshold_s: int = 7 * 86400,
+    ) -> dict:
+        """Look up AppRole secret_id metadata and classify remaining TTL.
+
+        Never returns or logs the secret_id value. HTTP 404 is reported as
+        ``state="expired"`` with ``http_status=404``.
+        """
+        if not role_name or "/" in role_name or role_name in {".", ".."}:
+            msg = "invalid OpenBao AppRole name"
+            raise OpenBaoError(msg)
+        if secret_id_accessor is not None:
+            url = f"{self.addr}/v1/auth/{self.approle}/role/{role_name}/secret-id-accessor/lookup"
+            payload = {"secret_id_accessor": secret_id_accessor}
+        else:
+            url = f"{self.addr}/v1/auth/{self.approle}/role/{role_name}/secret-id/lookup"
+            payload = {"secret_id": self.secret_id}
+        try:
+            resp = _http_json(url, {"X-Vault-Token": self.login()}, payload)
+        except OpenBaoError as exc:
+            if "HTTP 404" in str(exc):
+                return {
+                    "role_name": role_name,
+                    "state": "expired",
+                    "remaining_seconds": 0,
+                    "warn_threshold_seconds": warn_threshold_s,
+                    "http_status": 404,
+                }
+            raise
+        data = resp.get("data") or {}
+        exp_raw = str(data.get("expiration_time") or "").strip()
+        if not exp_raw:
+            return {
+                "role_name": role_name,
+                "state": "fresh",
+                "non_expiring": True,
+                "warn_threshold_seconds": warn_threshold_s,
+                "secret_id_accessor": data.get("secret_id_accessor", ""),
+            }
+        expires = datetime.fromisoformat(exp_raw)
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=UTC)
+        remaining_s = int((expires - datetime.now(UTC)).total_seconds())
+        if remaining_s <= 0:
+            state = "expired"
+        elif remaining_s < warn_threshold_s:
+            state = "expiring"
+        else:
+            state = "fresh"
+        return {
+            "role_name": role_name,
+            "state": state,
+            "expires_at": expires.isoformat(),
+            "remaining_seconds": remaining_s,
+            "warn_threshold_seconds": warn_threshold_s,
+            "secret_id_accessor": data.get("secret_id_accessor", ""),
+        }
 
 
 if __name__ == "__main__":

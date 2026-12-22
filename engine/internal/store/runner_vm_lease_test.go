@@ -17,6 +17,7 @@ import (
 
 	"github.com/bsikar/ra8-ci/engine/migrations"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -328,5 +329,183 @@ func TestRepoScopedScaleSetIsolationAndPostBootTighten(t *testing.T) {
 	}
 	if delta := tightened.UnclaimedDeadline.Sub(now); delta > 2*time.Minute+5*time.Second || delta <= 0 {
 		t.Fatalf("tightened deadline delta = %s, want ~2m", delta)
+	}
+}
+
+func TestPartialJobUniqueAllowsOverflowAfterReleasedPrimary(t *testing.T) {
+	dsn := os.Getenv("RA8_CI_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("RA8_CI_TEST_PG_DSN is unset")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	config, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	id, err := NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := "ra8_ci_partial_uniq_" + strings.ReplaceAll(id, "-", "")
+	quoted := pgx.Identifier{schema}.Sanitize()
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+quoted); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = admin.Exec(cleanup, "DROP SCHEMA "+quoted+" CASCADE")
+	}()
+	config = config.Copy()
+	config.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := &Store{pool: pool}
+	defer st.Close()
+	if err := migrations.Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify 0038 dropped the table-wide UNIQUE constraint and created both partial unique indexes.
+	var constraintCount int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_constraint c
+		JOIN pg_namespace n ON n.oid = c.connamespace
+		WHERE n.nspname = $1 AND c.conname = 'runner_vms_repo_scale_set_attempt_job_key'`, schema).Scan(&constraintCount); err != nil {
+		t.Fatalf("check pg_constraint: %v", err)
+	}
+	if constraintCount != 0 {
+		t.Fatalf("global constraint runner_vms_repo_scale_set_attempt_job_key still exists (count=%d)", constraintCount)
+	}
+	for _, idxName := range []string{"runner_vms_repo_scale_set_attempt_job_key", "runner_vms_one_job_idx"} {
+		var indexDef string
+		if err := pool.QueryRow(ctx, `SELECT indexdef FROM pg_indexes
+			WHERE schemaname = $1 AND tablename = 'runner_vms' AND indexname = $2`, schema, idxName).Scan(&indexDef); err != nil {
+			t.Fatalf("query index %s: %v", idxName, err)
+		}
+		if !strings.Contains(indexDef, "CREATE UNIQUE INDEX") || !strings.Contains(indexDef, "state <> 'released'") {
+			t.Fatalf("index %s is not a partial unique index on state <> 'released': %s", idxName, indexDef)
+		}
+	}
+
+	primaryIn := RunnerVMInput{
+		ScaleSetID: 7, JobID: "overflow-job-1", RunnerRequestID: 10, WorkflowRunID: 500, WorkflowAttempt: 1,
+		Repository: "bsikar/ra8-emulator", WorkflowRef: "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/dev",
+		CommitSHA: strings.Repeat("a", 40), Provider: "azure", InstanceID: "az-01", Location: "centralus",
+		Scope: "rg-ra8ci", Storage: "NvmeDisk", Name: "ra8-az-01", TemplateID: "img-1",
+		TemplateName: "tpl-linux", TemplateDigest: strings.Repeat("b", 40),
+	}
+	overflowIn := primaryIn
+	overflowIn.Provider = "proxmox"
+	overflowIn.InstanceID = "9025"
+	overflowIn.Location = "pve1"
+	overflowIn.Scope = "ra8-tf-lab"
+	overflowIn.Storage = "ra8-tf-lab"
+	overflowIn.Name = "ra8-lab-ci-9025"
+	overflowIn.TemplateID = "9001"
+	overflowIn.TemplateName = "tpl-pve"
+
+	// 1. Reserve on primary tier.
+	primaryVM, created, err := st.ReserveRunnerVM(ctx, "test", primaryIn, MinUnclaimedLease)
+	if err != nil || !created {
+		t.Fatalf("ReserveRunnerVM(primary) = (%+v, %t, %v)", primaryVM, created, err)
+	}
+
+	// 2. While primary is active, overflow reservation for the same job_id is blocked.
+	if _, _, err := st.ReserveRunnerVM(ctx, "test", overflowIn, MinUnclaimedLease); !errors.Is(err, ErrConflict) {
+		t.Fatalf("ReserveRunnerVM(overflow while primary active) err = %v, want ErrConflict", err)
+	}
+	dupID, _ := NewID()
+	dupOpID, _ := NewID()
+	_, rawErr := pool.Exec(ctx, `INSERT INTO runner_vms
+		(id,scale_set_id,job_id,runner_request_id,workflow_run_id,workflow_attempt,
+		repository,workflow_ref,commit_sha,provider,instance_id,location,scope,storage,vm_name,
+		template_id,template_name,template_digest,creation_operation_id,state,unclaimed_deadline)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'reserved',clock_timestamp() + interval '5 minutes')`,
+		dupID, overflowIn.ScaleSetID, overflowIn.JobID, overflowIn.RunnerRequestID, overflowIn.WorkflowRunID,
+		overflowIn.WorkflowAttempt, overflowIn.Repository, overflowIn.WorkflowRef, overflowIn.CommitSHA,
+		overflowIn.Provider, overflowIn.InstanceID, overflowIn.Location, overflowIn.Scope, overflowIn.Storage,
+		overflowIn.Name, overflowIn.TemplateID, overflowIn.TemplateName, overflowIn.TemplateDigest, dupOpID)
+	var pgErr *pgconn.PgError
+	if !errors.As(rawErr, &pgErr) || pgErr.Code != "23505" {
+		t.Fatalf("direct duplicate active insert err = %v, want SQLSTATE 23505", rawErr)
+	}
+
+	// 3. Reap/release the failed primary reservation.
+	releasedPrimary, err := st.ReleaseUnclaimedRunnerVM(ctx, "test", primaryVM.ID)
+	if err != nil || releasedPrimary.State != "released" {
+		t.Fatalf("ReleaseUnclaimedRunnerVM(primary) = (%+v, %v)", releasedPrimary, err)
+	}
+	if _, err := st.GetActiveRunnerVMByRepoJob(ctx, primaryIn.Repository, primaryIn.ScaleSetID, primaryIn.JobID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("GetActiveRunnerVMByRepoJob(after release) err = %v, want ErrNotFound", err)
+	}
+	hist, err := st.GetRunnerVMByRepoJob(ctx, primaryIn.Repository, primaryIn.ScaleSetID, primaryIn.JobID)
+	if err != nil || hist.ID != primaryVM.ID || hist.State != "released" {
+		t.Fatalf("GetRunnerVMByRepoJob(history fallback) = (%+v, %v), want released %s", hist, err, primaryVM.ID)
+	}
+
+	// 4. Overflow tier now inserts a fresh active reservation for the exact same job identity.
+	overflowVM, created, err := st.ReserveRunnerVM(ctx, "test", overflowIn, MinUnclaimedLease)
+	if err != nil || !created || overflowVM.ID == primaryVM.ID || overflowVM.Provider != "proxmox" {
+		t.Fatalf("ReserveRunnerVM(overflow after primary released) = (%+v, %t, %v)", overflowVM, created, err)
+	}
+
+	// 5. Verify historical released primary row is still intact alongside the active overflow row.
+	var totalRows int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM runner_vms WHERE repository=$1 AND scale_set_id=$2 AND job_id=$3`,
+		primaryIn.Repository, primaryIn.ScaleSetID, primaryIn.JobID).Scan(&totalRows); err != nil {
+		t.Fatal(err)
+	}
+	if totalRows != 2 {
+		t.Fatalf("runner_vms rows for job = %d, want 2 (1 released primary + 1 active overflow)", totalRows)
+	}
+
+	// 6. Even if the active row has an older created_at than the released row,
+	// job-identity lookups must prefer the active (state <> 'released') row.
+	if _, err := pool.Exec(ctx, `UPDATE runner_vms SET created_at = $2 WHERE id = $1`,
+		overflowVM.ID, primaryVM.CreatedAt.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	gotRepo, err := st.GetRunnerVMByRepoJob(ctx, overflowIn.Repository, overflowIn.ScaleSetID, overflowIn.JobID)
+	if err != nil || gotRepo.ID != overflowVM.ID || gotRepo.Provider != "proxmox" {
+		t.Fatalf("GetRunnerVMByRepoJob() = (%+v, %v), want active %s", gotRepo, err, overflowVM.ID)
+	}
+	gotByJob, err := st.GetRunnerVMByJob(ctx, overflowIn.ScaleSetID, overflowIn.JobID)
+	if err != nil || gotByJob.ID != overflowVM.ID {
+		t.Fatalf("GetRunnerVMByJob() = (%+v, %v), want active %s", gotByJob, err, overflowVM.ID)
+	}
+	gotActive, err := st.GetActiveRunnerVMByRepoJob(ctx, overflowIn.Repository, overflowIn.ScaleSetID, overflowIn.JobID)
+	if err != nil || gotActive.ID != overflowVM.ID {
+		t.Fatalf("GetActiveRunnerVMByRepoJob() = (%+v, %v), want active %s", gotActive, err, overflowVM.ID)
+	}
+
+	// 7. Replaying overflow reservation is idempotent; a conflicting third active tier is rejected.
+	replayed, created, err := st.ReserveRunnerVM(ctx, "test", overflowIn, MaxUnclaimedLease)
+	if err != nil || created || replayed.ID != overflowVM.ID {
+		t.Fatalf("ReserveRunnerVM(overflow replay) = (%+v, %t, %v), want (%s, false, nil)", replayed, created, err, overflowVM.ID)
+	}
+	gcpIn := overflowIn
+	gcpIn.Provider = "gcp"
+	gcpIn.InstanceID = "gcp-01"
+	gcpIn.Name = "ra8-gcp-01"
+	if _, _, err := st.ReserveRunnerVM(ctx, "test", gcpIn, MinUnclaimedLease); !errors.Is(err, ErrConflict) {
+		t.Fatalf("ReserveRunnerVM(third active tier) err = %v, want ErrConflict", err)
+	}
+
+	// 8. Releasing the overflow reservation also succeeds and preserves both historical released rows.
+	releasedOverflow, err := st.ReleaseUnclaimedRunnerVM(ctx, "test", overflowVM.ID)
+	if err != nil || releasedOverflow.State != "released" {
+		t.Fatalf("ReleaseUnclaimedRunnerVM(overflow) = (%+v, %v)", releasedOverflow, err)
+	}
+	if _, err := st.GetActiveRunnerVMByRepoJob(ctx, overflowIn.Repository, overflowIn.ScaleSetID, overflowIn.JobID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("GetActiveRunnerVMByRepoJob(all released) err = %v, want ErrNotFound", err)
 	}
 }

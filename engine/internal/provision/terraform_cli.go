@@ -57,11 +57,12 @@ type TerraformConfig struct {
 	// store alone.
 	ProviderCAFile string
 
-	// DiagnosticDirectory is empty in production, where OpenTofu's stderr
-	// is always discarded. An operator-run acceptance test may set it to an
-	// existing owner-only (0700) absolute directory outside the source
-	// environment; a failed command then saves its bounded stderr there in
-	// a 0600 file and the error names that file, never its contents.
+	// DiagnosticDirectory is empty in production, where OpenTofu's bounded
+	// stderr is classified in memory, immediately zeroized, and never logged
+	// or included in returned errors. An operator-run acceptance test may set
+	// it to an existing owner-only (0700) absolute directory outside the
+	// source environment; a failed command then saves its bounded stderr there
+	// in a 0600 file and the error names that file, never its contents.
 	DiagnosticDirectory string
 }
 
@@ -197,6 +198,15 @@ func (runtime *TerraformRuntime) WithSession(ctx context.Context, reservationID 
 	if runtime.config.CommandWrapper == "" {
 		token, err = LoginAppRole(ctx, runtime.config.AppRole)
 		if err != nil {
+			if ctx.Err() == nil {
+				return &TerraformError{
+					Kind:     TerraformErrorAuth,
+					Command:  "session",
+					ExitCode: -1,
+					Detail:   err.Error(),
+					Err:      err,
+				}
+			}
 			return err
 		}
 		defer func() {
@@ -417,22 +427,19 @@ func (session *TerraformSession) run(ctx context.Context, stdout io.Writer, args
 	if command.Stdout == nil {
 		command.Stdout = io.Discard
 	}
-	command.Stderr = io.Discard
-	var diagnostics *boundedTerraformBuffer
-	if session.runtime.config.DiagnosticDirectory != "" {
-		diagnostics = &boundedTerraformBuffer{limit: maxTerraformDiagnosticBytes}
-		command.Stderr = diagnostics
-	}
+	stderrBuf := &boundedStderrBuffer{limit: maxTerraformDiagnosticBytes}
+	defer stderrBuf.Clear()
+	command.Stderr = stderrBuf
 	command.WaitDelay = 2 * time.Second
 	if err := command.Run(); err != nil {
-		saved := saveTerraformDiagnostics(session.runtime.config.DiagnosticDirectory, args[0], diagnostics)
-		if errors.Is(commandCtx.Err(), context.DeadlineExceeded) {
-			return errors.New("Terraform command exceeded its deadline" + saved)
+		var saved string
+		if session.runtime.config.DiagnosticDirectory != "" {
+			saved = saveTerraformDiagnostics(session.runtime.config.DiagnosticDirectory, args[0], stderrBuf.Bytes())
 		}
-		return errors.New("Terraform command failed; reconcile state before retry" + saved)
-	}
-	if diagnostics != nil {
-		clear(diagnostics.data)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return fmt.Errorf("Terraform command canceled: %w%s", ctx.Err(), saved)
+		}
+		return classifyTerraformError(args[0], err, commandCtx.Err(), stderrBuf.Bytes(), saved)
 	}
 	return nil
 }
@@ -458,11 +465,10 @@ func validTerraformDiagnosticDirectory(config TerraformConfig) error {
 
 // saveTerraformDiagnostics writes captured stderr to a new owner-only file
 // and returns a suffix naming it, or "" when diagnostics are disabled.
-func saveTerraformDiagnostics(directory, command string, diagnostics *boundedTerraformBuffer) string {
-	if directory == "" || diagnostics == nil {
+func saveTerraformDiagnostics(directory, command string, data []byte) string {
+	if directory == "" {
 		return ""
 	}
-	defer clear(diagnostics.data)
 	file, err := os.CreateTemp(directory, "tofu-"+command+"-*.stderr")
 	if err != nil {
 		return " (stderr could not be saved)"
@@ -473,7 +479,7 @@ func saveTerraformDiagnostics(directory, command string, diagnostics *boundedTer
 		_ = os.Remove(path)
 		return " (stderr could not be saved)"
 	}
-	_, writeErr := file.Write(diagnostics.data)
+	_, writeErr := file.Write(data)
 	closeErr := file.Close()
 	if writeErr != nil || closeErr != nil {
 		_ = os.Remove(path)

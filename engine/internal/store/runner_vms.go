@@ -282,9 +282,42 @@ func validRunnerVMInput(in RunnerVMInput) bool {
 		scaleset.ValidVMName(in.TemplateName) && commitSHA.MatchString(in.TemplateDigest)
 }
 
-// ReserveRunnerVM inserts a permanent job-attempt reservation. Repeating the
-// exact key and identity returns the original markers; changed identity or an
-// active VMID collision fails without changing any existing reservation.
+const (
+	reserveRunnerVMExistingActiveSQL = `SELECT ` + runnerVMColumns + ` FROM runner_vms
+		WHERE repository=$1 AND scale_set_id=$2 AND job_id=$3 AND state <> 'released'`
+	getRunnerVMByJobSQL = `SELECT ` + runnerVMColumns + `
+		FROM runner_vms
+		WHERE scale_set_id=$1 AND job_id=$2
+		ORDER BY (state <> 'released') DESC, created_at DESC, id DESC
+		LIMIT 1`
+	getRunnerVMByRepoJobSQL = `SELECT ` + runnerVMColumns + `
+		FROM runner_vms
+		WHERE repository=$1 AND scale_set_id=$2 AND job_id=$3
+		ORDER BY (state <> 'released') DESC, created_at DESC, id DESC
+		LIMIT 1`
+	getActiveRunnerVMByRepoJobSQL = `SELECT ` + runnerVMColumns + `
+		FROM runner_vms
+		WHERE repository=$1 AND scale_set_id=$2 AND job_id=$3 AND state <> 'released'
+		ORDER BY created_at DESC, id DESC
+		LIMIT 1`
+	getRunnerVMByExternalRunnerSQL = `SELECT ` + runnerVMColumns + `
+		FROM runner_vms
+		WHERE scale_set_id=$1 AND external_runner_id=$2 AND external_runner_name=$3
+		ORDER BY (state <> 'released') DESC, created_at DESC, id DESC
+		LIMIT 1`
+	getRunnerVMByRepoExternalRunnerSQL = `SELECT ` + runnerVMColumns + `
+		FROM runner_vms
+		WHERE repository=$1 AND scale_set_id=$2 AND external_runner_id=$3 AND external_runner_name=$4
+		ORDER BY (state <> 'released') DESC, created_at DESC, id DESC
+		LIMIT 1`
+)
+
+// ReserveRunnerVM inserts a job-attempt reservation unique among active
+// (state <> 'released') rows. Repeating the exact key and identity while an
+// active reservation exists returns the original markers; changed identity or
+// an active instance collision fails without changing any existing reservation.
+// Once a prior reservation has been released, historical released rows remain
+// for audit while a fresh reservation (e.g., on an overflow tier) can be created.
 //
 // The unclaimed deadline is part of the reservation, not a later decoration:
 // a single-use credential is minted against this row, and the deadline is
@@ -312,8 +345,7 @@ func (s *Store) reserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 9))", key); err != nil {
 		return RunnerVM{}, false, fmt.Errorf("%w: VM reservation lock: %v", ErrUnavailable, err)
 	}
-	existing, err := scanRunnerVM(tx.QueryRow(ctx, `SELECT `+runnerVMColumns+` FROM runner_vms
-		WHERE repository=$1 AND scale_set_id=$2 AND job_id=$3`, in.Repository, in.ScaleSetID, in.JobID))
+	existing, err := scanRunnerVM(tx.QueryRow(ctx, reserveRunnerVMExistingActiveSQL, in.Repository, in.ScaleSetID, in.JobID))
 	if err == nil {
 		if existing.RunnerVMInput != in {
 			return RunnerVM{}, false, fmt.Errorf("%w: job attempt reservation changed", ErrConflict)
@@ -525,6 +557,42 @@ func (s *Store) ListActiveUnclaimedWorkflowRefs(ctx context.Context, repository 
 	return refs, nil
 }
 
+// ListActiveUnclaimedRunnerVMs returns non-released, unclaimed runner
+// reservations with a non-empty workflow_ref on a scale set (scoping to
+// repository when non-empty), ordered oldest first. Callers use this to
+// enforce HIL branch isolation while bounding stale/ghost rows by claim
+// deadline and surfacing diagnostic metadata (vmid, unknown_outcome, age).
+func (s *Store) ListActiveUnclaimedRunnerVMs(ctx context.Context, repository string, scaleSetID int64) ([]RunnerVM, error) {
+	if s == nil || s.pool == nil || ctx == nil || scaleSetID <= 0 || len(repository) > 512 {
+		return nil, ErrInvalid
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT `+runnerVMColumns+` FROM runner_vms
+		WHERE scale_set_id=$1
+		  AND ($2='' OR repository=$2)
+		  AND state <> 'released'
+		  AND claimed_at IS NULL
+		  AND workflow_ref <> ''
+		ORDER BY created_at ASC, id ASC`,
+		scaleSetID, repository)
+	if err != nil {
+		return nil, fmt.Errorf("%w: list active unclaimed runner VMs: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+	var vms []RunnerVM
+	for rows.Next() {
+		vm, scanErr := scanRunnerVM(rows)
+		if scanErr != nil {
+			return nil, fmt.Errorf("%w: scan active unclaimed runner VM: %v", ErrUnavailable, scanErr)
+		}
+		vms = append(vms, vm)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: iterate active unclaimed runner VMs: %v", ErrUnavailable, err)
+	}
+	return vms, nil
+}
+
 func (s *Store) countActiveRunnerVMsForScaleSet(ctx context.Context, repository string, scaleSetID int64) (int, error) {
 	if s == nil || s.pool == nil || ctx == nil || scaleSetID <= 0 {
 		return 0, ErrInvalid
@@ -555,18 +623,38 @@ func ReservationRunID(reservationID string) string {
 }
 
 // GetRunnerVMByJob must be called before choosing a VMID on inbox replay.
-// A prior reservation's exact identity wins over a newly available VMID.
+// Active (state <> 'released') reservations take precedence over historical
+// released rows, with the newest released row returned when no active row exists.
 func (s *Store) GetRunnerVMByJob(ctx context.Context, scaleSetID int64, jobID string) (RunnerVM, error) {
 	return s.getRunnerVMByJob(ctx, "", scaleSetID, jobID)
 }
 
 // GetRunnerVMByRepoJob looks up a VM reservation scoped by repository +
 // scale_set_id + job_id so colliding numeric scale-set IDs never cross-match.
+// Active (state <> 'released') rows take precedence over historical released
+// rows so audit history is preserved without shadowing an active retry.
 func (s *Store) GetRunnerVMByRepoJob(ctx context.Context, repository string, scaleSetID int64, jobID string) (RunnerVM, error) {
 	if repository == "" || len(repository) > 512 {
 		return RunnerVM{}, ErrInvalid
 	}
 	return s.getRunnerVMByJob(ctx, repository, scaleSetID, jobID)
+}
+
+// GetActiveRunnerVMByRepoJob returns the active (state <> 'released') VM
+// reservation scoped by repository + scale_set_id + job_id, ignoring historical
+// released rows. Returns ErrNotFound when no unreleased reservation exists.
+func (s *Store) GetActiveRunnerVMByRepoJob(ctx context.Context, repository string, scaleSetID int64, jobID string) (RunnerVM, error) {
+	if s == nil || s.pool == nil || repository == "" || len(repository) > 512 || scaleSetID <= 0 || jobID == "" || len(jobID) > 128 {
+		return RunnerVM{}, ErrInvalid
+	}
+	vm, err := scanRunnerVM(s.pool.QueryRow(ctx, getActiveRunnerVMByRepoJobSQL, repository, scaleSetID, jobID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RunnerVM{}, ErrNotFound
+	}
+	if err != nil {
+		return RunnerVM{}, fmt.Errorf("%w: read active job VM reservation: %v", ErrUnavailable, err)
+	}
+	return vm, nil
 }
 
 func (s *Store) getRunnerVMByJob(ctx context.Context, repository string, scaleSetID int64, jobID string) (RunnerVM, error) {
@@ -575,11 +663,9 @@ func (s *Store) getRunnerVMByJob(ctx context.Context, repository string, scaleSe
 	}
 	var row pgx.Row
 	if repository == "" {
-		row = s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+`
-			FROM runner_vms WHERE scale_set_id=$1 AND job_id=$2 ORDER BY created_at DESC LIMIT 1`, scaleSetID, jobID)
+		row = s.pool.QueryRow(ctx, getRunnerVMByJobSQL, scaleSetID, jobID)
 	} else {
-		row = s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+`
-			FROM runner_vms WHERE repository=$1 AND scale_set_id=$2 AND job_id=$3`, repository, scaleSetID, jobID)
+		row = s.pool.QueryRow(ctx, getRunnerVMByRepoJobSQL, repository, scaleSetID, jobID)
 	}
 	vm, err := scanRunnerVM(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -592,13 +678,14 @@ func (s *Store) getRunnerVMByJob(ctx context.Context, repository string, scaleSe
 }
 
 // GetRunnerVMByExternalRunner looks up the latest VM reservation holding a
-// minted or registered GitHub scale-set runner identity.
+// minted or registered GitHub scale-set runner identity, preferring active
+// (state <> 'released') reservations over historical released rows.
 func (s *Store) GetRunnerVMByExternalRunner(ctx context.Context, scaleSetID, externalRunnerID int64, externalRunnerName string) (RunnerVM, error) {
 	return s.getRunnerVMByExternalRunner(ctx, "", scaleSetID, externalRunnerID, externalRunnerName)
 }
 
 // GetRunnerVMByRepoExternalRunner scopes external runner lookup by
-// repository + scale_set_id.
+// repository + scale_set_id, preferring active (state <> 'released') rows.
 func (s *Store) GetRunnerVMByRepoExternalRunner(ctx context.Context, repository string, scaleSetID, externalRunnerID int64, externalRunnerName string) (RunnerVM, error) {
 	if repository == "" || len(repository) > 512 {
 		return RunnerVM{}, ErrInvalid
@@ -612,15 +699,9 @@ func (s *Store) getRunnerVMByExternalRunner(ctx context.Context, repository stri
 	}
 	var row pgx.Row
 	if repository == "" {
-		row = s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+`
-			FROM runner_vms
-			WHERE scale_set_id=$1 AND external_runner_id=$2 AND external_runner_name=$3
-			ORDER BY created_at DESC LIMIT 1`, scaleSetID, externalRunnerID, externalRunnerName)
+		row = s.pool.QueryRow(ctx, getRunnerVMByExternalRunnerSQL, scaleSetID, externalRunnerID, externalRunnerName)
 	} else {
-		row = s.pool.QueryRow(ctx, `SELECT `+runnerVMColumns+`
-			FROM runner_vms
-			WHERE repository=$1 AND scale_set_id=$2 AND external_runner_id=$3 AND external_runner_name=$4
-			ORDER BY created_at DESC LIMIT 1`, repository, scaleSetID, externalRunnerID, externalRunnerName)
+		row = s.pool.QueryRow(ctx, getRunnerVMByRepoExternalRunnerSQL, repository, scaleSetID, externalRunnerID, externalRunnerName)
 	}
 	vm, err := scanRunnerVM(row)
 	if errors.Is(err, pgx.ErrNoRows) {

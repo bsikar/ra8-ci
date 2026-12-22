@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/github"
 	"github.com/bsikar/ra8-ci/engine/internal/scaler"
@@ -85,6 +86,8 @@ type hybridControllerHandler struct {
 	hilAllowedRefs         []string
 	checkBranchConflict    func(ctx context.Context, job github.Job) error
 	pendingWorkflowRefs    map[string]int
+	pendingWorkflowStarted map[string]time.Time
+	now                    func() time.Time
 	encodeEvent            func(any)
 }
 
@@ -157,6 +160,7 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 		}
 	}
 
+	ctx = scaler.WithBranchIsolationEventDedupe(ctx)
 	releaseBranch, err := h.acquireBranchDispatch(ctx, job)
 	if err != nil {
 		return err
@@ -181,7 +185,11 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 		}
 		err := h.primary.Process(scaler.WithOnReserved(ctx, releasePrimary), msg)
 		releasePrimary()
-		if err == nil || errors.Is(err, scaler.ErrHILBranchConflict) || !isTierCapacityError(err) {
+		if errors.Is(err, scaler.ErrHILBranchConflict) {
+			h.emitBranchIsolationDeferred(ctx, job, err)
+			return err
+		}
+		if err == nil || !isTierCapacityError(err) {
 			return err
 		}
 		attemptedTier = true
@@ -222,7 +230,11 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 		}
 		err := tier.run(scaler.WithOnReserved(ctx, releaseTier), msg)
 		releaseTier()
-		if err == nil || errors.Is(err, scaler.ErrHILBranchConflict) || !isTierCapacityError(err) {
+		if errors.Is(err, scaler.ErrHILBranchConflict) {
+			h.emitBranchIsolationDeferred(ctx, job, err)
+			return err
+		}
+		if err == nil || !isTierCapacityError(err) {
 			return err
 		}
 		attemptedTier = true
@@ -296,6 +308,35 @@ func (h *hybridControllerHandler) reapStaleReservationBeforeOverflow(
 	return nil
 }
 
+func (h *hybridControllerHandler) currentTime() time.Time {
+	if h.now != nil {
+		return h.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (h *hybridControllerHandler) emitBranchIsolationDeferred(ctx context.Context, job github.Job, err error) {
+	if h.encodeEvent == nil || !errors.Is(err, scaler.ErrHILBranchConflict) {
+		return
+	}
+	if scaler.MarkBranchIsolationDeferredEmitted(ctx) {
+		return
+	}
+	h.encodeEvent(scaler.BranchIsolationDeferredPayload(job, err))
+}
+
+func (h *hybridControllerHandler) pendingRefAgeSecondsLocked(ref string) int64 {
+	started, ok := h.pendingWorkflowStarted[ref]
+	if !ok || started.IsZero() {
+		return 0
+	}
+	age := h.currentTime().Sub(started)
+	if age < 0 {
+		return 0
+	}
+	return int64(age / time.Second)
+}
+
 func (h *hybridControllerHandler) acquireBranchDispatch(ctx context.Context, job github.Job) (func(), error) {
 	if (len(h.hilAllowedRefs) == 0 && h.checkBranchConflict == nil) || job.WorkflowRef == "" {
 		return func() {}, nil
@@ -304,31 +345,23 @@ func (h *hybridControllerHandler) acquireBranchDispatch(ctx context.Context, job
 		h.routeMu.Lock()
 		for ref, count := range h.pendingWorkflowRefs {
 			if count > 0 && scaler.HILDomainsConflict(h.hilAllowedRefs, ref, job.WorkflowRef) {
+				ageSeconds := h.pendingRefAgeSecondsLocked(ref)
 				h.routeMu.Unlock()
-				if h.encodeEvent != nil {
-					h.encodeEvent(map[string]any{
-						"event":           "branch_isolation_deferred",
-						"job_id":          job.JobID,
-						"workflow_ref":    job.WorkflowRef,
-						"conflicting_ref": ref,
-					})
+				conflictErr := &scaler.HILBranchConflictError{
+					ConflictingRef: ref,
+					JobWorkflowRef: job.WorkflowRef,
+					UnknownOutcome: false,
+					AgeSeconds:     ageSeconds,
 				}
-				return nil, fmt.Errorf("%w: pending dispatch for %q conflicts with job on %q",
-					scaler.ErrHILBranchConflict, ref, job.WorkflowRef)
+				h.emitBranchIsolationDeferred(ctx, job, conflictErr)
+				return nil, conflictErr
 			}
 		}
 		h.routeMu.Unlock()
 	}
 	if h.checkBranchConflict != nil {
 		if err := h.checkBranchConflict(ctx, job); err != nil {
-			if h.encodeEvent != nil && errors.Is(err, scaler.ErrHILBranchConflict) {
-				h.encodeEvent(map[string]any{
-					"event":        "branch_isolation_deferred",
-					"job_id":       job.JobID,
-					"workflow_ref": job.WorkflowRef,
-					"reason":       err.Error(),
-				})
-			}
+			h.emitBranchIsolationDeferred(ctx, job, err)
 			return nil, err
 		}
 	}
@@ -338,13 +371,26 @@ func (h *hybridControllerHandler) acquireBranchDispatch(ctx context.Context, job
 	h.routeMu.Lock()
 	for ref, count := range h.pendingWorkflowRefs {
 		if count > 0 && scaler.HILDomainsConflict(h.hilAllowedRefs, ref, job.WorkflowRef) {
+			ageSeconds := h.pendingRefAgeSecondsLocked(ref)
 			h.routeMu.Unlock()
-			return nil, fmt.Errorf("%w: pending dispatch for %q conflicts with job on %q",
-				scaler.ErrHILBranchConflict, ref, job.WorkflowRef)
+			conflictErr := &scaler.HILBranchConflictError{
+				ConflictingRef: ref,
+				JobWorkflowRef: job.WorkflowRef,
+				UnknownOutcome: false,
+				AgeSeconds:     ageSeconds,
+			}
+			h.emitBranchIsolationDeferred(ctx, job, conflictErr)
+			return nil, conflictErr
 		}
 	}
 	if h.pendingWorkflowRefs == nil {
 		h.pendingWorkflowRefs = make(map[string]int)
+	}
+	if h.pendingWorkflowStarted == nil {
+		h.pendingWorkflowStarted = make(map[string]time.Time)
+	}
+	if h.pendingWorkflowRefs[job.WorkflowRef] == 0 {
+		h.pendingWorkflowStarted[job.WorkflowRef] = h.currentTime()
 	}
 	h.pendingWorkflowRefs[job.WorkflowRef]++
 	h.routeMu.Unlock()
@@ -354,6 +400,7 @@ func (h *hybridControllerHandler) acquireBranchDispatch(ctx context.Context, job
 			h.routeMu.Lock()
 			if h.pendingWorkflowRefs[job.WorkflowRef] <= 1 {
 				delete(h.pendingWorkflowRefs, job.WorkflowRef)
+				delete(h.pendingWorkflowStarted, job.WorkflowRef)
 			} else {
 				h.pendingWorkflowRefs[job.WorkflowRef]--
 			}

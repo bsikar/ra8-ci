@@ -30,10 +30,21 @@ func newMultiVMDirectLedger() *multiVMDirectLedger {
 }
 
 func (l *multiVMDirectLedger) GetRunnerVMByJob(_ context.Context, scaleSetID int64, jobID string) (store.RunnerVM, error) {
-	for _, vm := range l.vms {
-		if vm.ScaleSetID == scaleSetID && vm.JobID == jobID {
+	var fallback *store.RunnerVM
+	for i := len(l.vms) - 1; i >= 0; i-- {
+		vm := l.vms[i]
+		if vm.ScaleSetID != scaleSetID || vm.JobID != jobID {
+			continue
+		}
+		if vm.State != "released" {
 			return *vm, nil
 		}
+		if fallback == nil {
+			fallback = vm
+		}
+	}
+	if fallback != nil {
+		return *fallback, nil
 	}
 	return store.RunnerVM{}, store.ErrNotFound
 }
@@ -67,7 +78,7 @@ func (l *multiVMDirectLedger) GetRunnerVMOperation(_ context.Context, id string)
 
 func (l *multiVMDirectLedger) ReserveRunnerVM(_ context.Context, _ string, in store.RunnerVMInput, _ time.Duration) (store.RunnerVM, bool, error) {
 	for _, vm := range l.vms {
-		if vm.ScaleSetID == in.ScaleSetID && vm.JobID == in.JobID {
+		if vm.ScaleSetID == in.ScaleSetID && vm.JobID == in.JobID && vm.State != "released" {
 			if vm.RunnerVMInput != in {
 				return store.RunnerVM{}, false, store.ErrConflict
 			}

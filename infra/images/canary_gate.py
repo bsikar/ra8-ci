@@ -7,9 +7,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
+import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +27,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MANIFEST = REPO_ROOT / "infra" / "images" / "manifest.json"
 CANARY_MANAGED_BY = "ra8-ci"
 EXPECTED_TARGET_COUNT = 6
+DEFAULT_HIL_UPLOAD_HOST = "10.250.20.10"
+DEFAULT_HIL_UPLOAD_PORT = 8445
+DEFAULT_HIL_UPLOAD_CA = "/etc/ra8-ci/hil-upload-ca.crt"
+MIN_TCP_PORT = 1
+MAX_TCP_PORT = 65535
 
 LINUX_SMOKE_CMD = (
     "set -euo pipefail; "
@@ -272,9 +282,82 @@ class SubprocessCanaryDriver:
             )
 
 
-def smoke_command_for(os_name: str) -> str:
+def probe_hil_upload_endpoint(
+    host: str = DEFAULT_HIL_UPLOAD_HOST,
+    port: int = DEFAULT_HIL_UPLOAD_PORT,
+    *,
+    timeout_seconds: float = 3.0,
+    use_tls: bool = True,
+    ca_file: Path | None = None,
+) -> dict[str, object]:
+    """Run a synthetic TCP or TLS reachability probe against ``host:port``."""
+    if not host.strip():
+        msg = "HIL probe host must be non-empty"
+        raise CanaryError(msg)
+    if not MIN_TCP_PORT <= port <= MAX_TCP_PORT:
+        msg = f"HIL probe port out of range: {port}"
+        raise CanaryError(msg)
+    mode = "tls" if use_tls else "tcp"
+    try:
+        with socket.create_connection((host, port), timeout=timeout_seconds) as raw_sock:
+            if not use_tls:
+                return {"ok": True, "host": host, "port": port, "mode": mode, "tls_version": ""}
+            ctx = ssl.create_default_context(cafile=str(ca_file) if ca_file is not None else None)
+            with ctx.wrap_socket(raw_sock, server_hostname=host) as tls_sock:
+                return {
+                    "ok": True,
+                    "host": host,
+                    "port": port,
+                    "mode": mode,
+                    "tls_version": tls_sock.version() or "",
+                }
+    except (OSError, ssl.SSLError) as exc:
+        return {
+            "ok": False,
+            "host": host,
+            "port": port,
+            "mode": mode,
+            "tls_version": "",
+            "error": str(exc),
+        }
+
+
+def hil_probe_command(
+    host: str = DEFAULT_HIL_UPLOAD_HOST,
+    port: int = DEFAULT_HIL_UPLOAD_PORT,
+    *,
+    timeout_seconds: float = 3.0,
+    ca_path: str = DEFAULT_HIL_UPLOAD_CA,
+) -> str:
+    """Return a shell command performing a TCP/TLS probe to the HIL upload endpoint."""
+    snippet = (
+        "import os, socket, ssl, sys; "
+        f"host, port, timeout, ca = {host!r}, {port!r}, {timeout_seconds!r}, {ca_path!r}; "
+        "cafile = ca if os.path.isfile(ca) else None; "
+        "s = socket.create_connection((host, port), timeout=timeout); "
+        "ctx = ssl.create_default_context(cafile=cafile); "
+        "ts = ctx.wrap_socket(s, server_hostname=host); "
+        "print(f'hil-probe-ok {host}:{port} {ts.version()}'); "
+        "ts.close()"
+    )
+    return f"python3 -c {shlex.quote(snippet)}"
+
+
+def smoke_command_for(
+    os_name: str,
+    *,
+    tier: str = "",
+    hil_host: str = DEFAULT_HIL_UPLOAD_HOST,
+    hil_port: int = DEFAULT_HIL_UPLOAD_PORT,
+    include_hil_probe: bool | None = None,
+) -> str:
     """Return the toolchain + firmware/emulator smoke check command for ``os_name``."""
-    return WINDOWS_SMOKE_CMD if os_name == "windows" else LINUX_SMOKE_CMD
+    if os_name == "windows":
+        return WINDOWS_SMOKE_CMD
+    want_probe = (tier == "gcp") if include_hil_probe is None else include_hil_probe
+    if not want_probe:
+        return LINUX_SMOKE_CMD
+    return f"{LINUX_SMOKE_CMD}; {hil_probe_command(hil_host, hil_port)}"
 
 
 def run_canary_gate(
@@ -300,7 +383,7 @@ def run_canary_gate(
                 target,
                 vm_name,
                 endpoint,
-                smoke_command_for(target.os_name),
+                smoke_command_for(target.os_name, tier=target.tier),
             )
             passed = True
         except Exception as exc:  # noqa: BLE001
@@ -406,6 +489,100 @@ class _StubCanaryDriver:
         self.promoted.append(target.target)
 
 
+def _selftest_tls_probe() -> list[str]:
+    """Verify TLS handshake probe against an ephemeral loopback cert when openssl exists."""
+    openssl = shutil.which("openssl")
+    if openssl is None:
+        return []
+    with tempfile.TemporaryDirectory() as tmp:
+        cert_path = Path(tmp) / "cert.pem"
+        key_path = Path(tmp) / "key.pem"
+        gen = subprocess.run(  # noqa: S603 -- resolved openssl path with fixed args
+            [
+                openssl,
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-keyout",
+                str(key_path),
+                "-out",
+                str(cert_path),
+                "-days",
+                "1",
+                "-nodes",
+                "-subj",
+                "/CN=127.0.0.1",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if gen.returncode != 0:
+            return []
+        srv_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        srv_ctx.load_cert_chain(str(cert_path), str(key_path))
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(1)
+            port = int(srv.getsockname()[1])
+
+            def _serve() -> None:
+                conn, _ = srv.accept()
+                with srv_ctx.wrap_socket(conn, server_side=True) as tls_conn:
+                    tls_conn.recv(1)
+
+            thread = threading.Thread(target=_serve, daemon=True)
+            thread.start()
+            res = probe_hil_upload_endpoint("127.0.0.1", port, use_tls=True, ca_file=cert_path)
+            thread.join(timeout=2.0)
+    if not res["ok"] or not str(res["tls_version"]).startswith("TLS"):
+        return [f"TLS probe positive case failed: {res}"]
+    return []
+
+
+def _selftest_hil_probe() -> list[str]:
+    """Verify synthetic TCP/TLS HIL upload reachability probe helpers offline."""
+    failures: list[str] = []
+    gcp_cmd = smoke_command_for("linux", tier="gcp")
+    if DEFAULT_HIL_UPLOAD_HOST not in gcp_cmd or str(DEFAULT_HIL_UPLOAD_PORT) not in gcp_cmd:
+        failures.append("GCP Linux canary smoke command missing 10.250.20.10:8445 probe")
+    if "hil-probe-ok" in smoke_command_for("linux", tier="proxmox"):
+        failures.append("Proxmox Linux canary smoke command should not add GCP HIL probe")
+    if "hil-probe-ok" in smoke_command_for("windows", tier="gcp"):
+        failures.append("Windows canary smoke command should not add Linux Python HIL probe")
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        open_port = int(srv.getsockname()[1])
+
+        def _accept_once() -> None:
+            conn, _ = srv.accept()
+            conn.close()
+
+        thread = threading.Thread(target=_accept_once, daemon=True)
+        thread.start()
+        ok_res = probe_hil_upload_endpoint("127.0.0.1", open_port, use_tls=False)
+        thread.join(timeout=2.0)
+    if not ok_res["ok"]:
+        failures.append(f"TCP probe positive case failed: {ok_res}")
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as dead:
+        dead.bind(("127.0.0.1", 0))
+        closed_port = int(dead.getsockname()[1])
+    bad_res = probe_hil_upload_endpoint(
+        "127.0.0.1", closed_port, timeout_seconds=0.5, use_tls=False
+    )
+    if bad_res["ok"] or not bad_res.get("error"):
+        failures.append(f"TCP probe negative case should fail: {bad_res}")
+
+    failures += _selftest_tls_probe()
+    return failures
+
+
 def _selftest() -> int:
     failures: list[str] = []
     manifest = manifest_check.load_manifest(DEFAULT_MANIFEST)
@@ -440,6 +617,8 @@ def _selftest() -> int:
         loaded = json.loads(out.read_text(encoding="utf-8"))
         if loaded["managed_by"] != CANARY_MANAGED_BY:
             failures.append("wrong managed_by tag")
+
+    failures += _selftest_hil_probe()
 
     if failures:
         for msg in failures:

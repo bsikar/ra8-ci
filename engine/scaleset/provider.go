@@ -231,4 +231,12 @@ func (e *UnknownOutcomeError) Error() string {
 	return fmt.Sprintf("%s (operation %s, task %s): %v", ErrUnknownOutcome, e.OperationID, e.ProviderTaskID, e.Cause)
 }
 
-func (e *UnknownOutcomeError) Unwrap() error { return ErrUnknownOutcome }
+func (e *UnknownOutcomeError) Unwrap() []error {
+	if e == nil {
+		return nil
+	}
+	if e.Cause == nil {
+		return []error{ErrUnknownOutcome}
+	}
+	return []error{ErrUnknownOutcome, e.Cause}
+}
