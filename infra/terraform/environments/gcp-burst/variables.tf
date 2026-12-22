@@ -98,3 +98,54 @@ variable "common_labels" {
     purpose    = "ci-burst"
   }
 }
+
+variable "vpc_network" {
+  description = "VPC network name or self_link for burst runner firewall rules and optional HIL upload overlay route."
+  type        = string
+  default     = "default"
+}
+
+variable "enable_hil_upload_egress" {
+  description = "Manage the VPC egress firewall rule allowing tagged burst runners to reach the HIL artifact upload endpoint."
+  type        = bool
+  default     = true
+}
+
+variable "hil_upload_endpoint_cidr" {
+  description = "IPv4 CIDR for the HIL artifact upload endpoint on ra8ci-plane (parity with PLANE_IP in ra8ci_plane_firewall.py)."
+  type        = string
+  default     = "10.250.20.10/32"
+
+  validation {
+    condition     = can(cidrhost(var.hil_upload_endpoint_cidr, 0))
+    error_message = "hil_upload_endpoint_cidr must be a valid IPv4 CIDR (e.g. 10.250.20.10/32)."
+  }
+}
+
+variable "hil_upload_port" {
+  description = "TCP port for the HIL artifact upload endpoint (parity with PLANE_HIL_UPLOAD_PORT in ra8ci_plane_firewall.py)."
+  type        = number
+  default     = 8445
+
+  validation {
+    condition     = var.hil_upload_port >= 1 && var.hil_upload_port <= 65535 && floor(var.hil_upload_port) == var.hil_upload_port
+    error_message = "hil_upload_port must be an integer TCP port in 1..65535."
+  }
+}
+
+variable "hil_upload_target_tags" {
+  description = "GCE network tags applied to ephemeral RA8 CI burst runners targeted by the HIL upload egress rule."
+  type        = list(string)
+  default     = ["ra8-ci-runner"]
+}
+
+variable "hil_upload_next_hop_ip" {
+  description = "Optional internal IP of a WireGuard/Tailscale overlay peer VM routing var.hil_upload_endpoint_cidr. Empty uses the controller SSH reverse tunnel to guest loopback."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.hil_upload_next_hop_ip == "" || can(cidrhost("${var.hil_upload_next_hop_ip}/32", 0))
+    error_message = "hil_upload_next_hop_ip must be empty or a valid IPv4 address."
+  }
+}
