@@ -23,3 +23,22 @@ func TestReviewedZigLintCommands(t *testing.T) {
 		t.Fatalf("serial option accepted for a different build step: %v", err)
 	}
 }
+
+func TestReviewedZigBuildStepsRetiresTestSoup(t *testing.T) {
+	if !IsReviewedZigBuildStep("test-codecs") {
+		t.Fatal("test-codecs must remain a reviewed zig build step")
+	}
+	codecsStep := Step{Name: "zig-test-codecs", Program: DispatchZig, Args: []string{"build", "test-codecs"}}
+	if err := ValidateStepDispatch(codecsStep); err != nil {
+		t.Fatalf("zig build test-codecs rejected: %v", err)
+	}
+
+	if IsReviewedZigBuildStep("test-soup") {
+		t.Fatal("retired alias test-soup must not be a reviewed zig build step")
+	}
+	soupStep := Step{Name: "zig-test-soup", Program: DispatchZig, Args: []string{"build", "test-soup"}}
+	err := ValidateStepDispatch(soupStep)
+	if !errors.Is(err, ErrInvalidCatalog) || !errors.Is(err, ErrFrontDoorProgram) {
+		t.Fatalf("zig build test-soup error = %v, want ErrInvalidCatalog + ErrFrontDoorProgram", err)
+	}
+}

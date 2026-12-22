@@ -1148,14 +1148,6 @@
      ]
     },
     {
-     "name": "zig-test-soup",
-     "program": "zig",
-     "args": [
-      "build",
-      "test-soup"
-     ]
-    },
-    {
      "name": "zig-shapes",
      "program": "zig",
      "args": [
@@ -1704,6 +1696,44 @@
      "name": "emit-telemetry-json",
      "program": "ra8ci:telemetry-emit",
      "args": []
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
+   "name": "runner-clock",
+   "version": 1,
+   "tier": "nightly",
+   "scope": "safe-local-read-only",
+   "os": [
+    "linux",
+    "windows"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 600,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "runner-clock-selftest",
+     "program": "ra8ci:runner-clock",
+     "args": [
+      "--selftest"
+     ]
+    },
+    {
+     "name": "runner-clock-scan",
+     "program": "ra8ci:runner-clock",
+     "args": [
+      "--ci-scan"
+     ]
     }
    ],
    "outputs": [],
