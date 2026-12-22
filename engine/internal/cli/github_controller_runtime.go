@@ -875,6 +875,30 @@ func runSingleControllerSession(
 						}
 						return vm.Provider, true, nil
 					},
+					reapFailedReservation: func(callCtx context.Context, prov string, job github.Job) error {
+						vm, lookupErr := st.GetRunnerVMByRepoJob(callCtx, repoSlug, scaleSetID, job.JobID)
+						if errors.Is(lookupErr, store.ErrNotFound) {
+							return nil
+						}
+						if lookupErr != nil {
+							return lookupErr
+						}
+						if vm.Provider != prov {
+							return nil
+						}
+						if store.UnclaimedReservation(vm) && !vm.UnknownOutcome {
+							expireCtx, cancel := context.WithTimeout(context.WithoutCancel(callCtx), 10*time.Second)
+							_, expired, expireErr := st.ExpireUnclaimedRunnerVM(expireCtx, ctrlCfg.Actor, vm.ID)
+							cancel()
+							if expireErr != nil {
+								return expireErr
+							}
+							if expired {
+								wakeReaper()
+							}
+						}
+						return nil
+					},
 					hilAllowedRefs:        hilAllowedRefs,
 					checkBranchConflict:   checkBranchConflict,
 					primaryAvailableSlots: primaryAvailableSlots,

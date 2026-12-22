@@ -697,3 +697,124 @@ func TestHybridControllerDefersConflictingHILBranchWithoutOverflowing(t *testing
 		t.Fatalf("main Process err = %v, want nil", err)
 	}
 }
+
+func TestHybridControllerReapsFailedPrimaryReservationBeforeOverflow(t *testing.T) {
+	ctx := context.Background()
+	job := github.Job{JobID: "job-alloc-fail"}
+
+	t.Run("reaps failed primary reservation then dispatches overflow", func(t *testing.T) {
+		var mu sync.RWMutex
+		var events []map[string]any
+		var order []string
+		reserved := map[string]string{}
+
+		h := &hybridControllerHandler{
+			mu:              &mu,
+			primaryProvider: "azure",
+			primary: &funcGHHandler{process: func(_ context.Context, msg github.Message) error {
+				order = append(order, "primary")
+				reserved[msg.Assigned[0].JobID] = "azure"
+				return store.ErrCapacityReached
+			}},
+			primaryAvailableSlots: func(context.Context) (int, error) { return 1, nil },
+			overflowTiers: []*overflowTier{{
+				provider: "gcp",
+				priority: 1,
+				slots:    1,
+				handler: &funcGHHandler{process: func(_ context.Context, msg github.Message) error {
+					order = append(order, "gcp")
+					if prov, ok := reserved[msg.Assigned[0].JobID]; ok && prov != "gcp" {
+						return nil // simulates scaler.Handler silently ignoring foreign reservation
+					}
+					reserved[msg.Assigned[0].JobID] = "gcp"
+					return nil
+				}},
+				availableSlots: func(context.Context) (int, error) { return 1, nil },
+			}},
+			lookupExistingProvider: func(_ context.Context, j github.Job) (string, bool, error) {
+				prov, ok := reserved[j.JobID]
+				return prov, ok, nil
+			},
+			reapFailedReservation: func(_ context.Context, prov string, j github.Job) error {
+				order = append(order, "reap:"+prov)
+				delete(reserved, j.JobID)
+				return nil
+			},
+			encodeEvent: func(v any) {
+				if m, ok := v.(map[string]any); ok {
+					events = append(events, m)
+				}
+			},
+		}
+
+		if err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{job}}); err != nil {
+			t.Fatalf("Process err = %v, want nil", err)
+		}
+		if got := reserved[job.JobID]; got != "gcp" {
+			t.Fatalf("reserved provider = %q, want gcp (order=%v)", got, order)
+		}
+		if len(order) != 3 || order[0] != "primary" || order[1] != "reap:azure" || order[2] != "gcp" {
+			t.Fatalf("call order = %v, want [primary reap:azure gcp]", order)
+		}
+		if len(events) < 2 || events[0]["event"] != "overflow_reap_failed_reservation" || events[1]["event"] != "overflow_dispatch" {
+			t.Fatalf("unexpected events: %+v", events)
+		}
+	})
+
+	t.Run("fails explicitly instead of silently dropping when reservation remains", func(t *testing.T) {
+		var mu sync.RWMutex
+		var events []map[string]any
+		overflowCalls := 0
+		reserved := map[string]string{}
+
+		h := &hybridControllerHandler{
+			mu:              &mu,
+			primaryProvider: "azure",
+			primary: &funcGHHandler{process: func(_ context.Context, msg github.Message) error {
+				reserved[msg.Assigned[0].JobID] = "azure"
+				return store.ErrCapacityReached
+			}},
+			primaryAvailableSlots: func(context.Context) (int, error) { return 1, nil },
+			overflowTiers: []*overflowTier{{
+				provider: "gcp",
+				priority: 1,
+				slots:    1,
+				handler: &funcGHHandler{process: func(_ context.Context, msg github.Message) error {
+					overflowCalls++
+					return nil
+				}},
+				availableSlots: func(context.Context) (int, error) { return 1, nil },
+			}},
+			lookupExistingProvider: func(_ context.Context, j github.Job) (string, bool, error) {
+				prov, ok := reserved[j.JobID]
+				return prov, ok, nil
+			},
+			reapFailedReservation: func(_ context.Context, _ string, _ github.Job) error {
+				// Simulates a reservation row that still exists after reap/expire.
+				return nil
+			},
+			encodeEvent: func(v any) {
+				if m, ok := v.(map[string]any); ok {
+					events = append(events, m)
+				}
+			},
+		}
+
+		err := h.Process(ctx, github.Message{ScaleSetID: 5, Assigned: []github.Job{job}})
+		if err == nil {
+			t.Fatal("Process err = nil, want explicit error when stale primary reservation remains")
+		}
+		if overflowCalls != 0 {
+			t.Fatalf("overflowCalls = %d, want 0 (must not invoke tier.run with stale foreign reservation)", overflowCalls)
+		}
+		foundSkipped := false
+		for _, ev := range events {
+			if ev["event"] == "overflow_dispatch_skipped_existing_reservation" && ev["existing_provider"] == "azure" && ev["to"] == "gcp" {
+				foundSkipped = true
+			}
+		}
+		if !foundSkipped {
+			t.Fatalf("expected overflow_dispatch_skipped_existing_reservation event, got %+v", events)
+		}
+	})
+}
