@@ -1,78 +1,47 @@
 # infra/ -- reproducible rig as code
 
 Provisions and configures every machine the project runs on -- dev boxes, CI
-runners, and the hardware-in-the-loop (HIL) bench -- from code, so an
-environment is recreated instead of hand-assembled.
+control plane/runners, and the hardware-in-the-loop (HIL) bench -- from code.
 
 ## Quick start (clone -> deploy)
 
-```
+```sh
 just infra::setup          # or: /bin/bash -p infra/bootstrap.sh
 ```
 
-The bootstrap checks prerequisites, syncs `.venv` and the pinned Ansible Galaxy
-collections, writes your **git-ignored** inventory (`infra/ansible/inventory/hosts.ini`),
-and installs `~/.ssh/ra8-fleet.config` (generated from `fleet.yml` -- see
-[`docs/CI_FLEET.md`](../docs/CI_FLEET.md)). Private vars and tokens remain in
-git-ignored `infra/ansible/private/` or OpenBao; there is no runner pool to join.
-
-## What it does
-
-- **Control plane & lab (`ra8ci-service/`, `proxmox/plane/`, `terraform/`)** --
-  provisions and tracks `VM 9100`, `CT 9102` SeaweedFS state storage, the
-  `vmbr20` firewall, and disposable Proxmox runner VMs from templates `9001` and `9012`.
-- **Cloud runners (`azure/`, `gcp/`)** --
-  provisions Azure runner VNets/NSGs/images/budgets, reaps orphan resources,
-  and switches active scale-set providers via `azure/switch_provider.sh`.
-  Controller configs use explicit provider suffixes
-  (`/etc/ra8-ci/controller-<scale-set>-<provider>.json`, supporting
-  `-proxmox.json`, `-azure.json`, `-azure-students.json`, and `-gcp.json`),
-  with `RA8_CI_CONTROLLER_CONFIG_FILE` in
-  `/etc/ra8-ci/controller-<scale-set>.env` and `fallback_config_file` always
-  pointing directly at explicit provider-suffixed files.
-- **Dev box (`dev_box`)** -- configures the shared verification host and the
-  `ra8-firmware`-scoped native HIL listener (`dev-hil`).
-- **Vault cluster (`k3s_node`, `openbao`)** -- configures single-node k3s and
-  OpenBao on `k3s-pve`.
-- **HIL bench (`hil_bench`, `c6_toolchain`, `ad2_tools`, `bench/`)** -- configures
-  the bench Pi's J-Link, `rfp-cli`, serial console, smart-plug control, ESP32-C6
-  toolchain, Analog Discovery 2 SDK, and neutral custodian signing helpers.
+The bootstrap checks prerequisites, syncs `.venv` and pinned Ansible Galaxy
+collections, writes git-ignored `infra/ansible/inventory/hosts.ini`, and
+installs `~/.ssh/ra8-fleet.config` derived from the private fleet declaration
+([`docs/CI_FLEET.md`](../docs/CI_FLEET.md)). Private vars and tokens remain in
+git-ignored `infra/ansible/private/` or OpenBao.
 
 ## Layout
 
-```
-fleet.yml    THE declaration: one block per machine -- its ADDRESS (an IP or a
-             resolvable name, never an ssh alias), what kind of host it is, and
-             which plays it runs. Everything below is derived from it, as is
-             the ~/.ssh fragment `just infra::ssh_config` installs.
-ansible/     configures machines (dev_box, k3s_node, openbao, hil_bench,
-             c6_toolchain, ad2_tools) and the ra8ci control VM (ra8ci-service/)
-azure/       Azure runner provisioning, image builds, orphan reaper, example
-             controller configs, and switch_provider.sh
-gcp/         GCP burst runner guardrails and net-zero Cloud Run kill-switch
-bench/       neutral-profile fixtures and forced-SSH custodian helpers
-network/     the FortiGate-managed trusted, DMZ, WiFi-IoT, and Star-IoT zones
-proxmox/     ra8ci plane bridge firewall, state store, and lock hardening
-terraform/   OpenTofu environments (`azure-lab`, `gcp-burst`) and lab runner modules
+```text
+fleet.yml    Non-routable sample declaration (live file lives outside Git; see docs/CI_FLEET.md)
+ansible/     Host roles (dev_box, k3s_node, openbao, hil_bench, c6_toolchain, ad2_tools)
+             and control-plane playbooks (ra8ci-service/)
+azure/       Azure runner bootstrap, image builders, orphan reaper, rollover runbook, switch_provider.sh
+gcp/         GCP Spot burst guardrails, image builder, billing kill-switch, orphan reaper
+hyperv/      Windows Hyper-V golden VHDX builder, Default Switch sandbox, drain probe
+images/      Unified multi-tier golden image manifest, rebuild, canary gate, and GC
+bench/       Neutral-profile fixtures and forced-SSH custodian helpers
+network/     FortiGate bench tooling and Pi provisioning notes
+proxmox/     ra8ci-plane bridge firewall, SeaweedFS state store, lab cache, orphan reaper
+terraform/   OpenTofu environments (`lab`, `ra8ci-service`, `azure-lab`, `gcp-burst`)
 ```
 
-`ansible/inventory/hosts.ini` is **generated** from `fleet.yml` on every
-`just infra::*` run and is git-ignored; optional static per-host variables may
-live under `ansible/inventory/host_vars/` (empty by default), holding structural facts about a machine
-and never a knob the declaration owns. `scripts/checks/check_fleet_declaration.py` fails a `host_vars` file that
-re-declares anything `fleet.yml` owns.
+`ansible/inventory/hosts.ini` is **generated** from the fleet declaration on
+every `just infra::*` run. Provider-suffixed controller configs
+(`/etc/ra8-ci/controller-<scale-set>-<provider>.json`) and `switch_provider.sh`
+routing are documented in
+[`ansible/ra8ci-service/README.md`](ansible/ra8ci-service/README.md#provider-suffixed-controllers--azure-burst-deployment).
+For which hosts exist and how to add/retune them, see
+[`docs/CI_FLEET.md`](../docs/CI_FLEET.md).
 
-**Which machines there are and what each runs are questions only `fleet.yml`
-answers.** Nothing in this file restates them.
+## Codification status
 
-**Adding a machine, retuning one, removing one:
-[`docs/CI_FLEET.md`](../docs/CI_FLEET.md).**
-
-## What is codified, and what is not
-
-The rule this directory exists to serve is that **anything hand-installed is
-lost at the next re-provision**. That makes the honest status per role part of
-the documentation, not a footnote:
+Anything hand-installed is lost at the next re-provision:
 
 | Role / service | Status |
 |---|---|
@@ -80,39 +49,19 @@ the documentation, not a footnote:
 | `k3s_node` (cluster + `helm`) | codified |
 | `openbao` (vault deployment) | codified |
 | `hil_bench`, `c6_toolchain`, `ad2_tools` (bench Pi) | codified |
-| `ra8ci-service/`, `proxmox/plane/`, `terraform/` (`VM 9100`, `CT 9102`, lab templates) | codified |
+| `ra8ci-service/`, `proxmox/plane/`, `terraform/` (`VM 9100`, `CT 9102`, lab templates `9001`/`9012`) | codified |
 | `network/` (FortiGate + AP) | partially codified; replay blocked pending topology reconciliation |
-| vault init / unseal (`scripts/secrets/openbao_unseal.sh`) | manual **by design** |
-| Utility guests (`VM 300`, `CT 107`) | **live guest config** |
-
-Two rows deserve their exact wording. Vault initialisation and unsealing are
-manual *by design*, not by omission: both produce secrets, and a playbook that
-handles a root token can log one. While `VM 9100`, `CT 9102`, `vmbr20`, and the
-lab templates (`9001` / `9012`) are codified, the persistent utility guests
-`VM 300` (`k3s-pve`) and `CT 107` (`dev`) still exist as live Proxmox config.
+| vault init / unseal (`scripts/secrets/openbao_unseal.sh`) | manual **by design** (see [`docs/INFRASTRUCTURE.md`](../docs/INFRASTRUCTURE.md#3-credentials----all-in-openbao-none-in-this-repo)) |
+| Utility guests (`VM 300`, `CT 107`) | **live guest config** (see [`docs/INFRASTRUCTURE.md`](../docs/INFRASTRUCTURE.md#5-what-is-still-not-codified)) |
 
 ### Order of operations on a bare cluster
 
 `k3s_node` builds the cluster and installs `helm`; `openbao` deploys the vault
-onto it. A host that declares both plays runs them in that order:
-
-```
-just infra::apply k3s-pve
-```
-
-For focused role debugging, the dispatcher can select one declared play, for
-example `just infra::check k3s-pve k3s-node`; routine convergence should keep
-the declaration's full order with the unqualified Just command.
-
-k3s is pinned by release version *and* by the sha256 of the release binary, and
+onto it (`just infra::apply k3s-pve`, or `just infra::check k3s-pve k3s-node`
+for focused debugging). k3s is pinned by release version and binary sha256;
 the upstream installer is fetched to disk and checksummed rather than piped
-into a shell -- the same discipline the devcontainer applies to every download.
-When upstream re-cuts `get.k3s.io` the checksum stops matching and the role
-fails with the new digest, which is what a pin is for.
-
-The vault is deployed but never initialised or unsealed. The role reports which
-of the two the operator still owes it; unseal with
-`scripts/secrets/openbao_unseal.sh` after manual `bao operator init`.
+into a shell. After deploy, run manual `bao operator init` and unseal via
+`scripts/secrets/openbao_unseal.sh`.
 
 ## The dev box
 
@@ -125,7 +74,7 @@ bench account; it cannot read the normal users' GitHub, SSH, TAPO or OpenBao
 credentials. It is not general runner capacity, so the machine remains in its
 own inventory group and playbook:
 
-```
+```sh
 just infra::apply dev
 ```
 
@@ -175,11 +124,10 @@ fleet-declared `dev` machine, uses the literal `/var/cache/ccache-ra8-hil` path
 and existing literal `ra8-hil` account, and rejects UID 0, a symlink, or any
 non-directory cache root before setting owner `ra8-hil:ra8-hil` and mode 0700.
 It then creates and removes one cache-local throwaway file as `ra8-hil`. It
-refuses to bootstrap a
-missing identity and cannot stage the toolchain, install packages, create
-accounts, contact the bench, register/restart the Actions listener, or touch
-hardware because none of those roles or tasks is present in the standalone
-playbook.
+refuses to bootstrap a missing identity and cannot stage the toolchain, install
+packages, create accounts, contact the bench, register/restart the Actions
+listener, or touch hardware because none of those roles or tasks is present in
+the standalone playbook.
 
 The driver copies only that playbook and the generated inventory into a
 private temporary directory and supplies its own minimal Ansible config. This
@@ -217,8 +165,8 @@ declaration-side label change that is not made at the other end.
 
 An already registered listener converges with the ordinary command above and
 must not be given another token. Only its first registration needs a short-lived
-GitHub repository runner-registration token. Put it in a mode-0600 temporary
-Ansible vars file outside the checkout, never in a command-line value:
+GitHub repository runner-registration token in a mode-0600 temporary vars file
+outside the checkout:
 
 ```sh
 hil_registration_vars="$(mktemp /tmp/ra8-hil-registration.XXXXXX)"
@@ -230,165 +178,67 @@ just infra::register_hil "${hil_registration_vars}"
 ```
 
 This narrowly typed recipe accepts only the mode-0600 registration vars file;
-it does not expose arbitrary Ansible arguments. Ordinary targeted checks and
-convergence use the Just commands above.
-
-The temporary file is created 0600 by `mktemp`; delete it as soon as the
-one-time registration succeeds. The role fails loudly without this input only
-when no `.runner` registration exists. It never writes the token into the
+delete the file once registration succeeds. The role fails loudly without it
+only when no `.runner` registration exists and never writes the token into the
 runner environment, systemd unit, or repository.
 
-One of its tools is built from source, and that is a property of the
-distribution rather than a preference. The **second host-tool compiler arm** is a gcc major that Debian
-12 does not package at all. It is pinned by URL + sha256 and asserted
-afterwards, the same discipline as every vendor download here. A first run
-therefore takes tens of minutes; re-runs skip the build once the pinned
-version is present.
-
-The role reads the *other* pins rather than restating them -- lint and format
-versions from `.devcontainer/Dockerfile`, and the two systemd units from
-the scripts that generate them -- and finishes on `check_tool_versions.py --all`, the exact
-assertion the `toolchain-parity` gate makes. A box that cannot reach parity
-fails the play.
-
-## There is no runner pool
-
-CI is ra8-ci. The ARC scale set on the k3s node, the NAS and WSL Docker
-runners, and the runner image they booted are all removed. The only GitHub
-runner left is the dedicated HIL listener on the dev box, labelled
-`[self-hosted, hil, ra8d2]`, which drives the remote physical bench.
+Debian 12 does not package the second host-tool GCC major, so the role builds
+it from a URL + sha256-pinned source tarball on the first run (re-runs skip it).
+Other lint/format pins are read from `.devcontainer/Dockerfile`, and the play
+finishes on `check_tool_versions.py --all` (matching the `toolchain-parity`
+gate).
 
 ## The legacy `k3s-runner-*` pool is retired
 
-Before ARC, CI ran on hand-registered GitHub runners installed as bare systemd
-services on the k3s node itself. They were never provisioned from this tree --
-no role ever created them -- which is precisely why they outlived their
-purpose: nothing in the repo described them, so nothing in the repo retired
-them either. This section exists so that cannot happen a second time.
-
-The ARC migration moved the core workflows to `ra8-ci` but deliberately left
-`docs-publish`, `fuzz-nightly` and `osv-scan` on `[self-hosted, Linux, X64]`
-"until their tools are confirmed in the image". **That condition was never
-revisited**, so three low-frequency workflows kept the legacy runners alive on
-an already-saturated node -- and made "retire the legacy pool" a trap, since
-deregistering them would have left those three permanently unrunnable. A
-temporary label with an unexamined condition on it is how a retired pool stays
-alive indefinitely.
-
-The condition was then checked rather than assumed, against a live pod:
-`docs-publish` needs `dot` (graphviz, already in the image) and the pinned
-doxygen (served from the hostPath tool cache, sha256-verified on a cold cache);
-`fuzz-nightly` needs a clang that links `-fsanitize=fuzzer`, already in the
-image; `osv-scan` fetches `osv-scanner` per job, version- and sha256-pinned in
-the workflow. Nothing had to be added to the image. All three now target
-`ra8-ci`, the registrations are deleted, and the `actions.runner.*` units are
-stopped, disabled and removed along with their drop-in directories and the
-runner installs under the node's home directory.
+Before ARC and `ra8-ci`, CI ran on hand-registered bare-systemd GitHub runners
+on `k3s-pve`. The ARC migration left `docs-publish`, `fuzz-nightly`, and
+`osv-scan` on `[self-hosted, Linux, X64]` until their tools were confirmed.
+Live pod verification established that nothing needed adding (`docs-publish`
+uses `dot` + sha256-verified doxygen from the tool cache; `fuzz-nightly` uses
+clang `-fsanitize=fuzzer`; `osv-scan` fetches pinned `osv-scanner` per job).
+All three now target `ra8-ci`, the legacy `actions.runner.*` registrations and
+units are deleted, and the only static GitHub runner left is `dev-hil`
+(`[self-hosted, hil, ra8d2]`).
 
 ## Vendor artifacts that cannot be fetched unattended
 
-Every downloadable a role installs is pinned by version *and* sha256, and the
-role asserts the installed version afterwards. Most vendor packages are served
-openly and need nothing from a human.
+Every downloadable a role installs is pinned by version *and* sha256 and
+asserted afterwards. Artifacts behind click-through gates fail the play with
+download instructions rather than silently skipping:
 
-A few are not, and those roles **fail the play with download instructions**
-rather than skipping -- a bench that provisioned "successfully" without the
-tool would be a lie. Today that is Digilent WaveForms (`libdwf`, the Analog
-Discovery 2 capture SDK) in the `ad2_tools` role: every direct URL 403s behind
-a click-through licence gate. Download it once from the page named in the
-failure message, drop it in `/tmp` or `~/Downloads`, and re-run -- the role
-adopts it into `/var/cache/ra8-bench/`, checks the deb's sha256 and embedded
-version against the pins, installs it, and smoke-tests the instrument. Nothing
-durable is ever left in `/tmp`.
-
-That deb is also the one package installed by **extraction** rather than apt:
-it declares a glibc dependency for Qt GUI binaries a headless bench never
-installs, while the library the bench actually uses needs an older symbol
-version and runs fine on the bench's glibc. The role's defaults carry the
-`objdump` that establishes this, so the workaround cannot be mistaken for a
-hack and "fixed" back into an install apt refuses.
-
-The same holds for `JLinkExe` and `rfp-cli` on the HIL bench, which the
-`hil_bench` role asserts are present instead of installing.
+- **Digilent WaveForms (`libdwf` in `ad2_tools`):** download once to `/tmp` or
+  `~/Downloads` and re-run; the role adopts it into `/var/cache/ra8-bench/`,
+  verifies sha256 + version, installs by extraction (its Qt GUI glibc
+  dependency does not apply to the headless library, verified via `objdump` in
+  role defaults), and smoke-tests the instrument.
+- **`JLinkExe` and `rfp-cli` (`hil_bench`):** asserted present rather than
+  auto-installed.
 
 ## Toolchain source of truth
 
-In the firmware checkout, `.devcontainer/Dockerfile` pins every host tool;
-`just ci` and the `dev_box` role consume those firmware-checkout pins, and the
-`toolchain-parity` gate fails if any execution environment drifts from them.
+In the firmware checkout, `.devcontainer/Dockerfile` pins host tools consumed
+by `just ci`, `dev_box`, and `toolchain-parity`. On Debian `dev`, Ansible owns
+apt packages and the GCC source build, then calls
+`scripts/dev/provision_dev_box_toolchain.sh` for pinned release binaries
+(including x86_64 doxygen; arm64 keeps apt's) and the isolated Python venv.
 
-The Debian dev box has two non-overlapping provisioning layers. Its Ansible
-role owns apt packages and the GCC source build. The role then calls
-`scripts/dev/provision_dev_box_toolchain.sh`, the one definition for pinned
-release binaries and the isolated Python gate-tool venv. CI runners never call
-that host helper: their complete container image is built and deployed by the
-Ansible runner roles. The helper installs the pinned **doxygen** release the
-same way the Dockerfile does (download, sha256, `/usr/local/bin`), because
-`toolchain-parity` now compares that version too: it did not, which is why a
-major doxygen drift stayed invisible to the one gate whose job is catching
-exactly that. The pin is asserted only on the architectures the
-Dockerfile pins it for -- doxygen publishes no official linux-arm64 binary, so
-an arm64 `just ci` container keeps apt's.
+The `dev_box` role stages `.devcontainer` input from the control node's
+candidate worktree (excluding ignored caches and worktree-deleted paths) into
+an atomic root-private release under `/usr/local/libexec` switched via
+`/usr/local/bin/ra8-stage-worktree-context` (verified by exact two-file census,
+ownership, modes, and SHA-256 digests; `scripts/dev/stage_worktree_context.py` <!-- PATHREF-OK: retired helper -->
+was the earlier standalone helper).
 
-The dev-box role stages its recipes and `.devcontainer` input from the control
-node's candidate worktree, not from the intentionally non-updating base checkout
-on the managed host. `scripts/dev/stage_worktree_context.py` builds a  <!-- PATHREF-OK: retired helper -->
-deterministic archive from present cached files plus non-ignored untracked
-files. It reads current worktree bytes, preserves portable executable and
-symlink modes, and excludes ignored caches and worktree-deleted paths. The role
-verifies the extracted tree exactly before reuse, so extra local residue also
-forces replacement. This is why a dirty pre-commit candidate is supported
-without allowing `__pycache__`, `.pyc`, or other ignored workstation output to
-affect the provisioned image context.
-
-The installed verifier remains a package rather than a copied standalone
-script. Its entry point and `git_environment.py` runtime dependency are built
-together in a new root-private release directory under `/usr/local/libexec`.
-The role proves the exact two-file census, ownership, modes, controller-source
-SHA-256 digests, and import behavior before making the directory readable and
-atomically switching `/usr/local/bin/ra8-stage-worktree-context` to it. A stale,
-misowned, writable, interrupted, or extra-file release is never repaired or
-executed in place. Failed assembly leaves the prior command untouched, and a
-successful publication removes inactive managed releases and staging residue.
-
-The **image `just ci` boots** is pinned by the same file and now derived from
-it: `scripts/ci/devcontainer_image.sh` stamps a sha256 of the whole
-`.devcontainer/` build context onto the image as a label and compares it back,
-so a cached image built from a different Dockerfile is rebuilt rather than
-reused. `just ci` calls it on every run -- which is what covers the Mac, where
-no Ansible play ever lands -- and the `dev_box` role calls the same script so
-`just infra::apply dev` leaves the box warm. Before that, the box booted a stale image under a newer tree and reported
-gates red that passed natively on the same commit.
-
-Image-build serialization has a separate managed lock authority at
-`/var/cache/ra8-devcontainer-image-lock`. The role owns the directory as
-`root:<dev-box-user-primary-group>` mode 0750 and pre-creates its single-link
-regular lock as mode 0660. Both callers therefore lock the same inode,
-but the interactive account cannot replace its pathname. A root:root mode-0444
-single-link marker records that account's numeric primary gid; runtime requires
-the directory and lock gids to equal that non-root value. Do not move this file
-into a sticky mode-1777 cache: with Linux `fs.protected_regular=2`, opening an
-existing file owned by the other caller with O_CREAT is denied by design. Away
-from an Ansible-managed dev box, the image helper uses a mode-0700 per-user
-directory below `XDG_CACHE_HOME` or `$HOME/.cache`; macOS remains supported
-without requiring `flock`. On a managed box the helper discovers the canonical
-authority even in non-login shells, then validates the marker, numeric identities
-and exact modes and opens the pre-created file without O_CREAT. The profile
-export is a second authority and is deliberately absent: explicit command
-environments or canonical discovery are the only managed paths. Normal and
-forced rebuilds both take the same lock and validate that the opened inode still
-matches the checked path.
+`scripts/ci/devcontainer_image.sh` labels the `just ci` container image with a
+sha256 of `.devcontainer/` so stale images rebuild automatically. On a managed
+dev box, image builds serialize on `/var/cache/ra8-devcontainer-image-lock`
+(`root:<dev-user-gid>` `0750`, pre-created single-link lock `0660`, root-owned
+`0444` gid marker) opened without `O_CREAT` (respecting Linux
+`fs.protected_regular=2`); outside managed boxes it uses a `0700` per-user
+cache directory.
 
 ## Secrets
 
-Keep live fleet topology in a private declaration outside Git. The committed
-`infra/fleet.yml` is a non-routable example. Generated Ansible inventory is
-git-ignored. Long-lived secrets live in OpenBao
-or git-ignored `ansible/private/`, while one-time registration inputs use the
-mode-0600 external vars-file procedure above. Run `just infra::setup` to prepare
-a control node and `just infra::apply <host>` to converge a declaration.
-
-The HIL bench play also loads `ansible/private/secrets.yml` when present. Set
-`ad2_tools_device_serial` there so the role can distinguish the intended
-instrument from another USB device with the same VID:PID without committing a
-unique asset identifier.
+Live fleet topology, OpenBao secrets, and `ansible/private/secrets.yml` (such
+as `ad2_tools_device_serial` for USB instrument selection) stay outside Git.
+See [`docs/INFRASTRUCTURE.md`](../docs/INFRASTRUCTURE.md#3-credentials----all-in-openbao-none-in-this-repo).

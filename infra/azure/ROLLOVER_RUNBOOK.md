@@ -3,35 +3,25 @@
 Procedure for migrating `ra8-ci` cloud runners from the expiring `$200` Free
 Account subscription to the `$100` Azure for Students subscription before
 `2027-01-08` (or automatically via `fallback_config_file` when budget caps hit).
+See [`ROLLOVER_TEST_REPORT.md`](ROLLOVER_TEST_REPORT.md) for the full Students
+region-policy, SKU quota, and 1-VM dry-run verification receipt.
 
 ## Subscription Inventory
 
-| Role | Subscription ID | Offer | Notes |
+| Role | Subscription ID (placeholder) | Offer | Notes |
 |---|---|---|---|
 | Current (`$200` Free Account) | `00000000-0000-0000-0000-000000000001` | `FreeTrial_2014-09-01` | `spendingLimit: On`, expires `2027-01-08` |
 | Target (`$100` Students) | `00000000-0000-0000-0000-000000000002` | `AzureForStudents_2018-01-01` | `spendingLimit: On`, promotion ends `2027-12-09` |
 
 Do **not** remove `spendingLimit: On` or convert either subscription to
-Pay-As-You-Go; let each remain capped and fail over cleanly.
-
-## Students Offer Constraints (Verified)
-
-1. **Subscription-level region policy (`sys.regionrestriction`)**: Azure for
-   Students restricts all deployments on `00000000-0000-0000-0000-000000000002`
-   to `northcentralus`, `canadacentral`, `swedencentral`, `denmarkeast`, and
-   `norwayeast`. Attempting `eastus` or other US regions fails with
-   `RequestDisallowedByAzure`.
-2. **Quota & SKU availability inside policy-allowed regions**:
-   - `Standard_D4alds_v7` / `Standard_D4ads_v7` have `0` vCPU quota on Students.
-   - `canadacentral` and `norwayeast` have `0` unrestricted 2-4 vCPU SKUs with quota.
-   - **`denmarkeast`**: `Standard_F4s_v2` (4 vCPU, 8 GiB, `64 GiB` `CacheDisk` ephemeral OS) and `Standard_DS3_v2` / `Standard_B4ms` are unrestricted (`4` vCPUs/region).
-   - **`northcentralus`** (only policy-allowed US region) and **`swedencentral`**: `Standard_B4als_v2` (4 vCPU, 8 GiB, `EphemeralOSDiskSupported=False`, requires `32 GiB` managed OS disk with `DeleteOption=Delete`, `standardBasv2Family` cap `10`, regional `cores` cap `6`).
-3. **Concurrent capacity**: `3 regions * 4 vCPUs = 12 vCPUs` (`3` concurrent 4-vCPU runners max).
+Pay-As-You-Go; let each remain capped and fail over cleanly. Students capacity
+is `3 regions * 4 vCPUs = 12 vCPUs` (`northcentralus`, `denmarkeast`,
+`swedencentral`; see [`ROLLOVER_TEST_REPORT.md`](ROLLOVER_TEST_REPORT.md#2-policy-quota-and-sku-probe-findings)).
 
 ## Step 1: Pre-Flight Verification on Target Subscription
 
-Use an isolated `AZURE_CONFIG_DIR` when operating on `00000000-0000-0000-0000-000000000002`
-so the default `00000000-0000-0000-0000-000000000001` CLI context is unaffected:
+Use an isolated `AZURE_CONFIG_DIR` so the default CLI context stays on
+`00000000-0000-0000-0000-000000000001`:
 
 ```sh
 cp -a ~/.azure /tmp/az-students-cfg
@@ -52,37 +42,24 @@ done
 
 ## Step 2: Provision RGs, VNets, NSGs, RBAC, and $100 Budget
 
-[`bootstrap_regions.sh`](bootstrap_regions.sh) has already been executed against
-`00000000-0000-0000-0000-000000000002` for `northcentralus,denmarkeast,swedencentral`
-(`--image-region northcentralus --skip-sp --budget-name ra8ci-students-100 --budget-amount 100 --budget-end 2027-12-31`):
+Run [`bootstrap_regions.sh`](bootstrap_regions.sh) against
+`00000000-0000-0000-0000-000000000002` for
+`northcentralus,denmarkeast,swedencentral` (`--image-region northcentralus
+--skip-sp --budget-name ra8ci-students-100 --budget-amount 100 --budget-end
+2027-12-31`). Passing `--skip-sp` avoids rotating the live Free Trial SP secret
+(use `--sp-file /home/bsikar/.config/ra8-ci/azure-sp-students.json` for a
+separate credential file).
 
-- Resource groups: `rg-ra8ci-images` (`northcentralus`), `rg-ra8ci-runners-northcentralus` (`10.241.0.0/24`), `rg-ra8ci-runners-denmarkeast` (`10.241.1.0/24`), `rg-ra8ci-runners-swedencentral` (`10.241.2.0/24`), with `0` NAT Gateways and `AllowLabSSH` + `DenyInternetInbound` NSGs.
-- Existing shared-tenant SP `ra8-ci-azure-runner` (`00000000-0000-0000-0000-000000000004`, object ID `00000000-0000-0000-0000-000000000005`) has RG-scoped `Virtual Machine Contributor` + `Network Contributor` on all three runner RGs, `Reader` on `rg-ra8ci-images`, and subscription-scoped `Cost Management Reader` on `00000000-0000-0000-0000-000000000002`.
-- Passing `--skip-sp` avoids rotating the live Free Trial SP secret in `/home/bsikar/.config/ra8-ci/azure-sp.json`. To re-run from scratch with a new credential file, pass `--sp-file /home/bsikar/.config/ra8-ci/azure-sp-students.json`.
-
-### Budget Alert Verification (CLI + 1-Click Portal Fallback)
-
-`bootstrap_regions.sh` provisions `Microsoft.Consumption/budgets/ra8ci-students-100`
-at `api-version=2023-11-01` (`$100` Monthly, `25%`, `50%`, `75%`, `90%` actual-cost
-alerts notifying `Owner`). If an offer-specific billing API rejects programmatic
-budget updates:
-
-1. Open **Azure Portal -> Cost Management + Billing -> Budgets -> + Add** on
-   subscription `00000000-0000-0000-0000-000000000002`.
-2. Set **Reset period**: `Monthly`, **Amount**: `$100`.
-3. Add four `Actual` cost alert conditions at `25%` (`$25`), `50%` (`$50`),
-   `75%` (`$75`), and `90%` (`$90`) with the owner email recipient.
+If an offer-specific billing API rejects programmatic budget updates, create a
+Monthly `$100` budget in **Azure Portal -> Cost Management + Billing -> Budgets**
+with `Actual` alerts at `25%`, `50%`, `75%`, and `90%` to `Owner`.
 
 ## Step 3: Build/Replicate Compute Gallery Images in Target Subscription
 
-Same-tenant cross-subscription Compute Gallery references are authorized by ARM,
-but `00000000-0000-0000-0000-000000000001`'s `ra8ci-linux-ubuntu2404/versions/0.1.0`
-is replicated to `Central US`, `East US 2`, `West US 2`, and `East US`, so referencing
-it from `northcentralus` or `denmarkeast` fails with `InvalidParameter` (replica not
-present in region), and will break when `59e2e966` expires on `2027-01-08`.
-
-Before cutover, populate `00000000-0000-0000-0000-000000000002`'s own gallery in
-`rg-ra8ci-images` (`northcentralus`) and replicate to `denmarkeast` and `swedencentral`:
+Populate `00000000-0000-0000-0000-000000000002`'s own gallery in
+`rg-ra8ci-images` (`northcentralus`) and replicate to `denmarkeast` and
+`swedencentral` before `00000000-0000-0000-0000-000000000001` expires on
+`2027-01-08`:
 
 ```sh
 export AZURE_CONFIG_DIR=/tmp/az-students-cfg
@@ -93,9 +70,6 @@ AZURE_BUILD_VM_SIZE=Standard_B4als_v2 \
   infra/azure/images/build_linux_image.sh
 ```
 
-(Or temporarily add `North Central US` / `Denmark East` / `Sweden Central`
-replicas on `59e2e966`'s `ra8ci_gallery` as a short-term bridge prior to `2027-01-08`.)
-
 ## Step 4: Cut Over Controller Configs and Reaper
 
 1. Confirm zero active Azure runner VMs exist on the old subscription:
@@ -104,31 +78,22 @@ replicas on `59e2e966`'s `ra8ci_gallery` as a short-term bridge prior to `2027-0
      --sp-file /home/bsikar/.config/ra8-ci/azure-sp.json \
      --max-age-minutes 0 --unattached-age-minutes 0 --dry-run
    ```
-2. Stage the Students controller config from
-   [`configs/controller-ra8-firmware-azure-students.example.json`](configs/controller-ra8-firmware-azure-students.example.json)
-   into `/etc/ra8-ci/controller-ra8-firmware-azure-students.json` (preserving
-   mode `0600`). All provider configs use explicit provider suffixes
-   (`-proxmox.json`, `-azure.json`, `-azure-students.json`, `-gcp.json`), and
-   `RA8_CI_CONTROLLER_CONFIG_FILE` in `/etc/ra8-ci/controller-<scale-set>.env`
-   plus `fallback_config_file` always point directly at provider-suffixed files.
-   The staged config includes:
-   - `provider_config.budget` (`budget_name: "ra8ci-students-100"`,
-     `budget_limit_usd: 100.0`, `max_spend_usd: 90.0`, `max_budget_percent: 90.0`,
-     `daily_spend_limit_usd: 15.0`)
-   - `fallback_config_file: "/etc/ra8-ci/controller-ra8-firmware-proxmox.json"`
-3. Check budget readiness before activating:
+2. Stage [`configs/controller-ra8-firmware-azure-students.example.json`](configs/controller-ra8-firmware-azure-students.example.json)
+   to `/etc/ra8-ci/controller-ra8-firmware-azure-students.json` (`0600`),
+   following the provider-suffixed config convention in
+   [`infra/ansible/ra8ci-service/README.md`](../ansible/ra8ci-service/README.md#provider-suffixed-controllers--azure-burst-deployment)
+   (`budget_name: "ra8ci-students-100"`, `max_spend_usd: 90.0`,
+   `daily_spend_limit_usd: 15.0`,
+   `fallback_config_file: "/etc/ra8-ci/controller-ra8-firmware-proxmox.json"`).
+3. Verify budget readiness:
    ```sh
    ra8-ci github budget-status --config /etc/ra8-ci/controller-ra8-firmware-azure-students.json
    ```
-4. If keeping the shared SP (`00000000-0000-0000-0000-000000000004`), update
-   `"subscription_id"` in `/home/bsikar/.config/ra8-ci/azure-sp.json` to
-   `00000000-0000-0000-0000-000000000002` (after backing up to
-   `azure-sp.freetrial.bak`, mode `0600`); if using a separate SP JSON, swap
-   atomically with `install -m 0600`.
-5. Activate via [`switch_provider.sh`](switch_provider.sh) (`--provider azure-students --controller ra8-firmware`),
-   which updates `RA8_CI_CONTROLLER_CONFIG_FILE` in
-   `/etc/ra8-ci/controller-ra8-firmware.env` directly to
-   `/etc/ra8-ci/controller-ra8-firmware-azure-students.json`, and verify
+4. Update `"subscription_id"` in `/home/bsikar/.config/ra8-ci/azure-sp.json`
+   (after backing up to `azure-sp.freetrial.bak`, mode `0600`), or atomically
+   install a separate SP JSON (`install -m 0600`).
+5. Activate via [`switch_provider.sh`](switch_provider.sh)
+   (`--provider azure-students --controller ra8-firmware`) and confirm
    `ra8ci-azure-reap.timer` targets `00000000-0000-0000-0000-000000000002`.
 
 ## Step 5: Decommission Old Free Account Resources
@@ -136,6 +101,6 @@ replicas on `59e2e966`'s `ra8ci_gallery` as a short-term bridge prior to `2027-0
 Once `00000000-0000-0000-0000-000000000001` has zero active jobs:
 
 1. Run `reap_orphans.py --sp-file /home/bsikar/.config/ra8-ci/azure-sp.freetrial.bak --max-age-minutes 0 --unattached-age-minutes 0 --apply`
-   to verify `0` leftover VMs/NICs/disks/PIPs.
-2. Delete `rg-ra8ci-images` and `rg-ra8ci-runners-*` on `59e2e966-...` if
-   no longer needed and remove `/home/bsikar/.config/ra8-ci/azure-sp.freetrial.bak`.
+   and confirm `0` leftover VMs/NICs/disks/PIPs.
+2. Delete `rg-ra8ci-images` and `rg-ra8ci-runners-*` on the retired subscription
+   if no longer needed and remove `azure-sp.freetrial.bak`.

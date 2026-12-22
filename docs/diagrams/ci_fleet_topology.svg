@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 800" width="1120" role="img" aria-label="RA8 CI fleet topology. GitHub Actions dispatches scale-set jobs to ra8ci-plane (VM 9100, 10.250.20.10), which runs ra8-ci-controller, ra8-ci.service on port 8443, PostgreSQL 17, HIL artifact upload on port 8445, and the shared Zig cache on port 8082. OpenBao on k3s-pve supplies AppRole secret_id credentials and SeaweedFS CT 9102 stores encrypted audit state. Ephemeral single-job runners span Proxmox VE Tier-1/2 (Linux 9001 and Win2025 9012 with OpenBao secret_id), GCP Spot burst overflow, Azure overflow (including ra8azwin-01 Windows Server 2025), and Hyper-V Default Switch sandboxes. Physical HIL tests run on EK-RA8D2 via dev-hil and star ra8-ci-board-agent.">
+  <defs>
+    <marker id="aInk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1b1f24"/>
+    </marker>
+    <marker id="aAcc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0969da"/>
+    </marker>
+    <marker id="aWarm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#bc4c00"/>
+    </marker>
+    <marker id="aGrn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/>
+    </marker>
+    <marker id="aVnr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8250df"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="800" fill="#fdfdfb"/>
+
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">
+    <text x="36" y="30" fill="#1b1f24" font-size="14" font-weight="bold">RA8 CI fleet topology -- control plane, multi-tier runners, and HIL bench</text>
+
+    <!-- ================= Top entrypoints ================= -->
+    <rect x="260" y="46" width="280" height="42" rx="21" fill="none" stroke="#1b1f24" stroke-width="1.3"/>
+    <text x="400" y="65" text-anchor="middle" fill="#1b1f24" font-size="11" font-weight="bold">GitHub Actions</text>
+    <text x="400" y="80" text-anchor="middle" fill="#57606a" font-size="9">scale-set long-poll + job assignments</text>
+
+    <rect x="770" y="46" width="326" height="42" rx="6" fill="none" stroke="#8250df" stroke-width="1.2" stroke-dasharray="6 3"/>
+    <text x="933" y="65" text-anchor="middle" fill="#8250df" font-size="10" font-weight="bold">Dashboard Ingress (k3s-pve)</text>
+    <text x="933" y="80" text-anchor="middle" fill="#57606a" font-size="9">Traefik + Authentik ForwardAuth -&gt; mTLS :8443</text>
+
+    <line x1="400" y1="88" x2="400" y2="122" stroke="#0969da" stroke-width="1.4" marker-end="url(#aAcc)"/>
+    <text x="412" y="109" fill="#0969da" font-size="9">scale-set jobs / JIT tokens</text>
+
+    <path d="M770,67 L668,67 L668,122" fill="none" stroke="#8250df" stroke-width="1.1" stroke-dasharray="4 3" marker-end="url(#aVnr)"/>
+    <text x="676" y="109" fill="#8250df" font-size="9">observer mTLS</text>
+
+    <!-- ================= Control Plane: ra8ci-plane ================= -->
+    <rect x="36" y="124" width="704" height="224" rx="8" fill="none" stroke="#0969da" stroke-width="1.4"/>
+    <text x="52" y="146" fill="#0969da" font-size="12" font-weight="bold">ra8ci-plane (VM 9100, 10.250.20.10 -- vmbr20 nftables firewall)</text>
+
+    <!-- Row 1 inside plane -->
+    <rect x="52" y="162" width="212" height="74" rx="5" fill="none" stroke="#1b1f24" stroke-width="1.1"/>
+    <text x="158" y="182" text-anchor="middle" fill="#1b1f24" font-size="10" font-weight="bold">ra8-ci-controller@*</text>
+    <text x="158" y="198" text-anchor="middle" fill="#57606a" font-size="9">per-scale-set autoscaler</text>
+    <text x="158" y="212" text-anchor="middle" fill="#57606a" font-size="9">priority failover + budget</text>
+    <text x="158" y="226" text-anchor="middle" fill="#57606a" font-size="9">SSH JIT + -R tunnels</text>
+
+    <rect x="280" y="162" width="212" height="74" rx="5" fill="none" stroke="#1b1f24" stroke-width="1.1"/>
+    <text x="386" y="182" text-anchor="middle" fill="#1b1f24" font-size="10" font-weight="bold">ra8-ci.service (:8443)</text>
+    <text x="386" y="198" text-anchor="middle" fill="#57606a" font-size="9">mTLS API + /dashboard/</text>
+    <text x="386" y="212" text-anchor="middle" fill="#57606a" font-size="9">board leases + Ed25519 keys</text>
+    <text x="386" y="226" text-anchor="middle" fill="#57606a" font-size="9">catalog SHA-256 enforcement</text>
+
+    <rect x="508" y="162" width="216" height="74" rx="5" fill="none" stroke="#bc4c00" stroke-width="1.2"/>
+    <text x="616" y="182" text-anchor="middle" fill="#bc4c00" font-size="10" font-weight="bold">HIL artifact upload (:8445)</text>
+    <text x="616" y="198" text-anchor="middle" fill="#57606a" font-size="9">10.250.20.10:8445 TLS</text>
+    <text x="616" y="212" text-anchor="middle" fill="#57606a" font-size="9">HMAC-SHA256 bearer tokens</text>
+    <text x="616" y="226" text-anchor="middle" fill="#57606a" font-size="9">main-only ELF staging</text>
+
+    <!-- Row 2 inside plane -->
+    <rect x="52" y="252" width="328" height="80" rx="5" fill="none" stroke="#0969da" stroke-width="1.2"/>
+    <text x="216" y="273" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">PostgreSQL 17 (ra8ci, Unix socket)</text>
+    <text x="216" y="289" text-anchor="middle" fill="#57606a" font-size="9">runner_vms + runner_vm_operations ledger</text>
+    <text x="216" y="303" text-anchor="middle" fill="#57606a" font-size="9">AES-256 encrypted runner_vm_terraform_states</text>
+    <text x="216" y="317" text-anchor="middle" fill="#57606a" font-size="9">board_leases + telemetry + cloud spend</text>
+
+    <rect x="396" y="252" width="328" height="80" rx="5" fill="none" stroke="#1a7f37" stroke-width="1.2"/>
+    <text x="560" y="273" text-anchor="middle" fill="#1a7f37" font-size="10" font-weight="bold">Shared Zig cache (ra8-ci-cache :8082)</text>
+    <text x="560" y="289" text-anchor="middle" fill="#57606a" font-size="9">content-addressed blobs + 20 GiB LRU</text>
+    <text x="560" y="303" text-anchor="middle" fill="#57606a" font-size="9">per-repo HMAC tokens, fail-open hooks</text>
+    <text x="560" y="317" text-anchor="middle" fill="#57606a" font-size="9">vmbr19 :8080 proxy / SSH -R for cloud</text>
+
+    <!-- ================= Vault & Audit State Sidecar ================= -->
+    <rect x="770" y="124" width="326" height="224" rx="8" fill="none" stroke="#8250df" stroke-width="1.2" stroke-dasharray="6 3"/>
+    <text x="786" y="146" fill="#8250df" font-size="12" font-weight="bold">Vault &amp; audit state</text>
+
+    <rect x="786" y="162" width="294" height="84" rx="5" fill="none" stroke="#8250df" stroke-width="1.1"/>
+    <text x="933" y="182" text-anchor="middle" fill="#8250df" font-size="10" font-weight="bold">OpenBao (k3s-pve, VM 300)</text>
+    <text x="933" y="198" text-anchor="middle" fill="#57606a" font-size="9">AppRole secret_id (30d TTL, warn &lt;7d)</text>
+    <text x="933" y="212" text-anchor="middle" fill="#57606a" font-size="9">KV v2 Proxmox token (90d privsep)</text>
+    <text x="933" y="226" text-anchor="middle" fill="#57606a" font-size="9">bench secrets; manual Shamir unseal</text>
+
+    <rect x="786" y="260" width="294" height="72" rx="5" fill="none" stroke="#aeb4bb" stroke-width="1.1"/>
+    <text x="933" y="280" text-anchor="middle" fill="#1b1f24" font-size="10" font-weight="bold">SeaweedFS S3 (CT 9102, :9000)</text>
+    <text x="933" y="296" text-anchor="middle" fill="#57606a" font-size="9">audit-only ra8ci-service tfstate</text>
+    <text x="933" y="312" text-anchor="middle" fill="#57606a" font-size="9">AES-GCM encrypted; offline drift only</text>
+
+    <line x1="770" y1="204" x2="742" y2="204" stroke="#8250df" stroke-width="1.2" marker-end="url(#aVnr)"/>
+
+    <!-- ================= Plane <-> Runner Tier Links ================= -->
+    <line x1="184" y1="348" x2="184" y2="394" stroke="#0969da" stroke-width="1.4" marker-end="url(#aAcc)"/>
+    <text x="194" y="375" fill="#0969da" font-size="9">provision + SSH JIT bootstrap</text>
+
+    <line x1="504" y1="396" x2="504" y2="350" stroke="#bc4c00" stroke-width="1.3" marker-end="url(#aWarm)"/>
+    <text x="514" y="375" fill="#bc4c00" font-size="9">ELF upload :8445 (direct / SSH -R)</text>
+
+    <line x1="820" y1="396" x2="820" y2="350" stroke="#1a7f37" stroke-width="1.2" marker-start="url(#aGrn)" marker-end="url(#aGrn)"/>
+    <text x="830" y="375" fill="#1a7f37" font-size="9">Zig cache :8082</text>
+
+    <!-- ================= Compute Tiers ================= -->
+    <rect x="36" y="396" width="1060" height="182" rx="8" fill="none" stroke="#aeb4bb" stroke-width="1.2"/>
+    <text x="52" y="418" fill="#1b1f24" font-size="12" font-weight="bold">Ephemeral runner compute tiers (single-job VMs, priority-ordered failover)</text>
+
+    <!-- Card 1: Proxmox -->
+    <rect x="52" y="432" width="242" height="132" rx="5" fill="none" stroke="#1a7f37" stroke-width="1.4"/>
+    <text x="173" y="452" text-anchor="middle" fill="#1a7f37" font-size="10" font-weight="bold">Proxmox VE (Tier-1/2 lab)</text>
+    <text x="173" y="468" text-anchor="middle" fill="#57606a" font-size="9">pve1, vmbr19 isolated bridge</text>
+    <text x="173" y="484" text-anchor="middle" fill="#1b1f24" font-size="9">Linux 9001 / Win2025 9012</text>
+    <text x="173" y="500" text-anchor="middle" fill="#8250df" font-size="9">OpenBao secret_id -&gt; PVE API</text>
+    <text x="173" y="516" text-anchor="middle" fill="#57606a" font-size="9">direct :8445 HIL + :8080 cache</text>
+    <text x="173" y="532" text-anchor="middle" fill="#57606a" font-size="9">VMIDs 9020-9039, 9021 Win</text>
+    <text x="173" y="548" text-anchor="middle" fill="#bc4c00" font-size="9">ra8ci-proxmox-reap.timer</text>
+
+    <!-- Card 2: GCP Spot -->
+    <rect x="314" y="432" width="242" height="132" rx="5" fill="none" stroke="#0969da" stroke-width="1.2"/>
+    <text x="435" y="452" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">GCP Spot (burst overflow)</text>
+    <text x="435" y="468" text-anchor="middle" fill="#57606a" font-size="9">gcp-burst, us-central1 Spot</text>
+    <text x="435" y="484" text-anchor="middle" fill="#1b1f24" font-size="9">c3d-standard-4/8 (max 90m)</text>
+    <text x="435" y="500" text-anchor="middle" fill="#57606a" font-size="9">ra8ci-linux-ubuntu2404</text>
+    <text x="435" y="516" text-anchor="middle" fill="#bc4c00" font-size="9">$1 INCLUDE_ALL_CREDITS kill</text>
+    <text x="435" y="532" text-anchor="middle" fill="#57606a" font-size="9">SSH -R to :8445 &amp; :8082</text>
+    <text x="435" y="548" text-anchor="middle" fill="#bc4c00" font-size="9">ra8ci-gcp-reap.timer</text>
+
+    <!-- Card 3: Azure -->
+    <rect x="576" y="432" width="242" height="132" rx="5" fill="none" stroke="#0969da" stroke-width="1.2"/>
+    <text x="697" y="452" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">Azure (cloud / overflow)</text>
+    <text x="697" y="468" text-anchor="middle" fill="#57606a" font-size="9">14+ regions, NvmeDisk V2</text>
+    <text x="697" y="484" text-anchor="middle" fill="#1b1f24" font-size="9">D4alds_v7 Linux / D4ads_v7 Win</text>
+    <text x="697" y="500" text-anchor="middle" fill="#1b1f24" font-size="9">ra8azwin-01 (Server 2025)</text>
+    <text x="697" y="516" text-anchor="middle" fill="#57606a" font-size="9">$200/$100 budget + AllowLabSSH</text>
+    <text x="697" y="532" text-anchor="middle" fill="#57606a" font-size="9">SSH -R to :8445 &amp; :8082</text>
+    <text x="697" y="548" text-anchor="middle" fill="#bc4c00" font-size="9">ra8ci-azure-reap.timer</text>
+
+    <!-- Card 4: Hyper-V -->
+    <rect x="838" y="432" width="242" height="132" rx="5" fill="none" stroke="#1b1f24" stroke-width="1.1"/>
+    <text x="959" y="452" text-anchor="middle" fill="#1b1f24" font-size="10" font-weight="bold">Hyper-V (local overflow)</text>
+    <text x="959" y="468" text-anchor="middle" fill="#57606a" font-size="9">Win Pro/Server, Default Switch</text>
+    <text x="959" y="484" text-anchor="middle" fill="#1b1f24" font-size="9">Gen-2 diff .vhdx + NoCloud ISO</text>
+    <text x="959" y="500" text-anchor="middle" fill="#8250df" font-size="9">2-layer FW + Port ACL sandbox</text>
+    <text x="959" y="516" text-anchor="middle" fill="#57606a" font-size="9">desktop/Apollo drain preempt</text>
+    <text x="959" y="532" text-anchor="middle" fill="#57606a" font-size="9">SSH -L/-R tunnel via host</text>
+    <text x="959" y="548" text-anchor="middle" fill="#57606a" font-size="9">startup orphan reconciliation</text>
+
+    <!-- Overflow connectors between compute cards -->
+    <line x1="294" y1="498" x2="312" y2="498" stroke="#57606a" stroke-width="1.1" stroke-dasharray="3 2" marker-end="url(#aInk)"/>
+    <line x1="556" y1="498" x2="574" y2="498" stroke="#57606a" stroke-width="1.1" stroke-dasharray="3 2" marker-end="url(#aInk)"/>
+    <line x1="818" y1="498" x2="836" y2="498" stroke="#57606a" stroke-width="1.1" stroke-dasharray="3 2" marker-end="url(#aInk)"/>
+
+    <!-- ================= Left conduit: plane <-> HIL bench ================= -->
+    <path d="M36,292 L14,292 L14,682 L34,682" fill="none" stroke="#bc4c00" stroke-width="1.3" stroke-dasharray="5 3" marker-start="url(#aWarm)" marker-end="url(#aWarm)"/>
+    <text x="52" y="601" fill="#bc4c00" font-size="9">left bus: mTLS :8443 board leases &amp; :8445 staged ELF handoff between ra8ci-plane and physical HIL bench</text>
+
+    <!-- ================= Physical HIL Bench ================= -->
+    <rect x="36" y="612" width="1060" height="136" rx="8" fill="none" stroke="#bc4c00" stroke-width="1.3"/>
+    <text x="52" y="634" fill="#bc4c00" font-size="12" font-weight="bold">Physical hardware-in-the-loop (HIL) bench -- exclusive mTLS board leases</text>
+
+    <rect x="52" y="648" width="296" height="84" rx="5" fill="none" stroke="#1b1f24" stroke-width="1.1"/>
+    <text x="200" y="668" text-anchor="middle" fill="#1b1f24" font-size="10" font-weight="bold">dev (CT 107) -- dev-hil listener</text>
+    <text x="200" y="684" text-anchor="middle" fill="#57606a" font-size="9">isolated ra8-hil user (ProtectHome)</text>
+    <text x="200" y="698" text-anchor="middle" fill="#57606a" font-size="9">private /var/cache/ccache-ra8-hil</text>
+    <text x="200" y="712" text-anchor="middle" fill="#57606a" font-size="9">fetches staged ELFs from :8445</text>
+
+    <rect x="412" y="648" width="296" height="84" rx="5" fill="none" stroke="#8250df" stroke-width="1.2"/>
+    <text x="560" y="668" text-anchor="middle" fill="#8250df" font-size="10" font-weight="bold">star (Pi 5) -- ra8-ci-board-agent</text>
+    <text x="560" y="684" text-anchor="middle" fill="#57606a" font-size="9">mTLS leases + Ed25519 keyring (:8443)</text>
+    <text x="560" y="698" text-anchor="middle" fill="#57606a" font-size="9">neutral custody + heartbeat + POR</text>
+    <text x="560" y="712" text-anchor="middle" fill="#57606a" font-size="9">narrow SSH custodian (no vault leak)</text>
+
+    <rect x="772" y="648" width="308" height="84" rx="5" fill="none" stroke="#bc4c00" stroke-width="1.3"/>
+    <text x="926" y="668" text-anchor="middle" fill="#bc4c00" font-size="10" font-weight="bold">EK-RA8D2 bench (+ fpb-ra8e1, fpb-ra4t1)</text>
+    <text x="926" y="684" text-anchor="middle" fill="#57606a" font-size="9">SEGGER J-Link + rfp-cli DLM recovery</text>
+    <text x="926" y="698" text-anchor="middle" fill="#57606a" font-size="9">ESP32-C6 PMOD1 + Analog Discovery 2</text>
+    <text x="926" y="712" text-anchor="middle" fill="#57606a" font-size="9">Tapo smart-plug POR + bench NIC</text>
+
+    <line x1="348" y1="690" x2="410" y2="690" stroke="#1b1f24" stroke-width="1.2" marker-end="url(#aInk)"/>
+    <text x="379" y="682" text-anchor="middle" fill="#57606a" font-size="9">pinned SSH</text>
+
+    <line x1="708" y1="690" x2="770" y2="690" stroke="#bc4c00" stroke-width="1.3" marker-end="url(#aWarm)"/>
+    <text x="739" y="682" text-anchor="middle" fill="#bc4c00" font-size="9">J-Link/USB</text>
+
+    <!-- ================= Footnotes ================= -->
+    <text x="36" y="772" fill="#57606a" font-size="9">All runner VMs are single-job and ephemeral; private fleet coordinates, credentials, and board serials live outside Git (OpenBao / /etc/ra8-ci/).</text>
+    <text x="36" y="788" fill="#57606a" font-size="9">Remote cloud tiers keep :8445 unexposed on WAN, reaching 10.250.20.10:8445 and :8082 over per-reservation SSH reverse tunnels.</text>
+  </g>
+</svg>

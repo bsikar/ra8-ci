@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 750" width="1120" role="img" aria-label="RA8 CI runner lifecycle, failover, and orphan reaping. Normal flow moves from GitHub Actions job claim to PostgreSQL runner_vms reservation guarded by partial unique indexes WHERE state &lt;&gt; 'released', through VM boot and JIT registration, single-job execution with claimed_at stamped, to teardown and release. Failed primary reservations transition to released so overflow tiers can retry the same job without violating uniqueness. Stale or unknown_outcome reservations trigger branch_isolation_stale_reservation alerts, wake the unclaimed reaper, and unblock main. Out-of-band systemd timers ra8ci-proxmox-reap.timer, ra8ci-gcp-reap.timer, and ra8ci-azure-reap.timer sweep orphaned provider VMs every 10 minutes.">
+  <defs>
+    <marker id="aInk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1b1f24"/>
+    </marker>
+    <marker id="aAcc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0969da"/>
+    </marker>
+    <marker id="aWarm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#bc4c00"/>
+    </marker>
+    <marker id="aGrn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/>
+    </marker>
+    <marker id="aVnr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8250df"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="750" fill="#fdfdfb"/>
+
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">
+    <text x="24" y="30" fill="#1b1f24" font-size="14" font-weight="bold">RA8 CI runner lifecycle, failover, and stale-reservation reaping</text>
+
+    <!-- ================= Lane 1: Happy path ================= -->
+    <rect x="20" y="48" width="1080" height="204" rx="8" fill="none" stroke="#1b1f24" stroke-width="1.3"/>
+    <text x="36" y="70" fill="#1b1f24" font-size="12" font-weight="bold">1. Ephemeral runner happy path (single-job VM tracked in PostgreSQL runner_vms)</text>
+
+    <!-- Stage 1: Job Claim -->
+    <rect x="38" y="92" width="188" height="140" rx="5" fill="none" stroke="#0969da" stroke-width="1.3"/>
+    <text x="132" y="118" text-anchor="middle" fill="#0969da" font-size="11" font-weight="bold">Job Claim</text>
+    <text x="132" y="136" text-anchor="middle" fill="#1b1f24" font-size="9">GitHub Actions</text>
+    <text x="132" y="151" text-anchor="middle" fill="#57606a" font-size="9">JobAssigned poll</text>
+    <text x="132" y="168" text-anchor="middle" fill="#57606a" font-size="9">select priority tier</text>
+    <text x="132" y="183" text-anchor="middle" fill="#57606a" font-size="9">branch isolation check</text>
+    <text x="132" y="198" text-anchor="middle" fill="#57606a" font-size="9">budget / 80% nightly cap</text>
+    <text x="132" y="216" text-anchor="middle" fill="#57606a" font-size="9">scale_set_id + job_id</text>
+
+    <!-- Stage 2: Reservation -->
+    <rect x="252" y="92" width="188" height="140" rx="5" fill="none" stroke="#8250df" stroke-width="1.3"/>
+    <text x="346" y="118" text-anchor="middle" fill="#8250df" font-size="11" font-weight="bold">runner_vms Reserve</text>
+    <text x="346" y="136" text-anchor="middle" fill="#1b1f24" font-size="9">state = 'reserved'</text>
+    <text x="346" y="151" text-anchor="middle" fill="#57606a" font-size="9">+ runner_vm_operations</text>
+    <text x="346" y="168" text-anchor="middle" fill="#8250df" font-size="9">partial UNIQUE index:</text>
+    <text x="346" y="183" text-anchor="middle" fill="#8250df" font-size="9">WHERE state &lt;&gt; 'released'</text>
+    <text x="346" y="198" text-anchor="middle" fill="#57606a" font-size="9">unclaimed_deadline +30m</text>
+    <text x="346" y="216" text-anchor="middle" fill="#57606a" font-size="9">guards 1 active VM/job</text>
+
+    <!-- Stage 3: Boot & Register -->
+    <rect x="466" y="92" width="188" height="140" rx="5" fill="none" stroke="#1b1f24" stroke-width="1.2"/>
+    <text x="560" y="118" text-anchor="middle" fill="#1b1f24" font-size="11" font-weight="bold">Boot &amp; Register</text>
+    <text x="560" y="136" text-anchor="middle" fill="#1b1f24" font-size="9">cloning -&gt; stopped</text>
+    <text x="560" y="151" text-anchor="middle" fill="#1b1f24" font-size="9">-&gt; starting -&gt; running</text>
+    <text x="560" y="168" text-anchor="middle" fill="#57606a" font-size="9">PrepareGuestSSH + JIT</text>
+    <text x="560" y="183" text-anchor="middle" fill="#57606a" font-size="9">Zig cache prefetch</text>
+    <text x="560" y="198" text-anchor="middle" fill="#57606a" font-size="9">SSH -R :8445 (main)</text>
+    <text x="560" y="216" text-anchor="middle" fill="#1a7f37" font-size="9">state = 'registered'</text>
+
+    <!-- Stage 4: Run -->
+    <rect x="680" y="92" width="188" height="140" rx="5" fill="none" stroke="#1b1f24" stroke-width="1.2"/>
+    <text x="774" y="118" text-anchor="middle" fill="#1b1f24" font-size="11" font-weight="bold">Run Single Job</text>
+    <text x="774" y="136" text-anchor="middle" fill="#1a7f37" font-size="9">claimed_at = clock_ts()</text>
+    <text x="774" y="151" text-anchor="middle" fill="#57606a" font-size="9">(set once; exempt from</text>
+    <text x="774" y="165" text-anchor="middle" fill="#57606a" font-size="9">unclaimed reaper)</text>
+    <text x="774" y="183" text-anchor="middle" fill="#57606a" font-size="9">ephemeral JIT runner</text>
+    <text x="774" y="198" text-anchor="middle" fill="#57606a" font-size="9">fail-open cache sync</text>
+    <text x="774" y="216" text-anchor="middle" fill="#57606a" font-size="9">JobCompleted webhook</text>
+
+    <!-- Stage 5: Release -->
+    <rect x="894" y="92" width="188" height="140" rx="5" fill="none" stroke="#1a7f37" stroke-width="1.4"/>
+    <text x="988" y="118" text-anchor="middle" fill="#1a7f37" font-size="11" font-weight="bold">Teardown &amp; Release</text>
+    <text x="988" y="136" text-anchor="middle" fill="#1b1f24" font-size="9">draining -&gt; stopping</text>
+    <text x="988" y="151" text-anchor="middle" fill="#1a7f37" font-size="9">-&gt; deleting -&gt; released</text>
+    <text x="988" y="168" text-anchor="middle" fill="#57606a" font-size="9">delete VM/NIC/PIP/disk</text>
+    <text x="988" y="183" text-anchor="middle" fill="#1a7f37" font-size="9">ended_at = clock_ts()</text>
+    <text x="988" y="198" text-anchor="middle" fill="#57606a" font-size="9">frees partial UNIQUE</text>
+    <text x="988" y="216" text-anchor="middle" fill="#57606a" font-size="9">preserves audit ledger</text>
+
+    <!-- Numbered hop badges (matching system_map.svg) -->
+    <g fill="#0969da">
+      <circle cx="52" cy="92" r="10"/>
+      <circle cx="266" cy="92" r="10"/>
+      <circle cx="480" cy="92" r="10"/>
+      <circle cx="694" cy="92" r="10"/>
+      <circle cx="908" cy="92" r="10"/>
+    </g>
+    <g fill="#fdfdfb" font-size="10" font-weight="bold" text-anchor="middle">
+      <text x="52" y="96">1</text>
+      <text x="266" y="96">2</text>
+      <text x="480" y="96">3</text>
+      <text x="694" y="96">4</text>
+      <text x="908" y="96">5</text>
+    </g>
+
+    <!-- Happy path arrows -->
+    <line x1="226" y1="162" x2="250" y2="162" stroke="#1b1f24" stroke-width="1.2" marker-end="url(#aInk)"/>
+    <line x1="440" y1="162" x2="464" y2="162" stroke="#1b1f24" stroke-width="1.2" marker-end="url(#aInk)"/>
+    <line x1="654" y1="162" x2="678" y2="162" stroke="#1b1f24" stroke-width="1.2" marker-end="url(#aInk)"/>
+    <line x1="868" y1="162" x2="892" y2="162" stroke="#1a7f37" stroke-width="1.3" marker-end="url(#aGrn)"/>
+
+    <!-- Links from Lane 1 to Lane 2 -->
+    <line x1="346" y1="232" x2="346" y2="280" stroke="#0969da" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#aAcc)"/>
+    <text x="356" y="270" fill="#0969da" font-size="9">failover retry</text>
+
+    <path d="M560,232 L560,266 L690,266 L690,280" fill="none" stroke="#bc4c00" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#aWarm)"/>
+    <text x="698" y="270" fill="#bc4c00" font-size="9">stale / unclaimed / unknown_outcome</text>
+
+    <!-- ================= Lane 2A: Failover & Partial Unique Retry ================= -->
+    <rect x="20" y="282" width="528" height="264" rx="8" fill="none" stroke="#0969da" stroke-width="1.2"/>
+    <text x="36" y="304" fill="#0969da" font-size="12" font-weight="bold">2. Multi-tier failover &amp; partial unique retry</text>
+
+    <rect x="36" y="318" width="496" height="92" rx="5" fill="none" stroke="#bc4c00" stroke-width="1.1" stroke-dasharray="5 3"/>
+    <text x="50" y="338" fill="#bc4c00" font-size="10" font-weight="bold">Primary provision fails (quota, budget cap, capacity race, drain)</text>
+    <text x="50" y="356" fill="#1b1f24" font-size="9">1. Failed primary row marks state='released' + ended_at=clock_ts()</text>
+    <text x="50" y="372" fill="#8250df" font-size="9">2. runner_vms_one_job_idx (WHERE state &lt;&gt; 'released') unlocks retry</text>
+    <text x="50" y="388" fill="#57606a" font-size="9">3. Audit row stays intact; overflow tier reserves same job_id</text>
+
+    <line x1="284" y1="410" x2="284" y2="432" stroke="#0969da" stroke-width="1.2" marker-end="url(#aAcc)"/>
+
+    <rect x="36" y="434" width="496" height="96" rx="5" fill="none" stroke="#0969da" stroke-width="1.1"/>
+    <text x="50" y="454" fill="#0969da" font-size="10" font-weight="bold">Ordered overflow_tiers cascade &amp; nightly budget reroute</text>
+    <text x="50" y="472" fill="#1b1f24" font-size="9">Linux:   Azure (0) -&gt; GCP Spot (5) -&gt; Proxmox (10) -&gt; Hyper-V (20)</text>
+    <text x="50" y="488" fill="#1b1f24" font-size="9">Windows: Azure (0) -&gt; Proxmox (10) -&gt; Hyper-V (20) -&gt; GCP Spot (30)</text>
+    <text x="50" y="504" fill="#bc4c00" font-size="9">Nightly &gt;80% daily cap -&gt; nightly_budget_reroute to local tiers</text>
+    <text x="50" y="519" fill="#57606a" font-size="9">HIL main-only refs stay isolated from non-HIL / untrusted PR tiers</text>
+
+    <!-- ================= Lane 2B: Branch Isolation & Stale Reaper ================= -->
+    <rect x="572" y="282" width="528" height="264" rx="8" fill="none" stroke="#bc4c00" stroke-width="1.2"/>
+    <text x="588" y="304" fill="#bc4c00" font-size="12" font-weight="bold">3. Stale-reservation reap &amp; branch isolation</text>
+
+    <rect x="588" y="318" width="496" height="96" rx="5" fill="none" stroke="#bc4c00" stroke-width="1.1"/>
+    <text x="602" y="338" fill="#bc4c00" font-size="10" font-weight="bold">Branch-isolation gate (dev/PR vs main)</text>
+    <text x="602" y="356" fill="#1b1f24" font-size="9">- Active non-main VM -&gt; main waits (branch_isolation_deferred)</text>
+    <text x="602" y="372" fill="#1b1f24" font-size="9">- Stale 'reserved' ghost OR unknown_outcome=true row detected:</text>
+    <text x="602" y="388" fill="#bc4c00" font-size="9">  emits deduped branch_isolation_stale_reservation alert</text>
+    <text x="602" y="403" fill="#57606a" font-size="9">  (vmid, unknown_outcome, age_seconds, branch) + wakes reaper</text>
+
+    <line x1="836" y1="414" x2="836" y2="436" stroke="#bc4c00" stroke-width="1.2" marker-end="url(#aWarm)"/>
+
+    <rect x="588" y="438" width="496" height="92" rx="5" fill="none" stroke="#8250df" stroke-width="1.1"/>
+    <text x="602" y="458" fill="#8250df" font-size="10" font-weight="bold">Controller unclaimed reaper (runner_vms_unclaimed_idx)</text>
+    <text x="602" y="476" fill="#8250df" font-size="9">Index: WHERE claimed_at IS NULL AND state &lt;&gt; 'released'</text>
+    <text x="602" y="492" fill="#1b1f24" font-size="9">Past unclaimed_deadline -&gt; destroy guest + mark state='released'</text>
+    <text x="602" y="508" fill="#57606a" font-size="9">Unblocks waiting main job; unresolved intents verify provider first</text>
+
+    <!-- ================= Lane 3: Out-of-band systemd timers ================= -->
+    <rect x="20" y="574" width="1080" height="132" rx="8" fill="none" stroke="#bc4c00" stroke-width="1.2" stroke-dasharray="6 3"/>
+    <text x="36" y="596" fill="#bc4c00" font-size="12" font-weight="bold">4. Out-of-band systemd orphan reaper timers (defense-in-depth)</text>
+
+    <rect x="38" y="610" width="332" height="82" rx="5" fill="none" stroke="#1a7f37" stroke-width="1.1"/>
+    <text x="204" y="630" text-anchor="middle" fill="#1a7f37" font-size="10" font-weight="bold">ra8ci-proxmox-reap.timer</text>
+    <text x="204" y="646" text-anchor="middle" fill="#57606a" font-size="9">every 10m (OnBootSec=2m, jitter 30s)</text>
+    <text x="204" y="662" text-anchor="middle" fill="#1b1f24" font-size="9">proxmox_lab_orphans.py</text>
+    <text x="204" y="678" text-anchor="middle" fill="#57606a" font-size="9">reaps .tfstate-free lab VMs (--dry-run default)</text>
+
+    <rect x="394" y="610" width="332" height="82" rx="5" fill="none" stroke="#0969da" stroke-width="1.1"/>
+    <text x="560" y="630" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">ra8ci-gcp-reap.timer</text>
+    <text x="560" y="646" text-anchor="middle" fill="#57606a" font-size="9">every 10m (OnBootSec=2m, jitter 30s)</text>
+    <text x="560" y="662" text-anchor="middle" fill="#1b1f24" font-size="9">ra8ci-gcp-reap.py --max-age-minutes 90</text>
+    <text x="560" y="678" text-anchor="middle" fill="#57606a" font-size="9">reaps Spot VMs + unattached disks (--apply)</text>
+
+    <rect x="750" y="610" width="332" height="82" rx="5" fill="none" stroke="#0969da" stroke-width="1.1"/>
+    <text x="916" y="630" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">ra8ci-azure-reap.timer</text>
+    <text x="916" y="646" text-anchor="middle" fill="#57606a" font-size="9">every 10m (as ra8ci_service)</text>
+    <text x="916" y="662" text-anchor="middle" fill="#1b1f24" font-size="9">ra8ci-azure-reap.py --max-age-minutes 90</text>
+    <text x="916" y="678" text-anchor="middle" fill="#57606a" font-size="9">reaps managed-by=ra8-ci VMs/NICs/PIPs/disks</text>
+
+    <!-- ================= Footnotes ================= -->
+    <text x="24" y="726" fill="#57606a" font-size="9">Migration 0038 converts job uniqueness to partial indexes (WHERE state &lt;&gt; 'released'), preserving audit rows while allowing overflow retries.</text>
+    <text x="24" y="741" fill="#57606a" font-size="9">Unresolved operations (unknown_outcome=true) never silently retry without verified provider absence; 10m timers sweep out-of-band leaks.</text>
+  </g>
+</svg>
