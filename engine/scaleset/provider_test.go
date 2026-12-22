@@ -46,3 +46,17 @@ func TestGuestOSAllowed(t *testing.T) {
 		t.Fatal("windows should be rejected when allowlist is [linux]")
 	}
 }
+
+func TestUnknownOutcomeErrorUnwrapsSentinelAndCause(t *testing.T) {
+	cause := errors.New("typed terraform cause")
+	err := &UnknownOutcomeError{
+		OperationID: "op-1",
+		Cause:       cause,
+	}
+	if !errors.Is(err, ErrUnknownOutcome) {
+		t.Fatal("errors.Is(UnknownOutcomeError, ErrUnknownOutcome) = false, want true")
+	}
+	if !errors.Is(err, cause) {
+		t.Fatal("errors.Is(UnknownOutcomeError, cause) = false, want true")
+	}
+}

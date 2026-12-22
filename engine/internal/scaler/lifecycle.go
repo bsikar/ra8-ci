@@ -381,7 +381,7 @@ func (h *Handler) execute(ctx context.Context, vm store.RunnerVM, kind string, p
 			op.ProviderTaskID == "" && isDefinitivePreCreationCloneError(err) {
 			_, _ = h.resolveDirectPreCreationCloneFailure(persistCtx, vm, op)
 		}
-		return store.RunnerVM{}, err // committed intent stays unknown; never auto-retry
+		return store.RunnerVM{}, wrapQuarantinedTerraformError(vm, op.ID, kind, err) // committed intent stays unknown; never auto-retry
 	}
 	// Terraform records its plan after BeginRunnerVMOperation. Validate
 	// returned evidence against that durable record before settling.
@@ -468,7 +468,7 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 					PostStateVerified: true,
 				})
 		}
-		return store.RunnerVM{}, err
+		return store.RunnerVM{}, wrapQuarantinedTerraformError(vm, op.ID, op.Kind, err)
 	}
 	return h.resolveVerified(ctx, vm, op, result)
 }
