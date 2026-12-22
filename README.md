@@ -14,6 +14,17 @@ Self-hosted GitHub Actions scale-set control plane, multi-provider ephemeral VM 
 - **Physical HIL bench orchestration** — Exclusive mTLS-authenticated board leases, debug-probe isolation, and bounded ELF artifact handoff (`:8445`) for bare-metal microcontroller tests ([`docs/INFRASTRUCTURE.md`](docs/INFRASTRUCTURE.md)).
 - **Quality & policy gates (`scripts/`, `catalog/`)** — Reviewed task catalog plus Go, Python, shell, Ansible, and Markdown verification gates.
 
+## Architecture Diagrams
+
+| Diagram | Scope |
+| :--- | :--- |
+| [`ci_fleet_topology.svg`](docs/diagrams/ci_fleet_topology.svg) | Control plane (`ra8ci-plane`), multi-tier ephemeral runners (Proxmox, GCP Spot, Azure, Hyper-V), OpenBao, and HIL bench |
+| [`runner_lifecycle_failover.svg`](docs/diagrams/runner_lifecycle_failover.svg) | Runner `runner_vms` reservation lifecycle, partial unique failover, stale-reservation reaping, and 10m orphan timers |
+| [`provisioning_secrets.svg`](docs/diagrams/provisioning_secrets.svg) | OpenBao AppRole (30d TTL & doctor), OpenTofu (`proxmox`, `gcp-burst`, `azure-lab`), golden image factory, Ansible, and runner bootstrap |
+| [`hil_bench_artifacts.svg`](docs/diagrams/hil_bench_artifacts.svg) | Multi-tier `:8445` HIL artifact upload, `branch_isolation_stale_reservation`, mTLS board leases, `dev-hil`, `star`, and `EK-RA8D2` |
+| [`ci_cache_storage.svg`](docs/diagrams/ci_cache_storage.svg) | Distributed Zig & Proxmox lab build cache, offline `spool`/`syncclient`, PostgreSQL 17, `STATE_STORE` (`CT 9102`), and recovery |
+| [`engine_architecture.svg`](docs/diagrams/engine_architecture.svg) | Reviewed SHA-256 task catalog, Go `cli`/`demand`/`scaler`/`store`, typed `TerraformError`, `ra8-ci-adapter`, `runnerclock`, dashboard, and telemetry |
+
 ## Quick Start
 
 ### Prerequisites

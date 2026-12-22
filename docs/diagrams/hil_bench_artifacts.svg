@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 790" width="1120" role="img" aria-label="RA8 CI physical HIL bench, branch-isolation guard, and 8445 artifact handoff. Ephemeral Proxmox runners on vmbr19 upload staged HIL ELF bundles directly to 10.250.20.10:8445 through the inet ra8ci_plane nftables table, while GCP Spot and Azure overflow runners keep port 8445 unexposed on WAN and upload over controller SSH reverse tunnels. On ra8ci-plane VM 9100, engine/internal/hilstore enforces reservation-bound HMAC tokens and write-once SHA-256 bundles (64 MiB per file, 8 GiB LRU, 48h TTL), engine/internal/scaler/branch_isolation.go emits deduplicated branch_isolation_stale_reservation alerts to wake the reaper and unblock main, and mTLS port 8443 manages exclusive PostgreSQL board leases. dev-hil (CT 107, isolated ra8-hil user and private ccache-ra8-hil) fetches staged ELFs and invokes star (Pi 5) ra8-ci-board-agent over pinned SSH to flash and test EK-RA8D2 via SEGGER J-Link, USB UART, ESP32-C6, Analog Discovery 2, and Tapo POR.">
+  <defs>
+    <marker id="aInk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1b1f24"/>
+    </marker>
+    <marker id="aAcc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0969da"/>
+    </marker>
+    <marker id="aWarm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#bc4c00"/>
+    </marker>
+    <marker id="aGrn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/>
+    </marker>
+    <marker id="aVnr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8250df"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="790" fill="#fdfdfb"/>
+
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">
+    <text x="24" y="30" fill="#1b1f24" font-size="14" font-weight="bold">RA8 CI physical HIL bench, branch-isolation guard, and :8445 artifact handoff</text>
+
+    <!-- ================= Lane 1: Build Runners ================= -->
+    <rect x="20" y="46" width="1080" height="144" rx="8" fill="none" stroke="#0969da" stroke-width="1.3"/>
+    <text x="36" y="68" fill="#0969da" font-size="12" font-weight="bold">1. Multi-Tier Build Runners Uploading Staged HIL Firmware Bundles</text>
+
+    <rect x="36" y="82" width="336" height="94" rx="5" fill="none" stroke="#1a7f37" stroke-width="1.2"/>
+    <text x="204" y="102" text-anchor="middle" fill="#1a7f37" font-size="10" font-weight="bold">Proxmox Runners (vmbr19)</text>
+    <text x="204" y="120" text-anchor="middle" fill="#1b1f24" font-size="9">direct nftables rule (inet ra8ci_plane)</text>
+    <text x="204" y="136" text-anchor="middle" fill="#57606a" font-size="9">PLANE_RUNNER_BRIDGE=vmbr19 -&gt; :8445</text>
+    <text x="204" y="152" text-anchor="middle" fill="#57606a" font-size="9">POST ELF + manifest w/ reservation HMAC</text>
+    <text x="204" y="168" text-anchor="middle" fill="#57606a" font-size="9">endpoint: 10.250.20.10:8445</text>
+
+    <rect x="392" y="82" width="336" height="94" rx="5" fill="none" stroke="#0969da" stroke-width="1.2"/>
+    <text x="560" y="102" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">GCP Spot Burst Runners</text>
+    <text x="560" y="120" text-anchor="middle" fill="#1b1f24" font-size="9">port 8445 unexposed on public WAN</text>
+    <text x="560" y="136" text-anchor="middle" fill="#57606a" font-size="9">controller SSH -R tunnel -&gt; 10.250.20.10</text>
+    <text x="560" y="152" text-anchor="middle" fill="#57606a" font-size="9">alt: explicit WireGuard/Tailscale route</text>
+    <text x="560" y="168" text-anchor="middle" fill="#57606a" font-size="9">short-lived reservation HMAC upload token</text>
+
+    <rect x="748" y="82" width="336" height="94" rx="5" fill="none" stroke="#0969da" stroke-width="1.2"/>
+    <text x="916" y="102" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">Azure Overflow Runners</text>
+    <text x="916" y="120" text-anchor="middle" fill="#1b1f24" font-size="9">port 8445 unexposed on public WAN</text>
+    <text x="916" y="136" text-anchor="middle" fill="#57606a" font-size="9">github_controller_bootstrap_hil_tunnel.go</text>
+    <text x="916" y="152" text-anchor="middle" fill="#57606a" font-size="9">controller SSH -R tunnel -&gt; 10.250.20.10</text>
+    <text x="916" y="168" text-anchor="middle" fill="#57606a" font-size="9">short-lived reservation HMAC upload token</text>
+
+    <!-- Connectors Lane 1 -> Lane 2 -->
+    <line x1="204" y1="190" x2="204" y2="228" stroke="#1a7f37" stroke-width="1.3" marker-end="url(#aGrn)"/>
+    <text x="214" y="213" fill="#1a7f37" font-size="9">vmbr19 -&gt; 10.250.20.10:8445</text>
+
+    <line x1="560" y1="190" x2="560" y2="228" stroke="#0969da" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#aAcc)"/>
+    <text x="570" y="213" fill="#0969da" font-size="9">SSH -R tunnel -&gt; :8445</text>
+
+    <line x1="916" y1="190" x2="916" y2="228" stroke="#0969da" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#aAcc)"/>
+    <text x="926" y="213" fill="#0969da" font-size="9">SSH -R tunnel -&gt; :8445</text>
+
+    <!-- ================= Lane 2: Control Plane ================= -->
+    <rect x="20" y="230" width="1080" height="222" rx="8" fill="none" stroke="#8250df" stroke-width="1.3"/>
+    <text x="36" y="252" fill="#8250df" font-size="12" font-weight="bold">2. Control Plane (ra8ci-plane VM 9100, 10.250.20.10) -- HIL Store, Leases &amp; Isolation</text>
+
+    <rect x="36" y="268" width="336" height="168" rx="5" fill="none" stroke="#0969da" stroke-width="1.2"/>
+    <text x="204" y="288" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">HIL Artifact Server (:8445)</text>
+    <text x="204" y="308" text-anchor="middle" fill="#1b1f24" font-size="9">engine/internal/hilstore (store, token)</text>
+    <text x="204" y="324" text-anchor="middle" fill="#57606a" font-size="9">HMAC upload token bound to VM reservation</text>
+    <text x="204" y="340" text-anchor="middle" fill="#57606a" font-size="9">write-once ELF + manifest (SHA-256 check)</text>
+    <text x="204" y="356" text-anchor="middle" fill="#bc4c00" font-size="9">ErrConflict rejects digest mismatch</text>
+    <text x="204" y="372" text-anchor="middle" fill="#57606a" font-size="9">bounds: 64 MiB/file, 8 GiB LRU, 48h TTL</text>
+    <text x="204" y="388" text-anchor="middle" fill="#1a7f37" font-size="9">serves staged bundles to dev-hil listener</text>
+    <text x="204" y="404" text-anchor="middle" fill="#57606a" font-size="9">guarded by inet ra8ci_plane nftables</text>
+
+    <line x1="372" y1="352" x2="390" y2="352" stroke="#57606a" stroke-width="1.2" marker-start="url(#aInk)" marker-end="url(#aInk)"/>
+
+    <rect x="392" y="268" width="336" height="168" rx="5" fill="none" stroke="#bc4c00" stroke-width="1.3"/>
+    <text x="560" y="288" text-anchor="middle" fill="#bc4c00" font-size="10" font-weight="bold">Branch-Isolation Guard</text>
+    <text x="560" y="308" text-anchor="middle" fill="#1b1f24" font-size="9">engine/internal/scaler/branch_isolation.go</text>
+    <text x="560" y="324" text-anchor="middle" fill="#57606a" font-size="9">serializes branch HIL claims on bench</text>
+    <text x="560" y="340" text-anchor="middle" fill="#57606a" font-size="9">detects stale/ghost reserved VM rows</text>
+    <text x="560" y="356" text-anchor="middle" fill="#bc4c00" font-size="9">emits deduped alert event:</text>
+    <text x="560" y="372" text-anchor="middle" fill="#bc4c00" font-size="9" font-weight="bold">branch_isolation_stale_reservation</text>
+    <text x="560" y="388" text-anchor="middle" fill="#1a7f37" font-size="9">wakes unclaimed reaper &amp; unblocks main</text>
+    <text x="560" y="404" text-anchor="middle" fill="#57606a" font-size="9">no duplicate alerts per stale reservation</text>
+
+    <line x1="728" y1="352" x2="746" y2="352" stroke="#8250df" stroke-width="1.2" marker-start="url(#aVnr)" marker-end="url(#aVnr)"/>
+
+    <rect x="748" y="268" width="336" height="168" rx="5" fill="none" stroke="#8250df" stroke-width="1.2"/>
+    <text x="916" y="288" text-anchor="middle" fill="#8250df" font-size="10" font-weight="bold">Board Lease Authority (:8443 mTLS)</text>
+    <text x="916" y="308" text-anchor="middle" fill="#1b1f24" font-size="9">engine/internal/boardapi + internal/store</text>
+    <text x="916" y="324" text-anchor="middle" fill="#57606a" font-size="9">exclusive lease per board + high_water</text>
+    <text x="916" y="340" text-anchor="middle" fill="#57606a" font-size="9">migration 0019: 1 HIL attempt per lease</text>
+    <text x="916" y="356" text-anchor="middle" fill="#57606a" font-size="9">migrations 0014/0028: hil_observations</text>
+    <text x="916" y="372" text-anchor="middle" fill="#bc4c00" font-size="9">quarantines board if agent HW &gt; server</text>
+    <text x="916" y="388" text-anchor="middle" fill="#57606a" font-size="9">Ed25519 neutral-profile challenge (0003)</text>
+    <text x="916" y="404" text-anchor="middle" fill="#57606a" font-size="9">ra8-ci board status / lease heartbeat</text>
+
+    <!-- Connectors Lane 2 -> Lane 3 -->
+    <line x1="204" y1="452" x2="204" y2="492" stroke="#0969da" stroke-width="1.3" marker-end="url(#aAcc)"/>
+    <text x="214" y="476" fill="#0969da" font-size="9">download staged ELFs (:8445)</text>
+
+    <path d="M916,452 L916,472 L560,472 L560,492" fill="none" stroke="#8250df" stroke-width="1.3" stroke-dasharray="5 3" marker-start="url(#aVnr)" marker-end="url(#aVnr)"/>
+    <text x="572" y="467" fill="#8250df" font-size="9">mTLS :8443 board leases, heartbeats &amp; generation high_water</text>
+
+    <!-- ================= Lane 3: Physical HIL Bench ================= -->
+    <rect x="20" y="494" width="1080" height="248" rx="8" fill="none" stroke="#bc4c00" stroke-width="1.3"/>
+    <text x="36" y="516" fill="#bc4c00" font-size="12" font-weight="bold">3. Physical HIL Bench Execution Path (Strict Privilege &amp; Cache Boundaries)</text>
+
+    <rect x="36" y="532" width="322" height="194" rx="5" fill="none" stroke="#1b1f24" stroke-width="1.2"/>
+    <text x="197" y="552" text-anchor="middle" fill="#1b1f24" font-size="10" font-weight="bold">dev (CT 107) -- dev-hil Listener</text>
+    <text x="197" y="572" text-anchor="middle" fill="#1b1f24" font-size="9">isolated ra8-hil user (ProtectHome=true)</text>
+    <text x="197" y="588" text-anchor="middle" fill="#57606a" font-size="9">HIL shell entrypoints use /bin/bash -p</text>
+    <text x="197" y="604" text-anchor="middle" fill="#1a7f37" font-size="9">private /var/cache/ccache-ra8-hil (0700)</text>
+    <text x="197" y="620" text-anchor="middle" fill="#57606a" font-size="9">isolated from interactive ccache-ra8</text>
+    <text x="197" y="636" text-anchor="middle" fill="#0969da" font-size="9">fetches staged ELFs from :8445</text>
+    <text x="197" y="652" text-anchor="middle" fill="#bc4c00" font-size="9">no Tapo, OpenBao, or GitHub user creds</text>
+    <text x="197" y="668" text-anchor="middle" fill="#57606a" font-size="9">pinned SSH identity -&gt; star custodian</text>
+    <text x="197" y="684" text-anchor="middle" fill="#57606a" font-size="9">labels: [self-hosted, hil, ra8d2]</text>
+
+    <line x1="358" y1="629" x2="397" y2="629" stroke="#1b1f24" stroke-width="1.3" marker-end="url(#aInk)"/>
+    <text x="378" y="619" text-anchor="middle" fill="#1b1f24" font-size="9">pinned</text>
+    <text x="378" y="643" text-anchor="middle" fill="#57606a" font-size="9">SSH</text>
+
+    <rect x="399" y="532" width="322" height="194" rx="5" fill="none" stroke="#8250df" stroke-width="1.2"/>
+    <text x="560" y="552" text-anchor="middle" fill="#8250df" font-size="10" font-weight="bold">star (Pi 5) -- ra8-ci-board-agent</text>
+    <text x="560" y="572" text-anchor="middle" fill="#1b1f24" font-size="9">engine/internal/boardagent/agent.go</text>
+    <text x="560" y="588" text-anchor="middle" fill="#57606a" font-size="9">AcknowledgeGrant + ObserveAgentGeneration</text>
+    <text x="560" y="604" text-anchor="middle" fill="#57606a" font-size="9">durable state lock (state_lock_linux.go)</text>
+    <text x="560" y="620" text-anchor="middle" fill="#57606a" font-size="9">reserved_recovery.go + 1h max op bound</text>
+    <text x="560" y="636" text-anchor="middle" fill="#8250df" font-size="9">infra/bench/custodian_{preflight,sign}</text>
+    <text x="560" y="652" text-anchor="middle" fill="#57606a" font-size="9">narrow sudo: ip, uhubctl, USB authorize</text>
+    <text x="560" y="668" text-anchor="middle" fill="#bc4c00" font-size="9">never runs untrusted GitHub workflows</text>
+    <text x="560" y="684" text-anchor="middle" fill="#57606a" font-size="9">host mutations gated by fleet lock</text>
+
+    <line x1="721" y1="629" x2="760" y2="629" stroke="#bc4c00" stroke-width="1.3" marker-end="url(#aWarm)"/>
+    <text x="741" y="619" text-anchor="middle" fill="#bc4c00" font-size="9">J-Link</text>
+    <text x="741" y="643" text-anchor="middle" fill="#bc4c00" font-size="9">UART</text>
+
+    <rect x="762" y="532" width="322" height="194" rx="5" fill="none" stroke="#bc4c00" stroke-width="1.3"/>
+    <text x="923" y="552" text-anchor="middle" fill="#bc4c00" font-size="10" font-weight="bold">EK-RA8D2 Bench (+ fpb-ra8e1, ra4t1)</text>
+    <text x="923" y="572" text-anchor="middle" fill="#1b1f24" font-size="9">SEGGER J-Link SWD/RTT flash &amp; probe</text>
+    <text x="923" y="588" text-anchor="middle" fill="#57606a" font-size="9">rfp-cli DLM recovery over serial/USB</text>
+    <text x="923" y="604" text-anchor="middle" fill="#1b1f24" font-size="9">USB UART serial capture &amp; assertions</text>
+    <text x="923" y="620" text-anchor="middle" fill="#57606a" font-size="9">ESP32-C6 co-processor on PMOD1 (SPI)</text>
+    <text x="923" y="636" text-anchor="middle" fill="#57606a" font-size="9">Analog Discovery 2 analyzer (libdwf)</text>
+    <text x="923" y="652" text-anchor="middle" fill="#57606a" font-size="9">Tapo smart-plug POR power cycling</text>
+    <text x="923" y="668" text-anchor="middle" fill="#57606a" font-size="9">isolated bench NIC (FortiGate VLAN)</text>
+    <text x="923" y="684" text-anchor="middle" fill="#1a7f37" font-size="9">post_run_check.py verifies neutral state</text>
+
+    <!-- ================= Footnotes ================= -->
+    <text x="24" y="764" fill="#57606a" font-size="9">Private board serials, Tapo/OpenBao credentials, and bench IP declarations stay outside Git; hil_privilege_boundary check enforces isolation.</text>
+    <text x="24" y="780" fill="#57606a" font-size="9">Remote cloud runners never expose :8445 publicly; controller SSH -R tunnels keep artifact upload inside the authenticated session.</text>
+  </g>
+</svg>

@@ -88,6 +88,8 @@ clobber linked branches.
 
 ### HIL bench controller (`star`)
 
+![RA8 CI Physical HIL Bench, Branch Isolation & Artifact Handoff](diagrams/hil_bench_artifacts.svg)
+
 A Raspberry Pi 5 controls the attached physical hardware:
 
 - **EK-RA8D2** (plus `fpb-ra8e1`, `fpb-ra4t1`) over SEGGER J-Link, with `rfp-cli` for DLM recovery

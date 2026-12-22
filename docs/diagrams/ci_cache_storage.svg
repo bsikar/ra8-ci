@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 790" width="1120" role="img" aria-label="RA8 CI distributed Zig and build cache, offline spool sync, and PostgreSQL 17 plus SeaweedFS STATE_STORE architecture. Proxmox runners on vmbr19 access Nginx at 10.250.19.1:8080 routing /emu-cache/ to lab_artifact_server.py on 127.0.0.1:8081 and /zig-cache/ to ra8-ci cache-server on 127.0.0.1:8082; Azure, GCP, and Hyper-V runners reach 127.0.0.1:8082 via controller SSH reverse tunnels. engine/internal/cache serves HMAC-SHA256 repo-scoped content-addressed blobs and manifests with 20 GiB LRU cap and 14d TTL over local POSIX, SeaweedFS/MinIO S3, or Azure Blob backends. Offline CLI tasks record schema-v2 receipts in engine/internal/spool and upload via engine/internal/syncclient HTTPS SyncPending to PostgreSQL 17 on ra8ci-plane VM 9100, while CT 9102 SeaweedFS 4.50 stores audit-only ra8ci-service/development.tfstate under RA8CI-113 IaC-rebuild recovery posture.">
+  <defs>
+    <marker id="aInk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1b1f24"/>
+    </marker>
+    <marker id="aAcc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0969da"/>
+    </marker>
+    <marker id="aWarm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#bc4c00"/>
+    </marker>
+    <marker id="aGrn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/>
+    </marker>
+    <marker id="aVnr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8250df"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="790" fill="#fdfdfb"/>
+
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">
+    <text x="24" y="30" fill="#1b1f24" font-size="14" font-weight="bold">RA8 CI distributed Zig/build cache, spool/syncclient, and PostgreSQL/STATE_STORE</text>
+
+    <!-- ================= Lane 1: Ephemeral Runner Cache Hooks ================= -->
+    <rect x="20" y="46" width="1080" height="132" rx="8" fill="none" stroke="#1b1f24" stroke-width="1.3"/>
+    <text x="36" y="68" fill="#1b1f24" font-size="12" font-weight="bold">1. Ephemeral Runner Cache Hooks (Fail-Open Prefetch &amp; Post-Job Sync)</text>
+
+    <rect x="36" y="82" width="514" height="84" rx="5" fill="none" stroke="#1a7f37" stroke-width="1.2"/>
+    <text x="293" y="101" text-anchor="middle" fill="#1a7f37" font-size="10" font-weight="bold">Proxmox Ephemeral Runners (vmbr19 -&gt; Nginx :8080)</text>
+    <text x="293" y="119" text-anchor="middle" fill="#1b1f24" font-size="9">ZIG_GLOBAL_CACHE_DIR (~/.cache/zig or C:\ProgramData\ra8\zig-cache)</text>
+    <text x="293" y="135" text-anchor="middle" fill="#57606a" font-size="9">http://10.250.19.1:8080/emu-cache/ -&gt; 127.0.0.1:8081 (lab cache)</text>
+    <text x="293" y="151" text-anchor="middle" fill="#57606a" font-size="9">http://10.250.19.1:8080/zig-cache/ -&gt; 127.0.0.1:8082 (Zig cache)</text>
+
+    <rect x="570" y="82" width="514" height="84" rx="5" fill="none" stroke="#0969da" stroke-width="1.2"/>
+    <text x="827" y="101" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">Azure, GCP Spot &amp; Hyper-V Runners (SSH -R Tunnel)</text>
+    <text x="827" y="119" text-anchor="middle" fill="#1b1f24" font-size="9">pre-job: ra8-ci cache prefetch (SHA-256 verified .tar.gz unpack)</text>
+    <text x="827" y="135" text-anchor="middle" fill="#57606a" font-size="9">post-job: ra8-ci cache sync (content-addressed upload, fail-open)</text>
+    <text x="827" y="151" text-anchor="middle" fill="#57606a" font-size="9">controller SSH reverse tunnel (-R) -&gt; ra8ci-plane 127.0.0.1:8082</text>
+
+    <!-- Connectors Lane 1 -> Lane 2 -->
+    <line x1="204" y1="178" x2="204" y2="220" stroke="#1a7f37" stroke-width="1.3" marker-end="url(#aGrn)"/>
+    <text x="214" y="203" fill="#1a7f37" font-size="9">/emu-cache/ (:8081)</text>
+
+    <path d="M460,178 L460,198 L516,198 L516,220" fill="none" stroke="#1a7f37" stroke-width="1.2" marker-end="url(#aGrn)"/>
+    <text x="352" y="194" fill="#1a7f37" font-size="9">/zig-cache/ (:8082)</text>
+
+    <path d="M827,178 L827,198 L604,198 L604,220" fill="none" stroke="#0969da" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#aAcc)"/>
+    <text x="646" y="194" fill="#0969da" font-size="9">SSH -R tunnel -&gt; :8082</text>
+
+    <!-- ================= Lane 2: Distributed Cache Services ================= -->
+    <rect x="20" y="222" width="1080" height="224" rx="8" fill="none" stroke="#0969da" stroke-width="1.3"/>
+    <text x="36" y="244" fill="#0969da" font-size="12" font-weight="bold">2. Distributed Build &amp; Zig Cache (infra/proxmox/cache/ &amp; engine/internal/cache/)</text>
+
+    <rect x="36" y="260" width="336" height="170" rx="5" fill="none" stroke="#1a7f37" stroke-width="1.2"/>
+    <text x="204" y="280" text-anchor="middle" fill="#1a7f37" font-size="10" font-weight="bold">Proxmox Lab Emu Cache (:8081)</text>
+    <text x="204" y="300" text-anchor="middle" fill="#1b1f24" font-size="9">infra/proxmox/cache/lab_artifact_server.py</text>
+    <text x="204" y="316" text-anchor="middle" fill="#57606a" font-size="9">loopback 127.0.0.1:8081 behind Nginx</text>
+    <text x="204" y="332" text-anchor="middle" fill="#57606a" font-size="9">/emu-cache/&lt;key&gt;.bin|.sha256 atomic PUT</text>
+    <text x="204" y="348" text-anchor="middle" fill="#57606a" font-size="9">sidecar digest check + hit-time LRU</text>
+    <text x="204" y="364" text-anchor="middle" fill="#bc4c00" font-size="9">ra8-lab-cache-prune.timer (4 GiB cap)</text>
+    <text x="204" y="380" text-anchor="middle" fill="#57606a" font-size="9">nginx-lab-cache.conf.j2 (lab_cache role)</text>
+    <text x="204" y="396" text-anchor="middle" fill="#57606a" font-size="9">dev-hil uses separate ccache-ra8-hil</text>
+
+    <rect x="392" y="260" width="336" height="170" rx="5" fill="none" stroke="#0969da" stroke-width="1.3"/>
+    <text x="560" y="280" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">ra8-ci cache-server (:8082)</text>
+    <text x="560" y="300" text-anchor="middle" fill="#1b1f24" font-size="9">engine/internal/cache (server, store, token)</text>
+    <text x="560" y="316" text-anchor="middle" fill="#57606a" font-size="9">ra8-ci-cache.service (Ansible cache-unit)</text>
+    <text x="560" y="332" text-anchor="middle" fill="#1b1f24" font-size="9">repos/&lt;o&gt;/&lt;r&gt;/blobs/&lt;sha256&gt; + manifests/</text>
+    <text x="560" y="348" text-anchor="middle" fill="#8250df" font-size="9">HMAC-SHA256 repo-scoped bearer tokens</text>
+    <text x="560" y="364" text-anchor="middle" fill="#57606a" font-size="9">20 GiB cap, 512 MiB/obj, 14d TTL, 15m LRU</text>
+    <text x="560" y="380" text-anchor="middle" fill="#1a7f37" font-size="9">zig_sync.go deterministic .tar.gz sync</text>
+    <text x="560" y="396" text-anchor="middle" fill="#57606a" font-size="9">RA8_CI_CACHE_METRICS_FILE -&gt; dashboard</text>
+
+    <line x1="728" y1="345" x2="746" y2="345" stroke="#0969da" stroke-width="1.3" marker-end="url(#aAcc)"/>
+
+    <rect x="748" y="260" width="336" height="170" rx="5" fill="none" stroke="#8250df" stroke-width="1.2"/>
+    <text x="916" y="280" text-anchor="middle" fill="#8250df" font-size="10" font-weight="bold">Pluggable Cache Storage Backends</text>
+    <text x="916" y="300" text-anchor="middle" fill="#1b1f24" font-size="9">engine/internal/cache/backend.go</text>
+    <text x="916" y="318" text-anchor="middle" fill="#1a7f37" font-size="9">backend_local.go: POSIX /srv/ra8ci-data</text>
+    <text x="916" y="336" text-anchor="middle" fill="#0969da" font-size="9">backend_s3.go: SeaweedFS / MinIO (:3900)</text>
+    <text x="916" y="354" text-anchor="middle" fill="#0969da" font-size="9">backend_azure.go: Azure Blob (Key / SAS)</text>
+    <text x="916" y="374" text-anchor="middle" fill="#57606a" font-size="9">startup index rebuilds in-memory LRU list</text>
+    <text x="916" y="392" text-anchor="middle" fill="#bc4c00" font-size="9">keep cap &lt;=50% free disk (protect PG WAL)</text>
+
+    <!-- Connector Lane 2 -> Lane 3 -->
+    <line x1="560" y1="446" x2="560" y2="476" stroke="#57606a" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#aInk)"/>
+    <text x="572" y="465" fill="#57606a" font-size="9">metrics snapshot &amp; shared plane storage discipline</text>
+
+    <!-- ================= Lane 3: Spool, Postgres 17 & STATE_STORE ================= -->
+    <rect x="20" y="478" width="1080" height="262" rx="8" fill="none" stroke="#bc4c00" stroke-width="1.3"/>
+    <text x="36" y="500" fill="#bc4c00" font-size="12" font-weight="bold">3. Offline Spool/Syncclient, PostgreSQL 17, STATE_STORE (CT 9102) &amp; Recovery</text>
+
+    <rect x="36" y="516" width="244" height="208" rx="5" fill="none" stroke="#8250df" stroke-width="1.2"/>
+    <text x="158" y="536" text-anchor="middle" fill="#8250df" font-size="10" font-weight="bold">spool + syncclient</text>
+    <text x="158" y="556" text-anchor="middle" fill="#1b1f24" font-size="9">engine/internal/spool</text>
+    <text x="158" y="572" text-anchor="middle" fill="#57606a" font-size="9">durable schema-v2 outbox</text>
+    <text x="158" y="588" text-anchor="middle" fill="#57606a" font-size="9">local runs when offline</text>
+    <text x="158" y="608" text-anchor="middle" fill="#1b1f24" font-size="9">engine/internal/syncclient</text>
+    <text x="158" y="624" text-anchor="middle" fill="#57606a" font-size="9">HTTPS SyncPending only</text>
+    <text x="158" y="640" text-anchor="middle" fill="#bc4c00" font-size="9">redirects forbidden</text>
+    <text x="158" y="656" text-anchor="middle" fill="#1a7f37" font-size="9">writes synced on receipt</text>
+    <text x="158" y="672" text-anchor="middle" fill="#57606a" font-size="9">schema-v1 quarantined</text>
+    <text x="158" y="692" text-anchor="middle" fill="#57606a" font-size="9">never asks server to run</text>
+
+    <line x1="280" y1="620" x2="302" y2="620" stroke="#8250df" stroke-width="1.3" marker-end="url(#aVnr)"/>
+
+    <rect x="304" y="516" width="244" height="208" rx="5" fill="none" stroke="#0969da" stroke-width="1.3"/>
+    <text x="426" y="536" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">PostgreSQL 17 (VM 9100)</text>
+    <text x="426" y="556" text-anchor="middle" fill="#1b1f24" font-size="9">ra8ci-plane control DB</text>
+    <text x="426" y="572" text-anchor="middle" fill="#57606a" font-size="9">migrations 0001..0038</text>
+    <text x="426" y="588" text-anchor="middle" fill="#57606a" font-size="9">runs, runner_vms, leases</text>
+    <text x="426" y="604" text-anchor="middle" fill="#0969da" font-size="9">runner_vm_terraform_states</text>
+    <text x="426" y="620" text-anchor="middle" fill="#57606a" font-size="9">(encrypted runner tfstate)</text>
+    <text x="426" y="636" text-anchor="middle" fill="#57606a" font-size="9">cloud_spend_ledger (0035)</text>
+    <text x="426" y="652" text-anchor="middle" fill="#57606a" font-size="9">commit_telemetry (0036)</text>
+    <text x="426" y="668" text-anchor="middle" fill="#1a7f37" font-size="9">ra8-ci db prune &amp; rollups</text>
+    <text x="426" y="692" text-anchor="middle" fill="#bc4c00" font-size="9">archive_mode = 'off'</text>
+
+    <line x1="548" y1="620" x2="570" y2="620" stroke="#57606a" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#aInk)"/>
+
+    <rect x="572" y="516" width="244" height="208" rx="5" fill="none" stroke="#1b1f24" stroke-width="1.2"/>
+    <text x="694" y="536" text-anchor="middle" fill="#1b1f24" font-size="10" font-weight="bold">STATE_STORE (CT 9102)</text>
+    <text x="694" y="556" text-anchor="middle" fill="#1b1f24" font-size="9">infra/proxmox/plane/</text>
+    <text x="694" y="572" text-anchor="middle" fill="#57606a" font-size="9">SeaweedFS 4.50 (SHA-256)</text>
+    <text x="694" y="588" text-anchor="middle" fill="#57606a" font-size="9">ra8ci_plane_state.py</text>
+    <text x="694" y="604" text-anchor="middle" fill="#57606a" font-size="9">loopback S3 + stunnel TLS</text>
+    <text x="694" y="620" text-anchor="middle" fill="#0969da" font-size="9">audit development.tfstate</text>
+    <text x="694" y="636" text-anchor="middle" fill="#57606a" font-size="9">not read at plane runtime</text>
+    <text x="694" y="652" text-anchor="middle" fill="#57606a" font-size="9">service-development key</text>
+    <text x="694" y="668" text-anchor="middle" fill="#57606a" font-size="9">0640 creds / 0700 data</text>
+    <text x="694" y="692" text-anchor="middle" fill="#57606a" font-size="9">STATE_STORE.md contract</text>
+
+    <line x1="816" y1="620" x2="838" y2="620" stroke="#bc4c00" stroke-width="1.2" marker-end="url(#aWarm)"/>
+
+    <rect x="840" y="516" width="244" height="208" rx="5" fill="none" stroke="#bc4c00" stroke-width="1.2"/>
+    <text x="962" y="536" text-anchor="middle" fill="#bc4c00" font-size="10" font-weight="bold">Backup &amp; Recovery Path</text>
+    <text x="962" y="556" text-anchor="middle" fill="#1b1f24" font-size="9">BACKUP_DESIGN / STATE_BACKUP</text>
+    <text x="962" y="572" text-anchor="middle" fill="#bc4c00" font-size="9">RA8CI-113 retired off-host</text>
+    <text x="962" y="588" text-anchor="middle" fill="#57606a" font-size="9">NAS, PG arch, CT 9102 dump</text>
+    <text x="962" y="608" text-anchor="middle" fill="#1a7f37" font-size="9">Rebuild VM 9100 via Ansible</text>
+    <text x="962" y="624" text-anchor="middle" fill="#57606a" font-size="9">ra8ci-service/site.yml</text>
+    <text x="962" y="640" text-anchor="middle" fill="#1a7f37" font-size="9">Rebuild CT 9102 via state.py</text>
+    <text x="962" y="656" text-anchor="middle" fill="#57606a" font-size="9">offline service_import.py</text>
+    <text x="962" y="672" text-anchor="middle" fill="#bc4c00" font-size="9">reset board-agent high_water</text>
+    <text x="962" y="692" text-anchor="middle" fill="#57606a" font-size="9">before resuming HIL jobs</text>
+
+    <!-- ================= Footnotes ================= -->
+    <text x="24" y="764" fill="#57606a" font-size="9">Zig cache prefetch/sync is strictly fail-open so cache outages fall back cleanly to cold builds without failing CI jobs.</text>
+    <text x="24" y="780" fill="#57606a" font-size="9">CT 9102 outage never interrupts VM 9100; disposable runner state lives encrypted in PostgreSQL runner_vm_terraform_states.</text>
+  </g>
+</svg>
