@@ -81,6 +81,7 @@ type hybridControllerHandler struct {
 	overflow               github.Handler
 	overflowAvailableSlots func(ctx context.Context) (int, error)
 	lookupExistingProvider func(ctx context.Context, job github.Job) (string, bool, error)
+	reapFailedReservation  func(ctx context.Context, provider string, job github.Job) error
 	hilAllowedRefs         []string
 	checkBranchConflict    func(ctx context.Context, job github.Job) error
 	pendingWorkflowRefs    map[string]int
@@ -164,6 +165,7 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 
 	lastFrom := h.primaryProvider
 	lastReason := ""
+	attemptedTier := false
 	primaryEligible := true
 	if h.primaryEligibleForJob != nil {
 		var skipReason string
@@ -182,6 +184,7 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 		if err == nil || errors.Is(err, scaler.ErrHILBranchConflict) || !isTierCapacityError(err) {
 			return err
 		}
+		attemptedTier = true
 		lastReason = err.Error()
 	}
 
@@ -197,6 +200,12 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 			releaseOnce.Do(func() {
 				h.releaseTierPending(tier)
 			})
+		}
+		if attemptedTier {
+			if reapErr := h.reapStaleReservationBeforeOverflow(ctx, lastFrom, tier.provider, idx+1, job, lastReason); reapErr != nil {
+				releaseTier()
+				return reapErr
+			}
 		}
 		ev := map[string]any{
 			"event":  "overflow_dispatch",
@@ -216,10 +225,75 @@ func (h *hybridControllerHandler) processAssigned(ctx context.Context, msg githu
 		if err == nil || errors.Is(err, scaler.ErrHILBranchConflict) || !isTierCapacityError(err) {
 			return err
 		}
+		attemptedTier = true
 		lastFrom = tier.provider
 		lastReason = err.Error()
 	}
 	return store.ErrCapacityReached
+}
+
+func (h *hybridControllerHandler) reapStaleReservationBeforeOverflow(
+	ctx context.Context,
+	fromProvider string,
+	toProvider string,
+	tierNum int,
+	job github.Job,
+	reason string,
+) error {
+	if h.lookupExistingProvider == nil {
+		return nil
+	}
+	prov, found, err := h.lookupExistingProvider(ctx, job)
+	if err != nil {
+		return fmt.Errorf("check existing reservation before overflow from %s to %s for job %s: %w", fromProvider, toProvider, job.JobID, err)
+	}
+	if !found {
+		return nil
+	}
+	if prov == fromProvider && h.reapFailedReservation != nil {
+		reapErr := h.reapFailedReservation(ctx, prov, job)
+		if h.encodeEvent != nil {
+			ev := map[string]any{
+				"event":    "overflow_reap_failed_reservation",
+				"provider": prov,
+				"to":       toProvider,
+				"tier":     tierNum,
+				"job_id":   job.JobID,
+			}
+			if reapErr != nil {
+				ev["error"] = reapErr.Error()
+			}
+			h.encodeEvent(ev)
+		}
+		if reapErr != nil {
+			return fmt.Errorf("reap failed %s reservation for job %s before overflow to %s: %w", prov, job.JobID, toProvider, reapErr)
+		}
+		prov, found, err = h.lookupExistingProvider(ctx, job)
+		if err != nil {
+			return fmt.Errorf("re-check existing reservation after reap before overflow from %s to %s for job %s: %w", fromProvider, toProvider, job.JobID, err)
+		}
+		if !found {
+			return nil
+		}
+	}
+	if prov != toProvider {
+		if h.encodeEvent != nil {
+			ev := map[string]any{
+				"event":             "overflow_dispatch_skipped_existing_reservation",
+				"from":              fromProvider,
+				"to":                toProvider,
+				"tier":              tierNum,
+				"job_id":            job.JobID,
+				"existing_provider": prov,
+			}
+			if reason != "" {
+				ev["reason"] = reason
+			}
+			h.encodeEvent(ev)
+		}
+		return fmt.Errorf("overflow dispatch from %s to %s skipped for job %s: existing reservation on %s", fromProvider, toProvider, job.JobID, prov)
+	}
+	return nil
 }
 
 func (h *hybridControllerHandler) acquireBranchDispatch(ctx context.Context, job github.Job) (func(), error) {
