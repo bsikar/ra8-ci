@@ -1,5 +1,7 @@
 # ra8ci plane network on the Proxmox host
 
+![RA8 CI Physical HIL Bench, Branch Isolation & Artifact Handoff](../../../docs/diagrams/hil_bench_artifacts.svg)
+
 The plane VM and OpenTofu state store share an internal Proxmox bridge.
 The examples below use documentation-only addresses.
 

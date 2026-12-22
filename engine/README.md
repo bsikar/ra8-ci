@@ -3,6 +3,8 @@
 ra8-ci runs reviewed, digest-pinned CI tasks, manages job attempts, and
 coordinates exclusive leases over shared test hardware.
 
+![RA8 CI Go Engine & Provider Adapter Architecture](../docs/diagrams/engine_architecture.svg)
+
 ## Install
 
 Use the Go version specified in `go.mod`:

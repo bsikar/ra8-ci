@@ -6,24 +6,7 @@ The `ra8-ci` shared remote Zig build and artifact cache cuts ephemeral VM CI tur
 
 ## 1. Architecture
 
-```
-  Ephemeral Runner VM (Linux / Windows)
-  ├─ ZIG_GLOBAL_CACHE_DIR (/home/ra8ci/.cache/zig or C:\ProgramData\ra8\zig-cache)
-  ├─ Pre-job:  ra8-ci cache prefetch  (fail-open, SHA-256 verified)
-  └─ Post-job: ra8-ci cache sync      (fail-open, content-addressed upload)
-          │
-          ├── Proxmox (vmbr19): http://10.250.19.1:8080/zig-cache/ ─▶ Nginx ─▶ 127.0.0.1:8082
-          └── Azure / GCP / Hyper-V: controller SSH reverse tunnel (-R)  ───▶ 127.0.0.1:8082
-                                                                                │
-                                                                                ▼
-                                                                   ra8-ci cache-server
-                                                                   (engine/internal/cache)
-                                                                      │       │       │
-                                                           ┌──────────┘       │       └──────────┐
-                                                           ▼                  ▼                  ▼
-                                                    Local POSIX         MinIO / S3          Azure Blob
-                                                (/srv/ra8ci-data)   (SeaweedFS :3900)    (SharedKey/SAS)
-```
+![RA8 CI Distributed Cache, Spool Sync & Storage](diagrams/ci_cache_storage.svg)
 
 ### Core Components
 

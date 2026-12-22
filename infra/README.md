@@ -3,6 +3,8 @@
 Provisions and configures every machine the project runs on -- dev boxes, CI
 control plane/runners, and the hardware-in-the-loop (HIL) bench -- from code.
 
+![RA8 CI Provisioning, OpenBao Secrets, Image Factory & Ansible](../docs/diagrams/provisioning_secrets.svg)
+
 ## Quick start (clone -> deploy)
 
 ```sh

@@ -1,5 +1,7 @@
 # Proxmox lab security gate for OpenTofu
 
+![RA8 CI Provisioning, OpenBao Secrets, Image Factory & Ansible](../../docs/diagrams/provisioning_secrets.svg)
+
 This runbook is part of the OpenTofu review. It is intentionally separate
 from the resource definitions because OpenTofu cannot prove that a Proxmox
 bridge, switch VLAN, firewall, template, or API ACL is safe.
