@@ -880,10 +880,13 @@ func runSingleControllerSession(
 						if lookupErr != nil {
 							return "", false, lookupErr
 						}
+						if vm.State == "released" && vm.ClaimedAt == nil {
+							return "", false, nil
+						}
 						return vm.Provider, true, nil
 					},
 					reapFailedReservation: func(callCtx context.Context, prov string, job github.Job) error {
-						vm, lookupErr := st.GetRunnerVMByRepoJob(callCtx, repoSlug, scaleSetID, job.JobID)
+						vm, lookupErr := st.GetActiveRunnerVMByRepoJob(callCtx, repoSlug, scaleSetID, job.JobID)
 						if errors.Is(lookupErr, store.ErrNotFound) {
 							return nil
 						}

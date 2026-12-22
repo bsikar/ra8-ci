@@ -688,17 +688,26 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 	existing, err := h.getRunnerVMByJob(ctx, repo, job.JobID)
 	if err == nil {
 		if existing.Provider != "" && existing.Provider != h.config.Provider {
-			if !h.matchesMessage(existing, job) {
+			if existing.State == "released" && existing.ClaimedAt == nil {
+				// A reaped unclaimed reservation on another provider (e.g. failed primary
+				// attempt) must not block overflow-tier reservation now that partial unique
+				// indexes exclude state='released' rows (RA8CI-360).
+				err = store.ErrNotFound
+			} else {
+				if !h.matchesMessage(existing, job) {
+					return store.RunnerVM{}, errors.New("replayed GitHub job changed immutable VM reservation")
+				}
+				return existing, nil
+			}
+		}
+		if err == nil {
+			input, err := h.jobInput(ctx, job, existing.InstanceID)
+			if err != nil || input != existing.RunnerVMInput {
 				return store.RunnerVM{}, errors.New("replayed GitHub job changed immutable VM reservation")
 			}
-			return existing, nil
+			_, err = h.identity(existing)
+			return existing, err
 		}
-		input, err := h.jobInput(ctx, job, existing.InstanceID)
-		if err != nil || input != existing.RunnerVMInput {
-			return store.RunnerVM{}, errors.New("replayed GitHub job changed immutable VM reservation")
-		}
-		_, err = h.identity(existing)
-		return existing, err
 	}
 	if !errors.Is(err, store.ErrNotFound) {
 		return store.RunnerVM{}, err
@@ -725,6 +734,11 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 		}
 		concurrent, lookupErr := h.getRunnerVMByJob(ctx, repo, job.JobID)
 		if lookupErr == nil {
+			if concurrent.State == "released" && concurrent.ClaimedAt == nil &&
+				concurrent.Provider != "" && concurrent.Provider != h.config.Provider {
+				// Historical released unclaimed row on another provider; ErrConflict was on instanceID.
+				continue
+			}
 			if concurrent.RunnerVMInput != input {
 				return store.RunnerVM{}, errors.New("concurrent reservation changed job identity")
 			}
