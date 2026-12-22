@@ -3,8 +3,9 @@
 Every static machine this project's CI and HIL tooling touches is declared in
 **one private file** (default `~/.config/ra8ci/fleet.yml`, overridden via
 `RA8_FLEET_FILE`). Inventory, playbook selection, transport, and role variables
-are derived from that declaration; the tracked [example](../infra/fleet.yml)
-uses non-routable hostnames for repository checks.
+are derived from it; the tracked [example](../infra/fleet.yml) uses
+non-routable hostnames for repository checks. For the estate narrative and host
+sizing constraints see [`INFRASTRUCTURE.md`](INFRASTRUCTURE.md).
 
 For a managed bench, set `board_agent.id`, `board_agent.url` (HTTPS origin),
 and `board_agent.probe_serial` (quoted decimal). For the worker and bench, set
@@ -21,9 +22,9 @@ physical boards and `ra8-ci-board-agent.service`.
 ## 1. Multi-tier compute hierarchy
 
 CI dispatch, authoritative board leases, and ephemeral single-job runner
-autoscaling are owned by `ra8-ci` (`ra8ci-plane` control-plane VM, `<plane-ip>`,
-PostgreSQL 17) and `ra8-ci-controller@<scale-set>` across four priority-ordered
-provider tiers with automatic budget, quota, and drain failover:
+autoscaling are owned by `ra8-ci` (`ra8ci-plane`, `<plane-ip>`, PostgreSQL 17)
+and `ra8-ci-controller@<scale-set>` across four priority-ordered tiers with
+automatic budget, quota, and drain failover:
 
 | OS | Priority order |
 |---|---|
@@ -78,8 +79,7 @@ Every ephemeral VM is tracked in PostgreSQL `runner_vms` and
 - **Unclaimed reservation reaper (`runner_vms_unclaimed_idx`):** Each
   reservation sets `unclaimed_deadline` (+30m). Once a job starts running,
   `claimed_at` is stamped once and permanently exempts the VM from unclaimed
-  reaping. Reservations that remain unclaimed past `unclaimed_deadline` are
-  reaped and released.
+  reaping; unclaimed reservations past deadline are reaped and released.
 - **Branch-isolation stale-reservation guard:** While a non-`main` VM is active,
   `main` jobs wait (`branch_isolation_deferred`). If a stale `reserved` ghost
   row or an `unknown_outcome=true` row blocks `main`, the controller emits a
@@ -98,98 +98,66 @@ Every ephemeral VM is tracked in PostgreSQL `runner_vms` and
 ## 3. Fleet declaration & commands
 
 ```sh
-just infra::ssh_config              turn THIS machine into a control node
-just infra::list                    what is declared, and what each host runs
-just infra::show k3s-pve            one machine in full, with its derived vars
-just infra::status                  what every host is running, right now
-just infra::check k3s-pve           DRY RUN -- report, change nothing
-just infra::apply k3s-pve           converge that machine to the declaration
+just infra::ssh_config              # turn THIS machine into a control node
+just infra::list                    # what is declared, and what each host runs
+just infra::show k3s-pve            # one machine in full, with its derived vars
+just infra::status                  # what every host is running, right now
+just infra::check k3s-pve           # DRY RUN -- report, change nothing
+just infra::apply k3s-pve           # converge that machine to the declaration
 ```
 
 ```yaml
 hosts:
   <name>:
-    class: k8s_node | dev_box | hil_bench
+    class: k8s_node | dev_box | hil_bench   # models in scripts/dev/fleet_runner_model.py
     summary: "one line"
     connect:
-      address: ci.example.net    # an IP or resolvable name -- NEVER an ssh alias
-      user: ci-admin             # optional login account
-      jump: bastion              # optional ProxyJump through ANOTHER FLEET HOST
-    provisions: [play, play]     # from `just infra::list`
+      address: ci.example.net               # IP or resolvable name -- NEVER an ~/.ssh/config alias
+      user: ci-admin                        # optional login account
+      jump: bastion                         # optional ProxyJump through another fleet host
+    provisions: [play, play]                # plays in PLAYS (scripts/dev/fleet_model.py)
 ```
 
-No host may declare `runners:`, `budget:`, `quiet_hours:` or `sizing_note:`;
-`check_fleet_declaration.py` rejects them because there is no static runner
-pool.
-
-- **`connect.address`:** Always an IP or resolvable name (never an
-  `~/.ssh/config` alias). `just infra::ssh_config` generates convenience aliases
-  from the same fields.
-- **`class`:** `k8s_node` (single-node k3s + OpenBao), `dev_box` (shared
-  verification box + native HIL listener), `hil_bench` (bench Pi). Classes live
-  in `scripts/dev/fleet_runner_model.py`; plays live in `PLAYS` in
-  `scripts/dev/fleet_model.py`.
+- **Disallowed static-pool keys:** `check_fleet_declaration.py` rejects
+  `runners:`, `budget:`, `quiet_hours:`, and `sizing_note:`.
 - **Native HIL listener (`hil_runner:`):** A `dev_box` may declare one
   `hil_runner:` block (`name`, `repository`, `labels`, `bench.host`,
-  `bench.aliases`). `fleet_model.role_vars()` derives `dev_box_hil_runner_*`
-  from it. First registration uses the mode-0600 vars-file procedure in
+  `bench.aliases`); `fleet_model.role_vars()` derives `dev_box_hil_runner_*`.
+  First registration uses the mode-0600 vars-file procedure in
   [`infra/README.md`](../infra/README.md#the-dev-box).
-- **Structural facts (`host_vars/`):** Optional per-host structural facts live
-  under `infra/ansible/inventory/host_vars/<host>.yml` (empty by default).
+- **Structural facts (`host_vars/`):** Optional per-host facts live under
+  `infra/ansible/inventory/host_vars/<host>.yml` (empty by default);
   `check_fleet_declaration.py` rejects any variable already owned by `fleet.yml`.
-
-### Add or retune a host
-
-1. Edit its block in the private fleet declaration.
-2. Run `python3 scripts/checks/check_fleet_declaration.py` and `just infra::list`.
-3. Run `just infra::check <host>`, review the diff, then `just infra::apply <host>`.
-
-### Outside the fleet declaration
-
-- **Vault init/unseal & Proxmox utility guests (`VM 300`, `CT 107`):** see
-  [`INFRASTRUCTURE.md`](INFRASTRUCTURE.md#5-what-is-still-not-codified).
-- **Control plane & cloud burst tiers:** codified under `infra/proxmox/plane/`,
-  `infra/terraform/`, `infra/ansible/ra8ci-service/`, `infra/azure/`,
-  `infra/gcp/`, and `infra/hyperv/`.
-- **One-time HIL registration tokens & SSH authorized keys:** never stored in
-  `fleet.yml`; `just infra::doctor` flags missing SSH access as `MISS`.
+- **Add or retune a host:** Edit the private fleet declaration -> run
+  `python3 scripts/checks/check_fleet_declaration.py` and `just infra::list` ->
+  review `just infra::check <host>` -> run `just infra::apply <host>`.
+- **Outside `fleet.yml`:** Vault init/unseal & Proxmox utility guests
+  ([`INFRASTRUCTURE.md`](INFRASTRUCTURE.md#5-what-is-still-not-codified));
+  control-plane & cloud burst tiers (`infra/{proxmox/plane,terraform,ansible/ra8ci-service,azure,gcp,hyperv}/`);
+  one-time HIL registration tokens & SSH authorized keys (`just infra::doctor`
+  flags missing SSH access as `MISS`).
 
 ---
 
 ## 4. Runner clock discipline audit (`runner-clock`)
 
-Multi-provider Linux and Windows runners (Azure, GCP, Proxmox, and Hyper-V)
-must slew their host clocks rather than stepping wall time underneath a running
-job; a sudden wall-clock jump invalidates time-budgeted CI gates.
+Multi-provider Linux and Windows runners must slew host clocks rather than
+stepping wall time underneath a running job. `ra8ci:runner-clock`
+(`engine/internal/runnerclock`, CLI `ra8-ci runner-clock`) audits completed
+GitHub Actions runs for four impossible timestamp orderings:
 
-`ra8ci:runner-clock` (`engine/internal/runnerclock`, CLI `ra8-ci runner-clock`)
-audits completed GitHub Actions workflow runs for four impossible timestamp
-orderings:
-
-1. A step that finished before it started (`completed_at < started_at`).
-2. A step that started more than 5 seconds before the preceding step finished
-   (evaluated in runner step `number` order).
-3. A step that began more than 5 seconds before GitHub dispatched its workflow
-   run (`jobBeganWithinItsRun`).
-4. A completed run's step stamped more than 2 minutes ahead of the scan host's
-   clock (`stampedAheadOfTheScan`).
+1. Step finished before it started (`completed_at < started_at`).
+2. Step started >5s before the preceding step finished (in step `number` order).
+3. Step began >5s before GitHub dispatched its workflow run (`jobBeganWithinItsRun`).
+4. Completed run's step stamped >2m ahead of the scan host's clock (`stampedAheadOfTheScan`).
 
 The reviewed `runner-clock` catalog task (`catalog/tasks.json`, `tier: "nightly"`,
-`scope: "safe-local-read-only"`) runs `ra8ci:runner-clock --selftest` followed
-by `ra8ci:runner-clock --ci-scan` (reading `RA8_CLOCK_SCAN_RUNS`, default `60`,
-max `1000`, target repo from `RA8_CI_REPOSITORY` or `GITHUB_REPOSITORY`, auth
-via `GH_TOKEN` / `GITHUB_TOKEN` / `gh auth token`).
+`scope: "safe-local-read-only"`) runs `--selftest` followed by `--ci-scan`
+(`RA8_CLOCK_SCAN_RUNS`, default `60`, max `1000`; target repo from
+`RA8_CI_REPOSITORY` or `GITHUB_REPOSITORY`; auth via `GH_TOKEN` / `GITHUB_TOKEN`
+/ `gh auth token`).
 
 ```sh
 ra8-ci runner-clock --selftest
 ra8-ci runner-clock --repo bsikar/ra8-firmware --runs 60 --hours 24
 ```
-
----
-
-## See also
-
-- [`infra/fleet.yml`](../infra/fleet.yml) -- example declaration
-- [`INFRASTRUCTURE.md`](INFRASTRUCTURE.md) -- estate narrative and topology
-- [`infra/README.md`](../infra/README.md) -- per-role index
-- `just infra` -- command surface

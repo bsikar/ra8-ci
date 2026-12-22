@@ -2,7 +2,8 @@
 
 Turnkey verification checklist for validating a clean checkout of `bsikar/ra8-ci`
 before building/deploying control-plane (`ra8-ci`) and multi-provider
-controller (`ra8-ci-controller`) binaries.
+controller (`ra8-ci-controller`) binaries, plus common control-plane runtime
+operations.
 
 ## 1. Environment Bootstrap & Toolchain Alignment
 
@@ -57,3 +58,31 @@ Run all three gates on a clean worktree before promotion:
      `fpb-ra4t1`) are active and check `/dashboard/api/overview` `boards` /
      `alerts` (`board_heartbeat_overdue`, `board_recovery`,
      `board_quarantined`) for clean state prior to cutover.
+
+## 4. Control-Plane Runtime Operations
+
+Run on the control-plane host (`ra8ci-plane`):
+
+```bash
+# Check control plane, Zig cache, scale-set controllers, and orphan reaper timers
+systemctl is-active \
+  ra8-ci.service \
+  ra8-ci-cache.service \
+  ra8-ci-controller@ra8-firmware.service \
+  ra8-ci-controller@ra8-emulator.service \
+  ra8-ci-controller@ra8-emulator-windows.service
+systemctl list-timers --all 'ra8*'
+
+# Inspect active provider routing or switch providers
+sudo bash infra/azure/switch_provider.sh --status
+sudo bash infra/azure/switch_provider.sh --provider proxmox --dry-run
+
+# Check tracked cloud budget status and tool version staleness
+sudo -u ra8ci_service /usr/local/bin/ra8-ci github budget-status \
+  --config /etc/ra8-ci/controller-ra8-firmware-azure.json
+just staleness
+
+# Dry-run cloud orphan reapers
+sudo /usr/local/sbin/ra8ci-azure-reap.py --sp-file /etc/ra8-ci/azure-sp.json --dry-run
+sudo /usr/local/sbin/ra8ci-gcp-reap.py --project <gcp-project-id> --credentials-file /etc/ra8-ci/gcp-sa.json --dry-run
+```
