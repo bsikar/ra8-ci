@@ -26,7 +26,7 @@ const (
 	testSubID          = "00000000-0000-0000-0000-000000000001"
 	testTenantID       = "00000000-0000-0000-0000-000000000003"
 	testGalleryImageID = "/subscriptions/" + testSubID + "/resourceGroups/rg-ra8ci-images/providers/Microsoft.Compute/galleries/ra8ci_gallery/images/ra8ci-linux-ubuntu2404/versions/0.1.0"
-	testWinImageID     = "/subscriptions/" + testSubID + "/resourceGroups/rg-ra8ci-images/providers/Microsoft.Compute/galleries/ra8ci_gallery/images/ra8ci-win-2022/versions/0.1.0"
+	testWinImageID     = "/subscriptions/" + testSubID + "/resourceGroups/rg-ra8ci-images/providers/Microsoft.Compute/galleries/ra8ci_gallery/images/ra8ci-win-2025/versions/0.1.0"
 	testResID1         = "01945000-0000-7000-8000-000000000001"
 	testOpID1          = "01945000-0000-7000-8000-000000000002"
 	testOpID2          = "01945000-0000-7000-8000-000000000003"
@@ -130,7 +130,7 @@ func newFakeAzureBackend() *fakeAzureBackend {
 					},
 				},
 			},
-			"rg-ra8ci-images/ra8ci_gallery/ra8ci-win-2022/0.1.0": {
+			"rg-ra8ci-images/ra8ci_gallery/ra8ci-win-2025/0.1.0": {
 				ID:   ptr(testWinImageID),
 				Name: ptr("0.1.0"),
 				Properties: &armcompute.GalleryImageVersionProperties{

@@ -41,7 +41,7 @@ and quota failover:
    differencing-disk overflow VMs on Windows hosts.
 
 The Windows emulator suite uses the disposable Windows guest profile for lab
-acceptance (`ra8-ci-windows` backed by Azure `ra8ci-win-2022` primary and
+acceptance (`ra8-ci-windows` backed by Azure `ra8ci-win-2025` primary and
 Proxmox `9012` / Hyper-V overflow). Both disposable guest profiles run their
 configuration self-tests under `just check`.
 
