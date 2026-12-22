@@ -72,7 +72,7 @@ func TestGetRunnerVMOperationReadsStatus(t *testing.T) {
 		Name: "ra8-lab-test", TemplateID: "9001", TemplateName: "ra8-lab-template",
 		TemplateDigest: strings.Repeat("b", 40),
 	}
-	vm, created, err := st.ReserveRunnerVM(ctx, "test", in, MinUnclaimedLease)
+	vm, created, err := st.ReserveRunnerVM(ctx, "test", in, minUnclaimedLease)
 	if err != nil || !created {
 		t.Fatalf("reserve VM: created=%t err=%v", created, err)
 	}

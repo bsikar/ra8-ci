@@ -276,7 +276,7 @@ func issueReservationTask(ctx context.Context, tx pgx.Tx, agent agentIdentity, r
 }
 
 func commitIssuedReservationTask(ctx context.Context, tx pgx.Tx, actor, reservationID, attemptID, assignmentID string, deadline, databaseNow time.Time, c boundTaskCandidate) (*protocol.Assignment, error) {
-	if err := CheckTaskTransition(c.TaskState, "running"); err != nil {
+	if err := checkTaskTransition(c.TaskState, "running"); err != nil {
 		return nil, err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE tasks SET state='running', started_at=clock_timestamp(),
@@ -284,7 +284,7 @@ func commitIssuedReservationTask(ctx context.Context, tx pgx.Tx, actor, reservat
 	if err != nil || tag.RowsAffected() != 1 {
 		return nil, fmt.Errorf("%w: claim bound task: %v", ErrConflict, err)
 	}
-	if RunStartable(c.RunState) {
+	if runStartable(c.RunState) {
 		if _, err := tx.Exec(ctx, `UPDATE runs SET state='running',
 			started_at=COALESCE(started_at,clock_timestamp()), version=version+1
 			WHERE id=$1 AND state=$2`, c.RunID, c.RunState); err != nil {

@@ -15,35 +15,35 @@ import (
 )
 
 const (
-	EnvConfigURL      = "RA8_CI_GITHUB_CONFIG_URL"
-	EnvAppClientID    = "RA8_CI_GITHUB_APP_CLIENT_ID"
-	EnvInstallationID = "RA8_CI_GITHUB_INSTALLATION_ID"
-	EnvPrivateKeyFile = "RA8_CI_GITHUB_PRIVATE_KEY_FILE"
-	EnvOwner          = "RA8_CI_GITHUB_OWNER"
-	EnvScaleSetID     = "RA8_CI_GITHUB_SCALE_SET_ID"
+	envConfigURL      = "RA8_CI_GITHUB_CONFIG_URL"
+	envAppClientID    = "RA8_CI_GITHUB_APP_CLIENT_ID"
+	envInstallationID = "RA8_CI_GITHUB_INSTALLATION_ID"
+	envPrivateKeyFile = "RA8_CI_GITHUB_PRIVATE_KEY_FILE"
+	envOwner          = "RA8_CI_GITHUB_OWNER"
+	envScaleSetID     = "RA8_CI_GITHUB_SCALE_SET_ID"
 	EnvMaxRunners     = "RA8_CI_GITHUB_MAX_RUNNERS"
 )
 
 var decimalEnvironmentInteger = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 
 var sessionEnvironmentNames = []string{
-	EnvConfigURL,
-	EnvAppClientID,
-	EnvInstallationID,
-	EnvPrivateKeyFile,
-	EnvOwner,
-	EnvScaleSetID,
+	envConfigURL,
+	envAppClientID,
+	envInstallationID,
+	envPrivateKeyFile,
+	envOwner,
+	envScaleSetID,
 	EnvMaxRunners,
 }
 
-// EnvConfigError identifies the exact environment variable that is missing
+// envConfigError identifies the exact environment variable that is missing
 // or malformed. It never includes private-key contents.
-type EnvConfigError struct {
+type envConfigError struct {
 	Variable string
 	Problem  string
 }
 
-func (e *EnvConfigError) Error() string {
+func (e *envConfigError) Error() string {
 	return fmt.Sprintf("GitHub scale-set environment %s: %s", e.Variable, e.Problem)
 }
 
@@ -64,22 +64,22 @@ func LoadSessionConfigFromEnv() (config SessionConfig, enabled bool, err error) 
 	}
 	for _, name := range sessionEnvironmentNames {
 		if !present[name] {
-			return SessionConfig{}, false, &EnvConfigError{Variable: name, Problem: "required when GitHub scale-set integration is configured"}
+			return SessionConfig{}, false, &envConfigError{Variable: name, Problem: "required when GitHub scale-set integration is configured"}
 		}
 		if values[name] == "" {
-			return SessionConfig{}, false, &EnvConfigError{Variable: name, Problem: "must not be empty"}
+			return SessionConfig{}, false, &envConfigError{Variable: name, Problem: "must not be empty"}
 		}
 		if strings.IndexFunc(values[name], unicode.IsSpace) >= 0 {
-			return SessionConfig{}, false, &EnvConfigError{Variable: name, Problem: "must not contain whitespace"}
+			return SessionConfig{}, false, &envConfigError{Variable: name, Problem: "must not contain whitespace"}
 		}
 	}
 
-	installationID, err := parseEnvironmentInt(EnvInstallationID, values[EnvInstallationID], 1, int64(^uint64(0)>>1))
+	installationID, err := parseEnvironmentInt(envInstallationID, values[envInstallationID], 1, int64(^uint64(0)>>1))
 	if err != nil {
 		return SessionConfig{}, false, err
 	}
 	maxInt := int64(^uint(0) >> 1)
-	scaleSetID, err := parseEnvironmentInt(EnvScaleSetID, values[EnvScaleSetID], 1, maxInt)
+	scaleSetID, err := parseEnvironmentInt(envScaleSetID, values[envScaleSetID], 1, maxInt)
 	if err != nil {
 		return SessionConfig{}, false, err
 	}
@@ -88,11 +88,11 @@ func LoadSessionConfigFromEnv() (config SessionConfig, enabled bool, err error) 
 		return SessionConfig{}, false, err
 	}
 	return SessionConfig{
-		GitHubConfigURL: values[EnvConfigURL],
-		AppClientID:     values[EnvAppClientID],
+		GitHubConfigURL: values[envConfigURL],
+		AppClientID:     values[envAppClientID],
 		InstallationID:  installationID,
-		PrivateKeyFile:  values[EnvPrivateKeyFile],
-		Owner:           values[EnvOwner],
+		PrivateKeyFile:  values[envPrivateKeyFile],
+		Owner:           values[envOwner],
 		ScaleSetID:      int(scaleSetID),
 		MaxRunners:      int(maxRunners),
 	}, true, nil
@@ -100,21 +100,21 @@ func LoadSessionConfigFromEnv() (config SessionConfig, enabled bool, err error) 
 
 func parseEnvironmentInt(name, value string, minimum, maximum int64) (int64, error) {
 	if !decimalEnvironmentInteger.MatchString(value) {
-		return 0, &EnvConfigError{Variable: name, Problem: "must be a canonical base-10 integer"}
+		return 0, &envConfigError{Variable: name, Problem: "must be a canonical base-10 integer"}
 	}
 	parsed, err := strconv.ParseInt(value, 10, 64)
 	if err != nil {
-		return 0, &EnvConfigError{Variable: name, Problem: "is outside the supported integer range"}
+		return 0, &envConfigError{Variable: name, Problem: "is outside the supported integer range"}
 	}
 	if parsed < minimum || parsed > maximum {
-		return 0, &EnvConfigError{Variable: name, Problem: fmt.Sprintf("must be between %d and %d", minimum, maximum)}
+		return 0, &envConfigError{Variable: name, Problem: fmt.Sprintf("must be between %d and %d", minimum, maximum)}
 	}
 	return parsed, nil
 }
 
-// IsEnvConfigError supports callers that want to distinguish disabled
+// isEnvConfigError supports callers that want to distinguish disabled
 // integration from an operator configuration error without string matching.
-func IsEnvConfigError(err error) bool {
-	var target *EnvConfigError
+func isEnvConfigError(err error) bool {
+	var target *envConfigError
 	return errors.As(err, &target)
 }

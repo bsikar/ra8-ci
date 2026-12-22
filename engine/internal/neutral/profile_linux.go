@@ -21,11 +21,11 @@ import (
 )
 
 var (
-	ErrHardwareBusy    = errors.New("protected hardware is still active")
-	ErrSignalMismatch  = errors.New("fixture signal did not match its neutral profile")
-	ErrProfileMismatch = errors.New("neutral profile does not match the server challenge")
-	ErrGateUnavailable = errors.New("serialized hardware gate is unavailable")
-	ErrUnknownSignal   = errors.New("profile signal source is unavailable")
+	errHardwareBusy    = errors.New("protected hardware is still active")
+	errSignalMismatch  = errors.New("fixture signal did not match its neutral profile")
+	errProfileMismatch = errors.New("neutral profile does not match the server challenge")
+	errGateUnavailable = errors.New("serialized hardware gate is unavailable")
+	errUnknownSignal   = errors.New("profile signal source is unavailable")
 )
 
 // HardwareGate serializes observation with every ra8ci-mediated hardware
@@ -46,7 +46,7 @@ func NewSerialGate() *SerialGate { return &SerialGate{semaphore: make(chan struc
 // Lock obtains the gate or returns when the context expires.
 func (g *SerialGate) Lock(ctx context.Context) (func(), error) {
 	if g == nil || g.semaphore == nil || ctx == nil {
-		return nil, ErrGateUnavailable
+		return nil, errGateUnavailable
 	}
 	select {
 	case g.semaphore <- struct{}{}:
@@ -62,11 +62,11 @@ type SignalReader interface {
 	ReadSignal(context.Context, string) (string, error)
 }
 
-// SignalReadFunc adapts a function to SignalReader.
-type SignalReadFunc func(context.Context, string) (string, error)
+// signalReadFunc adapts a function to SignalReader.
+type signalReadFunc func(context.Context, string) (string, error)
 
 // ReadSignal implements SignalReader.
-func (f SignalReadFunc) ReadSignal(ctx context.Context, target string) (string, error) {
+func (f signalReadFunc) ReadSignal(ctx context.Context, target string) (string, error) {
 	return f(ctx, target)
 }
 
@@ -109,7 +109,7 @@ var defaultProtectedProcesses = []string{
 
 // NewLinuxObserverFromFile loads the reviewed profile and binds its exact file digest.
 func NewLinuxObserverFromFile(path string, config LinuxObserverConfig) (*LinuxObserver, error) {
-	profile, digest, err := LoadProfile(path)
+	profile, digest, err := loadProfile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -125,8 +125,8 @@ func newLinuxObserver(config LinuxObserverConfig) (*LinuxObserver, error) {
 	config.Profile.ProtectedProcesses = append([]string(nil), config.Profile.ProtectedProcesses...)
 	config.Profile.ProtectedDevices = append([]string(nil), config.Profile.ProtectedDevices...)
 	if config.Gate == nil || !validSHA256(config.ProfileSHA256) ||
-		ValidateProfile(config.Profile) != nil {
-		return nil, ErrInvalidProfile
+		validateProfile(config.Profile) != nil {
+		return nil, errInvalidProfile
 	}
 	if config.ProcRoot == "" {
 		config.ProcRoot = "/proc"
@@ -138,12 +138,12 @@ func newLinuxObserver(config LinuxObserverConfig) (*LinuxObserver, error) {
 		config.Now = time.Now
 	}
 	if config.Inspector == nil {
-		config.Inspector = LinuxActivityInspector{ProcRoot: config.ProcRoot, DevRoot: config.DevRoot}
+		config.Inspector = linuxActivityInspector{ProcRoot: config.ProcRoot, DevRoot: config.DevRoot}
 	}
 	readers := make(map[string]SignalReader, len(config.Readers)+1)
 	for name, reader := range config.Readers {
 		if name == "" || reader == nil {
-			return nil, ErrUnknownSignal
+			return nil, errUnknownSignal
 		}
 		readers[name] = reader
 	}
@@ -151,16 +151,16 @@ func newLinuxObserver(config LinuxObserverConfig) (*LinuxObserver, error) {
 		config.SysRoot = "/sys"
 	}
 	if readers["sysfs"] == nil {
-		readers["sysfs"] = SysfsReader{Root: config.SysRoot}
+		readers["sysfs"] = sysfsReader{Root: config.SysRoot}
 	}
 	for _, check := range append(append([]SignalCheck(nil), config.Profile.Identity...), config.Profile.State...) {
 		if readers[check.Source] == nil {
-			return nil, ErrUnknownSignal
+			return nil, errUnknownSignal
 		}
 	}
 	for _, check := range config.Profile.Sensors {
 		if readers[check.Source] == nil {
-			return nil, ErrUnknownSignal
+			return nil, errUnknownSignal
 		}
 	}
 	return &LinuxObserver{profile: config.Profile, digest: config.ProfileSHA256,
@@ -172,11 +172,11 @@ func newLinuxObserver(config LinuxObserverConfig) (*LinuxObserver, error) {
 // state, VTref, process quiescence, and protected device ownership all match.
 func (o *LinuxObserver) ObserveNeutral(ctx context.Context, challenge store.NeutralChallenge) (Observation, error) {
 	if o == nil || ctx == nil || o.gate == nil || o.idle == nil {
-		return Observation{}, ErrGateUnavailable
+		return Observation{}, errGateUnavailable
 	}
 	if challenge.BoardID != o.profile.BoardID || challenge.FixtureRevision != o.profile.FixtureRevision ||
 		challenge.ProfileSHA256 != o.digest || challenge.RestorePolicy != o.profile.RestorePolicy {
-		return Observation{}, ErrProfileMismatch
+		return Observation{}, errProfileMismatch
 	}
 	unlock, err := o.gate.Lock(ctx)
 	if err != nil {
@@ -196,7 +196,7 @@ func (o *LinuxObserver) ObserveNeutral(ctx context.Context, challenge store.Neut
 	}
 	processes := append(append([]string(nil), defaultProtectedProcesses...), o.profile.ProtectedProcesses...)
 	if err := o.idle.CheckIdle(ctx, processes, devices); err != nil {
-		return Observation{}, fmt.Errorf("%w: %v", ErrHardwareBusy, err)
+		return Observation{}, fmt.Errorf("%w: %v", errHardwareBusy, err)
 	}
 	evidence := observationEvidence{ProfileSHA256: o.digest, ActivityClear: true,
 		ProtectedDevices:   append([]string(nil), o.profile.ProtectedDevices...),
@@ -204,40 +204,40 @@ func (o *LinuxObserver) ObserveNeutral(ctx context.Context, challenge store.Neut
 	for _, check := range o.profile.Identity {
 		value, err := o.readers[check.Source].ReadSignal(ctx, check.Target)
 		if err != nil {
-			return Observation{}, fmt.Errorf("%w: identity %s: %v", ErrSignalMismatch, check.Name, err)
+			return Observation{}, fmt.Errorf("%w: identity %s: %v", errSignalMismatch, check.Name, err)
 		}
 		value = strings.TrimSpace(value)
 		evidence.Identity = append(evidence.Identity, observedSignal{Name: check.Name, Value: value})
 		if value != check.Expected {
-			return Observation{}, fmt.Errorf("%w: identity %s", ErrSignalMismatch, check.Name)
+			return Observation{}, fmt.Errorf("%w: identity %s", errSignalMismatch, check.Name)
 		}
 	}
 	for _, check := range o.profile.State {
 		value, err := o.readers[check.Source].ReadSignal(ctx, check.Target)
 		if err != nil {
-			return Observation{}, fmt.Errorf("%w: state %s: %v", ErrSignalMismatch, check.Name, err)
+			return Observation{}, fmt.Errorf("%w: state %s: %v", errSignalMismatch, check.Name, err)
 		}
 		value = strings.TrimSpace(value)
 		evidence.State = append(evidence.State, observedSignal{Name: check.Name, Value: value})
 		if value != check.Expected {
-			return Observation{}, fmt.Errorf("%w: state %s", ErrSignalMismatch, check.Name)
+			return Observation{}, fmt.Errorf("%w: state %s", errSignalMismatch, check.Name)
 		}
 	}
 	for _, check := range o.profile.Sensors {
 		raw, err := o.readers[check.Source].ReadSignal(ctx, check.Target)
 		if err != nil {
-			return Observation{}, fmt.Errorf("%w: sensor %s: %v", ErrSignalMismatch, check.Name, err)
+			return Observation{}, fmt.Errorf("%w: sensor %s: %v", errSignalMismatch, check.Name, err)
 		}
 		value, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
 		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) ||
 			value < check.Min || value > check.Max {
-			return Observation{}, fmt.Errorf("%w: sensor %s", ErrSignalMismatch, check.Name)
+			return Observation{}, fmt.Errorf("%w: sensor %s", errSignalMismatch, check.Name)
 		}
 		evidence.Sensors = append(evidence.Sensors, observedSensor{Name: check.Name, Value: value})
 	}
 	encoded, err := json.Marshal(evidence)
-	if err != nil || len(encoded) == 0 || len(encoded) > MaxEvidenceBytes {
-		return Observation{}, ErrObservationAbsent
+	if err != nil || len(encoded) == 0 || len(encoded) > maxEvidenceBytes {
+		return Observation{}, errObservationAbsent
 	}
 	observedAt, err := observationUnderOneStamp(startedAt, o.now().UTC())
 	if err != nil {
@@ -270,13 +270,13 @@ type observedSensor struct {
 	Value float64 `json:"value"`
 }
 
-// SysfsReader reads one bounded scalar beneath its configured sysfs root.
-type SysfsReader struct{ Root string }
+// sysfsReader reads one bounded scalar beneath its configured sysfs root.
+type sysfsReader struct{ Root string }
 
 // ReadSignal implements SignalReader and refuses symlink escapes or non-files.
-func (r SysfsReader) ReadSignal(ctx context.Context, target string) (string, error) {
+func (r sysfsReader) ReadSignal(ctx context.Context, target string) (string, error) {
 	if ctx == nil || ctx.Err() != nil || !validRelativePath(target) || r.Root == "" {
-		return "", ErrInvalidProfile
+		return "", errInvalidProfile
 	}
 	root, err := filepath.EvalSymlinks(r.Root)
 	if err != nil {
@@ -287,11 +287,11 @@ func (r SysfsReader) ReadSignal(ctx context.Context, target string) (string, err
 		return "", err
 	}
 	if !withinRoot(root, path) {
-		return "", ErrInvalidProfile
+		return "", errInvalidProfile
 	}
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return "", ErrInvalidProfile
+		return "", errInvalidProfile
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -305,22 +305,22 @@ func (r SysfsReader) ReadSignal(ctx context.Context, target string) (string, err
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, 4097))
 	if err != nil || len(raw) > 4096 {
-		return "", ErrInvalidProfile
+		return "", errInvalidProfile
 	}
 	return string(raw), nil
 }
 
-// LinuxActivityInspector checks process names and protected device descriptors
+// linuxActivityInspector checks process names and protected device descriptors
 // through procfs. Any uninspectable live process fails closed.
-type LinuxActivityInspector struct {
+type linuxActivityInspector struct {
 	ProcRoot string
 	DevRoot  string
 }
 
 // CheckIdle implements ActivityInspector without exposing command lines or PIDs.
-func (i LinuxActivityInspector) CheckIdle(ctx context.Context, processNames, devicePaths []string) error {
+func (i linuxActivityInspector) CheckIdle(ctx context.Context, processNames, devicePaths []string) error {
 	if ctx == nil || i.ProcRoot == "" || i.DevRoot == "" {
-		return ErrObservationAbsent
+		return errObservationAbsent
 	}
 	procRoot, err := filepath.EvalSymlinks(i.ProcRoot)
 	if err != nil {
@@ -344,19 +344,19 @@ func (i LinuxActivityInspector) CheckIdle(ctx context.Context, processNames, dev
 	fixtures := make(map[uint64]bool, len(devicePaths))
 	for _, path := range devicePaths {
 		if !withinRoot(devRoot, path) {
-			return ErrInvalidProfile
+			return errInvalidProfile
 		}
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil || !withinRoot(devRoot, resolved) {
-			return ErrObservationAbsent
+			return errObservationAbsent
 		}
 		info, err := os.Stat(resolved)
 		if err != nil || info.Mode()&os.ModeDevice == 0 {
-			return ErrObservationAbsent
+			return errObservationAbsent
 		}
 		number, ok := deviceNumber(info)
 		if !ok {
-			return ErrObservationAbsent
+			return errObservationAbsent
 		}
 		devices[resolved] = true
 		fixtures[number] = true
@@ -381,16 +381,16 @@ func (i LinuxActivityInspector) CheckIdle(ctx context.Context, processNames, dev
 			return fmt.Errorf("inspect process: %w", err)
 		}
 		if commNamesAProtectedProcess(string(comm), protected, truncated) {
-			return ErrHardwareBusy
+			return errHardwareBusy
 		}
 		cmdline, err := os.ReadFile(filepath.Join(processDir, "cmdline"))
 		if err == nil {
 			if len(cmdline) > 128<<10 {
-				return ErrObservationAbsent
+				return errObservationAbsent
 			}
 			for _, argument := range strings.Split(string(cmdline), "\x00") {
 				if protected[strings.ToLower(filepath.Base(argument))] {
-					return ErrHardwareBusy
+					return errHardwareBusy
 				}
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -422,15 +422,15 @@ func (i LinuxActivityInspector) CheckIdle(ctx context.Context, processNames, dev
 				// non-device files clear while unlinked device nodes stay fenced.
 				cleared, busy := inspectUnresolvedDescriptor(fdPath, devRoot, target, fixtures)
 				if busy {
-					return ErrHardwareBusy
+					return errHardwareBusy
 				}
 				if !cleared && descriptorCouldBeProtectedDevice(devRoot, target, len(devices) > 0) {
-					return ErrObservationAbsent
+					return errObservationAbsent
 				}
 				continue
 			}
 			if devices[resolved] {
-				return ErrHardwareBusy
+				return errHardwareBusy
 			}
 			if err := checkHeldDescriptorIsNotTheFixture(devRoot, resolved, fixtures); err != nil {
 				return err

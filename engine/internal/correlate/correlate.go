@@ -20,15 +20,15 @@ import (
 // Header carries one request's identifier out and back.
 const Header = "X-Correlation-Id"
 
-// IDBytes is the minted length in bytes before hex encoding. An identifier
+// idBytes is the minted length in bytes before hex encoding. An identifier
 // only has to stay distinct inside a bounded window of traffic, and 128 bits
 // does that with room to spare.
-const IDBytes = 16
+const idBytes = 16
 
-// MaxID bounds a supplied identifier. Long enough for a UUID with braces or a
+// maxID bounds a supplied identifier. Long enough for a UUID with braces or a
 // build identifier carried down from CI, short enough to read in a line of
 // output.
-const MaxID = 64
+const maxID = 64
 
 type key struct{}
 
@@ -71,7 +71,7 @@ func Outgoing(ctx context.Context) string {
 // non-ASCII rune is replaced rather than reflected: reflecting it would let a
 // caller choose what a later reader sees around it.
 func Valid(id string) bool {
-	if len(id) == 0 || len(id) > MaxID {
+	if len(id) == 0 || len(id) > maxID {
 		return false
 	}
 	for i := 0; i < len(id); i++ {
@@ -88,7 +88,7 @@ func Valid(id string) bool {
 
 // New mints an identifier, or "" when the system source of randomness fails.
 func New() string {
-	var raw [IDBytes]byte
+	var raw [idBytes]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return ""
 	}

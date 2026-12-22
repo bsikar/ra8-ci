@@ -155,8 +155,8 @@ func (r Report) HasRegressionsOrFailures() bool {
 	return false
 }
 
-// RenderMarkdown produces a deterministic, idempotent Markdown PR summary.
-func RenderMarkdown(r Report) string {
+// renderMarkdown produces a deterministic, idempotent Markdown PR summary.
+func renderMarkdown(r Report) string {
 	var b strings.Builder
 	b.WriteString(CommentMarker + "\n")
 

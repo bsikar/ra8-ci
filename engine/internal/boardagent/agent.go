@@ -20,7 +20,7 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
-var ErrInvalidAgent = errors.New("invalid persistent board agent configuration")
+var errInvalidAgent = errors.New("invalid persistent board agent configuration")
 
 const maxBoardOperation = time.Hour
 
@@ -30,18 +30,18 @@ type ControlClient interface {
 	ObserveAgentGeneration(context.Context, string, uint64) (board.Snapshot, error)
 }
 
-// SegmentClient is the authenticated server API used to atomically begin and
+// segmentClient is the authenticated server API used to atomically begin and
 // finish durable board operations under the current lease generation.
-type SegmentClient interface {
+type segmentClient interface {
 	BeginSegment(context.Context, boardclient.LeaseToken, string, string, time.Duration, time.Duration) (store.BoardSegment, error)
 	FinishSegment(context.Context, boardclient.LeaseToken, string, string, string) error
 }
 
-type HILAttemptClient interface {
+type hilAttemptClient interface {
 	ClaimNextHILAttempt(context.Context, string, string, string, int, int64, float64, json.RawMessage) (*store.BoardHILAssignment, error)
 }
 
-type HILCompletionClient interface {
+type hilCompletionClient interface {
 	CompleteHILAttempt(context.Context, boardclient.LeaseToken, store.BoardHILAssignment, store.BoardHILCompletion) error
 }
 
@@ -62,7 +62,7 @@ type Agent struct {
 func New(boardID string, client ControlClient, highWater HighWaterStore, interval time.Duration) (*Agent, error) {
 	if !validBoardID(boardID) || client == nil || highWater == nil ||
 		interval < 250*time.Millisecond || interval > 30*time.Second {
-		return nil, ErrInvalidAgent
+		return nil, errInvalidAgent
 	}
 	return &Agent{boardID: boardID, client: client, highWater: highWater,
 		interval: interval, clock: time.Now, segmentGate: make(chan struct{}, 1)}, nil
@@ -73,7 +73,7 @@ func New(boardID string, client ControlClient, highWater HighWaterStore, interva
 // state. It never grants itself hardware authority.
 func (a *Agent) Reconcile(ctx context.Context) (board.Snapshot, error) {
 	if a == nil || ctx == nil || a.segmentGate == nil {
-		return board.Snapshot{}, ErrInvalidAgent
+		return board.Snapshot{}, errInvalidAgent
 	}
 	if err := a.enterSegment(ctx); err != nil {
 		return board.Snapshot{}, err
@@ -173,11 +173,11 @@ func (a *Agent) CanStartSegment(ctx context.Context, token boardclient.LeaseToke
 func (a *Agent) ClaimNextHILAttempt(ctx context.Context, token boardclient.LeaseToken, host string,
 	cores int, ramBytes int64, load float64, hostFacts json.RawMessage) (*store.BoardHILAssignment, error) {
 	if a == nil || ctx == nil || token.BoardID != a.boardID || !store.ValidID(token.LeaseID) {
-		return nil, ErrInvalidAgent
+		return nil, errInvalidAgent
 	}
-	client, ok := a.client.(HILAttemptClient)
+	client, ok := a.client.(hilAttemptClient)
 	if !ok {
-		return nil, fmt.Errorf("%w: HIL claim client is unavailable", ErrInvalidAgent)
+		return nil, fmt.Errorf("%w: HIL claim client is unavailable", errInvalidAgent)
 	}
 	if err := a.enterSegment(ctx); err != nil {
 		return nil, err
@@ -200,11 +200,11 @@ func (a *Agent) CompleteHILAttempt(ctx context.Context, token boardclient.LeaseT
 		completion.Generation != token.Generation || assignment.Task.Scope != "hil" ||
 		assignment.Task.BoardPolicy != "exclusive" || assignment.Task.HIL == nil ||
 		assignment.Task.HIL.BoardID != a.boardID || catalog.ValidateTask(assignment.Task) != nil {
-		return ErrInvalidAgent
+		return errInvalidAgent
 	}
-	client, ok := a.client.(HILCompletionClient)
+	client, ok := a.client.(hilCompletionClient)
 	if !ok {
-		return fmt.Errorf("%w: HIL completion client is unavailable", ErrInvalidAgent)
+		return fmt.Errorf("%w: HIL completion client is unavailable", errInvalidAgent)
 	}
 	if err := a.enterSegment(ctx); err != nil {
 		return err
@@ -221,11 +221,11 @@ func (a *Agent) RunSegment(ctx context.Context, token boardclient.LeaseToken, at
 	bound, recoveryMargin time.Duration, operation func(context.Context) error) (store.BoardSegment, error) {
 	if a == nil || ctx == nil || a.segmentGate == nil || operation == nil || token.BoardID != a.boardID ||
 		!store.ValidID(attemptID) || bound <= 0 || bound > maxBoardOperation || recoveryMargin < 0 || recoveryMargin > maxBoardOperation {
-		return store.BoardSegment{}, ErrInvalidAgent
+		return store.BoardSegment{}, errInvalidAgent
 	}
-	client, ok := a.client.(SegmentClient)
+	client, ok := a.client.(segmentClient)
 	if !ok {
-		return store.BoardSegment{}, fmt.Errorf("%w: durable segment client is unavailable", ErrInvalidAgent)
+		return store.BoardSegment{}, fmt.Errorf("%w: durable segment client is unavailable", errInvalidAgent)
 	}
 	if err := a.enterSegment(ctx); err != nil {
 		return store.BoardSegment{}, err
@@ -283,7 +283,7 @@ func (a *Agent) RunSegment(ctx context.Context, token boardclient.LeaseToken, at
 
 func (a *Agent) enterSegment(ctx context.Context) error {
 	if a == nil || a.segmentGate == nil || ctx == nil {
-		return ErrInvalidAgent
+		return errInvalidAgent
 	}
 	select {
 	case a.segmentGate <- struct{}{}:
@@ -342,7 +342,7 @@ func (a *Agent) clearDeadlineFence() {
 // restart; no new generation is assumed while disconnected.
 func (a *Agent) Run(ctx context.Context) error {
 	if a == nil || ctx == nil || a.segmentGate == nil {
-		return ErrInvalidAgent
+		return errInvalidAgent
 	}
 	ticker := time.NewTicker(a.interval)
 	defer ticker.Stop()

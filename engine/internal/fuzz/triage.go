@@ -91,8 +91,8 @@ func ParseCrash(
 		}
 	}
 
-	normSummary := NormalizeCrashLine(summaryLine)
-	sig := ComputeSignature(kind, faultKind, normSummary, frames)
+	normSummary := normalizeCrashLine(summaryLine)
+	sig := computeSignature(kind, faultKind, normSummary, frames)
 
 	artifact := CrashArtifact{
 		TargetName:     targetName,
@@ -126,8 +126,8 @@ func ParseCrash(
 	return artifact, true, nil
 }
 
-// ComputeSignature computes a deterministic deduplication token for a crash.
-func ComputeSignature(kind TargetKind, faultKind, normalizedSummary string, frames []string) string {
+// computeSignature computes a deterministic deduplication token for a crash.
+func computeSignature(kind TargetKind, faultKind, normalizedSummary string, frames []string) string {
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "kind=%s\nfault=%s\nsummary=%s\n", kind, faultKind, normalizedSummary)
 	limit := len(frames)
@@ -141,9 +141,9 @@ func ComputeSignature(kind TargetKind, faultKind, normalizedSummary string, fram
 	return "ra8fuzz-" + hex.EncodeToString(sum[:8])
 }
 
-// NormalizeCrashLine strips volatile memory addresses, timestamps, PIDs, and
+// normalizeCrashLine strips volatile memory addresses, timestamps, PIDs, and
 // temporary directory paths so identical crashes hash to the same signature.
-func NormalizeCrashLine(line string) string {
+func normalizeCrashLine(line string) string {
 	s := strings.TrimSpace(line)
 	s = reTimestamp.ReplaceAllString(s, "<ts>")
 	s = reTempPath.ReplaceAllString(s, "<tmp>/")
@@ -165,7 +165,7 @@ func extractFaultAndFrames(logText string) (faultKind string, summary string, fr
 			summary = line
 		}
 		if isStackFrameLine(line) {
-			norm := NormalizeCrashLine(line)
+			norm := normalizeCrashLine(line)
 			if len(frames) < maxSignatureFrames && norm != "" {
 				frames = append(frames, norm)
 			}
@@ -236,9 +236,9 @@ func readBoundedArtifact(path string) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-// DiscoverCrashFiles inspects artifactDir for a reproducer input and an
+// discoverCrashFiles inspects artifactDir for a reproducer input and an
 // accompanying .ra8trace file produced by ra8_emulator or zig test --fuzz.
-func DiscoverCrashFiles(artifactDir string) (reproducerPath string, tracePath string, err error) {
+func discoverCrashFiles(artifactDir string) (reproducerPath string, tracePath string, err error) {
 	entries, err := os.ReadDir(artifactDir)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", "", nil

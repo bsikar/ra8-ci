@@ -19,7 +19,7 @@ func TestExpandOutputGlob(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	collector := &ArtifactCollector{root: root}
+	collector := &artifactCollector{root: root}
 	matches, err := collector.expandOutput("examples/*/build/*.elf")
 	if err != nil {
 		t.Fatalf("expandOutput: %v", err)

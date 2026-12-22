@@ -19,7 +19,7 @@ const (
 	MaxArtifactChunkBytes   = 256 << 10
 	MaxArtifactBytes        = 64 << 20
 	MaxArtifactsPerAttempt  = 64
-	MaxArtifactPathBytes    = 256
+	maxArtifactPathBytes    = 256
 	maxArtifactSegmentBytes = 128
 	maxArtifactDepth        = 16
 )
@@ -74,7 +74,7 @@ type ArtifactManifest struct {
 // ValidArtifactPath accepts a relative, slash-separated, ASCII path that is
 // safe to create under a collection directory on both Linux and Windows.
 func ValidArtifactPath(value string) bool {
-	if value == "" || len(value) > MaxArtifactPathBytes ||
+	if value == "" || len(value) > maxArtifactPathBytes ||
 		strings.HasPrefix(value, "/") || strings.HasSuffix(value, "/") {
 		return false
 	}
@@ -107,9 +107,9 @@ func validArtifactSegment(segment string) bool {
 	return !reservedDeviceNames[strings.ToUpper(base)]
 }
 
-// MinArtifactChunks is the fewest chunks that can carry a payload of this
+// minArtifactChunks is the fewest chunks that can carry a payload of this
 // size. A manifest claiming fewer has not described the upload it is closing.
-func MinArtifactChunks(total int64) int64 {
+func minArtifactChunks(total int64) int64 {
 	if total <= 0 {
 		return 0
 	}
@@ -124,7 +124,7 @@ func (chunk ArtifactChunk) Validate() error {
 		!validStepName(chunk.StepName) || !ValidArtifactPath(chunk.Path) ||
 		!chunkCountThePlaneWillStore(chunk.Sequence) ||
 		chunk.Offset < 0 || chunk.Offset >= MaxArtifactBytes ||
-		!ValidSHA256(chunk.SHA256) {
+		!validSHA256(chunk.SHA256) {
 		return ErrInvalid
 	}
 	data, err := base64.StdEncoding.DecodeString(chunk.DataBase64)
@@ -160,11 +160,11 @@ func (manifest ArtifactManifest) Validate() error {
 	if manifest.SchemaVersion != Version ||
 		!validGrant(manifest.AssignmentID, manifest.AttemptID, manifest.AssignmentVersion, manifest.FencingToken) ||
 		!validStepName(manifest.StepName) || !ValidArtifactPath(manifest.Path) ||
-		!ValidSHA256(manifest.SHA256) || manifest.CapturedAt.IsZero() ||
+		!validSHA256(manifest.SHA256) || manifest.CapturedAt.IsZero() ||
 		manifest.TotalBytes < 1 || manifest.TotalBytes > MaxArtifactBytes {
 		return ErrInvalid
 	}
-	if manifest.FinalSequence < MinArtifactChunks(manifest.TotalBytes) || manifest.FinalSequence > manifest.TotalBytes {
+	if manifest.FinalSequence < minArtifactChunks(manifest.TotalBytes) || manifest.FinalSequence > manifest.TotalBytes {
 		return ErrInvalid
 	}
 	// The length rules above bound the count only by the bytes, and a chunk

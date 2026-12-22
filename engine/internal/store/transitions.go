@@ -116,20 +116,20 @@ func (m stateMachine) check(from, to string) error {
 	return fmt.Errorf("%w: %s cannot go %s -> %s", ErrConflict, m.relation, from, to)
 }
 
-// CheckRunTransition reports whether a run may move from one state to the next.
-func CheckRunTransition(from, to string) error { return runMachine.check(from, to) }
+// checkRunTransition reports whether a run may move from one state to the next.
+func checkRunTransition(from, to string) error { return runMachine.check(from, to) }
 
-// CheckTaskTransition reports whether a task may move from one state to the next.
-func CheckTaskTransition(from, to string) error { return taskMachine.check(from, to) }
+// checkTaskTransition reports whether a task may move from one state to the next.
+func checkTaskTransition(from, to string) error { return taskMachine.check(from, to) }
 
-// CheckAttemptTransition reports whether an attempt may move from one state to
+// checkAttemptTransition reports whether an attempt may move from one state to
 // the next.
-func CheckAttemptTransition(from, to string) error { return attemptMachine.check(from, to) }
+func checkAttemptTransition(from, to string) error { return attemptMachine.check(from, to) }
 
-// TerminalTaskState reports whether a task state is an outcome state. The
+// terminalTaskState reports whether a task state is an outcome state. The
 // ended_at CHECK constraint in 0001_initial.sql is written over exactly this
 // set.
-func TerminalTaskState(state string) bool { return taskMachine.terminal(state) }
+func terminalTaskState(state string) bool { return taskMachine.terminal(state) }
 
 // TerminalRunState reports whether a run has already been closed.
 func TerminalRunState(state string) bool { return runMachine.terminal(state) }
@@ -143,13 +143,13 @@ func TerminalRunState(state string) bool { return runMachine.terminal(state) }
 // nowhere else.
 func KnownRunState(state string) bool { return runMachine.known(state) }
 
-// RunStartable reports whether a run in this state still has to be started.
+// runStartable reports whether a run in this state still has to be started.
 // The agent dispatch candidate query takes queued and running runs alike, so
 // the write site needs the machine to say which of the two it is looking at.
-func RunStartable(state string) bool { return runMachine.allows(state, "running") }
+func runStartable(state string) bool { return runMachine.allows(state, "running") }
 
-// AttemptReapable reports whether an attempt in this state is still a
+// attemptReapable reports whether an attempt in this state is still a
 // candidate for fencing. The reaper's candidate set is not a list it keeps of
 // its own: it is exactly the states from which the machine allows an attempt
 // to be lost.
-func AttemptReapable(state string) bool { return attemptMachine.allows(state, "lost") }
+func attemptReapable(state string) bool { return attemptMachine.allows(state, "lost") }

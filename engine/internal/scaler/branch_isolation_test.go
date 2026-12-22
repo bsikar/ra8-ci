@@ -72,7 +72,7 @@ func TestWorkflowRefBranch(t *testing.T) {
 		{"refs/heads/dev", "refs/heads/dev"},
 	}
 	for _, tc := range cases {
-		if got := WorkflowRefBranch(tc.in); got != tc.want {
+		if got := workflowRefBranch(tc.in); got != tc.want {
 			t.Fatalf("WorkflowRefBranch(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}

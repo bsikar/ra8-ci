@@ -200,7 +200,7 @@ func (s *Store) ClaimNextBoardHILAttempt(ctx context.Context, actor BoardActor, 
 	// same live lease returns its already-running attempt instead of observing
 	// an empty scheduled queue and leaving the agent unable to continue.
 	var existingRaw, existingTimingRaw []byte
-	var existing TaskHILAttempt
+	var existing taskHILAttempt
 	var existingTaskName string
 	var existingDeadline int
 	var existingCommit, existingSnapshot, existingCatalog string
@@ -399,7 +399,7 @@ func readPinnedArtifactRows(ctx context.Context, tx pgx.Tx, runID, taskID, fromT
 	return pinned, nil
 }
 
-type TaskHILAttempt struct {
+type taskHILAttempt struct {
 	Attempt
 	RunID      string
 	Repository string

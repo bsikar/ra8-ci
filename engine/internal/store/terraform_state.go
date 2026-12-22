@@ -19,7 +19,7 @@ const maxTerraformStateBytes = 16 << 20
 
 var terraformLineagePattern = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
-type TerraformStateLock struct {
+type terraformStateLock struct {
 	ID        string `json:"ID"`
 	Operation string `json:"Operation"`
 	Info      string `json:"Info"`
@@ -97,13 +97,13 @@ func (s *Store) openTerraformState(reservationID string, ciphertext []byte) ([]b
 	return body, nil
 }
 
-func lockFromJSON(raw []byte) (TerraformStateLock, error) {
+func lockFromJSON(raw []byte) (terraformStateLock, error) {
 	if len(raw) == 0 || len(raw) > 32<<10 {
-		return TerraformStateLock{}, ErrInvalid
+		return terraformStateLock{}, ErrInvalid
 	}
-	var lock TerraformStateLock
+	var lock terraformStateLock
 	if err := json.Unmarshal(raw, &lock); err != nil || !terraformLineagePattern.MatchString(lock.ID) || lock.Operation == "" || len(lock.Operation) > 128 || len(lock.Who) > 256 || len(lock.Version) > 64 || len(lock.Path) > 1024 {
-		return TerraformStateLock{}, fmt.Errorf("%w: invalid Terraform lock info", ErrInvalid)
+		return terraformStateLock{}, fmt.Errorf("%w: invalid Terraform lock info", ErrInvalid)
 	}
 	return lock, nil
 }

@@ -248,7 +248,7 @@ func (s *Store) CompleteBoardHILAttempt(ctx context.Context, actor BoardActor,
 	}
 	// Running is necessary but not sufficient: the result the board reports
 	// still has to be an edge the attempt machine has.
-	if err := CheckAttemptTransition(currentState, in.Result); err != nil {
+	if err := checkAttemptTransition(currentState, in.Result); err != nil {
 		return err
 	}
 	for ordinal, step := range in.Steps {
@@ -280,7 +280,7 @@ func (s *Store) CompleteBoardHILAttempt(ctx context.Context, actor BoardActor,
 	// purpose (running -> scheduled); everything else is an outcome state.
 	// Either way the edge is checked before the write, and the writes are
 	// fenced on the state that was checked.
-	if err := CheckTaskTransition(taskState, taskResult); err != nil {
+	if err := checkTaskTransition(taskState, taskResult); err != nil {
 		return err
 	}
 	requeue := taskResult == "scheduled"

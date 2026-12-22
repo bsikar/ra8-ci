@@ -22,13 +22,13 @@ type ReplayInbox interface {
 	MarkProcessed(context.Context, Message) error
 }
 
-// CompletedJobLookup is an optional ReplayInbox extension that reports which
+// completedJobLookup is an optional ReplayInbox extension that reports which
 // job IDs already have durable Completed events in the scale set's inbox.
-type CompletedJobLookup interface {
+type completedJobLookup interface {
 	CompletedJobIDs(context.Context, []string) (map[string]struct{}, error)
 }
 
-var _ CompletedJobLookup = (*StoreInbox)(nil)
+var _ completedJobLookup = (*StoreInbox)(nil)
 
 // Handler must make its effects idempotent by scale-set/session/message ID.
 // Process records desired capacity and lifecycle events before returning; a
@@ -83,7 +83,7 @@ func NewController(client listener.Client, inbox ReplayInbox, handler Handler, a
 	if client == nil || inbox == nil || handler == nil || admission == nil || scaleSetID <= 0 || maxRunners < 0 || processTimeout <= 0 {
 		return nil, errors.New("github controller requires client, inbox, handler, admission, valid capacity and timeout")
 	}
-	guard, err := NewGuardedClient(client, inbox, scaleSetID)
+	guard, err := newGuardedClient(client, inbox, scaleSetID)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +225,7 @@ func (c *Controller) replayCompletedJobIDs(ctx context.Context, pending []Messag
 	if len(candidateSet) == 0 {
 		return completed, nil
 	}
-	lookup, ok := c.inbox.(CompletedJobLookup)
+	lookup, ok := c.inbox.(completedJobLookup)
 	if !ok {
 		return completed, nil
 	}
@@ -518,7 +518,7 @@ func (c *Controller) pruneAlreadySettled(ctx context.Context, entry Message) (Me
 			completedIDs[job.JobID] = struct{}{}
 		}
 	}
-	if lookup, ok := c.inbox.(CompletedJobLookup); ok {
+	if lookup, ok := c.inbox.(completedJobLookup); ok {
 		candidateSet := make(map[string]struct{})
 		for _, list := range [][]Job{entry.Available, entry.Assigned, entry.Started} {
 			for _, job := range list {

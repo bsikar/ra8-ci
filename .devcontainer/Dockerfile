@@ -195,7 +195,6 @@ RUN set -eux; \
       --python "${PYTHON_TOOL_VENV}/bin/python3"; \
     "${PYTHON_TOOL_VENV}/bin/python3" -c "import PIL, dotenv, kasa, serial, usb.core, yaml"; \
     "${PYTHON_TOOL_VENV}/bin/ruff" --version; \
-    "${PYTHON_TOOL_VENV}/bin/cmake-format" --version; \
     "${PYTHON_TOOL_VENV}/bin/yamllint" --version; \
     rm -f -- "${PYTHON_TOOL_VENV}/.lock"
 ENV PYTHONDONTWRITEBYTECODE="1" \
@@ -263,11 +262,10 @@ RUN set -eux; \
     rm -rf /tmp/shellcheck /tmp/shellcheck.tar.xz /tmp/shfmt; \
     ruff --version; shellcheck --version | grep '^version:'; shfmt --version
 
-# cmake-format / cmake-lint / yamllint -- the tools the lint-cmake and lint-yaml
-# gates need. Both gates call require_cmd and FAIL rather than skip, so without
-# these the containerised the gate suite could never pass.
+# yamllint -- the tool the lint-yaml gate needs. The gate calls require_cmd and
+# FAILs rather than skips, so without it the containerised gate suite cannot pass.
 RUN set -eux; \
-    cmake-format --version; cmake-lint --version; yamllint --version
+    yamllint --version
 
 # Go -- the host CLI toolchain. tools/ra8-ci-adapter is Go: its build, the lint-go
 # gate (gofmt + go vet), and the adapter checks all fail loudly without it.

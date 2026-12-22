@@ -46,7 +46,7 @@ func (s *Store) RequestRunCancellation(ctx context.Context, runID, actor string)
 	// write is narrower than the set of edges the machine allows into
 	// cancelled. The one edge it does take is still checked, so a schema
 	// change that removes it fails loudly instead of cancelling nothing.
-	if err := CheckTaskTransition("scheduled", "cancelled"); err != nil {
+	if err := checkTaskTransition("scheduled", "cancelled"); err != nil {
 		return Run{}, err
 	}
 	rows, err := tx.Query(ctx, `UPDATE tasks SET state='cancelled', ended_at=clock_timestamp(),

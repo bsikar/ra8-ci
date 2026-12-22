@@ -10,7 +10,7 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/protocol"
 )
 
-// HostFacts fails closed on an unsupported host OS.
-func HostFacts() (protocol.HostFacts, error) {
+// hostFacts fails closed on an unsupported host OS.
+func hostFacts() (protocol.HostFacts, error) {
 	return protocol.HostFacts{}, errors.New("agent host facts unsupported on this OS")
 }

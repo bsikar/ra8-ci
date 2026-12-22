@@ -17,19 +17,19 @@ const (
 	// DefaultMaxObjectBytes bounds a single uploaded cache object (512 MiB).
 	DefaultMaxObjectBytes int64 = 512 << 20
 	// DefaultTTL bounds unaccessed cache retention (14 days).
-	DefaultTTL = 14 * 24 * time.Hour
+	defaultTTL = 14 * 24 * time.Hour
 	// MinKeyBytes is the minimum HMAC-SHA256 signing key size.
 	MinKeyBytes = 32
 )
 
 var (
-	ErrInvalid        = errors.New("cache: invalid argument")
-	ErrNotFound       = errors.New("cache: object not found")
-	ErrTooLarge       = errors.New("cache: object exceeds maximum size")
-	ErrDigestMismatch = errors.New("cache: SHA-256 digest mismatch")
-	ErrCorruptObject  = errors.New("cache: stored object failed integrity check")
-	ErrInvalidToken   = errors.New("cache: invalid or expired token")
-	ErrForbidden      = errors.New("cache: token lacks repository or scope permission")
+	errInvalid        = errors.New("cache: invalid argument")
+	errNotFound       = errors.New("cache: object not found")
+	errTooLarge       = errors.New("cache: object exceeds maximum size")
+	errDigestMismatch = errors.New("cache: SHA-256 digest mismatch")
+	errCorruptObject  = errors.New("cache: stored object failed integrity check")
+	errInvalidToken   = errors.New("cache: invalid or expired token")
+	errForbidden      = errors.New("cache: token lacks repository or scope permission")
 )
 
 // Config configures the content-addressed cache store and backing storage.

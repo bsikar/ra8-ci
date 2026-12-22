@@ -48,7 +48,7 @@ func buildBackendHTTPClient(caFile string) (*http.Client, error) {
 		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pemBytes) {
-			return nil, fmt.Errorf("%w: backend CA file contains no certificates", ErrInvalid)
+			return nil, fmt.Errorf("%w: backend CA file contains no certificates", errInvalid)
 		}
 		transport.TLSClientConfig = &tls.Config{
 			MinVersion: tls.VersionTLS12,

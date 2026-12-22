@@ -20,13 +20,13 @@ const (
 	SchemaVersion = 1
 
 	// SizeBloatAlertThresholdPct triggers an alert when flash or RAM grows by >5%.
-	SizeBloatAlertThresholdPct = 5.0
+	sizeBloatAlertThresholdPct = 5.0
 	// PerfDropAlertThresholdPct triggers an alert when MIPS drops >10% or test duration increases >10%.
-	PerfDropAlertThresholdPct = 10.0
+	perfDropAlertThresholdPct = 10.0
 
 	SourceFirmware = "ra8-firmware"
-	SourceEmulator = "ra8-emulator"
-	SourceCI       = "ra8-ci"
+	sourceEmulator = "ra8-emulator"
+	sourceCI       = "ra8-ci"
 )
 
 var (
@@ -86,7 +86,7 @@ type Sample struct {
 // Validate checks sample invariants.
 func (s *Sample) Validate() error {
 	switch s.Source {
-	case SourceFirmware, SourceEmulator, SourceCI:
+	case SourceFirmware, sourceEmulator, sourceCI:
 	default:
 		return fmt.Errorf("unsupported telemetry source %q", s.Source)
 	}
@@ -308,57 +308,57 @@ func comparePointsForAlerts(base, curr Point) []RegressionAlert {
 	var out []RegressionAlert
 	if base.ELFSections.FlashBytes > 0 && curr.ELFSections.FlashBytes > 0 {
 		pct := pctIncrease(float64(base.ELFSections.FlashBytes), float64(curr.ELFSections.FlashBytes))
-		if pct > SizeBloatAlertThresholdPct {
+		if pct > sizeBloatAlertThresholdPct {
 			out = append(out, RegressionAlert{
 				Repository: curr.Repository, Source: curr.Source, Target: curr.Target,
 				Metric: "flash_bytes", Severity: "warning",
 				CommitSHA: curr.CommitSHA, BaselineSHA: base.CommitSHA,
 				BaselineVal: float64(base.ELFSections.FlashBytes), CurrentVal: float64(curr.ELFSections.FlashBytes),
-				ChangePct: round2(pct), ThresholdPct: SizeBloatAlertThresholdPct,
+				ChangePct: round2(pct), ThresholdPct: sizeBloatAlertThresholdPct,
 				Message: fmt.Sprintf("%s flash grew +%.2f%% (%d -> %d B, >%.0f%% threshold)",
-					curr.Target, pct, base.ELFSections.FlashBytes, curr.ELFSections.FlashBytes, SizeBloatAlertThresholdPct),
+					curr.Target, pct, base.ELFSections.FlashBytes, curr.ELFSections.FlashBytes, sizeBloatAlertThresholdPct),
 			})
 		}
 	}
 	if base.ELFSections.RAMBytes > 0 && curr.ELFSections.RAMBytes > 0 {
 		pct := pctIncrease(float64(base.ELFSections.RAMBytes), float64(curr.ELFSections.RAMBytes))
-		if pct > SizeBloatAlertThresholdPct {
+		if pct > sizeBloatAlertThresholdPct {
 			out = append(out, RegressionAlert{
 				Repository: curr.Repository, Source: curr.Source, Target: curr.Target,
 				Metric: "ram_bytes", Severity: "warning",
 				CommitSHA: curr.CommitSHA, BaselineSHA: base.CommitSHA,
 				BaselineVal: float64(base.ELFSections.RAMBytes), CurrentVal: float64(curr.ELFSections.RAMBytes),
-				ChangePct: round2(pct), ThresholdPct: SizeBloatAlertThresholdPct,
+				ChangePct: round2(pct), ThresholdPct: sizeBloatAlertThresholdPct,
 				Message: fmt.Sprintf("%s RAM grew +%.2f%% (%d -> %d B, >%.0f%% threshold)",
-					curr.Target, pct, base.ELFSections.RAMBytes, curr.ELFSections.RAMBytes, SizeBloatAlertThresholdPct),
+					curr.Target, pct, base.ELFSections.RAMBytes, curr.ELFSections.RAMBytes, sizeBloatAlertThresholdPct),
 			})
 		}
 	}
 	if base.EmulatorMIPS > 0 && curr.EmulatorMIPS > 0 {
 		dropPct := pctDecrease(base.EmulatorMIPS, curr.EmulatorMIPS)
-		if dropPct > PerfDropAlertThresholdPct {
+		if dropPct > perfDropAlertThresholdPct {
 			out = append(out, RegressionAlert{
 				Repository: curr.Repository, Source: curr.Source, Target: curr.Target,
 				Metric: "emulator_mips", Severity: "danger",
 				CommitSHA: curr.CommitSHA, BaselineSHA: base.CommitSHA,
 				BaselineVal: base.EmulatorMIPS, CurrentVal: curr.EmulatorMIPS,
-				ChangePct: round2(-dropPct), ThresholdPct: PerfDropAlertThresholdPct,
+				ChangePct: round2(-dropPct), ThresholdPct: perfDropAlertThresholdPct,
 				Message: fmt.Sprintf("%s emulator MIPS dropped -%.2f%% (%.2f -> %.2f MIPS, >%.0f%% threshold)",
-					curr.Target, dropPct, base.EmulatorMIPS, curr.EmulatorMIPS, PerfDropAlertThresholdPct),
+					curr.Target, dropPct, base.EmulatorMIPS, curr.EmulatorMIPS, perfDropAlertThresholdPct),
 			})
 		}
 	}
 	if base.TestDurationMS > 0 && curr.TestDurationMS > 0 {
 		slowPct := pctIncrease(float64(base.TestDurationMS), float64(curr.TestDurationMS))
-		if slowPct > PerfDropAlertThresholdPct {
+		if slowPct > perfDropAlertThresholdPct {
 			out = append(out, RegressionAlert{
 				Repository: curr.Repository, Source: curr.Source, Target: curr.Target,
 				Metric: "test_duration_ms", Severity: "warning",
 				CommitSHA: curr.CommitSHA, BaselineSHA: base.CommitSHA,
 				BaselineVal: float64(base.TestDurationMS), CurrentVal: float64(curr.TestDurationMS),
-				ChangePct: round2(slowPct), ThresholdPct: PerfDropAlertThresholdPct,
+				ChangePct: round2(slowPct), ThresholdPct: perfDropAlertThresholdPct,
 				Message: fmt.Sprintf("%s test duration slowed +%.2f%% (%d -> %d ms, >%.0f%% threshold)",
-					curr.Target, slowPct, base.TestDurationMS, curr.TestDurationMS, PerfDropAlertThresholdPct),
+					curr.Target, slowPct, base.TestDurationMS, curr.TestDurationMS, perfDropAlertThresholdPct),
 			})
 		}
 	}

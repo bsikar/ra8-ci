@@ -41,7 +41,7 @@ and quota failover:
    differencing-disk overflow VMs on Windows hosts.
 
 The Windows emulator suite uses the disposable Windows guest profile for lab
-acceptance (`ra8-ci-windows` backed by Azure `ra8ci-win-2022` primary and
+acceptance (`ra8-ci-windows` backed by Azure `ra8ci-win-2025` primary and
 Proxmox `9012` / Hyper-V overflow). Both disposable guest profiles run their
 configuration self-tests under `just check`.
 
@@ -162,6 +162,41 @@ a duplicate would look authoritative and do nothing.
   which account you enter it as; it deliberately does not carry key material.
   `just infra::doctor` reports a refused key as `MISS`; adding one is an
   `ssh-copy-id` from a machine that already has access.
+
+---
+
+## 4. Runner clock discipline audit (`runner-clock`)
+
+Multi-provider Linux and Windows runners (Azure, GCP, Proxmox, and Hyper-V)
+must slew their host clocks rather than stepping wall time underneath a running
+job; a sudden wall-clock jump invalidates time-budgeted CI gates.
+
+`ra8ci:runner-clock` (`engine/internal/runnerclock`, dispatched by
+`executor.gateDispatch` and exposed on the CLI as `ra8-ci runner-clock`) audits
+completed GitHub Actions workflow runs for four impossible timestamp orderings:
+
+1. A step that finished before it started (`completed_at < started_at`).
+2. A step that started more than 5 seconds before the preceding step finished
+   (evaluated in runner step `number` order).
+3. A step that began more than 5 seconds before GitHub dispatched its workflow
+   run (`jobBeganWithinItsRun`).
+4. A completed run's step stamped more than 2 minutes ahead of the scan host's
+   clock (`stampedAheadOfTheScan`).
+
+The reviewed `runner-clock` catalog task (`catalog/tasks.json`, `tier: "nightly"`,
+`scope: "safe-local-read-only"`) runs `ra8ci:runner-clock --selftest` followed
+by `ra8ci:runner-clock --ci-scan`.
+
+- `--ci-scan` keeps the catalog task static while reading `RA8_CLOCK_SCAN_RUNS`
+  (default `60`, max `1000`) from the workflow environment and resolving the
+  target repository from `RA8_CI_REPOSITORY` or `GITHUB_REPOSITORY`.
+- GitHub API authentication uses `GH_TOKEN`, `GITHUB_TOKEN`, or `gh auth token`.
+- Ad-hoc operator scans use the CLI directly:
+
+```sh
+ra8-ci runner-clock --selftest
+ra8-ci runner-clock --repo bsikar/ra8-firmware --runs 60 --hours 24
+```
 
 ---
 

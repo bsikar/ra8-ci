@@ -80,7 +80,7 @@ func LoadVerifierFile(path string) (*Verifier, error) {
 		}
 		keys[agent.KeyID] = ed25519.PublicKey(publicKey)
 	}
-	verifier, err := NewVerifier(keys, nil)
+	verifier, err := newVerifier(keys, nil)
 	for _, key := range keys {
 		clear(key)
 	}

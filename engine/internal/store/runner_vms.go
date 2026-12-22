@@ -334,7 +334,7 @@ func (s *Store) reserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 	}
 	if !ValidUnclaimedLease(unclaimedLease) {
 		return RunnerVM{}, false, fmt.Errorf("%w: unclaimed lease %s outside [%s,%s]",
-			ErrInvalid, unclaimedLease, MinUnclaimedLease, MaxUnclaimedLease)
+			ErrInvalid, unclaimedLease, minUnclaimedLease, maxUnclaimedLease)
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {

@@ -40,9 +40,9 @@ type Deployment struct {
 	DashboardCacheCAFile      string          `yaml:"-"`
 }
 
-// LoadBoardRepositories reads an optional versioned deployment declaration.
+// loadBoardRepositories reads an optional versioned deployment declaration.
 // An absent file or an empty map disables board access.
-func LoadBoardRepositories(path string) (map[string]string, error) {
+func loadBoardRepositories(path string) (map[string]string, error) {
 	config, err := LoadDeployment(path)
 	return config.BoardRepositories, err
 }

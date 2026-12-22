@@ -50,8 +50,8 @@ const (
 )
 
 var (
-	ErrUnsafeAssignment = errors.New("agent rejected unsafe assignment")
-	ErrServerProtocol   = errors.New("agent server protocol failure")
+	errUnsafeAssignment = errors.New("agent rejected unsafe assignment")
+	errServerProtocol   = errors.New("agent server protocol failure")
 )
 
 // Config requires an HTTPS server and a dedicated client certificate. The
@@ -106,10 +106,10 @@ func New(config Config) (*Agent, error) {
 	parsed, err := url.Parse(config.ServerURL)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil ||
 		parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") {
-		return nil, fmt.Errorf("%w: server must be an HTTPS origin", ErrServerProtocol)
+		return nil, fmt.Errorf("%w: server must be an HTTPS origin", errServerProtocol)
 	}
 	if config.CAFile == "" || config.CertFile == "" || config.KeyFile == "" || config.Root == "" {
-		return nil, fmt.Errorf("%w: TLS identity and checkout are required", ErrServerProtocol)
+		return nil, fmt.Errorf("%w: TLS identity and checkout are required", errServerProtocol)
 	}
 	caPEM, err := os.ReadFile(config.CAFile)
 	if err != nil {
@@ -121,7 +121,7 @@ func New(config Config) (*Agent, error) {
 	// of the CA uncovered.
 	roots, authorities, err := mtls.ServerAuthoritySource(caPEM, time.Now)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrServerProtocol, err)
+		return nil, fmt.Errorf("%w: %v", errServerProtocol, err)
 	}
 	identity, err := mtls.LoadClientIdentity(config.CertFile, config.KeyFile, time.Now())
 	if err != nil {
@@ -153,7 +153,7 @@ func New(config Config) (*Agent, error) {
 		wait = defaultPollWait
 	}
 	if wait < 0 || wait > 25*time.Second {
-		return nil, fmt.Errorf("%w: invalid poll wait", ErrServerProtocol)
+		return nil, fmt.Errorf("%w: invalid poll wait", errServerProtocol)
 	}
 	transport := &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{
 		MinVersion: tls.VersionTLS13, RootCAs: roots, GetClientCertificate: present,
@@ -187,7 +187,7 @@ func (agent *Agent) Run(ctx context.Context) error {
 // RunOnce claims at most one attempt; false means the server had no work.
 func (agent *Agent) RunOnce(ctx context.Context) (bool, error) {
 	if agent == nil || ctx == nil {
-		return false, fmt.Errorf("%w: nil agent or context", ErrServerProtocol)
+		return false, fmt.Errorf("%w: nil agent or context", errServerProtocol)
 	}
 	// Before the request rather than after it. If the trust file has lapsed
 	// the handshake fails verifying the SERVER's chain, and that error names
@@ -195,10 +195,10 @@ func (agent *Agent) RunOnce(ctx context.Context) (bool, error) {
 	// wrong. Asking here is what makes a lapsed local file readable as one.
 	if agent.authorities != nil {
 		if err := agent.authorities(); err != nil {
-			return false, fmt.Errorf("%w: %v", ErrServerProtocol, err)
+			return false, fmt.Errorf("%w: %v", errServerProtocol, err)
 		}
 	}
-	facts, err := HostFacts()
+	facts, err := hostFacts()
 	if err != nil {
 		return false, err
 	}
@@ -218,10 +218,10 @@ func (agent *Agent) RunOnce(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	if err := assignment.Validate(); err != nil {
-		return true, fmt.Errorf("%w: invalid grant: %v", ErrUnsafeAssignment, err)
+		return true, fmt.Errorf("%w: invalid grant: %v", errUnsafeAssignment, err)
 	}
 	if assignment.ReservationID != "" {
-		return true, fmt.Errorf("%w: unbound claim received reservation grant %q", ErrUnsafeAssignment, assignment.ReservationID)
+		return true, fmt.Errorf("%w: unbound claim received reservation grant %q", errUnsafeAssignment, assignment.ReservationID)
 	}
 	return true, agent.execute(ctx, assignment)
 }
@@ -236,7 +236,7 @@ func (agent *Agent) executeAttempt(parent context.Context, assignment protocol.A
 	writable := agent.isolateReservation && assignment.ReservationID != "" && runtime.GOOS == "linux"
 	if !found || task.Version != assignment.Task.Version || assignment.CatalogSHA256 != agent.catalog.Digest() ||
 		!task.WorkerScopeAllowed(writable) || !task.SupportsOS(runtime.GOOS) {
-		return protocol.TerminalReceipt{}, false, fmt.Errorf("%w: task is not approved for this worker scope", ErrUnsafeAssignment)
+		return protocol.TerminalReceipt{}, false, fmt.Errorf("%w: task is not approved for this worker scope", errUnsafeAssignment)
 	}
 	budget, err := assignmentBudget(assignment, task.DeadlineSeconds)
 	if err != nil {
@@ -245,9 +245,9 @@ func (agent *Agent) executeAttempt(parent context.Context, assignment protocol.A
 	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
 	if _, err := source.Verify(ctx, agent.root, assignment.Source.Commit, assignment.Source.SnapshotSHA256); err != nil {
-		return protocol.TerminalReceipt{}, false, fmt.Errorf("%w: source snapshot: %v", ErrUnsafeAssignment, err)
+		return protocol.TerminalReceipt{}, false, fmt.Errorf("%w: source snapshot: %v", errUnsafeAssignment, err)
 	}
-	startFacts, err := HostFacts()
+	startFacts, err := hostFacts()
 	if err != nil {
 		return protocol.TerminalReceipt{}, false, err
 	}
@@ -301,7 +301,7 @@ func (agent *Agent) runAndReportAttempt(parent, ctx context.Context, cancel cont
 	// /proc read that fails here, or a clock stepped back between the two
 	// readings, used to discard the whole report of an attempt that had
 	// already run. See endHostFacts.
-	measured, endErr := HostFacts()
+	measured, endErr := hostFacts()
 	endFacts, measuredAtEnd := endHostFacts(startFacts, measured, endErr)
 	sequence, logErr := uploader.status()
 	receipt := terminalReceipt(assignment, result, startFacts, endFacts, sequence, runErr, logErr, artifactErr)
@@ -384,10 +384,10 @@ func everyLeafIs(err error, target error) bool {
 // comparing it with this host's wall clock would assume clock synchronization.
 func assignmentBudget(assignment protocol.Assignment, catalogDeadlineSeconds int) (time.Duration, error) {
 	if err := assignment.Validate(); err != nil {
-		return 0, fmt.Errorf("%w: %v", ErrUnsafeAssignment, err)
+		return 0, fmt.Errorf("%w: %v", errUnsafeAssignment, err)
 	}
 	if catalogDeadlineSeconds < 1 || catalogDeadlineSeconds > protocol.MaxDeadlineMS/1000 {
-		return 0, fmt.Errorf("%w: invalid reviewed task deadline", ErrUnsafeAssignment)
+		return 0, fmt.Errorf("%w: invalid reviewed task deadline", errUnsafeAssignment)
 	}
 	remaining := time.Duration(assignment.RemainingMS)*time.Millisecond - deadlineSafety
 	maximum := time.Duration(catalogDeadlineSeconds)*time.Second - deadlineSafety
@@ -395,7 +395,7 @@ func assignmentBudget(assignment protocol.Assignment, catalogDeadlineSeconds int
 		remaining = maximum
 	}
 	if remaining <= 0 {
-		return 0, fmt.Errorf("%w: assignment deadline is exhausted", ErrUnsafeAssignment)
+		return 0, fmt.Errorf("%w: assignment deadline is exhausted", errUnsafeAssignment)
 	}
 	return remaining, nil
 }
@@ -419,32 +419,32 @@ func (agent *Agent) post(ctx context.Context, endpoint string, request any, resp
 	call.Header.Set("Accept", "application/json")
 	result, err := agent.client.Do(call)
 	if err != nil {
-		return 0, fmt.Errorf("%w: request failed: %w", ErrServerProtocol, err)
+		return 0, fmt.Errorf("%w: request failed: %w", errServerProtocol, err)
 	}
 	defer result.Body.Close()
 	if result.StatusCode == http.StatusNoContent && allowEmpty {
 		var probe [1]byte
 		count, readErr := result.Body.Read(probe[:])
 		if count != 0 || (readErr != nil && readErr != io.EOF) {
-			return 0, fmt.Errorf("%w: nonempty 204", ErrServerProtocol)
+			return 0, fmt.Errorf("%w: nonempty 204", errServerProtocol)
 		}
 		return result.StatusCode, nil
 	}
 	if result.StatusCode != http.StatusOK {
-		return result.StatusCode, fmt.Errorf("%w: server returned HTTP %d", ErrServerProtocol, result.StatusCode)
+		return result.StatusCode, fmt.Errorf("%w: server returned HTTP %d", errServerProtocol, result.StatusCode)
 	}
 	if response == nil {
-		return result.StatusCode, fmt.Errorf("%w: missing response target", ErrServerProtocol)
+		return result.StatusCode, fmt.Errorf("%w: missing response target", errServerProtocol)
 	}
 	// Past this point the plane has answered 200. A body this agent cannot
 	// read is a protocol break, not silence, so the status travels with the
 	// error: status 0 is reserved for a call the plane never answered, and
 	// only that is worth offering again.
 	if result.ContentLength > maxHTTPResponse {
-		return result.StatusCode, fmt.Errorf("%w: oversized response", ErrServerProtocol)
+		return result.StatusCode, fmt.Errorf("%w: oversized response", errServerProtocol)
 	}
 	if err := protocol.DecodeStrict(result.Body, response); err != nil {
-		return result.StatusCode, fmt.Errorf("%w: %v", ErrServerProtocol, err)
+		return result.StatusCode, fmt.Errorf("%w: %v", errServerProtocol, err)
 	}
 	return result.StatusCode, nil
 }
@@ -455,7 +455,7 @@ func (agent *Agent) accept(ctx context.Context, assignment protocol.Assignment, 
 		return err
 	}
 	if err := response.ValidateFor(assignment); err != nil {
-		return fmt.Errorf("%w: stale or negative acknowledgment", ErrServerProtocol)
+		return fmt.Errorf("%w: stale or negative acknowledgment", errServerProtocol)
 	}
 	return nil
 }
@@ -488,7 +488,7 @@ func (agent *Agent) acceptEvidence(ctx context.Context, assignment protocol.Assi
 		status, err := agent.post(ctx, endpoint, body, &response, false)
 		if err == nil {
 			if response.ValidateFor(assignment) != nil {
-				return fmt.Errorf("%w: stale or negative acknowledgment", ErrServerProtocol)
+				return fmt.Errorf("%w: stale or negative acknowledgment", errServerProtocol)
 			}
 			return nil
 		}
@@ -508,7 +508,7 @@ func (agent *Agent) heartbeat(ctx context.Context, assignment protocol.Assignmen
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			facts, err := HostFacts()
+			facts, err := hostFacts()
 			if err != nil {
 				cancel()
 				return err

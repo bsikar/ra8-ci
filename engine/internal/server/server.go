@@ -37,11 +37,11 @@ type runnerVMLookup interface {
 	GetRunnerVM(context.Context, string) (store.RunnerVM, error)
 }
 
-// MTLSAuthorizer requires a verified TLS client certificate and a current
+// mtlsAuthorizer requires a verified TLS client certificate and a current
 // PostgreSQL grant. A body field can never claim human or service identity.
-type MTLSAuthorizer struct{ Store *store.Store }
+type mtlsAuthorizer struct{ Store *store.Store }
 
-func (a MTLSAuthorizer) Authorize(r *http.Request, repository, permission string) (string, error) {
+func (a mtlsAuthorizer) Authorize(r *http.Request, repository, permission string) (string, error) {
 	if a.Store == nil || r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 || len(r.TLS.PeerCertificates) == 0 || len(r.TLS.PeerCertificates[0].Raw) == 0 {
 		return "", store.ErrDenied
 	}
@@ -122,27 +122,27 @@ func (s *Server) denialAudit() denialAuditor {
 	return nil
 }
 
-// New installs only implemented endpoints with the mTLS authorizer. An absent
+// newServer installs only implemented endpoints with the mTLS authorizer. An absent
 // catalog/store is a configuration error, never an unauthenticated fallback.
-func New(st *store.Store, cat *catalog.Catalog) (*Server, error) {
-	return NewWithOptions(st, cat, nil, "")
+func newServer(st *store.Store, cat *catalog.Catalog) (*Server, error) {
+	return newWithOptions(st, cat, nil, "")
 }
 
-// NewWithBoardVerifier enables lease transitions only when a reviewed,
+// newWithBoardVerifier enables lease transitions only when a reviewed,
 // independently authenticated neutral-receipt verifier is configured.
-func NewWithBoardVerifier(st *store.Store, cat *catalog.Catalog, verifier store.NeutralReceiptVerifier) (*Server, error) {
-	return NewWithOptions(st, cat, verifier, "")
+func newWithBoardVerifier(st *store.Store, cat *catalog.Catalog, verifier store.NeutralReceiptVerifier) (*Server, error) {
+	return newWithOptions(st, cat, verifier, "")
 }
 
-// NewWithOptions requires an exact reviewed commit before any remote script
+// newWithOptions requires an exact reviewed commit before any remote script
 // task may be claimed. Empty trust keeps the agent dispatch endpoint closed.
-func NewWithOptions(st *store.Store, cat *catalog.Catalog, verifier store.NeutralReceiptVerifier, trustedAgentCommit string, readinessChecks ...func(context.Context) error) (*Server, error) {
-	return NewWithBoardRepositories(st, cat, verifier, trustedAgentCommit, nil, readinessChecks...)
+func newWithOptions(st *store.Store, cat *catalog.Catalog, verifier store.NeutralReceiptVerifier, trustedAgentCommit string, readinessChecks ...func(context.Context) error) (*Server, error) {
+	return newWithBoardRepositories(st, cat, verifier, trustedAgentCommit, nil, readinessChecks...)
 }
 
-// NewWithBoardRepositories binds each configured board to one authorization scope.
+// newWithBoardRepositories binds each configured board to one authorization scope.
 // A nil or empty map disables board access.
-func NewWithBoardRepositories(st *store.Store, cat *catalog.Catalog, verifier store.NeutralReceiptVerifier,
+func newWithBoardRepositories(st *store.Store, cat *catalog.Catalog, verifier store.NeutralReceiptVerifier,
 	trustedAgentCommit string, boardRepositories map[string]string, readinessChecks ...func(context.Context) error) (*Server, error) {
 	return NewWithDeployment(st, cat, verifier, trustedAgentCommit, Deployment{BoardRepositories: boardRepositories}, readinessChecks...)
 }
@@ -175,7 +175,7 @@ func NewWithDeployment(st *store.Store, cat *catalog.Catalog, verifier store.Neu
 		runnerLookup:         st,
 		audit:                st,
 		catalog:              cat,
-		auth:                 MTLSAuthorizer{Store: st},
+		auth:                 mtlsAuthorizer{Store: st},
 		mux:                  http.NewServeMux(),
 		uploadMux:            http.NewServeMux(),
 		workerSources:        workerSources,
@@ -211,11 +211,11 @@ func NewWithDeployment(st *store.Store, cat *catalog.Catalog, verifier store.Neu
 	// actually answer one. A test double that cannot leaves the door closed
 	// at 503, which is the documented behaviour, rather than open with the
 	// estimate skipped.
-	policy := BoardPolicy{Catalog: cat, TrustedCommit: trustedAgentCommit, Repositories: boardRepositories}
-	if budgetStore, ok := any(st).(YieldBudgetStore); ok {
-		policy.YieldBudget = NewStoreYieldBudget(budgetStore)
+	policy := boardAuthPolicy{Catalog: cat, TrustedCommit: trustedAgentCommit, Repositories: boardRepositories}
+	if budgetStore, ok := any(st).(yieldBudgetStore); ok {
+		policy.YieldBudget = newStoreYieldBudget(budgetStore)
 	}
-	if err := RegisterBoardRoutes(s.mux, st, verifier, "", policy); err != nil {
+	if err := registerBoardRoutes(s.mux, st, verifier, "", policy); err != nil {
 		return nil, fmt.Errorf("register board routes: %w", err)
 	}
 	return s, nil

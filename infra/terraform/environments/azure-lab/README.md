@@ -8,7 +8,7 @@ Azure for Students rollover (`students.tfvars.example`).
 
 - **Image & Dashboard Resource Group**: `rg-ra8ci-images`
 - **Azure Compute Gallery & Definitions**: `ra8ci_gallery` plus Gen2/TrustedLaunch/NVMe
-  definitions `ra8ci-linux-ubuntu2404` and `ra8ci-win-2022` (image *versions* such
+  definitions `ra8ci-linux-ubuntu2404` and `ra8ci-win-2025` (image *versions* such
   as `0.1.0` remain built by `infra/azure/images/build_*.sh`)
 - **Per-Region Runner Networking (`var.regions`)**:
   - `rg-ra8ci-runners-<region>`

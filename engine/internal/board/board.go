@@ -21,8 +21,8 @@ const (
 	ClassHuman
 )
 
-// MaxWaiters bounds the durable in-memory queue for one board.
-const MaxWaiters = 1024
+// maxWaiters bounds the durable in-memory queue for one board.
+const maxWaiters = 1024
 
 // Phase is the board's durable grant and recovery state.
 type Phase string
@@ -43,12 +43,12 @@ type Code string
 
 const (
 	InvalidArgument   Code = "invalid_argument"
-	Conflict          Code = "conflict"
+	conflict          Code = "conflict"
 	StaleGeneration   Code = "stale_generation"
-	Expired           Code = "expired"
+	expired           Code = "expired"
 	RecoveryNecessary Code = "recovery_required"
 	Denied            Code = "denied"
-	Deadline          Code = "deadline"
+	deadline          Code = "deadline"
 )
 
 // Error is returned for a rejected transition. Rejection is also emitted as
@@ -147,22 +147,22 @@ type EventKind string
 
 const (
 	WaitQueued           EventKind = "wait_queued"
-	WaitCancelled        EventKind = "wait_cancelled"
-	GrantCreated         EventKind = "grant_pending"
-	GrantAcknowledged    EventKind = "grant_acknowledged"
-	YieldAsked           EventKind = "yield_requested"
+	waitCancelled        EventKind = "wait_cancelled"
+	grantCreated         EventKind = "grant_pending"
+	grantAcknowledged    EventKind = "grant_acknowledged"
+	yieldAsked           EventKind = "yield_requested"
 	YieldCleared         EventKind = "yield_cleared"
-	DrainStarted         EventKind = "drain_started"
+	drainStarted         EventKind = "drain_started"
 	LeaseReleased        EventKind = "lease_released"
-	LeaseExtended        EventKind = "lease_extended"
+	leaseExtended        EventKind = "lease_extended"
 	LeaseExpired         EventKind = "lease_expired"
 	RecoveryNeeded       EventKind = "recovery_required"
 	RecoveryStarted      EventKind = "recovery_started"
 	RecoveryFinished     EventKind = "recovery_finished"
 	BoardQuarantined     EventKind = "quarantined"
-	AgentObserved        EventKind = "agent_generation_observed"
-	GenerationReconciled EventKind = "generation_reconciled"
-	ActionDenied         EventKind = "action_denied"
+	agentObserved        EventKind = "agent_generation_observed"
+	generationReconciled EventKind = "generation_reconciled"
+	actionDenied         EventKind = "action_denied"
 )
 
 // Event is emitted for every state-changing transition and denied command.
@@ -369,11 +369,11 @@ func Apply(before Snapshot, command Command, now time.Time) (Snapshot, []Event, 
 	if err != nil {
 		s = afterExpiry
 		events = events[:expiryEvents]
-		events = append(events, event(&s, ActionDenied, now, actor, "", "", err.Error()))
+		events = append(events, event(&s, actionDenied, now, actor, "", "", err.Error()))
 	}
 	if changed || len(events) > 0 {
 		if s.Version == math.MaxUint64 {
-			return before, nil, &Error{Conflict, "snapshot version exhausted"}
+			return before, nil, &Error{conflict, "snapshot version exhausted"}
 		}
 		s.Version++
 	}
@@ -405,13 +405,13 @@ func CanStartSegment(s Snapshot, token Token, now time.Time, bound, recoveryMarg
 		return &Error{RecoveryNecessary, "board agent has not installed the current generation"}
 	}
 	if !now.Before(s.Lease.ExpiresAt) {
-		return &Error{Expired, "lease has expired"}
+		return &Error{expired, "lease has expired"}
 	}
 	if higherWaiting(s) {
 		return &Error{Denied, "higher-priority waiter is queued"}
 	}
 	if bound > s.Lease.ExpiresAt.Sub(now)-recoveryMargin {
-		return &Error{Deadline, "insufficient lease time for segment and recovery"}
+		return &Error{deadline, "insufficient lease time for segment and recovery"}
 	}
 	return nil
 }

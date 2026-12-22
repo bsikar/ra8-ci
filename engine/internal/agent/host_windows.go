@@ -47,8 +47,8 @@ func systemTimes() (idle, total uint64, err error) {
 	return filetimeValue(idleTime), filetimeValue(kernelTime) + filetimeValue(userTime), nil
 }
 
-// HostFacts labels Windows CPU utilization as an equivalent, not a Unix load.
-func HostFacts() (protocol.HostFacts, error) {
+// hostFacts labels Windows CPU utilization as an equivalent, not a Unix load.
+func hostFacts() (protocol.HostFacts, error) {
 	mem := memoryStatus{Length: uint32(unsafe.Sizeof(memoryStatus{}))}
 	result, _, callErr := globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&mem)))
 	if result == 0 {

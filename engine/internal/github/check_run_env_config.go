@@ -31,7 +31,7 @@ const (
 	EnvShadowCorrespondenceFile = "RA8_CI_GITHUB_SHADOW_CORRESPONDENCE_FILE"
 	// EnvCheckRunMode names the mode a check-run publisher runs in. Absent
 	// means shadow.
-	EnvCheckRunMode = "RA8_CI_GITHUB_CHECK_RUN_MODE"
+	envCheckRunMode = "RA8_CI_GITHUB_CHECK_RUN_MODE"
 
 	// maxCorrespondenceFileBytes bounds the declaration this reads. A
 	// correspondence covering every catalog task is a few kilobytes, so
@@ -40,10 +40,10 @@ const (
 	maxCorrespondenceFileBytes = 256 << 10
 )
 
-// ErrCheckRunConfigUnreadable is returned when the declared correspondence
+// errCheckRunConfigUnreadable is returned when the declared correspondence
 // file cannot be read or does not hold a correspondence. The error names the
 // path and what was wrong with it, never the file's contents.
-var ErrCheckRunConfigUnreadable = errors.New("shadow correspondence file is unreadable")
+var errCheckRunConfigUnreadable = errors.New("shadow correspondence file is unreadable")
 
 // CheckRunEnvConfig is the reviewed check-run configuration for one process.
 type CheckRunEnvConfig struct {
@@ -64,7 +64,7 @@ type CheckRunEnvConfig struct {
 // comparison.
 func LoadCheckRunConfigFromEnv(knownTasks []string) (config CheckRunEnvConfig, enabled bool, err error) {
 	path, pathSet := envnames.LookupVariable(EnvShadowCorrespondenceFile)
-	mode, modeSet := envnames.LookupVariable(EnvCheckRunMode)
+	mode, modeSet := envnames.LookupVariable(envCheckRunMode)
 	if !pathSet && !modeSet {
 		return CheckRunEnvConfig{}, false, nil
 	}
@@ -78,7 +78,7 @@ func LoadCheckRunConfigFromEnv(knownTasks []string) (config CheckRunEnvConfig, e
 	}
 
 	if !pathSet || strings.TrimSpace(path) == "" {
-		return CheckRunEnvConfig{}, false, &EnvConfigError{
+		return CheckRunEnvConfig{}, false, &envConfigError{
 			Variable: EnvShadowCorrespondenceFile,
 			Problem:  "required when check-run publishing is configured",
 		}
@@ -104,18 +104,18 @@ func LoadCheckRunConfigFromEnv(knownTasks []string) (config CheckRunEnvConfig, e
 // move a pull request. Authoritative is spelled out or it does not happen.
 func parseCheckRunMode(value string, set bool) (CheckRunMode, error) {
 	if !set {
-		return ModeShadow, nil
+		return modeShadow, nil
 	}
 	switch value {
-	case ModeShadow.String():
-		return ModeShadow, nil
+	case modeShadow.String():
+		return modeShadow, nil
 	case ModeAuthoritative.String():
 		return ModeAuthoritative, nil
 	default:
-		return ModeShadow, &EnvConfigError{
-			Variable: EnvCheckRunMode,
+		return modeShadow, &envConfigError{
+			Variable: envCheckRunMode,
 			Problem: fmt.Sprintf("must be %q or %q",
-				ModeShadow.String(), ModeAuthoritative.String()),
+				modeShadow.String(), ModeAuthoritative.String()),
 		}
 	}
 }
@@ -131,53 +131,53 @@ func parseCheckRunMode(value string, set bool) (CheckRunMode, error) {
 func readCorrespondenceFile(path string) (map[string]string, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrCheckRunConfigUnreadable, path, err)
+		return nil, fmt.Errorf("%w: %s: %v", errCheckRunConfigUnreadable, path, err)
 	}
 	defer file.Close()
 
 	decoder := json.NewDecoder(io.LimitReader(file, maxCorrespondenceFileBytes+1))
 	opening, err := decoder.Token()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrCheckRunConfigUnreadable, path, err)
+		return nil, fmt.Errorf("%w: %s: %v", errCheckRunConfigUnreadable, path, err)
 	}
 	if delimiter, ok := opening.(json.Delim); !ok || delimiter != '{' {
 		return nil, fmt.Errorf("%w: %s: must be a JSON object of task to Actions job",
-			ErrCheckRunConfigUnreadable, path)
+			errCheckRunConfigUnreadable, path)
 	}
 	pairs := make(map[string]string)
 	for decoder.More() {
 		key, err := decoder.Token()
 		if err != nil {
-			return nil, fmt.Errorf("%w: %s: %v", ErrCheckRunConfigUnreadable, path, err)
+			return nil, fmt.Errorf("%w: %s: %v", errCheckRunConfigUnreadable, path, err)
 		}
 		task, ok := key.(string)
 		if !ok {
 			return nil, fmt.Errorf("%w: %s: task names must be strings",
-				ErrCheckRunConfigUnreadable, path)
+				errCheckRunConfigUnreadable, path)
 		}
 		if _, repeated := pairs[task]; repeated {
 			return nil, fmt.Errorf("%w: %s: task %q is declared twice",
-				ErrCheckRunConfigUnreadable, path, task)
+				errCheckRunConfigUnreadable, path, task)
 		}
 		var job string
 		if err := decoder.Decode(&job); err != nil {
 			return nil, fmt.Errorf("%w: %s: Actions job for task %q must be a string",
-				ErrCheckRunConfigUnreadable, path, task)
+				errCheckRunConfigUnreadable, path, task)
 		}
 		pairs[task] = job
 	}
 	if _, err := decoder.Token(); err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrCheckRunConfigUnreadable, path, err)
+		return nil, fmt.Errorf("%w: %s: %v", errCheckRunConfigUnreadable, path, err)
 	}
 	// Anything after the object is a second document, which means the file
 	// is not the one declaration it is read as.
 	if decoder.More() {
 		return nil, fmt.Errorf("%w: %s: trailing content after the correspondence",
-			ErrCheckRunConfigUnreadable, path)
+			errCheckRunConfigUnreadable, path)
 	}
 	if decoder.InputOffset() > maxCorrespondenceFileBytes {
 		return nil, fmt.Errorf("%w: %s: larger than %d bytes",
-			ErrCheckRunConfigUnreadable, path, maxCorrespondenceFileBytes)
+			errCheckRunConfigUnreadable, path, maxCorrespondenceFileBytes)
 	}
 	return pairs, nil
 }

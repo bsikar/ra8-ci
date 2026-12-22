@@ -76,21 +76,21 @@ func TestReserveRunnerVMUnclaimedLease(t *testing.T) {
 		Name: "ra8-lab-test", TemplateID: "9001", TemplateName: "ra8-lab-template",
 		TemplateDigest: strings.Repeat("b", 40),
 	}
-	first, created, err := st.ReserveRunnerVM(ctx, "test", in, MinUnclaimedLease)
-	if err != nil || !created || first.UnclaimedDeadline.Sub(first.CreatedAt) != MinUnclaimedLease {
+	first, created, err := st.ReserveRunnerVM(ctx, "test", in, minUnclaimedLease)
+	if err != nil || !created || first.UnclaimedDeadline.Sub(first.CreatedAt) != minUnclaimedLease {
 		t.Fatalf("minimum reservation: created=%t lease=%s err=%v", created, first.UnclaimedDeadline.Sub(first.CreatedAt), err)
 	}
-	replayed, created, err := st.ReserveRunnerVM(ctx, "test", in, MaxUnclaimedLease)
+	replayed, created, err := st.ReserveRunnerVM(ctx, "test", in, maxUnclaimedLease)
 	if err != nil || created || replayed.ID != first.ID || !replayed.UnclaimedDeadline.Equal(first.UnclaimedDeadline) {
 		t.Fatalf("replay did not retain the original reservation: created=%t err=%v", created, err)
 	}
 	in.JobID, in.InstanceID = "maximum", "9022"
-	last, created, err := st.ReserveRunnerVM(ctx, "test", in, MaxUnclaimedLease)
-	if err != nil || !created || last.UnclaimedDeadline.Sub(last.CreatedAt) != MaxUnclaimedLease {
+	last, created, err := st.ReserveRunnerVM(ctx, "test", in, maxUnclaimedLease)
+	if err != nil || !created || last.UnclaimedDeadline.Sub(last.CreatedAt) != maxUnclaimedLease {
 		t.Fatalf("maximum reservation: created=%t lease=%s err=%v", created, last.UnclaimedDeadline.Sub(last.CreatedAt), err)
 	}
 	in.JobID, in.InstanceID = "out-of-bounds", "9023"
-	for _, invalid := range []time.Duration{MinUnclaimedLease - time.Microsecond, MaxUnclaimedLease + time.Microsecond} {
+	for _, invalid := range []time.Duration{minUnclaimedLease - time.Microsecond, maxUnclaimedLease + time.Microsecond} {
 		if _, _, err := st.ReserveRunnerVM(ctx, "test", in, invalid); !errors.Is(err, ErrInvalid) {
 			t.Errorf("lease %s: want ErrInvalid, got %v", invalid, err)
 		}
@@ -106,7 +106,7 @@ func TestReserveRunnerVMUnclaimedLease(t *testing.T) {
 	in.TemplateID = "ami-012345"
 	in.Name = "ci-worker-01"
 	in.TemplateName = "ci-template-01"
-	cloudVM, created, err := st.ReserveRunnerVM(ctx, "test", in, MinUnclaimedLease)
+	cloudVM, created, err := st.ReserveRunnerVM(ctx, "test", in, minUnclaimedLease)
 	if err != nil || !created || cloudVM.Provider != "aws" || cloudVM.InstanceID != "i-0abc1234" {
 		t.Fatalf("opaque instance reservation: created=%t vm=%+v err=%v", created, cloudVM, err)
 	}
@@ -169,7 +169,7 @@ func TestExpireUnclaimedRunnerVMMakesReservationImmediatelyReapable(t *testing.T
 		Name: "ra8-lab-test", TemplateID: "9001", TemplateName: "ra8-lab-template",
 		TemplateDigest: strings.Repeat("b", 40),
 	}
-	vm, created, err := st.ReserveRunnerVM(ctx, "test", in, MaxUnclaimedLease)
+	vm, created, err := st.ReserveRunnerVM(ctx, "test", in, maxUnclaimedLease)
 	if err != nil || !created {
 		t.Fatalf("ReserveRunnerVM() = (%+v, %t, %v)", vm, created, err)
 	}
@@ -414,13 +414,13 @@ func TestPartialJobUniqueAllowsOverflowAfterReleasedPrimary(t *testing.T) {
 	overflowIn.TemplateName = "tpl-pve"
 
 	// 1. Reserve on primary tier.
-	primaryVM, created, err := st.ReserveRunnerVM(ctx, "test", primaryIn, MinUnclaimedLease)
+	primaryVM, created, err := st.ReserveRunnerVM(ctx, "test", primaryIn, minUnclaimedLease)
 	if err != nil || !created {
 		t.Fatalf("ReserveRunnerVM(primary) = (%+v, %t, %v)", primaryVM, created, err)
 	}
 
 	// 2. While primary is active, overflow reservation for the same job_id is blocked.
-	if _, _, err := st.ReserveRunnerVM(ctx, "test", overflowIn, MinUnclaimedLease); !errors.Is(err, ErrConflict) {
+	if _, _, err := st.ReserveRunnerVM(ctx, "test", overflowIn, minUnclaimedLease); !errors.Is(err, ErrConflict) {
 		t.Fatalf("ReserveRunnerVM(overflow while primary active) err = %v, want ErrConflict", err)
 	}
 	dupID, _ := NewID()
@@ -453,7 +453,7 @@ func TestPartialJobUniqueAllowsOverflowAfterReleasedPrimary(t *testing.T) {
 	}
 
 	// 4. Overflow tier now inserts a fresh active reservation for the exact same job identity.
-	overflowVM, created, err := st.ReserveRunnerVM(ctx, "test", overflowIn, MinUnclaimedLease)
+	overflowVM, created, err := st.ReserveRunnerVM(ctx, "test", overflowIn, minUnclaimedLease)
 	if err != nil || !created || overflowVM.ID == primaryVM.ID || overflowVM.Provider != "proxmox" {
 		t.Fatalf("ReserveRunnerVM(overflow after primary released) = (%+v, %t, %v)", overflowVM, created, err)
 	}
@@ -488,7 +488,7 @@ func TestPartialJobUniqueAllowsOverflowAfterReleasedPrimary(t *testing.T) {
 	}
 
 	// 7. Replaying overflow reservation is idempotent; a conflicting third active tier is rejected.
-	replayed, created, err := st.ReserveRunnerVM(ctx, "test", overflowIn, MaxUnclaimedLease)
+	replayed, created, err := st.ReserveRunnerVM(ctx, "test", overflowIn, maxUnclaimedLease)
 	if err != nil || created || replayed.ID != overflowVM.ID {
 		t.Fatalf("ReserveRunnerVM(overflow replay) = (%+v, %t, %v), want (%s, false, nil)", replayed, created, err, overflowVM.ID)
 	}
@@ -496,7 +496,7 @@ func TestPartialJobUniqueAllowsOverflowAfterReleasedPrimary(t *testing.T) {
 	gcpIn.Provider = "gcp"
 	gcpIn.InstanceID = "gcp-01"
 	gcpIn.Name = "ra8-gcp-01"
-	if _, _, err := st.ReserveRunnerVM(ctx, "test", gcpIn, MinUnclaimedLease); !errors.Is(err, ErrConflict) {
+	if _, _, err := st.ReserveRunnerVM(ctx, "test", gcpIn, minUnclaimedLease); !errors.Is(err, ErrConflict) {
 		t.Fatalf("ReserveRunnerVM(third active tier) err = %v, want ErrConflict", err)
 	}
 

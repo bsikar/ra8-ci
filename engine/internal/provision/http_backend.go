@@ -47,10 +47,10 @@ type HTTPBackendConfig struct {
 	OperationTimeout time.Duration
 }
 
-// HTTPBackendEnvironment constructs the supported Terraform HTTP backend
+// httpBackendEnvironment constructs the supported Terraform HTTP backend
 // variables for one reservation. Sensitive PEM values stay out of backend
 // configuration, plan files, and command arguments.
-func HTTPBackendEnvironment(config HTTPBackendConfig) ([]string, error) {
+func httpBackendEnvironment(config HTTPBackendConfig) ([]string, error) {
 	if strings.TrimSpace(config.ServerURL) != config.ServerURL || config.ServerURL == "" ||
 		!store.ValidID(config.ReservationID) || config.ClientCertificateFile == "" ||
 		config.ClientPrivateKeyFile == "" || config.ServerCABundleFile == "" {
@@ -121,10 +121,10 @@ func HTTPBackendEnvironment(config HTTPBackendConfig) ([]string, error) {
 	}, nil
 }
 
-// OverlayEnvironment strips inherited Terraform control, backend, and input
+// overlayEnvironment strips inherited Terraform control, backend, and input
 // overrides. It preserves only fixed Terraform data/cache paths and automation
 // mode, then adds validated backend values.
-func OverlayEnvironment(base, overlay []string) ([]string, error) {
+func overlayEnvironment(base, overlay []string) ([]string, error) {
 	values := make(map[string]string, len(base)+len(overlay))
 	baseSeen := make(map[string]struct{}, len(base))
 	for _, entry := range base {

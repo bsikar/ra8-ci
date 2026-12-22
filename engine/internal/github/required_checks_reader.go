@@ -41,11 +41,11 @@ var (
 	// that cannot see administration all answer the same way, and planning
 	// against "nothing is required" would propose tearing down a gate this
 	// reader never saw.
-	ErrBranchProtectionUnreadable = errors.New("GitHub did not return this branch's protection")
+	errBranchProtectionUnreadable = errors.New("GitHub did not return this branch's protection")
 	// ErrRequiredCheckSetDisagrees is returned when the protection's
 	// checks[] and its deprecated contexts[] name different sets. Two
 	// answers to one question is not a gate to plan against.
-	ErrRequiredCheckSetDisagrees = errors.New("branch protection's checks and contexts name different sets")
+	errRequiredCheckSetDisagrees = errors.New("branch protection's checks and contexts name different sets")
 )
 
 // RequiredCheckReaderConfig grants administration:read on one repository, which
@@ -147,11 +147,11 @@ func (r *RequiredCheckReader) RequiredContexts(ctx context.Context, branch strin
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: HTTP %d", ErrBranchProtectionUnreadable, response.StatusCode)
+		return nil, fmt.Errorf("%w: HTTP %d", errBranchProtectionUnreadable, response.StatusCode)
 	}
 	var protection branchProtectionResponse
 	if err := json.NewDecoder(io.LimitReader(response.Body, maxBranchProtectionResponse)).Decode(&protection); err != nil {
-		return nil, fmt.Errorf("%w: unreadable protection document", ErrBranchProtectionUnreadable)
+		return nil, fmt.Errorf("%w: unreadable protection document", errBranchProtectionUnreadable)
 	}
 	if protection.RequiredStatusChecks == nil {
 		return []string{}, nil
@@ -186,7 +186,7 @@ func reconcileRequiredContexts(required struct {
 		contexts = append(contexts, check.Context)
 	}
 	if len(required.Contexts) > 0 && !sameContextSet(contexts, required.Contexts) {
-		return nil, fmt.Errorf("%w: %d in checks, %d in contexts", ErrRequiredCheckSetDisagrees,
+		return nil, fmt.Errorf("%w: %d in checks, %d in contexts", errRequiredCheckSetDisagrees,
 			len(contexts), len(required.Contexts))
 	}
 	return contexts, nil

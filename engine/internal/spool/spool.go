@@ -145,18 +145,18 @@ func (s *Spool) BeginWithMetadata(task, digest string, metadata Metadata) (Entry
 	// The arguments are frozen here and never revised: checkFinishMatchesStart
 	// holds the terminal record to the list the start record carries, so a
 	// list the plane cannot file makes the whole run unuploadable. See
-	// arguments_the_plane_will_take.go for why that is refused now rather
+	// invariants_begin.go for why that is refused now rather
 	// than after the task has run.
 	if err := checkArgumentsAreOnesThePlaneWillFile(metadata.Args); err != nil {
 		return Entry{}, err
 	}
 	// The same argument about the three strings the run is filed under. See
-	// identities_the_plane_will_file.go.
+	// invariants_begin.go.
 	if err := checkIdentitiesAreOnesThePlaneWillFile(task, metadata.Source); err != nil {
 		return Entry{}, err
 	}
 	// And the last field on the start record taken on trust: the two words
-	// the run is filed under. See a_classification_the_plane_files.go for
+	// the run is filed under. See invariants_envelope.go for
 	// why the column's value set is asked here rather than at the sweep.
 	if err := checkTheClassificationIsOneThePlaneFiles(metadata.Tier, metadata.Scope); err != nil {
 		return Entry{}, err
@@ -209,7 +209,7 @@ func (s *Spool) Finish(entry Entry, result executor.Result, runErr error) (Entry
 		entry.Error = runErr.Error()
 	}
 	// The message is whatever the executor wrapped, and the plane files it
-	// into a text column of its own. See an_error_the_plane_will_file.go for
+	// into a text column of its own. See invariants_execution.go for
 	// what a message it will not file costs the rest of the outbox.
 	if err := checkTheErrorIsOneThePlaneWillFile(entry.Error); err != nil {
 		return Entry{}, err
@@ -217,28 +217,28 @@ func (s *Spool) Finish(entry Entry, result executor.Result, runErr error) (Entry
 	// Beside the error door and before the record is written: the four
 	// numbers a step states about what it printed are the whole of what
 	// history can say about its output, and the executor is the only thing
-	// that measures them. See evidence_a_run_measured.go for why the freeze
+	// that measures them. See invariants_finish.go for why the freeze
 	// asks as well as the sweep.
 	if err := checkTheEvidenceWasMeasured(result); err != nil {
 		return Entry{}, err
 	}
 	// Beside the evidence door: a result states exit codes twice over, once
 	// for the attempt and once per step, and neither column the plane files
-	// them into carries a CHECK. See exits_a_run_reported.go for why the
+	// them into carries a CHECK. See invariants_finish.go for why the
 	// freeze asks as well as the sweep.
 	if err := checkTheExitsWereReported(result); err != nil {
 		return Entry{}, err
 	}
 	// And beside it: a step states how it stopped with two independent
 	// booleans, and both cannot be true of one step. See
-	// an_ending_a_run_measured.go for why the freeze asks as well as the
+	// invariants_finish.go for why the freeze asks as well as the
 	// sweep.
 	if err := checkEachStepEndedOneWay(result); err != nil {
 		return Entry{}, err
 	}
 	// And beside it: a step's name is the whole of its identity in the row
 	// the plane files it into, and two steps sharing one leave a reader no
-	// way to tell the rows apart. See a_step_the_plane_can_name.go.
+	// way to tell the rows apart. See invariants_finish.go.
 	if err := checkEachStepCanBeNamed(result); err != nil {
 		return Entry{}, err
 	}
@@ -247,14 +247,14 @@ func (s *Spool) Finish(entry Entry, result executor.Result, runErr error) (Entry
 	// first command and once in the executor's own account, and
 	// checkFinishMatchesStart cannot see the disagreement because the
 	// result never takes part in that comparison. See
-	// a_result_naming_the_frozen_task.go.
+	// invariants_finish.go.
 	if err := checkTheResultNamesTheFrozenTask(entry, result); err != nil {
 		return Entry{}, err
 	}
 	// And beside it: the attempt states one number about how long it took,
 	// nothing on this host re-derives it, and a duration longer than the
 	// window it was measured in is a contradiction. See
-	// a_duration_a_run_measured.go.
+	// invariants_finish.go.
 	if err := checkTheDurationWasMeasured(result); err != nil {
 		return Entry{}, err
 	}
@@ -331,7 +331,7 @@ func (s *Spool) MarkSynced(id, serverRunID string) error {
 	}
 	// The record is held to the file kind the rest of this package asks
 	// about rather than stat'ed, because this is the door that retires
-	// evidence for good. See a_record_a_receipt_retires.go.
+	// evidence for good. See invariants_begin.go.
 	if err := checkTheRetiredRecordIsAFileThisSpoolWrote(filepath.Join(s.directory, id+".finished.json")); err != nil {
 		return err
 	}
@@ -370,8 +370,8 @@ func (s *Spool) write(name string, value any) error {
 		return err
 	}
 	encoded = append(encoded, '\n')
-	if len(encoded) > MaxRecordBytes {
-		return fmt.Errorf("spool record %s is %d bytes, more than the %d a record may hold", name, len(encoded), MaxRecordBytes)
+	if len(encoded) > maxRecordBytes {
+		return fmt.Errorf("spool record %s is %d bytes, more than the %d a record may hold", name, len(encoded), maxRecordBytes)
 	}
 	file, err := os.CreateTemp(s.directory, ".ra8ci-*")
 	if err != nil {

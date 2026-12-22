@@ -32,15 +32,15 @@ const maxCheckRunSummary = 65535
 var (
 	// ErrCheckRunModeNotPermitted is returned when a run is published in a
 	// mode this publisher was not configured for.
-	ErrCheckRunModeNotPermitted = errors.New("publisher is not configured for this check run mode")
+	errCheckRunModeNotPermitted = errors.New("publisher is not configured for this check run mode")
 	// ErrCheckRunRejected is returned when GitHub refused the check run.
-	ErrCheckRunRejected = errors.New("GitHub refused the check run")
+	errCheckRunRejected = errors.New("GitHub refused the check run")
 	// ErrCheckRunOutputUnusable is returned when the output a caller asked
 	// to publish is one GitHub will not accept: an empty summary, or a
 	// summary or title past the API's ceiling. It is refused before an
 	// installation token is minted, so a body GitHub would reject never
 	// costs a token or reaches the network.
-	ErrCheckRunOutputUnusable = errors.New("check run output is unusable")
+	errCheckRunOutputUnusable = errors.New("check run output is unusable")
 )
 
 // CheckRunPublisherConfig grants checks:write on one repository.
@@ -104,8 +104,8 @@ func NewCheckRunPublisher(config CheckRunPublisherConfig) (*CheckRunPublisher, e
 	if config.APIBaseURL == "" {
 		config.APIBaseURL = "https://api.github.com"
 	}
-	if config.Mode != ModeShadow && config.Mode != ModeAuthoritative {
-		return nil, fmt.Errorf("%w: %s", ErrInvalidCheckRunMode, config.Mode)
+	if config.Mode != modeShadow && config.Mode != ModeAuthoritative {
+		return nil, fmt.Errorf("%w: %s", errInvalidCheckRunMode, config.Mode)
 	}
 	if config.AppClientID == "" || len(config.AppClientID) > 256 || config.InstallationID <= 0 ||
 		config.PrivateKeyFile == "" || !ownerName.MatchString(config.Owner) || !repositoryPart.MatchString(config.Repository) {
@@ -136,11 +136,11 @@ func (p *CheckRunPublisher) Publish(ctx context.Context, run TaskCheckRun, summa
 	if run.Name == "" || !validCommitSHA(run.HeadSHA) || run.Status != "completed" || run.Conclusion == "" {
 		return 0, errors.New("incomplete check run")
 	}
-	if run.Mode == ModeAuthoritative && p.config.Mode == ModeShadow {
-		return 0, fmt.Errorf("%w: publisher is %s", ErrCheckRunModeNotPermitted, p.config.Mode)
+	if run.Mode == ModeAuthoritative && p.config.Mode == modeShadow {
+		return 0, fmt.Errorf("%w: publisher is %s", errCheckRunModeNotPermitted, p.config.Mode)
 	}
-	if run.Mode != ModeShadow && run.Mode != ModeAuthoritative {
-		return 0, fmt.Errorf("%w: %s", ErrInvalidCheckRunMode, run.Mode)
+	if run.Mode != modeShadow && run.Mode != ModeAuthoritative {
+		return 0, fmt.Errorf("%w: %s", errInvalidCheckRunMode, run.Mode)
 	}
 	if err := checkPublishableOutput(run.Title, summary); err != nil {
 		return 0, err
@@ -149,7 +149,7 @@ func (p *CheckRunPublisher) Publish(ctx context.Context, run TaskCheckRun, summa
 	if err != nil {
 		return 0, err
 	}
-	externalID, err := CheckRunExternalID(run)
+	externalID, err := checkRunExternalID(run)
 	if err != nil {
 		return 0, err
 	}
@@ -177,7 +177,7 @@ func (p *CheckRunPublisher) Publish(ctx context.Context, run TaskCheckRun, summa
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusCreated {
-		return 0, fmt.Errorf("%w: HTTP %d", ErrCheckRunRejected, response.StatusCode)
+		return 0, fmt.Errorf("%w: HTTP %d", errCheckRunRejected, response.StatusCode)
 	}
 	var created checkRunResponse
 	if err := json.NewDecoder(io.LimitReader(response.Body, maxCheckRunResponse)).Decode(&created); err != nil || created.ID <= 0 {
@@ -220,15 +220,15 @@ func CheckPublishableOutput(title, summary string) error {
 // script whose characters take more than one byte.
 func checkPublishableOutput(title, summary string) error {
 	if summary == "" {
-		return fmt.Errorf("%w: a check run is published with a summary", ErrCheckRunOutputUnusable)
+		return fmt.Errorf("%w: a check run is published with a summary", errCheckRunOutputUnusable)
 	}
 	if length := utf8.RuneCountInString(summary); length > maxCheckRunSummary {
 		return fmt.Errorf("%w: summary is %d characters, GitHub accepts %d",
-			ErrCheckRunOutputUnusable, length, maxCheckRunSummary)
+			errCheckRunOutputUnusable, length, maxCheckRunSummary)
 	}
 	if length := utf8.RuneCountInString(title); length > maxCheckRunTitle {
 		return fmt.Errorf("%w: title is %d characters, GitHub accepts %d",
-			ErrCheckRunOutputUnusable, length, maxCheckRunTitle)
+			errCheckRunOutputUnusable, length, maxCheckRunTitle)
 	}
 	return nil
 }

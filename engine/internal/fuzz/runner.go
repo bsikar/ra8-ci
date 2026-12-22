@@ -55,11 +55,11 @@ type Minimizer interface {
 	Minimize(ctx context.Context, target TargetSpec, reproducerPath, artifactDir string) (minimizedPath string, tracePath string, err error)
 }
 
-// ExecCmdExecutor runs fuzz targets using os/exec.
-type ExecCmdExecutor struct{}
+// execCmdExecutor runs fuzz targets using os/exec.
+type execCmdExecutor struct{}
 
 // Run executes program with args inside dir under ctx.
-func (ExecCmdExecutor) Run(ctx context.Context, dir, program string, args []string) (CmdResult, error) {
+func (execCmdExecutor) Run(ctx context.Context, dir, program string, args []string) (CmdResult, error) {
 	started := time.Now()
 	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Dir = dir
@@ -109,9 +109,9 @@ type Runner struct {
 	Minimizer Minimizer
 }
 
-// BuildCommand resolves the program and argv for a TargetSpec using local
+// buildCommand resolves the program and argv for a TargetSpec using local
 // corpus and artifact directories.
-func BuildCommand(spec TargetSpec, localCorpusDir, artifactDir string) (string, []string, error) {
+func buildCommand(spec TargetSpec, localCorpusDir, artifactDir string) (string, []string, error) {
 	if strings.TrimSpace(spec.Name) == "" {
 		return "", nil, errors.New("fuzz target name is required")
 	}
@@ -157,7 +157,7 @@ func (r *Runner) Run(ctx context.Context, cfg RunConfig) ([]TargetReport, error)
 	}
 	exec := r.Executor
 	if exec == nil {
-		exec = ExecCmdExecutor{}
+		exec = execCmdExecutor{}
 	}
 	scratchRoot := strings.TrimSpace(cfg.WorkScratchDir)
 	if scratchRoot == "" {
@@ -209,7 +209,7 @@ func (r *Runner) runTarget(
 		return TargetReport{}, fmt.Errorf("pull corpus for %s: %w", spec.Name, err)
 	}
 
-	program, args, err := BuildCommand(spec, localCorpusDir, artifactDir)
+	program, args, err := buildCommand(spec, localCorpusDir, artifactDir)
 	if err != nil {
 		return TargetReport{}, err
 	}
@@ -248,7 +248,7 @@ func (r *Runner) runTarget(
 	}
 
 	combinedLog := strings.TrimSpace(cmdRes.Stdout + "\n" + cmdRes.Stderr)
-	reproPath, tracePath, discErr := DiscoverCrashFiles(artifactDir)
+	reproPath, tracePath, discErr := discoverCrashFiles(artifactDir)
 	if discErr != nil {
 		return rep, discErr
 	}

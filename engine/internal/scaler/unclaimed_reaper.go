@@ -31,15 +31,15 @@ import (
 // Reaper steps, in the order they must happen.
 const (
 	StepRevokeRegistration = "revoke_registration"
-	StepDestroyGuest       = "destroy_guest"
-	StepReleaseLease       = "release_lease"
+	stepDestroyGuest       = "destroy_guest"
+	stepReleaseLease       = "release_lease"
 	StepAbandonAttempt     = "abandon_attempt"
 )
 
-// UnclaimedSteps is the sequence, stated once. A caller reporting on the
+// unclaimedSteps is the sequence, stated once. A caller reporting on the
 // reaper reads the order from here rather than restating it.
-func UnclaimedSteps() []string {
-	return []string{StepRevokeRegistration, StepDestroyGuest, StepReleaseLease, StepAbandonAttempt}
+func unclaimedSteps() []string {
+	return []string{StepRevokeRegistration, stepDestroyGuest, stepReleaseLease, StepAbandonAttempt}
 }
 
 // maxUnclaimedFailures abandons a pass whose every reservation is failing.
@@ -77,9 +77,9 @@ type ExpiredUnclaimedLister interface {
 	GetRunnerVM(context.Context, string) (store.RunnerVM, error)
 }
 
-// RepoExpiredUnclaimedLister is an optional extension of ExpiredUnclaimedLister
+// repoExpiredUnclaimedLister is an optional extension of ExpiredUnclaimedLister
 // that isolates expired reservation queries by repository + scale_set_id.
-type RepoExpiredUnclaimedLister interface {
+type repoExpiredUnclaimedLister interface {
 	ListExpiredUnclaimedRunnerVMsForRepo(context.Context, string, int64, time.Time, int) ([]store.RunnerVM, error)
 }
 
@@ -169,7 +169,7 @@ func (r *UnclaimedReaper) Reap(ctx context.Context) (UnclaimedReport, error) {
 		err     error
 	)
 	if r.config.Repository != "" {
-		if scoped, ok := r.queue.(RepoExpiredUnclaimedLister); ok {
+		if scoped, ok := r.queue.(repoExpiredUnclaimedLister); ok {
 			expired, err = scoped.ListExpiredUnclaimedRunnerVMsForRepo(ctx, r.config.Repository, r.config.ScaleSetID, now, r.config.batch())
 		} else {
 			expired, err = r.queue.ListExpiredUnclaimedRunnerVMs(ctx, r.config.ScaleSetID, now, r.config.batch())
@@ -259,11 +259,11 @@ func (r *UnclaimedReaper) Reap(ctx context.Context) (UnclaimedReport, error) {
 func (r *UnclaimedReaper) revoke(ctx context.Context, vm store.RunnerVM, report *UnclaimedReport) error {
 	steps := map[string]func(context.Context, store.RunnerVM) error{
 		StepRevokeRegistration: r.revoker.RevokeRegistration,
-		StepDestroyGuest:       r.revoker.DestroyGuest,
-		StepReleaseLease:       r.revoker.ReleaseLease,
+		stepDestroyGuest:       r.revoker.DestroyGuest,
+		stepReleaseLease:       r.revoker.ReleaseLease,
 		StepAbandonAttempt:     r.revoker.AbandonAttempt,
 	}
-	for _, name := range UnclaimedSteps() {
+	for _, name := range unclaimedSteps() {
 		step, exists := steps[name]
 		if !exists || step == nil {
 			return fmt.Errorf("unclaimed reaper has no %s step", name)

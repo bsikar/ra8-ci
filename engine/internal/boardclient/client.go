@@ -29,12 +29,12 @@ const maxResponseBytes = 1 << 20
 var (
 	ErrInvalidConfig       = errors.New("invalid board client configuration")
 	ErrInvalidRequest      = errors.New("invalid board request")
-	ErrNotQueued           = errors.New("board request is no longer queued")
+	errNotQueued           = errors.New("board request is no longer queued")
 	ErrAlreadyGranted      = errors.New("board waiter has already been granted")
 	ErrStaleLease          = errors.New("board lease is absent or generation changed")
 	ErrYieldRequested      = errors.New("board lease must yield before any new work")
-	ErrNoYieldRequest      = errors.New("board has not requested a yield")
-	ErrRecoveryRequired    = errors.New("board requires recovery or is quarantined")
+	errNoYieldRequest      = errors.New("board has not requested a yield")
+	errRecoveryRequired    = errors.New("board requires recovery or is quarantined")
 	ErrNoRecoveryPending   = errors.New("board is not waiting for a recovery plan")
 	ErrNeutralUnavailable  = errors.New("authenticated board-agent neutral receipt producer is unavailable")
 	ErrInvalidNeutralProof = errors.New("board-agent neutral receipt is absent or invalid")
@@ -102,7 +102,7 @@ func (c *Client) CloseIdleConnections() {
 	}
 }
 
-type HTTPError struct {
+type httpError struct {
 	Status    int
 	Code      string
 	Detail    string
@@ -113,19 +113,19 @@ type HTTPError struct {
 	CorrelationID string
 }
 
-func (e *HTTPError) Error() string {
+func (e *httpError) Error() string {
 	if e.CorrelationID == "" {
 		return fmt.Sprintf("board API status %d (%s): %s", e.Status, e.Code, e.Detail)
 	}
 	return fmt.Sprintf("board API status %d (%s): %s [correlation %s]", e.Status, e.Code, e.Detail, e.CorrelationID)
 }
 
-func (e *HTTPError) Is(target error) bool {
-	other, ok := target.(*HTTPError)
+func (e *httpError) Is(target error) bool {
+	other, ok := target.(*httpError)
 	return ok && e.Status == other.Status
 }
 
-var ErrNotFound = &HTTPError{Status: http.StatusNotFound}
+var errNotFound = &httpError{Status: http.StatusNotFound}
 
 type Ticket struct {
 	BoardID   string
@@ -194,7 +194,7 @@ func (c *Client) request(ctx context.Context, method, path string, input, output
 	// spans several requests, minted here otherwise. The server mints its own
 	// when this header is absent, so sending one only ever decides WHICH
 	// identifier the request is recorded under, never whether it is served.
-	if id := CorrelationIDFrom(ctx); validCorrelationID(id) {
+	if id := correlationIDFrom(ctx); validCorrelationID(id) {
 		req.Header.Set(correlationHeader, id)
 	} else if minted := newCorrelationID(); minted != "" {
 		req.Header.Set(correlationHeader, minted)
@@ -220,7 +220,7 @@ func (c *Client) request(ctx context.Context, method, path string, input, output
 			CorrelationID string `json:"correlation_id"`
 		}{}
 		_ = json.Unmarshal(raw, &problem)
-		return &HTTPError{Status: resp.StatusCode, Code: problem.Code,
+		return &httpError{Status: resp.StatusCode, Code: problem.Code,
 			Detail: problem.Detail, Retryable: problem.Retryable,
 			CorrelationID: servedCorrelationID(resp.Header.Get(correlationHeader), problem.CorrelationID)}
 	}
@@ -269,13 +269,13 @@ func (c *Client) command(ctx context.Context, boardID, suffix string, request an
 }
 
 func isConflict(err error) bool {
-	var response *HTTPError
+	var response *httpError
 	return errors.As(err, &response) && response.Status == http.StatusConflict
 }
 
 func snapshotOrEmpty(ctx context.Context, c *Client, boardID string) (board.Snapshot, error) {
 	snapshot, err := c.Status(ctx, boardID)
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, errNotFound) {
 		return board.New(boardID)
 	}
 	return snapshot, err
@@ -382,11 +382,11 @@ func (c *Client) WaitForGrant(ctx context.Context, ticket Ticket) (LeaseToken, e
 			return LeaseToken{}, err
 		}
 		if snapshot.Phase == board.Quarantined || snapshot.Phase == board.Recovering || snapshot.Phase == board.RecoveryRequired {
-			return LeaseToken{}, ErrRecoveryRequired
+			return LeaseToken{}, errRecoveryRequired
 		}
 		if snapshot.Lease != nil && snapshot.Lease.ID == ticket.LeaseID && snapshot.Lease.WaiterID == ticket.RequestID {
 			if !time.Now().Before(snapshot.Lease.ExpiresAt) {
-				return LeaseToken{}, ErrRecoveryRequired
+				return LeaseToken{}, errRecoveryRequired
 			}
 			token := LeaseToken{BoardID: ticket.BoardID, RequestID: ticket.RequestID,
 				LeaseID: ticket.LeaseID, Generation: snapshot.Lease.Generation,
@@ -398,7 +398,7 @@ func (c *Client) WaitForGrant(ctx context.Context, ticket Ticket) (LeaseToken, e
 				return token, ErrYieldRequested
 			}
 		} else if !visibleTicket(snapshot, ticket) {
-			return LeaseToken{}, ErrNotQueued
+			return LeaseToken{}, errNotQueued
 		}
 		if err := waitPoll(ctx, c.poll); err != nil {
 			return LeaseToken{}, err
@@ -427,7 +427,7 @@ func (c *Client) AcknowledgeGrant(ctx context.Context, token LeaseToken) (board.
 		}
 		if snapshot.Phase != board.GrantPending {
 			if snapshot.Phase == board.Quarantined || snapshot.Phase == board.Recovering || snapshot.Phase == board.RecoveryRequired {
-				return board.Snapshot{}, ErrRecoveryRequired
+				return board.Snapshot{}, errRecoveryRequired
 			}
 			return board.Snapshot{}, ErrStaleLease
 		}
@@ -489,7 +489,7 @@ func (c *Client) WaitForYieldRequest(ctx context.Context, token LeaseToken) (boa
 		case board.Active:
 			// Continue polling while this exact generation still owns the board.
 		case board.Quarantined, board.Recovering, board.RecoveryRequired:
-			return board.Snapshot{}, ErrRecoveryRequired
+			return board.Snapshot{}, errRecoveryRequired
 		default:
 			return board.Snapshot{}, ErrStaleLease
 		}

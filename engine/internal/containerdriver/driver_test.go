@@ -122,7 +122,7 @@ func TestContainerDriverLifecycleAndRegistration(t *testing.T) {
 		images:     map[string]string{"ghcr.io/example/ci:v1": "sha256:abc123"},
 		containers: map[string]inspectRecord{},
 	}
-	d := Driver{
+	d := driver{
 		LookPath: func(file string) (string, error) { return "/usr/bin/" + file, nil },
 		RunCmd:   engine.run,
 	}
@@ -207,7 +207,7 @@ func TestContainerDriverLifecycleAndRegistration(t *testing.T) {
 }
 
 func TestContainerDriverRejectsBadConfig(t *testing.T) {
-	d := Driver{}
+	d := driver{}
 	for _, bad := range []string{
 		`{"runtime":"lxc","image":"alpine:3.20","allowed_slots":["s1"]}`,
 		`{"runtime":"podman","image":"","allowed_slots":["s1"]}`,

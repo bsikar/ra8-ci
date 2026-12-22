@@ -23,26 +23,26 @@ import (
 // judgement, and the server owns the door. A store returning a server type
 // would invert that.
 
-// YieldBudgetStore is the store half of a handoff budget.
-type YieldBudgetStore interface {
+// yieldBudgetStore is the store half of a handoff budget.
+type yieldBudgetStore interface {
 	HeldYieldWork(context.Context, board.Snapshot) (board.YieldCohort, board.DeclaredHandoffBounds, error)
 	YieldHistory(context.Context, board.YieldCohort, time.Time) ([]board.YieldSample, error)
 }
 
-// StoreYieldBudget answers a yield request's budget from recorded state.
-type StoreYieldBudget struct {
-	store YieldBudgetStore
+// storeYieldBudget answers a yield request's budget from recorded state.
+type storeYieldBudget struct {
+	store yieldBudgetStore
 	now   func() time.Time
 }
 
-// NewStoreYieldBudget wires a budget provider to a store. A nil store yields
+// newStoreYieldBudget wires a budget provider to a store. A nil store yields
 // a nil provider, which leaves the yield door closed rather than open with
 // the estimate skipped, the same shape as a missing neutral verifier.
-func NewStoreYieldBudget(st YieldBudgetStore) *StoreYieldBudget {
+func newStoreYieldBudget(st yieldBudgetStore) *storeYieldBudget {
 	if st == nil {
 		return nil
 	}
-	return &StoreYieldBudget{store: st, now: func() time.Time { return time.Now().UTC() }}
+	return &storeYieldBudget{store: st, now: func() time.Time { return time.Now().UTC() }}
 }
 
 // HandoffBudget derives the cohort and bounds for the work this board holds,
@@ -53,22 +53,22 @@ func NewStoreYieldBudget(st YieldBudgetStore) *StoreYieldBudget {
 // a bucket before knowing what work is in front of it, which is how an
 // estimate ends up resting on a fixture or an image the board is no longer
 // running.
-func (b *StoreYieldBudget) HandoffBudget(ctx context.Context, snapshot board.Snapshot) (HandoffBudget, error) {
+func (b *storeYieldBudget) HandoffBudget(ctx context.Context, snapshot board.Snapshot) (handoffBudget, error) {
 	if b == nil || b.store == nil {
-		return HandoffBudget{}, fmt.Errorf("%w: yield budget has no store", store.ErrUnavailable)
+		return handoffBudget{}, fmt.Errorf("%w: yield budget has no store", store.ErrUnavailable)
 	}
 	cohort, bounds, err := b.store.HeldYieldWork(ctx, snapshot)
 	if err != nil {
-		return HandoffBudget{}, err
+		return handoffBudget{}, err
 	}
 	samples, err := b.store.YieldHistory(ctx, cohort, b.clock())
 	if err != nil {
-		return HandoffBudget{}, err
+		return handoffBudget{}, err
 	}
-	return HandoffBudget{Cohort: cohort, Bounds: bounds, Samples: samples}, nil
+	return handoffBudget{Cohort: cohort, Bounds: bounds, Samples: samples}, nil
 }
 
-func (b *StoreYieldBudget) clock() time.Time {
+func (b *storeYieldBudget) clock() time.Time {
 	if b.now == nil {
 		return time.Now().UTC()
 	}

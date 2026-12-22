@@ -21,18 +21,18 @@ const (
 	TerraformErrorTimeout    TerraformErrorKind = "timeout"
 	TerraformErrorStateDrift TerraformErrorKind = "state_drift"
 	TerraformErrorExitCode   TerraformErrorKind = "exit_code"
-	TerraformErrorUnknown    TerraformErrorKind = "unknown"
+	terraformErrorUnknown    TerraformErrorKind = "unknown"
 )
 
 // Sentinel errors matched via errors.Is against *TerraformError values.
 var (
-	ErrTerraformCommand    = errors.New("Terraform command failed; reconcile state before retry")
-	ErrTerraformAuth       = errors.New("Terraform authentication or authorization failed")
-	ErrTerraformStateLock  = errors.New("Terraform state lock contention")
-	ErrTerraformTimeout    = errors.New("Terraform command exceeded its deadline")
-	ErrTerraformStateDrift = errors.New("Terraform state drift or refresh mismatch")
-	ErrTerraformExitCode   = errors.New("Terraform command exited with non-zero status")
-	ErrTerraformUnknown    = errors.New("Terraform command failed with unclassified error")
+	errTerraformCommand    = errors.New("Terraform command failed; reconcile state before retry")
+	errTerraformAuth       = errors.New("Terraform authentication or authorization failed")
+	errTerraformStateLock  = errors.New("Terraform state lock contention")
+	errTerraformTimeout    = errors.New("Terraform command exceeded its deadline")
+	errTerraformStateDrift = errors.New("Terraform state drift or refresh mismatch")
+	errTerraformExitCode   = errors.New("Terraform command exited with non-zero status")
+	errTerraformUnknown    = errors.New("Terraform command failed with unclassified error")
 )
 
 // TerraformError is the structured, redacted error returned when an OpenTofu /
@@ -51,11 +51,11 @@ type TerraformError struct {
 // while adding fixed-vocabulary classification metadata.
 func (e *TerraformError) Error() string {
 	if e == nil {
-		return ErrTerraformCommand.Error()
+		return errTerraformCommand.Error()
 	}
 	kind := e.Kind
 	if kind == "" {
-		kind = TerraformErrorUnknown
+		kind = terraformErrorUnknown
 	}
 	cmd := e.Command
 	if cmd == "" {
@@ -84,7 +84,7 @@ func (e *TerraformError) Unwrap() []error {
 		return nil
 	}
 	out := make([]error, 0, 3)
-	out = append(out, ErrTerraformCommand)
+	out = append(out, errTerraformCommand)
 	if sentinel := terraformErrorKindSentinel(e.Kind); sentinel != nil {
 		out = append(out, sentinel)
 	}
@@ -125,7 +125,7 @@ func (e *TerraformError) Recoverable() bool {
 		TerraformErrorTimeout,
 		TerraformErrorStateDrift,
 		TerraformErrorExitCode,
-		TerraformErrorUnknown:
+		terraformErrorUnknown:
 		return true
 	default:
 		return false
@@ -145,17 +145,17 @@ func IsRecoverableTerraformError(err error) bool {
 func terraformErrorKindSentinel(kind TerraformErrorKind) error {
 	switch kind {
 	case TerraformErrorAuth:
-		return ErrTerraformAuth
+		return errTerraformAuth
 	case TerraformErrorStateLock:
-		return ErrTerraformStateLock
+		return errTerraformStateLock
 	case TerraformErrorTimeout:
-		return ErrTerraformTimeout
+		return errTerraformTimeout
 	case TerraformErrorStateDrift:
-		return ErrTerraformStateDrift
+		return errTerraformStateDrift
 	case TerraformErrorExitCode:
-		return ErrTerraformExitCode
+		return errTerraformExitCode
 	default:
-		return ErrTerraformUnknown
+		return errTerraformUnknown
 	}
 }
 
@@ -218,7 +218,7 @@ func classifyTerraformStderr(stderr []byte, exitCode int) TerraformErrorKind {
 	if exitCode > 0 {
 		return TerraformErrorExitCode
 	}
-	return TerraformErrorUnknown
+	return terraformErrorUnknown
 }
 
 func matchesAnyBytes(haystack []byte, needles [][]byte) bool {

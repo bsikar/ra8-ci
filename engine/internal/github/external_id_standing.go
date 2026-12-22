@@ -39,12 +39,12 @@ import (
 // value is one this build can recompute.
 const externalIDPrefix = "ra8ci-"
 
-// ErrExternalIDSubjectUnusable is returned when the standing cannot be asked:
+// errExternalIDSubjectUnusable is returned when the standing cannot be asked:
 // a run with no name, or a commit that is not a commit. The question is
 // "was this posted for this name on this commit", and with either half
 // missing there is nothing to compare against. Answering foreign there would
 // report somebody else's run over a caller's own mistake.
-var ErrExternalIDSubjectUnusable = errors.New("cannot judge a check run external identifier without a name and a commit")
+var errExternalIDSubjectUnusable = errors.New("cannot judge a check run external identifier without a name and a commit")
 
 // ExternalIDStanding is what one published run's external identifier says
 // about who posted it.
@@ -118,7 +118,7 @@ func (s ExternalIDStanding) Ours() bool { return s == ExternalIDOurs }
 func ExternalIDStandingOf(published PublishedCheckRun, headSHA string) (ExternalIDStanding, error) {
 	if published.Name == "" || !validCommitSHA(headSHA) {
 		return ExternalIDAbsent, fmt.Errorf("%w: name %q commit %q",
-			ErrExternalIDSubjectUnusable, published.Name, headSHA)
+			errExternalIDSubjectUnusable, published.Name, headSHA)
 	}
 	if published.ExternalID == "" {
 		return ExternalIDAbsent, nil
@@ -130,10 +130,10 @@ func ExternalIDStandingOf(published PublishedCheckRun, headSHA string) (External
 	if version != externalIDVersion {
 		return ExternalIDSuperseded, nil
 	}
-	identifier, err := CheckRunExternalID(TaskCheckRun{Name: published.Name, HeadSHA: headSHA})
+	identifier, err := checkRunExternalID(TaskCheckRun{Name: published.Name, HeadSHA: headSHA})
 	if err != nil {
 		return ExternalIDAbsent, fmt.Errorf("%w: name %q commit %q",
-			ErrExternalIDSubjectUnusable, published.Name, headSHA)
+			errExternalIDSubjectUnusable, published.Name, headSHA)
 	}
 	if identifier != published.ExternalID {
 		return ExternalIDOtherSubject, nil

@@ -6,7 +6,7 @@
 WHY THESE TWO FILES, TOGETHER
 =============================
 `.devcontainer/Dockerfile` pins every tool version CI resolves -- clang-format
-22, the ARM toolchain by sha256, ruff, shellcheck, shfmt, cmake-format,
+22, the ARM toolchain by sha256, ruff, shellcheck, shfmt,
 yamllint. A defect in it changes what every other gate in this
 repository runs. It was, until the lint-coverage audit, linted and formatted by nothing at all.
 `.devcontainer/zshrc` is copied to ~/.zshrc at image build time and is the
@@ -308,7 +308,6 @@ EXPECTED_UV_RUN_BLOCK = (
     '"${PYTHON_TOOL_VENV}/bin/python3" -c '
     '"import PIL, dotenv, kasa, serial, usb.core, yaml"; '
     '"${PYTHON_TOOL_VENV}/bin/ruff" --version; '
-    '"${PYTHON_TOOL_VENV}/bin/cmake-format" --version; '
     '"${PYTHON_TOOL_VENV}/bin/yamllint" --version; '
     'rm -f -- "${PYTHON_TOOL_VENV}/.lock"'
 )

@@ -24,7 +24,7 @@ const (
 
 var (
 	ErrInvalidManifest = errors.New("invalid HIL manifest")
-	ErrUnsafePath      = errors.New("HIL manifest escapes examples tree")
+	errUnsafePath      = errors.New("HIL manifest escapes examples tree")
 	ErrInvalidHistory  = errors.New("invalid HIL timing history")
 )
 
@@ -42,9 +42,9 @@ const (
 type Kind uint8
 
 const (
-	TextValue Kind = iota + 1
-	NumberValue
-	FlagValue
+	textValue Kind = iota + 1
+	numberValue
+	flagValue
 )
 
 type Value struct {
@@ -76,24 +76,24 @@ type Spec struct {
 // HIL_MAX_TIMEOUT_S safety cap for the new data-only orchestrator. Unknown
 // variables cannot silently leak into any subprocess environment.
 var schema = map[string]Kind{
-	"HIL_MODE": TextValue, "HIL_EXPECT": TextValue, "HIL_EXPECT_NEGATIVE": TextValue,
-	"HIL_EXPECT_SHORT_OK": FlagValue, "HIL_EXPECT_OVERLAP_OK": FlagValue,
-	"HIL_PROVISION_WIFI": FlagValue, "HIL_TIMEOUT_S": NumberValue,
-	"HIL_MAX_TIMEOUT_S": NumberValue, "HIL_EMU_ARGS": TextValue,
-	"HIL_EMU_MAX_CHUNKS": NumberValue, "HIL_VIDPID": TextValue,
-	"HIL_HUB_PORT": TextValue, "HIL_PPPS_MODE": TextValue,
-	"HIL_MPS_CHUNK": NumberValue, "HIL_STREAM_BYTES": NumberValue,
-	"HIL_STREAM_FLOOR_KBS": NumberValue, "HIL_BOOT_S": NumberValue,
-	"HIL_FAULT_EXPECTED": FlagValue, "HIL_PROBE_SYMBOL": TextValue,
-	"HIL_PROBE_MIN_ADVANCE": NumberValue, "HIL_PROBE_SECONDS": NumberValue,
-	"HIL_PROBE_BOOT_S": NumberValue, "HIL_PROBE_FAILURE_SYMBOL": TextValue,
-	"HIL_PROBE_MAX_FAILURE": NumberValue, "HIL_BOARD_IP": TextValue,
-	"HIL_PORT": NumberValue, "HIL_PROTO": TextValue,
-	"HIL_PAYLOAD_BYTES": NumberValue, "HIL_BOOT_TIMEOUT_S": NumberValue,
-	"HIL_PROBE_TIMEOUT_S": NumberValue, "HIL_RTT_BUF_SYMBOL": TextValue,
-	"HIL_RTT_BUF_BYTES": NumberValue, "HIL_SELF_BUILD": FlagValue,
-	"HIL_FRAME_WIDTH": NumberValue, "HIL_FRAME_HEIGHT": NumberValue,
-	"HIL_POST_INITIALIZE": FlagValue, "HIL_POST_POWER_CYCLE_HALT": FlagValue,
+	"HIL_MODE": textValue, "HIL_EXPECT": textValue, "HIL_EXPECT_NEGATIVE": textValue,
+	"HIL_EXPECT_SHORT_OK": flagValue, "HIL_EXPECT_OVERLAP_OK": flagValue,
+	"HIL_PROVISION_WIFI": flagValue, "HIL_TIMEOUT_S": numberValue,
+	"HIL_MAX_TIMEOUT_S": numberValue, "HIL_EMU_ARGS": textValue,
+	"HIL_EMU_MAX_CHUNKS": numberValue, "HIL_VIDPID": textValue,
+	"HIL_HUB_PORT": textValue, "HIL_PPPS_MODE": textValue,
+	"HIL_MPS_CHUNK": numberValue, "HIL_STREAM_BYTES": numberValue,
+	"HIL_STREAM_FLOOR_KBS": numberValue, "HIL_BOOT_S": numberValue,
+	"HIL_FAULT_EXPECTED": flagValue, "HIL_PROBE_SYMBOL": textValue,
+	"HIL_PROBE_MIN_ADVANCE": numberValue, "HIL_PROBE_SECONDS": numberValue,
+	"HIL_PROBE_BOOT_S": numberValue, "HIL_PROBE_FAILURE_SYMBOL": textValue,
+	"HIL_PROBE_MAX_FAILURE": numberValue, "HIL_BOARD_IP": textValue,
+	"HIL_PORT": numberValue, "HIL_PROTO": textValue,
+	"HIL_PAYLOAD_BYTES": numberValue, "HIL_BOOT_TIMEOUT_S": numberValue,
+	"HIL_PROBE_TIMEOUT_S": numberValue, "HIL_RTT_BUF_SYMBOL": textValue,
+	"HIL_RTT_BUF_BYTES": numberValue, "HIL_SELF_BUILD": flagValue,
+	"HIL_FRAME_WIDTH": numberValue, "HIL_FRAME_HEIGHT": numberValue,
+	"HIL_POST_INITIALIZE": flagValue, "HIL_POST_POWER_CYCLE_HALT": flagValue,
 }
 
 var durationKeys = map[string]bool{
@@ -107,12 +107,12 @@ var durationKeys = map[string]bool{
 func Load(root, relativePath string) (Spec, error) {
 	if filepath.IsAbs(relativePath) || filepath.Base(relativePath) != "hil.conf" ||
 		(filepath.Separator != '\\' && strings.Contains(relativePath, "\\")) {
-		return Spec{}, ErrUnsafePath
+		return Spec{}, errUnsafePath
 	}
 	clean := filepath.Clean(relativePath)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) ||
 		!strings.HasPrefix(clean, "examples"+string(filepath.Separator)) {
-		return Spec{}, ErrUnsafePath
+		return Spec{}, errUnsafePath
 	}
 	base, err := filepath.EvalSymlinks(filepath.Join(root, "examples"))
 	if err != nil {
@@ -124,7 +124,7 @@ func Load(root, relativePath string) (Spec, error) {
 	}
 	withinExamples, err := filepath.Rel(base, path)
 	if err != nil || withinExamples == ".." || strings.HasPrefix(withinExamples, ".."+string(filepath.Separator)) {
-		return Spec{}, ErrUnsafePath
+		return Spec{}, errUnsafePath
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -135,13 +135,13 @@ func Load(root, relativePath string) (Spec, error) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxManifestBytes {
 		return Spec{}, ErrInvalidManifest
 	}
-	return Parse(file, filepath.ToSlash(clean))
+	return parse(file, filepath.ToSlash(clean))
 }
 
-// Parse accepts a deliberately small assignment grammar, not Bash. Literal
+// parse accepts a deliberately small assignment grammar, not Bash. Literal
 // quote delimiters are removed, but no expansion or command substitution is
 // performed. Backslashes inside quoted regexes remain literal.
-func Parse(reader io.Reader, path string) (Spec, error) {
+func parse(reader io.Reader, path string) (Spec, error) {
 	if reader == nil {
 		return Spec{}, ErrInvalidManifest
 	}
@@ -174,14 +174,14 @@ func Parse(reader io.Reader, path string) (Spec, error) {
 		}
 		value := Value{Kind: kind}
 		switch kind {
-		case TextValue:
+		case textValue:
 			value.Text = literal
-		case FlagValue:
+		case flagValue:
 			if literal != "0" && literal != "1" {
 				return Spec{}, fmt.Errorf("%w: %s:%d %s must be 0 or 1", ErrInvalidManifest, path, lineNumber, key)
 			}
 			value.Flag = literal == "1"
-		case NumberValue:
+		case numberValue:
 			number, err := strconv.ParseInt(literal, 10, 64)
 			if err != nil || number < 0 || number > 1_000_000_000 ||
 				(durationKeys[key] && (number < 1 || number > hilpolicy.MaximumSeconds)) ||

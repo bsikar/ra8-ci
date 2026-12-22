@@ -40,7 +40,7 @@ import "fmt"
 func checkCreatedRunIsTheRunPosted(created checkRunResponse, posted TaskCheckRun, externalID string) error {
 	if created.Name != posted.Name {
 		return fmt.Errorf("%w: GitHub recorded the run under %q, posted as %q",
-			ErrCheckRunRejected, created.Name, posted.Name)
+			errCheckRunRejected, created.Name, posted.Name)
 	}
 	// The commit is compared case-insensitively, as it is everywhere else
 	// in this package: GitHub renders a SHA in either case and the two
@@ -49,18 +49,18 @@ func checkCreatedRunIsTheRunPosted(created checkRunResponse, posted TaskCheckRun
 	// comparison is where the run landed.
 	if !equalCommit(created.HeadSHA, posted.HeadSHA) {
 		return fmt.Errorf("%w: GitHub recorded the run on commit %q, posted for %q",
-			ErrCheckRunRejected, created.HeadSHA, posted.HeadSHA)
+			errCheckRunRejected, created.HeadSHA, posted.HeadSHA)
 	}
 	if created.Status != posted.Status {
 		return fmt.Errorf("%w: GitHub recorded the run as %q, posted as %q",
-			ErrCheckRunRejected, created.Status, posted.Status)
+			errCheckRunRejected, created.Status, posted.Status)
 	}
 	if created.Conclusion != posted.Conclusion {
 		return fmt.Errorf("%w: GitHub recorded conclusion %q, posted %q",
-			ErrCheckRunRejected, created.Conclusion, posted.Conclusion)
+			errCheckRunRejected, created.Conclusion, posted.Conclusion)
 	}
 	if created.ExternalID != "" && created.ExternalID != externalID {
-		return fmt.Errorf("%w: GitHub recorded external id %q for %q", ErrCheckRunRejected,
+		return fmt.Errorf("%w: GitHub recorded external id %q for %q", errCheckRunRejected,
 			created.ExternalID, externalID)
 	}
 	return nil

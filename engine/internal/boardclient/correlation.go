@@ -19,7 +19,7 @@ import (
 // to answer with rather than replace.
 const correlationHeader = correlate.Header
 
-// WithCorrelationID pins one identifier to every request made under the
+// withCorrelationID pins one identifier to every request made under the
 // returned context, which is what lets a CI job or a multi-step operator
 // command tie the requests it made to each other. Without it each request
 // carries its own freshly minted thread.
@@ -28,7 +28,7 @@ const correlationHeader = correlate.Header
 // rather than sent: a caller that believes it pinned a thread and silently
 // got a different one on every request is worse off than one told its
 // identifier was unusable.
-func WithCorrelationID(ctx context.Context, id string) (context.Context, error) {
+func withCorrelationID(ctx context.Context, id string) (context.Context, error) {
 	pinned, ok := correlate.WithID(ctx, id)
 	if !ok {
 		return pinned, ErrInvalidRequest
@@ -36,8 +36,8 @@ func WithCorrelationID(ctx context.Context, id string) (context.Context, error) 
 	return pinned, nil
 }
 
-// CorrelationIDFrom reports the identifier pinned to ctx, or "" when none is.
-func CorrelationIDFrom(ctx context.Context) string { return correlate.IDFrom(ctx) }
+// correlationIDFrom reports the identifier pinned to ctx, or "" when none is.
+func correlationIDFrom(ctx context.Context) string { return correlate.IDFrom(ctx) }
 
 // validCorrelationID accepts the unreserved URL characters and nothing else,
 // the same rule the server applies before echoing a supplied identifier.

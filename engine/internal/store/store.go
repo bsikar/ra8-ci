@@ -182,7 +182,7 @@ func (s *Store) Health(ctx context.Context) error {
 // with the principal's own kind, so an agent or board-agent certificate cannot
 // spend a client grant here even when it holds one for another surface.
 func (s *Store) AuthorizeCertificate(ctx context.Context, certDER []byte, repository, permission string) (string, error) {
-	if len(certDER) == 0 || repository == "" || !ValidAPIPermission(permission) {
+	if len(certDER) == 0 || repository == "" || !validAPIPermission(permission) {
 		return "", fmt.Errorf("%w: invalid certificate scope request", ErrInvalid)
 	}
 	sum := sha256.Sum256(certDER)
@@ -192,7 +192,7 @@ func (s *Store) AuthorizeCertificate(ctx context.Context, certDER []byte, reposi
 		WHERE p.cert_sha256 = $1 AND p.revoked_at IS NULL AND p.expires_at > clock_timestamp()
 		AND g.repository = $2 AND p.kind = ANY($3) AND g.role = ANY($4)
 		LIMIT 1`, hex.EncodeToString(sum[:]), repository,
-		PrincipalKindsForPermission(permission), GrantRolesForPermission(permission)).Scan(&principal, &kind, &role)
+		principalKindsForPermission(permission), grantRolesForPermission(permission)).Scan(&principal, &kind, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrDenied
 	}
@@ -201,7 +201,7 @@ func (s *Store) AuthorizeCertificate(ctx context.Context, certDER []byte, reposi
 	}
 	// The row is re-judged against the same rule that built the query, so a
 	// widened query can never admit a pair the decision refuses.
-	if !ClientAPIGrantAllowed(kind, role, permission) {
+	if !clientAPIGrantAllowed(kind, role, permission) {
 		return "", ErrDenied
 	}
 	return principal, nil

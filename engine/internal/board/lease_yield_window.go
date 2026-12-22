@@ -26,13 +26,13 @@ func checkYieldRequestWindow(lease *Lease) error {
 		return nil
 	}
 	if lease.YieldRequestedAt.Before(lease.GrantedAt) {
-		return &Error{Conflict, "retained lease carries a yield request from before its grant"}
+		return &Error{conflict, "retained lease carries a yield request from before its grant"}
 	}
 	// Strictly before expiry, matching the heartbeat window above: ExpiresAt
 	// only ever moves later, so a stamp at or past it cannot be a request
 	// this lease was able to answer.
 	if !lease.YieldRequestedAt.Before(lease.ExpiresAt) {
-		return &Error{Conflict, "retained lease carries a yield request from at or after its expiry"}
+		return &Error{conflict, "retained lease carries a yield request from at or after its expiry"}
 	}
 	return nil
 }

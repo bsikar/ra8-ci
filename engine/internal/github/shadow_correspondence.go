@@ -30,13 +30,13 @@ var (
 	// ErrShadowCorrespondenceInvalid is returned for a correspondence that
 	// cannot be used: no pairs at all, a task name outside the catalog's
 	// rule, a task the catalog does not carry, an unusable job name.
-	ErrShadowCorrespondenceInvalid = errors.New("invalid shadow task correspondence")
+	errShadowCorrespondenceInvalid = errors.New("invalid shadow task correspondence")
 	// ErrShadowCorrespondenceAmbiguous is returned when one Actions job is
 	// named as covering two catalog tasks. A job reports one conclusion,
 	// so a failure under it cannot be attributed to either task, and
 	// grading both against it would report a conflict for a task that may
 	// well have passed.
-	ErrShadowCorrespondenceAmbiguous = errors.New("shadow correspondence gives one Actions job two tasks")
+	errShadowCorrespondenceAmbiguous = errors.New("shadow correspondence gives one Actions job two tasks")
 )
 
 // ShadowCorrespondence states which Actions workflow job covers which catalog
@@ -56,10 +56,10 @@ type ShadowCorrespondence struct {
 // shadow run rather than after one.
 func NewShadowCorrespondence(pairs map[string]string, knownTasks []string) (*ShadowCorrespondence, error) {
 	if len(pairs) == 0 {
-		return nil, fmt.Errorf("%w: no pairs", ErrShadowCorrespondenceInvalid)
+		return nil, fmt.Errorf("%w: no pairs", errShadowCorrespondenceInvalid)
 	}
 	if len(knownTasks) == 0 {
-		return nil, fmt.Errorf("%w: no catalog task names to check against", ErrShadowCorrespondenceInvalid)
+		return nil, fmt.Errorf("%w: no catalog task names to check against", errShadowCorrespondenceInvalid)
 	}
 	known := make(map[string]bool, len(knownTasks))
 	for _, name := range knownTasks {
@@ -72,17 +72,17 @@ func NewShadowCorrespondence(pairs map[string]string, knownTasks []string) (*Sha
 	covered := make(map[string]string, len(pairs))
 	for task, job := range pairs {
 		if !validCheckRunTask(task) {
-			return nil, fmt.Errorf("%w: task %q", ErrShadowCorrespondenceInvalid, task)
+			return nil, fmt.Errorf("%w: task %q", errShadowCorrespondenceInvalid, task)
 		}
 		if !known[task] {
-			return nil, fmt.Errorf("%w: catalog carries no task %q", ErrShadowCorrespondenceInvalid, task)
+			return nil, fmt.Errorf("%w: catalog carries no task %q", errShadowCorrespondenceInvalid, task)
 		}
 		if !validActionsJobName(job) {
-			return nil, fmt.Errorf("%w: Actions job %q for task %q", ErrShadowCorrespondenceInvalid, job, task)
+			return nil, fmt.Errorf("%w: Actions job %q for task %q", errShadowCorrespondenceInvalid, job, task)
 		}
 		if other, taken := covered[job]; taken {
 			return nil, fmt.Errorf("%w: job %q covers %q and %q",
-				ErrShadowCorrespondenceAmbiguous, job, other, task)
+				errShadowCorrespondenceAmbiguous, job, other, task)
 		}
 		covered[job] = task
 		correspondence.jobs[task] = job

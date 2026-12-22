@@ -493,7 +493,7 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 	}
 
 	var boardViews []BoardView
-	if boardReader, ok := h.store.(BoardStoreReader); ok {
+	if boardReader, ok := h.store.(boardStoreReader); ok {
 		boardSnaps, bErr := boardReader.ListDashboardBoards(ctx)
 		if bErr != nil {
 			return Overview{}, bErr

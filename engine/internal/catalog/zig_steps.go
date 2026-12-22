@@ -38,7 +38,6 @@ var reviewedZigBuildSteps = []string{
 	"test",
 	"test-c",
 	"test-codecs",
-	"test-soup",
 	"test-zig",
 	"tools",
 	"txm-module-check",

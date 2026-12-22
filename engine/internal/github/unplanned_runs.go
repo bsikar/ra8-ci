@@ -32,11 +32,11 @@ var (
 	// An empty plan is never read as "nothing is claimed": every run on
 	// the commit would answer as unplanned, which is the loudest possible
 	// report of a caller that simply failed to build its plan.
-	ErrUnplannedPlanEmpty = errors.New("no planned check run names to account for the commit's runs")
+	errUnplannedPlanEmpty = errors.New("no planned check run names to account for the commit's runs")
 	// ErrUnplannedPlanName is returned for a blank planned name. A blank
 	// name claims no run and matches none, so accepting it would quietly
 	// let a plan under-claim and report somebody's live run as stale.
-	ErrUnplannedPlanName = errors.New("invalid planned check run name")
+	errUnplannedPlanName = errors.New("invalid planned check run name")
 )
 
 // UnplannedRuns reports the runs in one commit's listing that no planned check
@@ -60,12 +60,12 @@ var (
 // concludes.
 func UnplannedRuns(published PublishedCheckRuns, planned []string) ([]PublishedCheckRun, error) {
 	if len(planned) == 0 {
-		return nil, ErrUnplannedPlanEmpty
+		return nil, errUnplannedPlanEmpty
 	}
 	claimed := make(map[string]bool, len(planned))
 	for _, name := range planned {
 		if name == "" {
-			return nil, fmt.Errorf("%w: %q", ErrUnplannedPlanName, name)
+			return nil, fmt.Errorf("%w: %q", errUnplannedPlanName, name)
 		}
 		claimed[name] = true
 	}
@@ -78,7 +78,7 @@ func UnplannedRuns(published PublishedCheckRuns, planned []string) ([]PublishedC
 	return unplanned, nil
 }
 
-// PublishedByThisPlane reports whether a run on the commit carries the external
+// publishedByThisPlane reports whether a run on the commit carries the external
 // identifier this plane computes for that name and commit.
 //
 // It is the same derivation SameCheckRunExternalID makes, asked without an
@@ -93,11 +93,11 @@ func UnplannedRuns(published PublishedCheckRuns, planned []string) ([]PublishedC
 // SameCheckRunExternalID gives: it is either a run posted before this plane
 // wrote the field or a run posted by something else, and a listing cannot tell
 // those apart.
-func PublishedByThisPlane(published PublishedCheckRun, headSHA string) bool {
+func publishedByThisPlane(published PublishedCheckRun, headSHA string) bool {
 	if published.ExternalID == "" {
 		return false
 	}
-	identifier, err := CheckRunExternalID(TaskCheckRun{Name: published.Name, HeadSHA: headSHA})
+	identifier, err := checkRunExternalID(TaskCheckRun{Name: published.Name, HeadSHA: headSHA})
 	if err != nil {
 		return false
 	}

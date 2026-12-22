@@ -20,12 +20,12 @@ import (
 )
 
 const (
-	ProfileVersion  = 1
-	MaxProfileBytes = 64 << 10
+	profileVersion  = 1
+	maxProfileBytes = 64 << 10
 )
 
 var (
-	ErrInvalidProfile = errors.New("invalid board neutral profile")
+	errInvalidProfile = errors.New("invalid board neutral profile")
 	profileNameRE     = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
 	profilePathRE     = regexp.MustCompile(`^[a-zA-Z0-9_./+-]{1,256}$`)
 )
@@ -64,12 +64,12 @@ type RangeCheck struct {
 	Max    float64 `json:"max"`
 }
 
-// LoadProfile reads a non-writable, regular profile and returns its exact
+// loadProfile reads a non-writable, regular profile and returns its exact
 // content digest. The caller must install it from a reviewed deployment source.
-func LoadProfile(path string) (Profile, string, error) {
+func loadProfile(path string) (Profile, string, error) {
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > MaxProfileBytes {
-		return Profile{}, "", ErrInvalidProfile
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxProfileBytes {
+		return Profile{}, "", errInvalidProfile
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -78,19 +78,19 @@ func LoadProfile(path string) (Profile, string, error) {
 	defer file.Close()
 	openedInfo, statErr := file.Stat()
 	if statErr != nil || !os.SameFile(info, openedInfo) || !openedInfo.Mode().IsRegular() {
-		return Profile{}, "", ErrInvalidProfile
+		return Profile{}, "", errInvalidProfile
 	}
 	if err := privatefile.CheckFileNoUntrustedWrite(file); err != nil {
-		return Profile{}, "", fmt.Errorf("%w: profile file privacy check: %v", ErrInvalidProfile, err)
+		return Profile{}, "", fmt.Errorf("%w: profile file privacy check: %v", errInvalidProfile, err)
 	}
-	raw, err := io.ReadAll(io.LimitReader(file, MaxProfileBytes+1))
-	if err != nil || len(raw) == 0 || len(raw) > MaxProfileBytes {
-		return Profile{}, "", ErrInvalidProfile
+	raw, err := io.ReadAll(io.LimitReader(file, maxProfileBytes+1))
+	if err != nil || len(raw) == 0 || len(raw) > maxProfileBytes {
+		return Profile{}, "", errInvalidProfile
 	}
 	var profile Profile
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	if err := inspectProfileJSON(decoder); err != nil {
-		return Profile{}, "", fmt.Errorf("%w: invalid profile JSON: %v", ErrInvalidProfile, err)
+		return Profile{}, "", fmt.Errorf("%w: invalid profile JSON: %v", errInvalidProfile, err)
 	}
 	if err := expectProfileJSONEOF(decoder); err != nil {
 		return Profile{}, "", err
@@ -98,13 +98,13 @@ func LoadProfile(path string) (Profile, string, error) {
 	decoder = json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&profile); err != nil {
-		return Profile{}, "", fmt.Errorf("%w: %v", ErrInvalidProfile, err)
+		return Profile{}, "", fmt.Errorf("%w: %v", errInvalidProfile, err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return Profile{}, "", fmt.Errorf("%w: trailing data", ErrInvalidProfile)
+		return Profile{}, "", fmt.Errorf("%w: trailing data", errInvalidProfile)
 	}
-	if err := ValidateProfile(profile); err != nil {
+	if err := validateProfile(profile); err != nil {
 		return Profile{}, "", err
 	}
 	digest := sha256.Sum256(raw)
@@ -162,29 +162,29 @@ func inspectProfileJSON(decoder *json.Decoder) error {
 func expectProfileJSONEOF(decoder *json.Decoder) error {
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("%w: trailing data", ErrInvalidProfile)
+		return fmt.Errorf("%w: trailing data", errInvalidProfile)
 	}
 	return nil
 }
 
-// ValidateProfile rejects incomplete or ambiguous profiles before they can
+// validateProfile rejects incomplete or ambiguous profiles before they can
 // be used to sign an observation.
-func ValidateProfile(profile Profile) error {
-	if profile.SchemaVersion != ProfileVersion || !validBoardID(profile.BoardID) ||
+func validateProfile(profile Profile) error {
+	if profile.SchemaVersion != profileVersion || !validBoardID(profile.BoardID) ||
 		!profileNameRE.MatchString(profile.FixtureRevision) ||
 		strings.TrimSpace(profile.RestorePolicy) != profile.RestorePolicy ||
 		profile.RestorePolicy == "" || len(profile.RestorePolicy) > 256 ||
 		len(profile.Identity) < 2 || len(profile.State) < 3 ||
 		len(profile.Sensors) == 0 || len(profile.ProtectedDevices) == 0 {
-		return ErrInvalidProfile
+		return errInvalidProfile
 	}
 	identity, err := validateSignalSet(profile.Identity, "identity")
 	if err != nil || !identity["board-id"] || !identity["probe-id"] {
-		return ErrInvalidProfile
+		return errInvalidProfile
 	}
 	state, err := validateSignalSet(profile.State, "state")
 	if err != nil || !state["board-power"] || !state["reset"] || !state["relay"] {
-		return ErrInvalidProfile
+		return errInvalidProfile
 	}
 	seenSensors := make(map[string]bool, len(profile.Sensors))
 	for _, sensor := range profile.Sensors {
@@ -194,24 +194,24 @@ func ValidateProfile(profile Profile) error {
 			!validRelativePath(sensor.Target) ||
 			sensor.Min != sensor.Min || sensor.Max != sensor.Max ||
 			sensor.Min > sensor.Max || sensor.Min < -1e12 || sensor.Max > 1e12 {
-			return ErrInvalidProfile
+			return errInvalidProfile
 		}
 		seenSensors[sensor.Name] = true
 	}
 	if !seenSensors["vtref-millivolts"] {
-		return ErrInvalidProfile
+		return errInvalidProfile
 	}
 	seenDevices := make(map[string]bool, len(profile.ProtectedDevices))
 	for _, device := range profile.ProtectedDevices {
 		if !validRelativePath(device) || seenDevices[device] {
-			return ErrInvalidProfile
+			return errInvalidProfile
 		}
 		seenDevices[device] = true
 	}
 	seenProcesses := make(map[string]bool, len(profile.ProtectedProcesses))
 	for _, name := range profile.ProtectedProcesses {
 		if !profileNameRE.MatchString(name) || seenProcesses[strings.ToLower(name)] {
-			return ErrInvalidProfile
+			return errInvalidProfile
 		}
 		seenProcesses[strings.ToLower(name)] = true
 	}
@@ -225,10 +225,10 @@ func validateSignalSet(checks []SignalCheck, set string) (map[string]bool, error
 			(check.Source != "sysfs" && check.Source != "tapo") ||
 			!validRelativePath(check.Target) || strings.TrimSpace(check.Expected) != check.Expected ||
 			check.Expected == "" || len(check.Expected) > 256 {
-			return nil, fmt.Errorf("%w: invalid %s signal", ErrInvalidProfile, set)
+			return nil, fmt.Errorf("%w: invalid %s signal", errInvalidProfile, set)
 		}
 		if check.Source == "tapo" && check.Target != "board.power_state" {
-			return nil, fmt.Errorf("%w: unsupported Tapo signal", ErrInvalidProfile)
+			return nil, fmt.Errorf("%w: unsupported Tapo signal", errInvalidProfile)
 		}
 		seen[check.Name] = true
 	}

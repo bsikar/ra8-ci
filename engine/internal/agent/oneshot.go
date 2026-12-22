@@ -13,9 +13,9 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/protocol"
 )
 
-// ErrNoReservationAssignment reports that the control plane had no claimable
+// errNoReservationAssignment reports that the control plane had no claimable
 // assignment bound to the guest reservation this one-shot agent requested.
-var ErrNoReservationAssignment = errors.New("no assignment bound to guest reservation")
+var errNoReservationAssignment = errors.New("no assignment bound to guest reservation")
 
 // ReservationOutcome summarizes a completed one-shot reservation execution.
 type ReservationOutcome struct {
@@ -35,7 +35,7 @@ type ReservationOutcome struct {
 // it once, files the terminal receipt, and returns without polling again.
 func (agent *Agent) RunReservation(ctx context.Context, reservationID string) (ReservationOutcome, error) {
 	if agent == nil || ctx == nil {
-		return ReservationOutcome{}, fmt.Errorf("%w: nil agent or context", ErrServerProtocol)
+		return ReservationOutcome{}, fmt.Errorf("%w: nil agent or context", errServerProtocol)
 	}
 	if !protocol.ValidID(reservationID) {
 		return ReservationOutcome{}, fmt.Errorf("%w: invalid reservation ID", protocol.ErrInvalid)
@@ -77,10 +77,10 @@ func (agent *Agent) RunReservation(ctx context.Context, reservationID string) (R
 func (agent *Agent) claimReservation(ctx context.Context, reservationID string) (protocol.Assignment, error) {
 	if agent.authorities != nil {
 		if err := agent.authorities(); err != nil {
-			return protocol.Assignment{}, fmt.Errorf("%w: %v", ErrServerProtocol, err)
+			return protocol.Assignment{}, fmt.Errorf("%w: %v", errServerProtocol, err)
 		}
 	}
-	facts, err := HostFacts()
+	facts, err := hostFacts()
 	if err != nil {
 		return protocol.Assignment{}, err
 	}
@@ -102,14 +102,14 @@ func (agent *Agent) claimReservation(ctx context.Context, reservationID string) 
 		return protocol.Assignment{}, err
 	}
 	if status == http.StatusNoContent {
-		return protocol.Assignment{}, ErrNoReservationAssignment
+		return protocol.Assignment{}, errNoReservationAssignment
 	}
 	if err := assignment.Validate(); err != nil {
-		return protocol.Assignment{}, fmt.Errorf("%w: invalid grant: %v", ErrUnsafeAssignment, err)
+		return protocol.Assignment{}, fmt.Errorf("%w: invalid grant: %v", errUnsafeAssignment, err)
 	}
 	if assignment.ReservationID != reservationID {
 		return protocol.Assignment{}, fmt.Errorf("%w: grant reservation %q does not match requested %q",
-			ErrUnsafeAssignment, assignment.ReservationID, reservationID)
+			errUnsafeAssignment, assignment.ReservationID, reservationID)
 	}
 	return assignment, nil
 }

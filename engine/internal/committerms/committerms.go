@@ -54,7 +54,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintln(stderr, "inclusive-terminology-commits:", err)
 		return 2
 	}
-	violations := FindViolations(string(text))
+	violations := findViolations(string(text))
 	if len(violations) > 0 {
 		fmt.Fprintln(stdout, "[FAIL] Non-inclusive terminology in commit message(s):")
 		for _, violation := range violations {
@@ -66,8 +66,8 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	return 0
 }
 
-// FindViolations applies the paragraph-scoped LEGACY-OK exemption to each line.
-func FindViolations(text string) []string {
+// findViolations applies the paragraph-scoped LEGACY-OK exemption to each line.
+func findViolations(text string) []string {
 	lines := splitLines(text)
 	var violations []string
 	paragraphStart := 0
@@ -151,12 +151,12 @@ func isWord(value rune) bool {
 }
 
 func selfTest(stdout, stderr io.Writer) bool {
-	fired := FindViolations("fix(spi): rework the MOSI/MISO pin mux\n")
+	fired := findViolations("fix(spi): rework the MOSI/MISO pin mux\n")
 	if len(fired) == 0 {
 		fmt.Fprintln(stderr, "[SELFTEST FAIL] an un-annotated MOSI in a commit message was not flagged.")
 		return false
 	}
-	quiet := FindViolations("ci(gates): widen scope\n\nWidening surfaced only verbatim upstream terms (IEEE 1588 PTP\nmaster/slave, datasheet MOSI/MISO pin labels), LEGACY-OK: upstream\ndomain terminology quoted verbatim, not our naming.\n")
+	quiet := findViolations("ci(gates): widen scope\n\nWidening surfaced only verbatim upstream terms (IEEE 1588 PTP\nmaster/slave, datasheet MOSI/MISO pin labels), LEGACY-OK: upstream\ndomain terminology quoted verbatim, not our naming.\n")
 	if len(quiet) != 0 {
 		fmt.Fprintln(stderr, "[SELFTEST FAIL] a paragraph-scoped LEGACY-OK opt-out did not cover its whole paragraph:")
 		for _, violation := range quiet {
@@ -164,7 +164,7 @@ func selfTest(stdout, stderr io.Writer) bool {
 		}
 		return false
 	}
-	crossParagraph := FindViolations("fix(spi): rework the MOSI pin mux\n\nLEGACY-OK: unrelated note in the next paragraph\n")
+	crossParagraph := findViolations("fix(spi): rework the MOSI pin mux\n\nLEGACY-OK: unrelated note in the next paragraph\n")
 	if len(crossParagraph) == 0 {
 		fmt.Fprintln(stderr, "[SELFTEST FAIL] LEGACY-OK in one paragraph suppressed a violation in a different paragraph.")
 		return false

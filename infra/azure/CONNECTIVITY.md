@@ -9,7 +9,7 @@ VM) and ephemeral Azure CI runners across all 8 US regions.
    - The `ra8-ci` controller invokes `PrepareGuestSSH` (`labsupply.GuestSSHTarget`)
      and `sshGuestBootstrapper` to upload `ra8-ci` / `actions-runner`, write
      `/run/ra8-ci-jit/jit.env`, and start `ra8-ci-jit-runner.service`.
-   - Applies identically to Linux (`cloud-init`/OpenSSH) and Windows Server 2022
+   - Applies identically to Linux (`cloud-init`/OpenSSH) and Windows Server 2025
      (OpenSSH Server on `22/TCP`).
 2. **GitHub Actions + toolchain egress (Azure runner -> Internet `443/TCP`)**:
    - Ephemeral runners pull jobs from GitHub Actions, fetch crates/Zig/apt

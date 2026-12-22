@@ -67,10 +67,10 @@ var (
 	// different commit than the run. A publish reconciled against another
 	// commit's runs is worse than no reconciliation: it would report a run
 	// that was never posted for the commit in hand.
-	ErrReconcileCommitMismatch = errors.New("check run listing is about a different commit")
+	errReconcileCommitMismatch = errors.New("check run listing is about a different commit")
 	// ErrReconcileRunIncomplete is returned for an intended run this
 	// package would refuse to publish anyway.
-	ErrReconcileRunIncomplete = errors.New("incomplete intended check run")
+	errReconcileRunIncomplete = errors.New("incomplete intended check run")
 )
 
 // ReconciledPublish is the decision and the runs it was made from.
@@ -121,14 +121,14 @@ func (r ReconciledPublish) Repeat() bool { return r.Decision == PublishNeeded }
 func ReconcilePublish(intended TaskCheckRun, published PublishedCheckRuns) (ReconciledPublish, error) {
 	if intended.Name == "" || !validCommitSHA(intended.HeadSHA) ||
 		intended.Status != "completed" || intended.Conclusion == "" {
-		return ReconciledPublish{}, ErrReconcileRunIncomplete
+		return ReconciledPublish{}, errReconcileRunIncomplete
 	}
-	if intended.Mode != ModeShadow && intended.Mode != ModeAuthoritative {
-		return ReconciledPublish{}, fmt.Errorf("%w: %s", ErrInvalidCheckRunMode, intended.Mode)
+	if intended.Mode != modeShadow && intended.Mode != ModeAuthoritative {
+		return ReconciledPublish{}, fmt.Errorf("%w: %s", errInvalidCheckRunMode, intended.Mode)
 	}
 	if !equalCommit(published.HeadSHA, intended.HeadSHA) {
 		return ReconciledPublish{}, fmt.Errorf("%w: listing is for %q, run is for %q",
-			ErrReconcileCommitMismatch, published.HeadSHA, intended.HeadSHA)
+			errReconcileCommitMismatch, published.HeadSHA, intended.HeadSHA)
 	}
 	existing := published.Named(intended.Name)
 	if len(existing) == 0 {
@@ -142,7 +142,7 @@ func ReconcilePublish(intended TaskCheckRun, published PublishedCheckRuns) (Reco
 	// not coming.
 	var unclaimed []PublishedCheckRun
 	for _, run := range existing {
-		if !SameCheckRunExternalID(intended, run) {
+		if !sameCheckRunExternalID(intended, run) {
 			unclaimed = append(unclaimed, run)
 		}
 	}
@@ -185,7 +185,7 @@ func sameCheckRun(intended TaskCheckRun, published PublishedCheckRun) bool {
 	if published.Mode != intended.Mode || published.Conclusion != intended.Conclusion {
 		return false
 	}
-	if intended.Mode == ModeShadow {
+	if intended.Mode == modeShadow {
 		return published.Title == intended.Title
 	}
 	return true

@@ -51,11 +51,11 @@ import (
 // it the same way rather than comparing two blanks and calling them equal.
 const nilSessionID = "00000000-0000-0000-0000-000000000000"
 
-// ErrForeignSessionAcknowledgement is a message recorded under a session
+// errForeignSessionAcknowledgement is a message recorded under a session
 // other than the one now in force. It is a refusal, never a retry: the
 // record belongs to a queue this client no longer reads from, and the
 // message under that number today is somebody else's.
-var ErrForeignSessionAcknowledgement = errors.New("refusing to acknowledge a message recorded under another session")
+var errForeignSessionAcknowledgement = errors.New("refusing to acknowledge a message recorded under another session")
 
 // sessionIdentity reports the identifier of the session in force, refusing a
 // session that carries none. Both the persist door and the acknowledge door
@@ -83,7 +83,7 @@ func acknowledgedUnderThisSession(messageID int, recorded, current string) error
 	}
 	if recorded != current {
 		return fmt.Errorf("%w: message %d was persisted under session %s, the client now holds %s",
-			ErrForeignSessionAcknowledgement, messageID, recorded, current)
+			errForeignSessionAcknowledgement, messageID, recorded, current)
 	}
 	return nil
 }

@@ -260,7 +260,7 @@ func (c *Client) Checkpoint(ctx context.Context, token LeaseToken) (board.Snapsh
 			return snapshot, nil
 		}
 		if snapshot.Phase != board.YieldRequested {
-			return board.Snapshot{}, ErrNoYieldRequest
+			return board.Snapshot{}, errNoYieldRequest
 		}
 		result, err := c.command(ctx, token.BoardID, "/checkpoint", boardapi.LeaseCommandRequest{
 			ExpectedVersion: snapshot.Version,

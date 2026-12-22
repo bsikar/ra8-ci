@@ -10,11 +10,11 @@ import (
 )
 
 var (
-	ErrUnsupportedCaptureMode = errors.New("HIL mode does not use text capture assertions")
-	ErrMissingExpectation     = errors.New("HIL text capture has no positive expectation")
-	ErrWeakExpectation        = errors.New("HIL positive expectation is shorter than 12 bytes")
-	ErrExpectationNotFound    = errors.New("HIL positive expectation was not found")
-	ErrNegativeExpectation    = errors.New("HIL negative expectation matched")
+	errUnsupportedCaptureMode = errors.New("HIL mode does not use text capture assertions")
+	errMissingExpectation     = errors.New("HIL text capture has no positive expectation")
+	errWeakExpectation        = errors.New("HIL positive expectation is shorter than 12 bytes")
+	errExpectationNotFound    = errors.New("HIL positive expectation was not found")
+	errNegativeExpectation    = errors.New("HIL negative expectation matched")
 )
 
 // VerifyTextCapture applies the repository's UART/RTT assertion contract to
@@ -23,16 +23,16 @@ var (
 // Hardware capture and firmware failure-banner analysis remain separate.
 func VerifyTextCapture(spec Spec, captured []byte) error {
 	if spec.Mode != ModeUARTScrape && spec.Mode != ModeRTTScrape {
-		return ErrUnsupportedCaptureMode
+		return errUnsupportedCaptureMode
 	}
 	if spec.Expect == "" {
-		return ErrMissingExpectation
+		return errMissingExpectation
 	}
 	if len(spec.Expect) < minimumExpectationBytes && !spec.Values["HIL_EXPECT_SHORT_OK"].Flag {
-		return fmt.Errorf("%w: %d bytes", ErrWeakExpectation, len(spec.Expect))
+		return fmt.Errorf("%w: %d bytes", errWeakExpectation, len(spec.Expect))
 	}
 	if !bytes.Contains(captured, []byte(spec.Expect)) {
-		return ErrExpectationNotFound
+		return errExpectationNotFound
 	}
 	if spec.ExpectNegative != "" {
 		matched, err := negativeExpectationMatches(spec.Mode, spec.ExpectNegative, captured)
@@ -40,7 +40,7 @@ func VerifyTextCapture(spec Spec, captured []byte) error {
 			return err
 		}
 		if matched {
-			return ErrNegativeExpectation
+			return errNegativeExpectation
 		}
 	}
 	return nil

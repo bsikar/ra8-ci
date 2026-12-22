@@ -7,8 +7,8 @@
     "subscription_id": "{{ item.azure_subscription_id | default(ra8_ci_azure_subscription_id) }}",
     "tenant_id": "{{ item.azure_tenant_id | default(ra8_ci_azure_tenant_id) }}",
     "sp_credentials_file": "{{ ra8_ci_azure_sp_file | default('/etc/ra8-ci/azure-sp.json') }}",
-    "gallery_image_id": "{{ item.azure_gallery_image_id | default('/subscriptions/' ~ (item.azure_subscription_id | default(ra8_ci_azure_subscription_id)) ~ '/resourceGroups/' ~ (ra8_ci_azure_image_rg | default('rg-ra8ci-images')) ~ '/providers/Microsoft.Compute/galleries/' ~ (ra8_ci_azure_gallery_name | default('ra8ci_gallery')) ~ '/images/' ~ (item.azure_image_name | default('ra8ci-win-2022')) ~ '/versions/' ~ (item.azure_image_version | default('0.1.0'))) }}",
-    "template_name": "{{ item.azure_image_name | default('ra8ci-win-2022') }}",
+    "gallery_image_id": "{{ item.azure_gallery_image_id | default('/subscriptions/' ~ (item.azure_subscription_id | default(ra8_ci_azure_subscription_id)) ~ '/resourceGroups/' ~ (ra8_ci_azure_image_rg | default('rg-ra8ci-images')) ~ '/providers/Microsoft.Compute/galleries/' ~ (ra8_ci_azure_gallery_name | default('ra8ci_gallery')) ~ '/images/' ~ (item.azure_image_name | default('ra8ci-win-2025')) ~ '/versions/' ~ (item.azure_image_version | default('0.1.0'))) }}",
+    "template_name": "{{ item.azure_image_name | default('ra8ci-win-2025') }}",
     "user_name": "{{ item.azure_user_name | default('ra8ci') }}",
     "guest_os": "windows",
 {% if item.azure_allowed_guest_os is defined or ra8_ci_azure_allowed_guest_os is defined %}

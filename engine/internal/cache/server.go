@@ -79,7 +79,7 @@ func (h *Handler) handleLive(w http.ResponseWriter, _ *http.Request) {
 func (h *Handler) authenticate(r *http.Request) (TokenClaims, error) {
 	tok, ok := bearerToken(r.Header.Get("Authorization"))
 	if !ok {
-		return TokenClaims{}, ErrInvalidToken
+		return TokenClaims{}, errInvalidToken
 	}
 	if h.staticTokens != nil {
 		if claims, exists := h.staticTokens[tok]; exists {
@@ -89,13 +89,13 @@ func (h *Handler) authenticate(r *http.Request) (TokenClaims, error) {
 	if len(h.authKey) >= MinKeyBytes {
 		return VerifyToken(h.authKey, tok, h.now().UTC())
 	}
-	return TokenClaims{}, ErrInvalidToken
+	return TokenClaims{}, errInvalidToken
 }
 
 func (h *Handler) authorizeRepo(w http.ResponseWriter, r *http.Request, write bool) (string, string, string, bool) {
 	owner := r.PathValue("owner")
 	repo := r.PathValue("repo")
-	repoSlug, err := ValidateRepo(owner, repo)
+	repoSlug, err := validateRepo(owner, repo)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_argument", err.Error())
 		return "", "", "", false
@@ -119,7 +119,7 @@ func (h *Handler) handleMetrics(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid cache bearer token")
 			return
 		}
-		if claims.Scope != ScopeMetrics {
+		if claims.Scope != scopeMetrics {
 			writeError(w, http.StatusForbidden, "forbidden", "metrics endpoint requires metrics scope")
 			return
 		}
@@ -134,7 +134,7 @@ func (h *Handler) handlePrune(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid cache bearer token")
 			return
 		}
-		if claims.Scope != ScopeMetrics {
+		if claims.Scope != scopeMetrics {
 			writeError(w, http.StatusForbidden, "forbidden", "prune endpoint requires metrics scope")
 			return
 		}
@@ -158,9 +158,9 @@ func (h *Handler) handleGetBlob(w http.ResponseWriter, r *http.Request) {
 	h.flushMetrics()
 	if err != nil {
 		switch {
-		case errors.Is(err, ErrInvalid):
+		case errors.Is(err, errInvalid):
 			writeError(w, http.StatusBadRequest, "invalid_argument", err.Error())
-		case errors.Is(err, ErrNotFound), errors.Is(err, ErrCorruptObject):
+		case errors.Is(err, errNotFound), errors.Is(err, errCorruptObject):
 			writeError(w, http.StatusNotFound, "not_found", "cache blob not found")
 		default:
 			writeError(w, http.StatusInternalServerError, "internal", "cache read failed")
@@ -215,9 +215,9 @@ func (h *Handler) handlePutBlob(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		switch {
-		case errors.Is(err, ErrInvalid), errors.Is(err, ErrDigestMismatch):
+		case errors.Is(err, errInvalid), errors.Is(err, errDigestMismatch):
 			writeError(w, http.StatusBadRequest, "invalid_argument", err.Error())
-		case errors.Is(err, ErrTooLarge), errors.As(err, &maxErr):
+		case errors.Is(err, errTooLarge), errors.As(err, &maxErr):
 			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "cache object exceeds max size")
 		default:
 			writeError(w, http.StatusInternalServerError, "internal", "cache write failed")
@@ -240,9 +240,9 @@ func (h *Handler) handleGetManifest(w http.ResponseWriter, r *http.Request) {
 	h.flushMetrics()
 	if err != nil {
 		switch {
-		case errors.Is(err, ErrInvalid):
+		case errors.Is(err, errInvalid):
 			writeError(w, http.StatusBadRequest, "invalid_argument", err.Error())
-		case errors.Is(err, ErrNotFound), errors.Is(err, ErrCorruptObject):
+		case errors.Is(err, errNotFound), errors.Is(err, errCorruptObject):
 			writeError(w, http.StatusNotFound, "not_found", "cache manifest not found")
 		default:
 			writeError(w, http.StatusInternalServerError, "internal", "manifest lookup failed")
@@ -268,9 +268,9 @@ func (h *Handler) handlePutManifest(w http.ResponseWriter, r *http.Request) {
 	h.flushMetrics()
 	if err != nil {
 		switch {
-		case errors.Is(err, ErrInvalid):
+		case errors.Is(err, errInvalid):
 			writeError(w, http.StatusBadRequest, "invalid_argument", err.Error())
-		case errors.Is(err, ErrNotFound):
+		case errors.Is(err, errNotFound):
 			writeError(w, http.StatusFailedDependency, "missing_blob", err.Error())
 		default:
 			writeError(w, http.StatusInternalServerError, "internal", "manifest store failed")

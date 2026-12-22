@@ -28,30 +28,30 @@ import (
 // cannot explain is exactly the operation that most deserves a human, and the
 // reporting half is what makes that judgement possible at all.
 
-// UnaccountedGuest is a guest the provider reports at a reserved VMID that no
+// unaccountedGuest is a guest the provider reports at a reserved VMID that no
 // reservation in the compared set names.
-type UnaccountedGuest struct {
+type unaccountedGuest struct {
 	Identity scaleset.Identity
 	Status   string
 }
 
-// GuestIdentityDrift is a guest whose observed identity disagrees with the
+// guestIdentityDrift is a guest whose observed identity disagrees with the
 // reservation that claims its VMID.
-type GuestIdentityDrift struct {
+type guestIdentityDrift struct {
 	InstanceID    string
 	ReservationID string
 	Observed      scaleset.Identity
 	Recorded      scaleset.Identity
 }
 
-// GuestReconciliation is one comparison. Counts and lists describe the inputs
+// guestReconciliation is one comparison. Counts and lists describe the inputs
 // as given: this type states what was seen, never what should be done about it.
-type GuestReconciliation struct {
+type guestReconciliation struct {
 	// Unaccounted is every observed guest no reservation names, by VMID.
-	Unaccounted []UnaccountedGuest
+	Unaccounted []unaccountedGuest
 	// Drifted is every observed guest whose identity disagrees with the
 	// reservation claiming its VMID, by VMID.
-	Drifted []GuestIdentityDrift
+	Drifted []guestIdentityDrift
 	// Accounted is how many observed guests matched a reservation exactly.
 	Accounted int
 	// Unassigned is how many reservations named no VMID. Such a row
@@ -63,13 +63,13 @@ type GuestReconciliation struct {
 	Absent int
 }
 
-// ErrGuestSetAmbiguous is an input the comparison cannot interpret: the same
+// errGuestSetAmbiguous is an input the comparison cannot interpret: the same
 // VMID observed twice, or claimed by two reservations. Either makes "the
 // reservation for this guest" meaningless, and picking a winner would report
 // a confident answer about a set nobody can act on.
-var ErrGuestSetAmbiguous = errors.New("guest reconciliation input is ambiguous")
+var errGuestSetAmbiguous = errors.New("guest reconciliation input is ambiguous")
 
-// ErrGuestSetUnusable is an observed record that names no guest anything can
+// errGuestSetUnusable is an observed record that names no guest anything can
 // address. A reservation naming no VMID is ordinary and is counted as
 // Unassigned above, because a row exists before its clone and after its
 // destroy. A guest is not the same case: the provider gives every guest a VMID, so
@@ -77,9 +77,9 @@ var ErrGuestSetAmbiguous = errors.New("guest reconciliation input is ambiguous")
 // this package can act on. Reporting it as unaccounted would send an operator
 // hunting a leak at a VMID that cannot exist, and dropping it quietly would
 // hide a listing this pass could not read.
-var ErrGuestSetUnusable = errors.New("observed guest names no usable VMID")
+var errGuestSetUnusable = errors.New("observed guest names no usable VMID")
 
-// ReconcileObservedGuests compares the guests the provider reports against the
+// reconcileObservedGuests compares the guests the provider reports against the
 // reservations the ledger holds.
 //
 // It compares only VMID, node, pool and name, because those are the fields
@@ -93,40 +93,40 @@ var ErrGuestSetUnusable = errors.New("observed guest names no usable VMID")
 // choice is the whole meaning of the result. A read narrower than "every
 // reservation that could own a guest right now" reports live guests as
 // unaccounted.
-func ReconcileObservedGuests(observed []scaleset.VM, reservations []store.RunnerVM) (GuestReconciliation, error) {
+func reconcileObservedGuests(observed []scaleset.VM, reservations []store.RunnerVM) (guestReconciliation, error) {
 	claims := make(map[string]store.RunnerVM, len(reservations))
-	report := GuestReconciliation{}
+	report := guestReconciliation{}
 	for _, vm := range reservations {
 		if !scaleset.ValidInstanceID(vm.InstanceID) {
 			report.Unassigned++
 			continue
 		}
 		if previous, duplicate := claims[vm.InstanceID]; duplicate {
-			return GuestReconciliation{}, fmt.Errorf("%w: reservations %s and %s both claim instance %q",
-				ErrGuestSetAmbiguous, previous.ID, vm.ID, vm.InstanceID)
+			return guestReconciliation{}, fmt.Errorf("%w: reservations %s and %s both claim instance %q",
+				errGuestSetAmbiguous, previous.ID, vm.ID, vm.InstanceID)
 		}
 		claims[vm.InstanceID] = vm
 	}
 	seen := make(map[string]struct{}, len(observed))
 	for _, guest := range observed {
 		if !scaleset.ValidInstanceID(guest.Identity.InstanceID) {
-			return GuestReconciliation{}, fmt.Errorf("%w: observed guest %q at %q reported instance ID %q",
-				ErrGuestSetUnusable, guest.Identity.Name, guest.Identity.Location, guest.Identity.InstanceID)
+			return guestReconciliation{}, fmt.Errorf("%w: observed guest %q at %q reported instance ID %q",
+				errGuestSetUnusable, guest.Identity.Name, guest.Identity.Location, guest.Identity.InstanceID)
 		}
 		if _, duplicate := seen[guest.Identity.InstanceID]; duplicate {
-			return GuestReconciliation{}, fmt.Errorf("%w: instance %q observed twice",
-				ErrGuestSetAmbiguous, guest.Identity.InstanceID)
+			return guestReconciliation{}, fmt.Errorf("%w: instance %q observed twice",
+				errGuestSetAmbiguous, guest.Identity.InstanceID)
 		}
 		seen[guest.Identity.InstanceID] = struct{}{}
 		claim, claimed := claims[guest.Identity.InstanceID]
 		if !claimed {
 			report.Unaccounted = append(report.Unaccounted,
-				UnaccountedGuest{Identity: guest.Identity, Status: guest.Status})
+				unaccountedGuest{Identity: guest.Identity, Status: guest.Status})
 			continue
 		}
 		recorded := scaleset.Identity{InstanceID: claim.InstanceID, Location: claim.Location, Scope: claim.Scope, Name: claim.Name}
 		if !listedIdentityMatches(guest.Identity, recorded) {
-			report.Drifted = append(report.Drifted, GuestIdentityDrift{
+			report.Drifted = append(report.Drifted, guestIdentityDrift{
 				InstanceID: guest.Identity.InstanceID, ReservationID: claim.ID,
 				Observed: guest.Identity, Recorded: recorded,
 			})
@@ -156,6 +156,6 @@ func listedIdentityMatches(observed, recorded scaleset.Identity) bool {
 }
 
 // Clean reports whether the comparison found nothing needing a human.
-func (r GuestReconciliation) Clean() bool {
+func (r guestReconciliation) Clean() bool {
 	return len(r.Unaccounted) == 0 && len(r.Drifted) == 0
 }

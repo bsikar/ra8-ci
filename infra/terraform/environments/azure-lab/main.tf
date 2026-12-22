@@ -51,7 +51,7 @@ resource "azurerm_shared_image" "linux" {
 resource "azurerm_shared_image" "windows" {
   count = var.enable_gallery && var.create_windows_image_definition ? 1 : 0
 
-  name                                = "ra8ci-win-2022"
+  name                                = "ra8ci-win-2025"
   gallery_name                        = azurerm_shared_image_gallery.runners[0].name
   resource_group_name                 = azurerm_resource_group.images.name
   location                            = azurerm_resource_group.images.location
@@ -70,7 +70,7 @@ resource "azurerm_shared_image" "windows" {
   identifier {
     publisher = "RA8CI"
     offer     = "ra8ci-windows"
-    sku       = "win2022-datacenter-g2"
+    sku       = "win2025-datacenter-g2"
   }
 
   tags = merge(var.common_tags, {

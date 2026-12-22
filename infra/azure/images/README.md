@@ -9,7 +9,7 @@ stored in Azure Compute Gallery `ra8ci_gallery` under resource group
 | Image Definition | OS / Gen | Features | Base Marketplace Image (Free) | Runtime VM SKU |
 |---|---|---|---|---|
 | `ra8ci-linux-ubuntu2404` | Linux / V2 | `SecurityType=TrustedLaunchSupported`, `IsAcceleratedNetworkSupported=true`, `DiskControllerTypes=SCSI,NVMe` | `Canonical:ubuntu-24_04-lts:server:latest` | `Standard_D4alds_v7` (`NvmeDisk` ephemeral OS) |
-| `ra8ci-win-2022` | Windows / V2 | `SecurityType=TrustedLaunchSupported`, `IsAcceleratedNetworkSupported=true`, `DiskControllerTypes=SCSI,NVMe` | `MicrosoftWindowsServer:WindowsServer:2022-datacenter-g2:latest` | `Standard_D4ads_v7` (`NvmeDisk` ephemeral OS) |
+| `ra8ci-win-2025` | Windows / V2 | `SecurityType=TrustedLaunchSupported`, `IsAcceleratedNetworkSupported=true`, `DiskControllerTypes=SCSI,NVMe` | `MicrosoftWindowsServer:WindowsServer:2025-datacenter-g2:latest` | `Standard_D4ads_v7` (`NvmeDisk` ephemeral OS) |
 
 ### Why `DiskControllerTypes=SCSI,NVMe` and `V2`?
 

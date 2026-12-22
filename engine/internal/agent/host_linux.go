@@ -16,8 +16,8 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/protocol"
 )
 
-// HostFacts measures capacity and one-minute Linux load at the call site.
-func HostFacts() (protocol.HostFacts, error) {
+// hostFacts measures capacity and one-minute Linux load at the call site.
+func hostFacts() (protocol.HostFacts, error) {
 	mem, err := os.ReadFile("/proc/meminfo")
 	if err != nil {
 		return protocol.HostFacts{}, err

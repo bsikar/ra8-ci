@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 #
-# Provision a Windows Server 2022 Datacenter Gen2 Azure builder VM with
+# Provision a Windows Server 2025 Datacenter Gen2 Azure builder VM with
 # OpenSSH Server and the minimal RA8 CI Windows toolchain dependencies
 # required by ra8-emulator (PortableGit + bash/coreutils and Zig 0.17.0).
 

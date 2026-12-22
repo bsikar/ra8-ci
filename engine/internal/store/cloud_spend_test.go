@@ -90,7 +90,7 @@ func TestCloudSpendStoreValidation(t *testing.T) {
 		Provider: "azure", InstanceID: "az-01", Location: "centralus", Scope: "sub-1", Storage: "ephemeral",
 		Name: "ra8-az-01", TemplateID: "img-1", TemplateName: "tpl-linux", TemplateDigest: strings.Repeat("b", 40),
 	}
-	if _, _, err := s.ReserveRunnerVMWithGuardrails(ctx, "actor", in, MinUnclaimedLease, CloudGuardrailOptions{MaxCloudVMs: -1}); !errors.Is(err, ErrInvalid) {
+	if _, _, err := s.ReserveRunnerVMWithGuardrails(ctx, "actor", in, minUnclaimedLease, CloudGuardrailOptions{MaxCloudVMs: -1}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("invalid guardrail ReserveRunnerVMWithGuardrails = %v, want ErrInvalid", err)
 	}
 }

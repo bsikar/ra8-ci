@@ -59,7 +59,6 @@
     lab_ci_python_scripts_dir: "C:\\Python312\\Scripts"
     lab_ci_python_packages:
       - "PyYAML==6.0.3"
-      - "cmakelang==0.6.13"
       - "ruff==0.16.10"
       - "yamllint==1.38.0"
       - "Pillow==12.2.0"

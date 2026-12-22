@@ -16,10 +16,10 @@ import (
 // lands on one row, because the key is the job and the run attempt.
 const ScaleSetAdapter = "actions-scale-set"
 
-// ErrAdapterDisabled is demand from an adapter this plane is not accepting.
+// errAdapterDisabled is demand from an adapter this plane is not accepting.
 // It is a configuration answer, not a fault: the caller should drop the
 // event, not retry it.
-var ErrAdapterDisabled = errors.New("demand adapter disabled")
+var errAdapterDisabled = errors.New("demand adapter disabled")
 
 // Source is one way demand reaches the control plane. The interface is
 // deliberately small: what an adapter reads is its own business, and the only
@@ -97,7 +97,7 @@ func (r *Registry) Submit(ctx context.Context, event Event) error {
 	case event.Adapter == "":
 		return fmt.Errorf("%w: adapter", ErrInvalid)
 	case !r.Enabled(event.Adapter):
-		return fmt.Errorf("%w: %s", ErrAdapterDisabled, event.Adapter)
+		return fmt.Errorf("%w: %s", errAdapterDisabled, event.Adapter)
 	}
 	if err := event.Validate(); err != nil {
 		return err

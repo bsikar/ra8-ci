@@ -34,7 +34,7 @@ type artifactUploader struct {
 
 func newArtifactUploader(agent *Agent, assignment protocol.Assignment) (*artifactUploader, error) {
 	if agent == nil {
-		return nil, fmt.Errorf("%w: uploader needs an agent", ErrUnsafeAssignment)
+		return nil, fmt.Errorf("%w: uploader needs an agent", errUnsafeAssignment)
 	}
 	if err := assignment.Validate(); err != nil {
 		return nil, err
@@ -50,10 +50,10 @@ func newArtifactUploader(agent *Agent, assignment protocol.Assignment) (*artifac
 // outcome the store keeps precisely so an agent's retry is safe.
 func (uploader *artifactUploader) send(ctx context.Context, chunk protocol.ArtifactChunk) error {
 	if uploader == nil || uploader.agent == nil {
-		return fmt.Errorf("%w: artifact uploader", ErrUnsafeAssignment)
+		return fmt.Errorf("%w: artifact uploader", errUnsafeAssignment)
 	}
 	if err := chunk.Validate(); err != nil {
-		return fmt.Errorf("%w: artifact chunk", ErrUnsafeArtifact)
+		return fmt.Errorf("%w: artifact chunk", errUnsafeArtifact)
 	}
 	if err := uploader.sameGrant(chunk.AssignmentID, chunk.AttemptID,
 		chunk.AssignmentVersion, chunk.FencingToken); err != nil {
@@ -70,10 +70,10 @@ func (uploader *artifactUploader) send(ctx context.Context, chunk protocol.Artif
 // same 200 as the first, so a retry never has to decide whether it landed.
 func (uploader *artifactUploader) Close(ctx context.Context, manifests []protocol.ArtifactManifest) error {
 	if uploader == nil || uploader.agent == nil {
-		return fmt.Errorf("%w: artifact uploader", ErrUnsafeAssignment)
+		return fmt.Errorf("%w: artifact uploader", errUnsafeAssignment)
 	}
 	if err := protocol.ValidateArtifactSet(manifests); err != nil {
-		return fmt.Errorf("%w: artifact set", ErrUnsafeArtifact)
+		return fmt.Errorf("%w: artifact set", errUnsafeArtifact)
 	}
 	for _, manifest := range manifests {
 		if err := uploader.sameGrant(manifest.AssignmentID, manifest.AttemptID,
@@ -97,7 +97,7 @@ func (uploader *artifactUploader) sameGrant(assignmentID, attemptID string, vers
 		attemptID != uploader.assignment.AttemptID ||
 		version != uploader.assignment.AssignmentVersion ||
 		fence != uploader.assignment.FencingToken {
-		return fmt.Errorf("%w: artifact is fenced to another grant", ErrUnsafeArtifact)
+		return fmt.Errorf("%w: artifact is fenced to another grant", errUnsafeArtifact)
 	}
 	return nil
 }
@@ -124,7 +124,7 @@ func (uploader *artifactUploader) status() ([]protocol.ArtifactManifest, error) 
 // collector skips it), and a genuine failure is recorded rather than
 // returned, because losing the terminal receipt would cost more evidence
 // than the artifact was worth.
-func (agent *Agent) collectStepArtifacts(ctx context.Context, uploader *artifactUploader, collector *ArtifactCollector, stepName string, outputs []string) {
+func (agent *Agent) collectStepArtifacts(ctx context.Context, uploader *artifactUploader, collector *artifactCollector, stepName string, outputs []string) {
 	if uploader == nil || collector == nil || len(outputs) == 0 {
 		return
 	}

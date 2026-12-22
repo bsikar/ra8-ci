@@ -12,7 +12,7 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/hilspec"
 )
 
-type HILHistoryClient interface {
+type hilHistoryClient interface {
 	HILObservations(context.Context, string, catalog.Task) (hilspec.Workload, []hilspec.HistoricalObservation, error)
 }
 
@@ -31,11 +31,11 @@ func (a *Agent) HILTimingDecision(ctx context.Context, checkoutRoot string, task
 	if a == nil || ctx == nil || checkoutRoot == "" || task.Scope != "hil" ||
 		task.HIL == nil || task.BoardPolicy != "exclusive" || task.HIL.BoardID != a.boardID ||
 		catalog.ValidateTask(task) != nil || task.HIL.FlashRestoreSeconds < 1 {
-		return hilspec.Decision{}, ErrInvalidAgent
+		return hilspec.Decision{}, errInvalidAgent
 	}
-	client, ok := a.client.(HILHistoryClient)
+	client, ok := a.client.(hilHistoryClient)
 	if !ok {
-		return hilspec.Decision{}, ErrInvalidAgent
+		return hilspec.Decision{}, errInvalidAgent
 	}
 	spec, err := hilspec.Load(checkoutRoot, task.HIL.ManifestPath)
 	if err != nil {

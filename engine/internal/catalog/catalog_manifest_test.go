@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Brighton Sikarskie
+
+package catalog
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+func TestRepositoryCatalogManifestIsValidAndCoversReviewedTools(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+	_, _, cat, err := DiscoverLocal(repoRoot)
+	if err != nil {
+		t.Fatalf("DiscoverLocal(%q): %v", repoRoot, err)
+	}
+
+	// Verify test-suites uses zig build test-codecs and does not carry retired test-soup.
+	testSuites, ok := cat.Task("test-suites")
+	if !ok {
+		t.Fatal("catalog missing required task test-suites")
+	}
+	sawCodecs := false
+	for _, step := range testSuites.Steps {
+		if step.Program == DispatchZig && len(step.Args) >= 2 && step.Args[0] == "build" {
+			if step.Args[1] == "test-codecs" {
+				sawCodecs = true
+			}
+			if step.Args[1] == "test-soup" {
+				t.Fatalf("test-suites still dispatches retired alias zig build test-soup in step %q", step.Name)
+			}
+		}
+	}
+	if !sawCodecs {
+		t.Fatal("test-suites does not dispatch zig build test-codecs")
+	}
+
+	// Verify runner-clock is wired as a reviewed catalog task with selftest + ci-scan.
+	clockTask, ok := cat.Task("runner-clock")
+	if !ok {
+		t.Fatal("catalog missing runner-clock task")
+	}
+	if len(clockTask.Steps) != 2 ||
+		clockTask.Steps[0].Program != "ra8ci:runner-clock" ||
+		len(clockTask.Steps[0].Args) != 1 || clockTask.Steps[0].Args[0] != "--selftest" ||
+		clockTask.Steps[1].Program != "ra8ci:runner-clock" ||
+		len(clockTask.Steps[1].Args) != 1 || clockTask.Steps[1].Args[0] != "--ci-scan" {
+		t.Fatalf("unexpected runner-clock steps: %+v", clockTask.Steps)
+	}
+
+	// Pin that every reviewed ra8ci:* tool in ReviewedToolPrograms is wired in catalog/tasks.json.
+	usedTools := make(map[string]bool)
+	for _, name := range cat.Names() {
+		task, _ := cat.Task(name)
+		for _, step := range task.Steps {
+			if IsReviewedToolProgram(step.Program) {
+				usedTools[step.Program] = true
+			}
+		}
+	}
+	for _, program := range ReviewedToolPrograms() {
+		if !usedTools[program] {
+			t.Errorf("reviewed tool %q is not wired into any task in catalog/tasks.json", program)
+		}
+	}
+}

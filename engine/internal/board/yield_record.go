@@ -7,11 +7,11 @@ import "time"
 // The audit event carries the detail, so these stay short and stable enough to
 // group a cohort by failure mode.
 const (
-	YieldExcludedNoReceipt  = "released without a neutral receipt"
-	YieldExcludedExpired    = "lease expired before neutral"
-	YieldExcludedRecovery   = "recovery required before neutral"
-	YieldExcludedQuarantine = "board quarantined before neutral"
-	YieldExcludedWithdrawn  = "yield request withdrawn before neutral"
+	yieldExcludedNoReceipt  = "released without a neutral receipt"
+	yieldExcludedExpired    = "lease expired before neutral"
+	yieldExcludedRecovery   = "recovery required before neutral"
+	yieldExcludedQuarantine = "board quarantined before neutral"
+	yieldExcludedWithdrawn  = "yield request withdrawn before neutral"
 )
 
 // YieldSampleFor derives the yield sample a committed transition leaves
@@ -83,19 +83,19 @@ func YieldSampleFor(before Snapshot, events []Event, cohort YieldCohort, shownTa
 	case LeaseReleased:
 		sample.NeutralAt = terminal.At
 	case LeaseExpired:
-		sample.ExclusionReason = YieldExcludedExpired
+		sample.ExclusionReason = yieldExcludedExpired
 	case RecoveryNeeded:
 		// A release with no neutral receipt is the interesting case: the
 		// holder said it was done and could not prove the board was safe.
 		// It is named apart from any other route into recovery.
-		sample.ExclusionReason = YieldExcludedRecovery
+		sample.ExclusionReason = yieldExcludedRecovery
 		if terminal.Actor != "server" {
-			sample.ExclusionReason = YieldExcludedNoReceipt
+			sample.ExclusionReason = yieldExcludedNoReceipt
 		}
 	case BoardQuarantined:
-		sample.ExclusionReason = YieldExcludedQuarantine
+		sample.ExclusionReason = yieldExcludedQuarantine
 	case YieldCleared:
-		sample.ExclusionReason = YieldExcludedWithdrawn
+		sample.ExclusionReason = yieldExcludedWithdrawn
 	}
 	if err := validateYieldSample(sample, terminal.At); err != nil {
 		return YieldSample{}, false, err

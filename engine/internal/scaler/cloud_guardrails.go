@@ -14,15 +14,15 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
-// CloudGuardrailLedger is an optional extension of Ledger that atomically
+// cloudGuardrailLedger is an optional extension of Ledger that atomically
 // enforces cross-region cloud VM concurrency and rolling 24h/30d spend caps
 // and records per-VM hourly cost in PostgreSQL.
-type CloudGuardrailLedger interface {
+type cloudGuardrailLedger interface {
 	ReserveRunnerVMWithGuardrails(context.Context, string, store.RunnerVMInput, time.Duration, store.CloudGuardrailOptions) (store.RunnerVM, bool, error)
 	CloudSpendSummary(context.Context, time.Time) (store.CloudSpendSummary, error)
 }
 
-var _ CloudGuardrailLedger = (*store.Store)(nil)
+var _ cloudGuardrailLedger = (*store.Store)(nil)
 
 func (o Options) cloudGuardrailOptions() store.CloudGuardrailOptions {
 	return store.CloudGuardrailOptions{
@@ -42,7 +42,7 @@ func (h *Handler) reserveWithGuardrails(
 	if !guard.Enabled() {
 		return h.ledger.ReserveRunnerVM(ctx, h.config.Actor, input, h.config.unclaimedLease())
 	}
-	cgLedger, ok := h.ledger.(CloudGuardrailLedger)
+	cgLedger, ok := h.ledger.(cloudGuardrailLedger)
 	if !ok {
 		if guard.HasCaps() {
 			return store.RunnerVM{}, false, errors.New("cloud guardrails require a ledger implementing CloudGuardrailLedger")

@@ -18,15 +18,15 @@ import (
 	"time"
 )
 
-// MaxPayloadBytes bounds one webhook delivery. GitHub's own limit is 25 MiB
+// maxPayloadBytes bounds one webhook delivery. GitHub's own limit is 25 MiB
 // for the whole request; a workflow_job body that large is not one this
 // control plane is going to understand, and parsing it is work an unverified
 // sender should not be able to ask for.
-const MaxPayloadBytes = 1 << 20
+const maxPayloadBytes = 1 << 20
 
-// MaxLabels bounds the labels a job may ask for. Placement reads them, so an
+// maxLabels bounds the labels a job may ask for. Placement reads them, so an
 // unbounded list is an unbounded amount of matching per delivery.
-const MaxLabels = 32
+const maxLabels = 32
 
 var (
 	// ErrInvalid is a delivery this package cannot trust: malformed JSON,
@@ -35,7 +35,7 @@ var (
 	// ErrIgnored is a well-formed delivery that carries no demand, such as
 	// a workflow_job action this control plane does not act on. A webhook
 	// endpoint should accept it, not retry it.
-	ErrIgnored = errors.New("demand event ignored")
+	errIgnored = errors.New("demand event ignored")
 )
 
 var (
@@ -145,7 +145,7 @@ func (e Event) Validate() error {
 		return fmt.Errorf("%w: workflow or job name", ErrInvalid)
 	case !commitPattern.MatchString(e.CommitSHA):
 		return fmt.Errorf("%w: commit", ErrInvalid)
-	case len(e.Labels) == 0 || len(e.Labels) > MaxLabels:
+	case len(e.Labels) == 0 || len(e.Labels) > maxLabels:
 		return fmt.Errorf("%w: labels", ErrInvalid)
 	case e.QueuedAt.IsZero() || e.ObservedAt.IsZero():
 		return fmt.Errorf("%w: timestamps", ErrInvalid)
@@ -216,13 +216,13 @@ func parseTime(value string) (time.Time, error) {
 	return parsed.UTC(), nil
 }
 
-// NormalizeWorkflowJob turns one workflow_job delivery into one demand event.
+// normalizeWorkflowJob turns one workflow_job delivery into one demand event.
 // observedAt is the server's own receipt time, never a field of the payload:
 // a sender must not be able to backdate demand. A delivery this plane does
 // not act on, such as the waiting action, comes back as ErrIgnored so the
 // endpoint can accept it instead of making GitHub retry it forever.
-func NormalizeWorkflowJob(adapter, deliveryID string, payload []byte, observedAt time.Time) (Event, error) {
-	if len(payload) == 0 || len(payload) > MaxPayloadBytes {
+func normalizeWorkflowJob(adapter, deliveryID string, payload []byte, observedAt time.Time) (Event, error) {
+	if len(payload) == 0 || len(payload) > maxPayloadBytes {
 		return Event{}, fmt.Errorf("%w: payload size %d", ErrInvalid, len(payload))
 	}
 	var delivery workflowJobDelivery
@@ -234,7 +234,7 @@ func NormalizeWorkflowJob(adapter, deliveryID string, payload []byte, observedAt
 		if delivery.Action == "" {
 			return Event{}, fmt.Errorf("%w: missing action", ErrInvalid)
 		}
-		return Event{}, fmt.Errorf("%w: action %q", ErrIgnored, delivery.Action)
+		return Event{}, fmt.Errorf("%w: action %q", errIgnored, delivery.Action)
 	}
 	// The payload states the job's status twice. They have to agree, or the
 	// delivery is not describing a state this plane can act on.

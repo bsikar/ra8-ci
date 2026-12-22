@@ -142,5 +142,5 @@ func (o *GitHubRunnerObserver) RunnerExists(ctx context.Context, runnerID int64)
 }
 
 var _ RunnerObserver = (*GitHubRunnerObserver)(nil)
-var _ RunnerExistenceChecker = (*GitHubRunnerObserver)(nil)
+var _ runnerExistenceChecker = (*GitHubRunnerObserver)(nil)
 var _ runnerAdmin = (*github.Session)(nil)

@@ -98,14 +98,14 @@ func (s *Store) AuthorizeAnyRepositoryRead(ctx context.Context, certDER []byte) 
 		WHERE p.cert_sha256 = $1 AND p.revoked_at IS NULL AND p.expires_at > clock_timestamp()
 		AND p.kind = ANY($2) AND g.role = ANY($3)
 		LIMIT 1`, hex.EncodeToString(sum[:]),
-		PrincipalKindsForPermission(PermissionRead), GrantRolesForPermission(PermissionRead)).Scan(&principal, &kind, &role)
+		principalKindsForPermission(PermissionRead), grantRolesForPermission(PermissionRead)).Scan(&principal, &kind, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrDenied
 	}
 	if err != nil {
 		return "", fmt.Errorf("%w: authorize dashboard certificate: %v", ErrUnavailable, err)
 	}
-	if !ClientAPIGrantAllowed(kind, role, PermissionRead) {
+	if !clientAPIGrantAllowed(kind, role, PermissionRead) {
 		return "", ErrDenied
 	}
 	return principal, nil

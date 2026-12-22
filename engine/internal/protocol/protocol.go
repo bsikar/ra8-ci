@@ -199,9 +199,9 @@ func (assignment Assignment) Validate() error {
 		assignment.AssignmentVersion < 1 || assignment.FencingToken < 1 ||
 		(assignment.ReservationID != "" && !ValidID(assignment.ReservationID)) ||
 		!taskNameNamesAReviewedTask(assignment.Task.Name) || assignment.Task.Version < 1 ||
-		!ValidSHA256(assignment.CatalogSHA256) ||
+		!validSHA256(assignment.CatalogSHA256) ||
 		assignment.Source.Algorithm != source.Algorithm || !ValidCommit(assignment.Source.Commit) ||
-		!ValidSHA256(assignment.Source.SnapshotSHA256) || assignment.DeadlineAt.IsZero() ||
+		!validSHA256(assignment.Source.SnapshotSHA256) || assignment.DeadlineAt.IsZero() ||
 		assignment.RemainingMS < 1 || assignment.RemainingMS > MaxDeadlineMS {
 		return ErrInvalid
 	}
@@ -237,7 +237,7 @@ func (chunk LogChunk) Validate() error {
 	if chunk.SchemaVersion != Version || !ValidID(chunk.AssignmentID) || !ValidID(chunk.AttemptID) || chunk.AssignmentVersion < 1 ||
 		chunk.FencingToken < 1 || chunk.Sequence < 1 ||
 		(chunk.Stream != "stdout" && chunk.Stream != "stderr") ||
-		!validStepName(chunk.StepName) || !ValidSHA256(chunk.SHA256) {
+		!validStepName(chunk.StepName) || !validSHA256(chunk.SHA256) {
 		return ErrInvalid
 	}
 	data, err := base64.StdEncoding.DecodeString(chunk.DataBase64)
@@ -254,7 +254,7 @@ func (chunk LogChunk) Validate() error {
 // Validate ensures an acknowledgment is bound to a measured, fenced attempt.
 func (ack Ack) Validate() error {
 	if ack.SchemaVersion != Version || !validGrant(ack.AssignmentID, ack.AttemptID, ack.AssignmentVersion, ack.FencingToken) ||
-		!ValidSHA256(ack.CatalogSHA256) || !ValidSHA256(ack.SourceSnapshotSHA256) {
+		!validSHA256(ack.CatalogSHA256) || !validSHA256(ack.SourceSnapshotSHA256) {
 		return ErrInvalid
 	}
 	return ack.HostFacts.Validate()
@@ -289,7 +289,7 @@ func (response AcceptResponse) ValidateFor(assignment Assignment) error {
 // Validate enforces a coherent terminal result without trusting its actor ID.
 func (receipt TerminalReceipt) Validate() error {
 	if receipt.SchemaVersion != Version || !validGrant(receipt.AssignmentID, receipt.AttemptID, receipt.AssignmentVersion, receipt.FencingToken) ||
-		!ValidSHA256(receipt.CatalogSHA256) || !ValidSHA256(receipt.SourceSnapshotSHA256) ||
+		!validSHA256(receipt.CatalogSHA256) || !validSHA256(receipt.SourceSnapshotSHA256) ||
 		receipt.StartedAt.IsZero() || receipt.EndedAt.Before(receipt.StartedAt) || receipt.DurationNS < 0 || receipt.FinalLogSequence < 0 {
 		return ErrInvalid
 	}
@@ -425,8 +425,8 @@ func ValidID(value string) bool {
 	return true
 }
 
-// ValidSHA256 accepts a lowercase full-length digest.
-func ValidSHA256(value string) bool {
+// validSHA256 accepts a lowercase full-length digest.
+func validSHA256(value string) bool {
 	if len(value) != 64 {
 		return false
 	}

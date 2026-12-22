@@ -6,9 +6,9 @@ import "testing"
 
 func TestSessionEnvironmentLoadsCanonicalValues(t *testing.T) {
 	for name, value := range map[string]string{
-		EnvConfigURL: "https://github.com/example/project", EnvAppClientID: "test-client",
-		EnvInstallationID: "12", EnvPrivateKeyFile: "fixture.pem", EnvOwner: "example",
-		EnvScaleSetID: "34", EnvMaxRunners: "1",
+		envConfigURL: "https://github.com/example/project", envAppClientID: "test-client",
+		envInstallationID: "12", envPrivateKeyFile: "fixture.pem", envOwner: "example",
+		envScaleSetID: "34", EnvMaxRunners: "1",
 	} {
 		t.Setenv(name, value)
 	}
@@ -17,7 +17,7 @@ func TestSessionEnvironmentLoadsCanonicalValues(t *testing.T) {
 		t.Fatalf("canonical session configuration = %v, enabled %t, error %v", cfg, enabled, err)
 	}
 
-	t.Setenv(EnvScaleSetID, "malformed")
+	t.Setenv(envScaleSetID, "malformed")
 	if _, _, err := LoadSessionConfigFromEnv(); err == nil {
 		t.Fatal("malformed RA8_CI_GITHUB_SCALE_SET_ID unexpectedly succeeded")
 	}

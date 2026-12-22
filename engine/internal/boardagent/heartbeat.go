@@ -13,12 +13,12 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
-// HeartbeatClient is the holder-authenticated report that this agent is still
+// heartbeatClient is the holder-authenticated report that this agent is still
 // alive under the lease it already holds. It is optional on a control client
 // for the same reason the segment and attempt clients are: a deployment whose
 // client cannot beat carries on working and is simply never seen, which is
 // the state the server already describes.
-type HeartbeatClient interface {
+type heartbeatClient interface {
 	Heartbeat(context.Context, boardclient.LeaseToken) (board.Snapshot, boardclient.HolderLiveness, error)
 }
 
@@ -55,7 +55,7 @@ func settledBeat(err error) bool {
 	return errors.Is(err, boardclient.ErrStaleLease) ||
 		errors.Is(err, boardclient.ErrInvalidRequest) ||
 		errors.Is(err, boardclient.ErrInvalidConfig) ||
-		errors.Is(err, ErrInvalidAgent)
+		errors.Is(err, errInvalidAgent)
 }
 
 func validHeartbeatToken(a *Agent, token boardclient.LeaseToken) bool {
@@ -73,11 +73,11 @@ func validHeartbeatToken(a *Agent, token boardclient.LeaseToken) bool {
 // overdue holder is still the holder.
 func (a *Agent) ReportAlive(ctx context.Context, token boardclient.LeaseToken) (boardclient.HolderLiveness, error) {
 	if a == nil || ctx == nil || !validHeartbeatToken(a, token) {
-		return boardclient.HolderLiveness{}, ErrInvalidAgent
+		return boardclient.HolderLiveness{}, errInvalidAgent
 	}
-	client, ok := a.client.(HeartbeatClient)
+	client, ok := a.client.(heartbeatClient)
 	if !ok {
-		return boardclient.HolderLiveness{}, ErrInvalidAgent
+		return boardclient.HolderLiveness{}, errInvalidAgent
 	}
 	snapshot, liveness, err := client.Heartbeat(ctx, token)
 	if err != nil {
@@ -121,10 +121,10 @@ func (a *Agent) ReportAlive(ctx context.Context, token boardclient.LeaseToken) (
 // the server's answer for a holder it cannot hear from.
 func (a *Agent) KeepAlive(ctx context.Context, token boardclient.LeaseToken) error {
 	if a == nil || ctx == nil || !validHeartbeatToken(a, token) {
-		return ErrInvalidAgent
+		return errInvalidAgent
 	}
-	if _, ok := a.client.(HeartbeatClient); !ok {
-		return ErrInvalidAgent
+	if _, ok := a.client.(heartbeatClient); !ok {
+		return errInvalidAgent
 	}
 	interval := defaultHeartbeatInterval
 	// The due stamp the server last gave this holder. It is carried across

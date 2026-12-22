@@ -621,7 +621,7 @@ func githubReconcilePage(in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := RenderReconcileSurvey(out, report); err != nil {
+	if err := renderReconcileSurvey(out, report); err != nil {
 		return fmt.Errorf("render reconcile survey: %w", err)
 	}
 	return surveyConflictVerdict(report)

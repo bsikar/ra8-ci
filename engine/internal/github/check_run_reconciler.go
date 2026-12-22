@@ -50,12 +50,12 @@ var (
 	// much the same way, and reading any of them as "nothing published"
 	// turns the reconciliation this reader exists for back into the blind
 	// repeat it is meant to replace.
-	ErrPublishedCheckRunsUnreadable = errors.New("GitHub did not return this commit's check runs")
+	errPublishedCheckRunsUnreadable = errors.New("GitHub did not return this commit's check runs")
 	// ErrPublishedCheckRunsTooMany is returned when a commit carries more
 	// check runs than this reader will page through. A partial listing is
 	// refused for the reason above: what is missing from it reads exactly
 	// like a run that was never published.
-	ErrPublishedCheckRunsTooMany = errors.New("commit carries more check runs than this reader lists")
+	errPublishedCheckRunsTooMany = errors.New("commit carries more check runs than this reader lists")
 )
 
 // CheckRunReconcilerConfig grants checks:read on one repository, which is what
@@ -196,7 +196,7 @@ func (r *CheckRunReconciler) PublishedRuns(ctx context.Context, headSHA string) 
 		return PublishedCheckRuns{}, errors.New("invalid published check run request")
 	}
 	if !validCommitSHA(headSHA) {
-		return PublishedCheckRuns{}, fmt.Errorf("%w: %q", ErrInvalidCheckRunSHA, headSHA)
+		return PublishedCheckRuns{}, fmt.Errorf("%w: %q", errInvalidCheckRunSHA, headSHA)
 	}
 	commit := strings.ToLower(headSHA)
 	token, err := r.tokens.accessToken(ctx)
@@ -224,7 +224,7 @@ func (r *CheckRunReconciler) PublishedRuns(ctx context.Context, headSHA string) 
 			return PublishedCheckRuns{HeadSHA: commit, Runs: runs}, nil
 		}
 	}
-	return PublishedCheckRuns{}, fmt.Errorf("%w: %s", ErrPublishedCheckRunsTooMany, commit)
+	return PublishedCheckRuns{}, fmt.Errorf("%w: %s", errPublishedCheckRunsTooMany, commit)
 }
 
 // readPage reads one page of the commit's check runs and keeps the ones this
@@ -247,7 +247,7 @@ func (r *CheckRunReconciler) readPage(ctx context.Context, token, commit string,
 	var listing commitCheckRunsResponse
 	if err := json.Unmarshal(body, &listing); err != nil || listing.TotalCount < 0 ||
 		len(listing.CheckRuns) > publishedCheckRunPageSize {
-		return nil, 0, 0, fmt.Errorf("%w: unreadable check run listing", ErrPublishedCheckRunsUnreadable)
+		return nil, 0, 0, fmt.Errorf("%w: unreadable check run listing", errPublishedCheckRunsUnreadable)
 	}
 	kept := []PublishedCheckRun{}
 	for _, run := range listing.CheckRuns {
@@ -255,12 +255,12 @@ func (r *CheckRunReconciler) readPage(ctx context.Context, token, commit string,
 		// reconciled against this one, the same self-description check
 		// the workflow run reader makes.
 		if !strings.EqualFold(run.HeadSHA, commit) {
-			return nil, 0, 0, fmt.Errorf("%w: run %d is on %s", ErrPublishedCheckRunsUnreadable, run.ID, run.HeadSHA)
+			return nil, 0, 0, fmt.Errorf("%w: run %d is on %s", errPublishedCheckRunsUnreadable, run.ID, run.HeadSHA)
 		}
 		var mode CheckRunMode
 		switch ownerOfContext(run.Name) {
 		case contextShadow:
-			mode = ModeShadow
+			mode = modeShadow
 		case contextAuthoritative:
 			mode = ModeAuthoritative
 		default:
@@ -291,11 +291,11 @@ func (r *CheckRunReconciler) get(ctx context.Context, token string, endpoint url
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: listing returned HTTP %d", ErrPublishedCheckRunsUnreadable, response.StatusCode)
+		return nil, fmt.Errorf("%w: listing returned HTTP %d", errPublishedCheckRunsUnreadable, response.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxPublishedCheckRunResponse+1))
 	if err != nil || len(body) > maxPublishedCheckRunResponse {
-		return nil, fmt.Errorf("%w: unreadable check run listing", ErrPublishedCheckRunsUnreadable)
+		return nil, fmt.Errorf("%w: unreadable check run listing", errPublishedCheckRunsUnreadable)
 	}
 	return body, nil
 }
