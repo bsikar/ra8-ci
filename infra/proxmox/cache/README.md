@@ -1,7 +1,7 @@
 # Proxmox Lab Cache Services
 
 This directory holds the host-side services backing `/emu-cache/` behind Nginx
-on the Proxmox host (`10.250.19.1:8080`, reachable only from ephemeral CI VMs
+on the Proxmox host (`<cache-host>:8080`, reachable only from ephemeral CI VMs
 on `vmbr19`), plus the shared remote Zig build & artifact cache unit:
 
 - `lab_artifact_server.py` -> `/usr/local/libexec/ra8-lab-artifact-server.py`

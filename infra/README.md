@@ -51,7 +51,7 @@ Anything hand-installed is lost at the next re-provision:
 | `k3s_node` (cluster + `helm`) | codified |
 | `openbao` (vault deployment) | codified |
 | `hil_bench`, `c6_toolchain`, `ad2_tools` (bench Pi) | codified |
-| `ra8ci-service/`, `proxmox/plane/`, `terraform/` (`VM 9100`, `CT 9102`, lab templates `9001`/`9012`) | codified |
+| `ra8ci-service/`, `proxmox/plane/`, `terraform/` (control-plane VM, `CT 9102`, lab templates `9001`/`9012`) | codified |
 | `network/` (FortiGate + AP) | partially codified; replay blocked pending topology reconciliation |
 | vault init / unseal (`scripts/secrets/openbao_unseal.sh`) | manual **by design** (see [`docs/INFRASTRUCTURE.md`](../docs/INFRASTRUCTURE.md#3-credentials----all-in-openbao-none-in-this-repo)) |
 | Utility guests (`VM 300`, `CT 107`) | **live guest config** (see [`docs/INFRASTRUCTURE.md`](../docs/INFRASTRUCTURE.md#5-what-is-still-not-codified)) |

@@ -16,7 +16,7 @@ plane VM) and ephemeral Azure CI runners across all provisioned regions.
    `github_controller_bootstrap.go` mints a short-lived HMAC-SHA256 upload
    token (`/run/ra8-ci-hil/upload.token`) and installs
    `/etc/ra8-ci/hil-upload-ca.crt` **only** for allowlisted `main` workflow
-   refs (never PR/`dev`), uploading ELFs over TLS to `10.250.20.10:8445`.
+   refs (never PR/`dev`), uploading ELFs over TLS to `<plane-ip>:8445`.
 
 ## Plane Firewall Constraints
 
@@ -47,8 +47,8 @@ runners use per-VM dynamic Standard Public IPs (`~$0.005/hr` only while live,
    route through a restricted `ProxyJump` over `PLANE_EGRESS_ENDPOINTS`.
 3. **HIL upload (`8445/TCP`) & Zig cache (`8082/TCP`):**
    - **Recommended (SSH reverse tunnel, zero router forwards):** during
-     bootstrap, `github_controller_bootstrap.go` binds `10.250.20.10/32` on
-     guest `lo` and opens `ssh -R 10.250.20.10:8445:10.250.20.10:8445` (and
+     bootstrap, `github_controller_bootstrap.go` binds `<plane-ip>/32` on
+     guest `lo` and opens `ssh -R <plane-ip>:8445:<plane-ip>:8445` (and
      `-R` for `:8082` Zig cache).
    - **Alternative (WAN DNAT):** forward external `8445/TCP` -> Proxmox
      `LAN_IP:8445` -> `PLANE_IP:8445`; `HILUploadHandler` enforces TLS +
@@ -70,6 +70,6 @@ runners use per-VM dynamic Standard Public IPs (`~$0.005/hr` only while live,
 
 - Never commit lab egress IPs, Tailscale auth keys, or SP secrets.
 - Store Azure SP credentials at mode `0600` (`/etc/ra8-ci/azure-sp.json` on
-  `ra8ci-plane`, `/home/bsikar/.config/ra8-ci/azure-sp.json` on operator hosts).
+  `ra8ci-plane`, `~/.config/ra8-ci/azure-sp.json` on operator hosts).
 - Provider-suffixed controller configs and `switch_provider.sh` conventions live
   in [`infra/ansible/ra8ci-service/README.md`](../ansible/ra8ci-service/README.md#provider-suffixed-controllers--azure-burst-deployment).

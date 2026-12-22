@@ -1,7 +1,7 @@
 # Protected control VM convergence
 
 `site.yml` installs the verified `ra8-ci` binary and colocated PostgreSQL on a
-reviewed Debian/Ubuntu VM (`VM 9100`, `ra8ci-plane`). It is not a CI runner
+reviewed Debian/Ubuntu control-plane VM (`ra8ci-plane`). It is not a CI runner
 playbook and has no GitHub runner registration, checkout, repository shell
 execution, Proxmox host SSH, Tailscale, or automatic VM lifecycle operation.
 Run only against an exact `ra8ci_control` inventory host after its VM identity,

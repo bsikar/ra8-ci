@@ -8,7 +8,7 @@ Verified against Azure Free Trial subscription `00000000-0000-0000-0000-00000000
 Each region is provisioned by [`bootstrap_regions.sh`](bootstrap_regions.sh) with
 an isolated resource group, zero-NAT-Gateway VNet, single `snet-runners` subnet,
 and NSG. Non-overlapping `/24` CIDRs avoid collisions with the Proxmox lab
-(`10.250.0.0/16`) and Tailscale CGNAT (`100.64.0.0/10`).
+(private lab subnet) and Tailscale CGNAT (`100.64.0.0/10`).
 
 | Region | Resource Group | VNet / Subnet | CIDR | NSG | Regional vCPU Cap | `D4alds_v7` / `D4ads_v7` |
 |---|---|---|---|---|---|---|

@@ -5,7 +5,7 @@ OpenTofu roots in this directory:
 - `environments/lab` & `lab-guest.sh`: disposable Proxmox lab guests (disabled
   by default; never manages host networking, storage pools, or production guests).
 - [`environments/ra8ci-service/`](environments/ra8ci-service/README.md):
-  drift-audit state tracking for `VM 9100` (`ra8ci-plane`); see
+  drift-audit state tracking for the control-plane VM (`ra8ci-plane`); see
   [`RUNTIME.md`](environments/ra8ci-service/RUNTIME.md).
 - [`environments/azure-lab/`](environments/azure-lab/README.md): static Azure
   runner networking, Compute Gallery definitions, RBAC, and consumption budgets.

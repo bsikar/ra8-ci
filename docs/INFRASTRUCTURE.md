@@ -26,7 +26,7 @@ The static estate has three logical roles: a single-node k3s cluster hosting
 OpenBao (`k3s-pve`), a shared Linux verification host carrying the native HIL
 listener (`dev`), and an isolated physical HIL bench (`star`). There is no
 static general-purpose runner pool; CI dispatch and multi-tier ephemeral VMs
-are owned by `ra8ci-plane` (`VM 9100`, `10.250.20.10`). Some roles share
+are owned by `ra8ci-plane` (control-plane VM, `<plane-ip>`). Some roles share
 physical hardware, so load on one guest is load on its neighbours.
 `infra/fleet.yml` is the machine-readable sample schema; keep live coordinates
 outside Git.
@@ -56,7 +56,7 @@ commitment on `pve1` before raising any single guest's allocation.
 Consult the private operator inventory for hypervisor addresses, accounts,
 bridges, and storage.
 
-**Partially codified.** The `ra8ci-plane` control plane (`VM 9100`), SeaweedFS
+**Partially codified.** The `ra8ci-plane` control-plane VM, SeaweedFS
 state store (`CT 9102`), `vmbr20` plane firewall, and disposable lab runner
 infrastructure (Linux template `9001` and Windows Server 2025 template `9012`)
 are codified under [`infra/proxmox/plane/`](../infra/proxmox/plane/README.md),
@@ -172,7 +172,7 @@ just infra::apply <host>
 | 1 | the Proxmox host | -- | **manual, not codified** (section 5) |
 | 2 | VM 300 + CT 107 | -- | **manual, not codified** (section 5) |
 | 3 | k3s + helm + vault | `just infra::apply k3s-pve k3s-node` | then init + unseal by hand |
-| 4 | `ra8ci-plane` control plane | `infra/proxmox/plane/`, `infra/terraform/`, `infra/ansible/ra8ci-service/` | `vmbr20`, `CT 9102`, `VM 9100`, lab templates |
+| 4 | `ra8ci-plane` control plane | `infra/proxmox/plane/`, `infra/terraform/`, `infra/ansible/ra8ci-service/` | `vmbr20`, `CT 9102`, control-plane VM, lab templates |
 | 5 | the dev box | `just infra::apply dev` | slow first run: gcc-14 source build |
 | 6 | the HIL bench | `just infra::apply star` | needs the board attached |
 
@@ -187,7 +187,7 @@ the initial converge skip pinned tool builds and cost only version probes.
 ## 5. What is still NOT codified
 
 - **Proxmox utility-guest definitions:** `VM 300` (`k3s-pve`) and `CT 107`
-  (`dev`) remain live Proxmox guest config (unlike `VM 9100`, `CT 9102`,
+  (`dev`) remain live Proxmox guest config (unlike the control-plane VM, `CT 9102`,
   `vmbr20`, and runner templates `9001`/`9012`, which are codified).
 - **Vault init and unseal:** manual *by design* (section 3).
 - **`k3s-runner-maintenance.sh`:** hand-installed weekly housekeeping timer on

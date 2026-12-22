@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 800" width="1120" role="img" aria-label="RA8 CI fleet topology. GitHub Actions dispatches scale-set jobs to ra8ci-plane (VM 9100, 10.250.20.10), which runs ra8-ci-controller, ra8-ci.service on port 8443, PostgreSQL 17, HIL artifact upload on port 8445, and the shared Zig cache on port 8082. OpenBao on k3s-pve supplies AppRole secret_id credentials and SeaweedFS CT 9102 stores encrypted audit state. Ephemeral single-job runners span Proxmox VE Tier-1/2 (Linux 9001 and Win2025 9012 with OpenBao secret_id), GCP Spot burst overflow, Azure overflow (including ra8azwin-01 Windows Server 2025), and Hyper-V Default Switch sandboxes. Physical HIL tests run on EK-RA8D2 via dev-hil and star ra8-ci-board-agent.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 800" width="1120" role="img" aria-label="RA8 CI fleet topology. GitHub Actions dispatches scale-set jobs to ra8ci-plane (control-plane VM, &lt;plane-ip&gt;), which runs ra8-ci-controller, ra8-ci.service on port 8443, PostgreSQL 17, HIL artifact upload on port 8445, and the shared Zig cache on port 8082. OpenBao on k3s-pve supplies AppRole secret_id credentials and SeaweedFS CT 9102 stores encrypted audit state. Ephemeral single-job runners span Proxmox VE Tier-1/2 (Linux 9001 and Win2025 9012 with OpenBao secret_id), GCP Spot burst overflow, Azure overflow (including Azure Windows guest (Windows Server 2025)), and Hyper-V Default Switch sandboxes. Physical HIL tests run on EK-RA8D2 via dev-hil and star ra8-ci-board-agent.">
   <defs>
     <marker id="aInk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#1b1f24"/>
@@ -39,7 +39,7 @@
 
     <!-- ================= Control Plane: ra8ci-plane ================= -->
     <rect x="36" y="124" width="704" height="224" rx="8" fill="none" stroke="#0969da" stroke-width="1.4"/>
-    <text x="52" y="146" fill="#0969da" font-size="12" font-weight="bold">ra8ci-plane (VM 9100, 10.250.20.10 -- vmbr20 nftables firewall)</text>
+    <text x="52" y="146" fill="#0969da" font-size="12" font-weight="bold">ra8ci-plane (control-plane VM, &lt;plane-ip&gt; -- vmbr20 nftables firewall)</text>
 
     <!-- Row 1 inside plane -->
     <rect x="52" y="162" width="212" height="74" rx="5" fill="none" stroke="#1b1f24" stroke-width="1.1"/>
@@ -56,7 +56,7 @@
 
     <rect x="508" y="162" width="216" height="74" rx="5" fill="none" stroke="#bc4c00" stroke-width="1.2"/>
     <text x="616" y="182" text-anchor="middle" fill="#bc4c00" font-size="10" font-weight="bold">HIL artifact upload (:8445)</text>
-    <text x="616" y="198" text-anchor="middle" fill="#57606a" font-size="9">10.250.20.10:8445 TLS</text>
+    <text x="616" y="198" text-anchor="middle" fill="#57606a" font-size="9">&lt;plane-ip&gt;:8445 TLS</text>
     <text x="616" y="212" text-anchor="middle" fill="#57606a" font-size="9">HMAC-SHA256 bearer tokens</text>
     <text x="616" y="226" text-anchor="middle" fill="#57606a" font-size="9">main-only ELF staging</text>
 
@@ -78,7 +78,7 @@
     <text x="786" y="146" fill="#8250df" font-size="12" font-weight="bold">Vault &amp; audit state</text>
 
     <rect x="786" y="162" width="294" height="84" rx="5" fill="none" stroke="#8250df" stroke-width="1.1"/>
-    <text x="933" y="182" text-anchor="middle" fill="#8250df" font-size="10" font-weight="bold">OpenBao (k3s-pve, VM 300)</text>
+    <text x="933" y="182" text-anchor="middle" fill="#8250df" font-size="10" font-weight="bold">OpenBao (k3s-pve)</text>
     <text x="933" y="198" text-anchor="middle" fill="#57606a" font-size="9">AppRole secret_id (30d TTL, warn &lt;7d)</text>
     <text x="933" y="212" text-anchor="middle" fill="#57606a" font-size="9">KV v2 Proxmox token (90d privsep)</text>
     <text x="933" y="226" text-anchor="middle" fill="#57606a" font-size="9">bench secrets; manual Shamir unseal</text>
@@ -129,7 +129,7 @@
     <text x="697" y="452" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">Azure (cloud / overflow)</text>
     <text x="697" y="468" text-anchor="middle" fill="#57606a" font-size="9">14+ regions, NvmeDisk V2</text>
     <text x="697" y="484" text-anchor="middle" fill="#1b1f24" font-size="9">D4alds_v7 Linux / D4ads_v7 Win</text>
-    <text x="697" y="500" text-anchor="middle" fill="#1b1f24" font-size="9">ra8azwin-01 (Server 2025)</text>
+    <text x="697" y="500" text-anchor="middle" fill="#1b1f24" font-size="9">Azure Windows guest (Server 2025)</text>
     <text x="697" y="516" text-anchor="middle" fill="#57606a" font-size="9">$200/$100 budget + AllowLabSSH</text>
     <text x="697" y="532" text-anchor="middle" fill="#57606a" font-size="9">SSH -R to :8445 &amp; :8082</text>
     <text x="697" y="548" text-anchor="middle" fill="#bc4c00" font-size="9">ra8ci-azure-reap.timer</text>
@@ -183,6 +183,6 @@
 
     <!-- ================= Footnotes ================= -->
     <text x="36" y="772" fill="#57606a" font-size="9">All runner VMs are single-job and ephemeral; private fleet coordinates, credentials, and board serials live outside Git (OpenBao / /etc/ra8-ci/).</text>
-    <text x="36" y="788" fill="#57606a" font-size="9">Remote cloud tiers keep :8445 unexposed on WAN, reaching 10.250.20.10:8445 and :8082 over per-reservation SSH reverse tunnels.</text>
+    <text x="36" y="788" fill="#57606a" font-size="9">Remote cloud tiers keep :8445 unexposed on WAN, reaching &lt;plane-ip&gt;:8445 and :8082 over per-reservation SSH reverse tunnels.</text>
   </g>
 </svg>
