@@ -152,20 +152,11 @@ When `Client.Clone` or `Client.AvailableSlots` runs:
 
 ### Host Storage Layout
 
-Dedicated non-OS storage volume (example on `win` using `D:`):
-
-```text
-D:\Hyper-V\
-├── Templates\                    # Golden base parent .vhdx images (ReadOnly = $true)
-│   ├── ra8-debian12-base.vhdx
-│   └── ra8-debian12-base.vhdx.sha256
-├── VHDs\                         # Ephemeral per-VM differencing .vhdx disks
-│   ├── ra8-hv-01.vhdx
-│   └── seeds\                    # Ephemeral per-VM NoCloud / unattend .iso images
-│       └── ra8-hv-01-seed.iso
-├── VMs\                          # Hyper-V VM configuration XML / VMCX state
-└── .drain                        # Optional operator manual drain sentinel file
-```
+Each Hyper-V host stores golden ReadOnly parents (`Templates\`), ephemeral
+differencing disks (`VHDs\`), NoCloud seed ISOs (`VHDs\seeds\`), VM configs
+(`VMs\`), scripts (`scripts\`), and the optional `.drain` sentinel on a
+dedicated non-OS volume; see the directory tree in
+[`infra/hyperv/README.md`](../infra/hyperv/README.md#host-directory-layout).
 
 ### Golden `.vhdx` Distribution & SHA-256 Verification
 
@@ -850,12 +841,9 @@ All commands emitted by `SSHPowerShellExecutor` MUST adhere to:
 
 ## Multi-Tier Priority Overflow & Default Switch Sandboxing
 
-### Priority-Ordered Provider Chain (`azure -> proxmox -> hyperv`)
-
-A controller JSON config can declare an ordered priority list of overflow tiers
-using `overflow_tiers` (with explicit ascending `priority` and optional per-tier
-`max_concurrent_vms` caps) or `fallback_config_files` (ordered path array),
-while remaining 100% backward compatible with a single `fallback_config_file`:
+Controller JSON configs declare ascending-priority `overflow_tiers` (or
+`fallback_config_files`, backward compatible with `fallback_config_file`) across
+the fleet hierarchy in [`CI_FLEET.md`](CI_FLEET.md#1-multi-tier-compute-hierarchy):
 
 ```json
 "overflow_tiers": [
@@ -864,37 +852,16 @@ while remaining 100% backward compatible with a single `fallback_config_file`:
 ]
 ```
 
-Dispatch probes tiers strictly in priority order, honors each driver's live
-`AvailableSlots` (skipping draining or unreachable Hyper-V hosts automatically),
-cascades seamlessly on runtime capacity races, isolates privileged HIL workflow
-refs away from non-HIL tiers, and fans out lifecycle/reconcile/unclaimed-reap
-passes across every configured tier.
+Dispatch honors live `AvailableSlots` (skipping draining/unreachable hosts),
+cascades on capacity races, isolates HIL refs, and fans out reconcile/reap
+passes across tiers. For guests on `Default Switch`:
 
-### Two-Layer `Default Switch` Network Sandbox & SSH Tunneling
-
-CI guests on a Windows desktop host must run on `Default Switch` (Internal NAT)
-with two defense-in-depth layers:
-
-1. **Layer 1 (host-persistent Windows Firewall):** `infra/hyperv/configure-default-switch-sandbox.ps1`
-   blocks inbound traffic on `vEthernet (Default Switch)` to all host TCP/UDP
-   ports except DNS (`53`) and DHCP (`67`) plus ICMPv4 echo.
-2. **Layer 2 (per-VM `vmswitch.sys` Extended Port ACLs):** `infra/hyperv/apply-guest-sandbox.ps1`
-   (invoked via host `sandbox_script`, or applied inline automatically by
-   `CreateDiffVM` for `Default Switch` VMs) blocks RFC1918 (`10.0.0.0/8`,
-   `192.168.0.0/16`, `172.16.0.0/12`), CGNAT (`100.64.0.0/10`), and link-local
-   (`169.254.0.0/16`) before WinNAT forwarding while allowing gateway DHCP/DNS,
-   outbound internet TCP/UDP, and stateful host-gateway SSH (`22`).
-3. **Bootstrap SSH Tunneling:** Setting `"ssh_tunnel": true` and pinning
-   `"ssh_known_hosts_file"` on a `HostConfig` opens a local `ssh -N -L` tunnel
-   through the Hyper-V host so an isolated controller plane reaches guests on
-   `Default Switch` without exposing guests onto the LAN.
-
-### Reproducible Host & Plane Firewall Provisioning
-
-- Run `infra/ansible/playbooks/hyperv-host.yml` to create directories, sync
-  `infra/hyperv/*.ps1`, apply Layer 1 firewall rules, verify the ReadOnly golden
-  `.vhdx` template, and authorize the controller SSH public key with strict
-  `SYSTEM` / `Administrators` ACLs.
-- Configure `PLANE_HYPERV_SSH_ENDPOINTS` in the root-only `0600`
-  `/etc/ra8-ci/plane-network.env` read by `infra/proxmox/plane/ra8ci_plane_firewall.py`
-  to allow narrow plane-to-Hyper-V TCP/22 egress without committing private IPs.
+- **Two-layer sandbox & Ansible provisioning:** see
+  [`infra/hyperv/README.md`](../infra/hyperv/README.md) (`configure-default-switch-sandbox.ps1`,
+  `apply-guest-sandbox.ps1`, and `infra/ansible/playbooks/hyperv-host.yml`).
+- **Bootstrap SSH tunneling:** set `"ssh_tunnel": true` and pin
+  `"ssh_known_hosts_file"` on `HostConfig` to open a local `ssh -N -L` tunnel
+  through the Hyper-V host.
+- **Plane firewall allowlist:** set `PLANE_HYPERV_SSH_ENDPOINTS` in root-only
+  `0600` `/etc/ra8-ci/plane-network.env` (`infra/proxmox/plane/ra8ci_plane_firewall.py`)
+  for narrow plane-to-Hyper-V TCP/22 egress.

@@ -1,11 +1,9 @@
 # Golden VM Image Factory & Canary Promotion (`RA8CI-349`..`RA8CI-353`)
 
-The `ra8-ci` fleet runs ephemeral CI workloads across four compute tiers:
-Azure (`priority 0`), GCP Spot (`priority 5` Linux / `30` Windows), Proxmox VE
-(`priority 10`), and Windows Hyper-V (`priority 20`). This runbook defines the
-single pinned toolchain manifest, non-disruptive candidate rebuild workflow,
+Single pinned toolchain manifest, non-disruptive candidate rebuild workflow,
 1-VM-per-tier canary smoke gate, zero-downtime rollout/rollback procedure, and
-stale-image garbage collection.
+stale-image garbage collection across all four compute tiers (see
+[`CI_FLEET.md`](CI_FLEET.md#1-multi-tier-compute-hierarchy)).
 
 ## 1. Single Pinned Toolchain Manifest
 

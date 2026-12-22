@@ -4,9 +4,9 @@ The infrastructure roles used by this project, how they relate, and how to
 rebuild them. Deployment-specific inventory belongs in the operator's private
 configuration, not in this public repository.
 
-This is the document to read when you have forgotten how any of it works. It is
-deliberately narrative rather than a role-by-role reference -- the roles
-document themselves, and `infra/README.md` is the per-role index.
+This document is the narrative overview -- [`infra/README.md`](../infra/README.md)
+is the per-role index, and [`CI_FLEET.md`](CI_FLEET.md) is the runbook for
+declaring/changing hosts and managing ephemeral runner lifecycle and failover.
 
 **One command orients you:**
 
@@ -16,20 +16,20 @@ just infra::list       # what machines are declared, and what each runs
 just infra::doctor     # can THIS machine drive any of it?
 ```
 
-**The machines themselves are declared in `infra/fleet.yml`** -- one block per
-host, and everything downstream is derived from it. This document is the
-narrative; [`CI_FLEET.md`](CI_FLEET.md) is the runbook for *changing* the
-fleet: adding a host, retuning one, and removing one.
-
 ---
 
 ## 1. The shape of it
 
-The deployment has three logical roles: a single-node k3s cluster that hosts
-the vault, a shared Linux verification host carrying the HIL listener, and an
-isolated HIL bench. There is no runner pool; CI is ra8-ci. Some roles
-share physical hardware, so load on one guest is load on its neighbours. `infra/fleet.yml` is the machine-readable deployment
-declaration; do not copy its live coordinates into narrative documentation.
+![RA8 CI Fleet Topology](diagrams/ci_fleet_topology.svg)
+
+The static estate has three logical roles: a single-node k3s cluster hosting
+OpenBao (`k3s-pve`), a shared Linux verification host carrying the native HIL
+listener (`dev`), and an isolated physical HIL bench (`star`). There is no
+static general-purpose runner pool; CI dispatch and multi-tier ephemeral VMs
+are owned by `ra8ci-plane` (`VM 9100`, `10.250.20.10`). Some roles share
+physical hardware, so load on one guest is load on its neighbours.
+`infra/fleet.yml` is the machine-readable sample schema; keep live coordinates
+outside Git.
 
 ### The single most load-bearing fact
 
@@ -41,12 +41,11 @@ worse under load: the k3s node alone has been measured at load average 68-110
 against its own 16 vCPU while agents were simultaneously running gates in the
 `dev` box guest beside it.
 
-This is *the* reason CI feels slow, and almost every "the runner timed out"
-investigation eventually lands back here. Real capacity comes from machines
-that are not pve1, never from more work on the guests already sharing it.
-
-If pve1's headroom ever genuinely improves, the number to re-check first is
-total vCPU commitment on the physical host -- not any single guest's setting.
+This is *the* reason local work feels slow, and almost every "runner timed out"
+investigation on `pve1` eventually lands back here. Real capacity comes from
+machines outside `pve1` (cloud burst or Hyper-V overflow), never from piling
+more work onto guests already sharing it. Re-check total physical vCPU
+commitment on `pve1` before raising any single guest's allocation.
 
 ---
 
@@ -54,129 +53,109 @@ total vCPU commitment on the physical host -- not any single guest's setting.
 
 ### Hypervisor
 
-The hypervisor and guest definitions are deployment-specific. Consult the
-private operator inventory for addresses, accounts, bridges, and storage.
+Consult the private operator inventory for hypervisor addresses, accounts,
+bridges, and storage.
 
-**Partially codified.** The `ra8ci-plane` control plane (`VM 9100`), SeaweedFS state
-store (`CT 9102`), `vmbr20` plane firewall, and disposable lab runner
+**Partially codified.** The `ra8ci-plane` control plane (`VM 9100`), SeaweedFS
+state store (`CT 9102`), `vmbr20` plane firewall, and disposable lab runner
 infrastructure (Linux template `9001` and Windows Server 2025 template `9012`)
-are codified under `infra/proxmox/plane/`, `infra/terraform/`, and
-`infra/ansible/ra8ci-service/`. Persistent utility guests `VM 300` (`k3s-pve`)
-and `CT 107` (`dev`) remain live-only Proxmox guest definitions -- see
-section 5.
+are codified under [`infra/proxmox/plane/`](../infra/proxmox/plane/README.md),
+[`infra/terraform/`](../infra/terraform/README.md), and
+[`infra/ansible/ra8ci-service/`](../infra/ansible/ra8ci-service/README.md).
+Persistent utility guests `VM 300` (`k3s-pve`) and `CT 107` (`dev`) remain
+live-only Proxmox guest definitions (section 5).
 
 ### VM 300 `k3s` -- the vault node
 
-Its endpoint is declared in `infra/fleet.yml`; generated SSH
-configuration provides any local convenience alias.
-
-Runs:
-
-- **k3s**, single node. `just infra::apply k3s-pve`
-  (or `just infra::apply k3s-pve k3s-node` for that play alone).
-- **OpenBao** -- the vault everything else reads credentials from.
+Runs single-node **k3s** (`just infra::apply k3s-pve k3s-node`), **OpenBao**
+(the vault everything else reads credentials from), and the read-only fleet
+dashboard ingress ([`infra/k8s/dashboard/README.md`](../infra/k8s/dashboard/README.md)).
 
 ### CT 107 `dev` -- the shared verification box
 
-This Linux host runs the pinned verification toolchain and supports nested
-containers so `just ci` can run podman inside it.
-
-This is where firmware verification gates and the dedicated native HIL listener
-run. Its host toolchain is codified (`just infra::apply dev`), including
-`gcc-14` / `g++-14` compiled from source because Debian 12 does not package that
-release.
-
-Also: the pinned Arm GNU Toolchain and Unicorn, the pinned LLVM/clang tools and
-isolated Python tool venv, `/etc/profile.d/ra8-ci.sh`, the shared ccache at
-`/var/cache/ccache-ra8`, `~/ra8-ws` agent workspaces, and the workspace reaper
-unit.
+Runs the pinned verification toolchain with nested container support (`podman`
+for `just ci`) and hosts the dedicated native HIL listener (`dev-hil`).
+`just infra::apply dev` converges the host toolchain, including `gcc-14` /
+`g++-14` built from source (Debian 12 does not package it), pinned Arm GNU
+Toolchain, Unicorn, LLVM/clang tools, isolated Python gate venv,
+`/etc/profile.d/ra8-ci.sh`, shared ccache at `/var/cache/ccache-ra8` (kept
+strictly separate from `/var/cache/ccache-ra8-hil`), `~/ra8-ws` agent
+workspaces, and the workspace reaper unit.
 
 **Never work directly in `~/ra8-firmware` on this box.** Use linked agent
 worktrees under `~/ra8-ws`; improvised checkouts in the base object store can
 clobber linked branches.
 
-### HIL bench controller
+### HIL bench controller (`star`)
 
-A Linux single-board computer controls the attached bench hardware:
+A Raspberry Pi 5 controls the attached physical hardware:
 
-- the **EK-RA8D2** board over J-Link, plus `rfp-cli` for DLM recovery
-- the **ESP32-C6** co-processor on PMOD1, with its own ESP-IDF toolchain
-- the **Analog Discovery 2** logic analyser that probes the RA8 <-> C6 SPI lines
-- Tapo smart plugs for power-cycling the board and the Pi
+- **EK-RA8D2** (plus `fpb-ra8e1`, `fpb-ra4t1`) over SEGGER J-Link, with `rfp-cli` for DLM recovery
+- **ESP32-C6** co-processor on PMOD1 with its ESP-IDF toolchain
+- **Analog Discovery 2** logic analyser probing the RA8 <-> C6 SPI lines
+- Tapo smart plugs for power-cycling the board and Pi
 
-`just infra::apply star` provisions all of it. One package cannot be
-fetched unattended -- Digilent WaveForms sits behind a click-through licence
-gate -- so the role **fails with download instructions** rather than skipping,
-because a bench reporting success without `libdwf` would be a lie.
+`just infra::apply star` provisions the bench. Digilent WaveForms (`libdwf`)
+sits behind a click-through licence gate, so `ad2_tools` fails with download
+instructions rather than silently skipping (see
+[`infra/README.md`](../infra/README.md#vendor-artifacts-that-cannot-be-fetched-unattended)).
 
-The GitHub workflow does not run on this Pi. Its dedicated dev-box listener
-connects as the role-owned `ra8-hil` account with a single pinned SSH identity.
-That account has no access to `star`'s mode-0600 TAPO/OpenBao configuration and
-receives only the narrow privileged `ip`, `uhubctl`, and USB-authorisation
-operations required by the existing HIL scripts.
-
-Authoritative board lease ownership and neutral hardware custody live with
-`ra8-ci` (`ra8-ci-board-agent.service` on `star`, and forced-SSH
-custodian helpers under `infra/bench/`). Verify deployment readiness and live
-board state without touching firmware:
+The GitHub workflow does not run on `star`: `dev-hil` connects as the isolated
+`ra8-hil` account with a pinned SSH identity and receives only narrow
+privileged `ip`, `uhubctl`, and USB-authorisation commands (no access to
+mode-0600 Tapo/OpenBao config). Authoritative board lease ownership and neutral
+custody live with `ra8-ci` (`ra8-ci-board-agent.service` on `star`, plus
+forced-SSH helpers under `infra/bench/`). Before converging `star`, confirm
+live readiness and no active holder:
 
 ```sh
 just infra::check star
 ra8-ci board status --board ek-ra8d2
 ```
 
-Provisioning must preserve exclusive bench custody: run `just infra::check star`
-first, confirm `ra8-ci board status` reports `ready` with no active holder, and
-drive mutations through `just infra::apply star` (which acquires the fleet
+Drive mutations through `just infra::apply star` (which acquires the fleet
 mutation lock).
 
 ### The bench LAN
 
-The bench network is configured through an operator-managed declaration kept
-outside the repository. The tracked example fixture contains documentation-only
-addresses and placeholder hardware identifiers.
-
-Not Ansible -- the FortiGate serial console cable is connected to the operator's
-Windows workstation (not permanently wired to `star`), and
-`infra/network/fg_bringup.py` is run manually during planned maintenance
-windows when a serial console is attached, reading credentials from OpenBao.
-See `infra/network/README.md`.
+Configured through an operator-managed declaration kept outside Git. The
+FortiGate serial console cable attaches to the operator's Windows workstation
+during planned maintenance windows; `infra/network/fg_bringup.py` is run
+manually using OpenBao credentials. See
+[`infra/network/README.md`](../infra/network/README.md).
 
 ---
 
 ## 3. Credentials -- all in OpenBao, none in this repo
 
-The vault endpoint is supplied through `BAO_ADDR`. Consumers authenticate with a read-only AppRole and a
-`~/.config/hil/openbao.env` (mode 0600).
-
-Vault paths are configurable and must not be copied into public documentation.
-They contain CI registration credentials, HIL power-control credentials, and
-bench-network credentials. Treat device identifiers that participate in
-recovery authentication as secrets as well.
+Consumers reach OpenBao through `BAO_ADDR` using read-only AppRoles and
+mode-0600 credential files (for example `~/.config/hil/openbao.env`). Keep
+vault paths, CI registration tokens, HIL power-control credentials, and device
+recovery identifiers outside Git. Rotate AppRole `secret_id` values before the
+30-day TTL drops below 7 days per
+[`scripts/secrets/OPENBAO_APPROLE_ROTATION.md`](../scripts/secrets/OPENBAO_APPROLE_ROTATION.md).
 
 ### The vault's own keys
 
-`bao operator init` emits the Shamir unseal keys and the root token once. They
-live in `~/.openbao/init.json` on the k3s node at mode 0600, outside every
-checkout, and **their loss is unrecoverable** -- that is what a Shamir seal
-means, and no backup of the vault's data substitutes for it.
+`bao operator init` emits the Shamir unseal keys and root token once. They live
+at `~/.openbao/init.json` on `k3s-pve` (mode 0600, outside every checkout), and
+**their loss is unrecoverable** -- no backup of vault data substitutes for
+Shamir keys.
 
-Deployment is codified; initialising and unsealing are deliberately not, because
-both produce secrets and a playbook that handles a root token can log one. The
-`openbao` role deploys the vault, reports its seal state, and stops. The operator
-steps are manual `bao operator init` and `bao operator unseal` using
-`scripts/secrets/openbao_unseal.sh`.
+Deployment is codified; init and unseal are manual **by design** so no playbook
+can log a root token. The `openbao` role deploys the vault, reports seal state,
+and stops. Because a Shamir-sealed OpenBao starts **sealed after every
+restart**, check `just infra::status` first if credential reads fail, then run:
 
-A Shamir-sealed OpenBao comes up **sealed after every restart, by design**. If
-something that reads a credential suddenly cannot, check
-`just infra::status` first -- then
-`/bin/bash -p scripts/secrets/openbao_unseal.sh`.
+```sh
+/bin/bash -p scripts/secrets/openbao_unseal.sh
+```
 
 ---
 
 ## 4. Rebuilding from nothing
 
-Order matters, because each step is the next one's prerequisite.
+Order matters because each step is the next one's prerequisite:
 
 ```sh
 just infra::doctor                      # can this machine drive any of it?
@@ -191,75 +170,42 @@ just infra::apply <host>
 | 1 | the Proxmox host | -- | **manual, not codified** (section 5) |
 | 2 | VM 300 + CT 107 | -- | **manual, not codified** (section 5) |
 | 3 | k3s + helm + vault | `just infra::apply k3s-pve k3s-node` | then init + unseal by hand |
-| 4 | the `ra8ci-plane` control plane | `infra/proxmox/plane/`, `infra/terraform/`, `infra/ansible/ra8ci-service/` | `vmbr20`, `CT 9102`, `VM 9100`, lab templates |
-| 5 | the dev box | `just infra::apply dev` | slow: gcc-14 source build |
+| 4 | `ra8ci-plane` control plane | `infra/proxmox/plane/`, `infra/terraform/`, `infra/ansible/ra8ci-service/` | `vmbr20`, `CT 9102`, `VM 9100`, lab templates |
+| 5 | the dev box | `just infra::apply dev` | slow first run: gcc-14 source build |
 | 6 | the HIL bench | `just infra::apply star` | needs the board attached |
 
-**Where do you run these from?** Any machine with ansible and a key the hosts
-accept. It used to be *nowhere*: every host was addressed by an `~/.ssh/config`
-alias that existed on the Mac, which had no ansible, while the dev box had
-ansible and could resolve none of them. `infra/fleet.yml` now carries
-each machine's real address, `fleet.py` builds every command from it, and
-`just infra::ssh_config` generates the friendly aliases -- so becoming a control
-node is `just setup-python` followed by `just setup-ansible`; Ansible core comes from `uv.lock` and
-Galaxy collections come from `infra/ansible/requirements.yml`.
-`just infra::doctor` says
-which half you are missing.
-
-The first run against a host takes far longer than later ones. `just infra::apply
-dev` compiles gcc-14 from source; re-runs skip the build once the
-pinned versions are present and cost a handful of version probes.
+Any host with `just setup-python` (Ansible core from `uv.lock`),
+`just setup-ansible` (Galaxy collections from `infra/ansible/requirements.yml`),
+and accepted SSH keys can act as a control node because `infra/fleet.yml`
+carries real endpoints rather than workstation-local SSH aliases. Re-runs after
+the initial converge skip pinned tool builds and cost only version probes.
 
 ---
 
 ## 5. What is still NOT codified
 
-Being honest about this is the point of the section.
+- **Proxmox utility-guest definitions:** `VM 300` (`k3s-pve`) and `CT 107`
+  (`dev`) remain live Proxmox guest config (unlike `VM 9100`, `CT 9102`,
+  `vmbr20`, and runner templates `9001`/`9012`, which are codified).
+- **Vault init and unseal:** manual *by design* (section 3).
+- **`k3s-runner-maintenance.sh`:** hand-installed weekly housekeeping timer on
+  `k3s-pve` (image prune + journald work; its legacy `/home/ubuntu/actions-runner*/_work`
+  loop is now a harmless `nullglob` no-op after legacy runner-pool retirement).
+- **Network appliance state:** managed separately outside Git; see
+  [`infra/network/README.md`](../infra/network/README.md).
 
-- **The Proxmox utility-guest topology.** While the `ra8ci-plane` control plane
-  (`VM 9100`, `CT 9102`, `vmbr20`) and disposable runner templates (`9001` /
-  `9012`) are codified, `VM 300` (`k3s-pve`) and `CT 107` (`dev`) guest
-  definitions still exist only as live config.
-- **Vault init and unseal.** Manual *by design*, not by omission -- see
-  section 3.
-- **`k3s-runner-maintenance.sh`** on the k3s node (weekly image / journal /
-  build-dir housekeeping, on a systemd timer) is hand-installed and in no repo.
-  Part of it is now dead: its build-dir step walks
-  `/home/ubuntu/actions-runner*/_work`, and the runner-pool cleanup removed those trees with the
-  legacy runner pool. The loop is `nullglob`, so it reports "0 stale build/
-  dir(s)" rather than failing, and the image-prune and journald steps are
-  unaffected -- but a hand-installed script that silently lost a third of its
-  job is the argument for codifying it, not against.
-- **Network appliance state.** Network appliance configuration is managed
-  separately from the repository. See `infra/network/README.md` for the private
-  declaration boundary and offline validation commands.
-
-### Known cruft, cleaned up
-
-`just infra::status` used to show a pool of `k3s-runner*` runners registered
-and online -- pre-ARC leftovers from before the repository was renamed,
-carrying the bare `self-hosted,Linux,X64` labels.
-
-They were **load-bearing, not dead**, which is why "confirm before removing"
-was the right instinct: `docs-publish`, `fuzz-nightly` and `osv-scan` were
-still scheduled against exactly those labels, so deregistering the pool would
-have left those workflows with no runner that could serve them. That was the
-unfinished half of the ARC migration, which moved the core workflows to
-`ra8-ci` but left the stragglers behind "until their tools are confirmed in
-the image" and never revisited the condition.
-
-The condition was checked against a live pod, the stragglers were moved to
-`ra8-ci`, and only then was the pool retired -- registrations deleted, units
-stopped and removed with their drop-in directories, and the runner installs
-reclaimed from disk. The per-workflow dependency evidence is in
-`infra/README.md` under "The legacy `k3s-runner-*` pool is retired".
+The legacy bare-systemd `k3s-runner-*` pool on `k3s-pve` was retired only after
+verifying that `docs-publish`, `fuzz-nightly`, and `osv-scan` ran cleanly on
+`ra8-ci`; see the per-workflow dependency record in
+[`infra/README.md`](../infra/README.md#the-legacy-k3s-runner--pool-is-retired).
 
 ---
 
 ## See also
 
+- [`CI_FLEET.md`](CI_FLEET.md) -- fleet declaration, multi-tier compute hierarchy, and runner lifecycle/failover
 - [`infra/README.md`](../infra/README.md) -- per-role index and `dev_box` HIL cache boundary
-- [`infra/ansible/ra8ci-service/README.md`](../infra/ansible/ra8ci-service/README.md) -- control VM and PostgreSQL deployment
-- [`infra/network/README.md`](../infra/network/README.md) -- network tooling and the private declaration boundary
+- [`infra/ansible/ra8ci-service/README.md`](../infra/ansible/ra8ci-service/README.md) -- control VM, PostgreSQL, and controller deployment
+- [`infra/network/README.md`](../infra/network/README.md) -- network tooling and private declaration boundary
 - `scripts/secrets/openbao_unseal.sh` -- operator OpenBao unseal helper
 - `just infra` -- the command surface

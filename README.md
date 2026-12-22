@@ -2,32 +2,17 @@
 
 Self-hosted GitHub Actions scale-set control plane, multi-provider ephemeral VM autoscaler, shared remote Zig build cache, commit-level telemetry dashboard, physical hardware-in-the-loop (HIL) bench orchestrator, and repository quality gates for the RA8 firmware and emulator ecosystem.
 
+![RA8 CI Fleet Topology](docs/diagrams/ci_fleet_topology.svg)
+
 ## What It Does
 
 - **Control plane & live dashboard (`engine/`)** — PostgreSQL-backed Go service (`ra8-ci.service`) and per-repository GitHub Actions scale-set controllers (`ra8-ci-controller@<scale-set>.service`) with a live fleet web dashboard, runner lease tracking, budget-staleness alerts, and spend guardrails.
-- **Multi-provider ephemeral runners (`tools/ra8-ci-adapter/`)** — Dispatches short-lived, single-job Linux and Windows VMs across ordered priority tiers with automatic budget and quota failover:
-  1. **Azure** — Multi-region Ephemeral NVMe Linux & Windows VMs with automatic NSG SSH CIDR sync and consumption budget caps.
-  2. **GCP Spot** — Spot Compute Engine burst VMs with an armed billing kill-switch.
-  3. **Proxmox VE** — Local linked-clone lab VMs over an isolated bridge network.
-  4. **Windows Hyper-V** — Local differencing-disk Linux overflow VMs on Windows Pro/Server hosts.
-- **Shared remote Zig build cache (`ra8-ci cache-server`)** — Content-addressed, fail-open HTTP cache (`local`, S3/SeaweedFS, or Azure Blob) with HMAC-SHA256 tokens, bounded LRU eviction, SHA-256 verification, and ephemeral VM prefetch/sync hooks.
-- **Telemetry, nightly QA & bisect** — PostgreSQL commit-by-commit flash/RAM, emulator MIPS, MC/DC coverage, and cloud cost-per-PR trend charts; scheduled nightly fuzzing/HIL soak with YouTrack crash triage; PR delta comments; and `ra8-ci bisect`.
-- **Unified golden VM image factory (`infra/images/`)** — Single pinned toolchain manifest across Azure, GCP Spot, Proxmox, and Hyper-V with candidate rebuilds, 1-VM-per-tier canary gates, and stale-image GC.
-- **Physical HIL bench orchestration** — Exclusive mTLS-authenticated board leases, debug-probe isolation, and bounded ELF artifact handoff for bare-metal microcontroller tests.
+- **Multi-provider ephemeral runners (`tools/ra8-ci-adapter/`)** — Dispatches single-job Linux and Windows VMs across ordered priority tiers (Azure, GCP Spot, Proxmox VE, Windows Hyper-V) with automatic budget, quota, and stale-reservation failover. See [`docs/CI_FLEET.md`](docs/CI_FLEET.md).
+- **Shared remote Zig build cache (`ra8-ci cache-server`)** — Content-addressed, fail-open HTTP cache (`local`, S3/SeaweedFS, or Azure Blob) with HMAC-SHA256 repo-scoped tokens, bounded LRU eviction, SHA-256 verification, and ephemeral VM prefetch/sync hooks ([`docs/CI_CACHE.md`](docs/CI_CACHE.md)).
+- **Telemetry, nightly QA & bisect** — PostgreSQL commit-by-commit flash/RAM, emulator MIPS, MC/DC coverage, and cloud cost-per-PR trends; scheduled nightly fuzzing/HIL soak with YouTrack triage; PR delta comments; and `ra8-ci bisect` ([`docs/NIGHTLY_AND_BISECT.md`](docs/NIGHTLY_AND_BISECT.md)).
+- **Unified golden VM image factory (`infra/images/`)** — Single pinned toolchain manifest across all compute tiers with candidate rebuilds, 1-VM-per-tier canary gates, and stale-image GC ([`docs/IMAGE_FACTORY.md`](docs/IMAGE_FACTORY.md)).
+- **Physical HIL bench orchestration** — Exclusive mTLS-authenticated board leases, debug-probe isolation, and bounded ELF artifact handoff (`:8445`) for bare-metal microcontroller tests ([`docs/INFRASTRUCTURE.md`](docs/INFRASTRUCTURE.md)).
 - **Quality & policy gates (`scripts/`, `catalog/`)** — Reviewed task catalog plus Go, Python, shell, Ansible, and Markdown verification gates.
-
-```text
-GitHub Actions
-      │
-      ▼
-ra8-ci-controller (per scale-set) ──► PostgreSQL + Fleet/Telemetry Dashboard (ra8-ci.service)
-      │                                       └──► Shared Zig Cache (ra8-ci-cache.service)
-      ├──► Tier 1: Azure (multi-region ephemeral NVMe)
-      ├──► Tier 2: GCP Spot (burst + billing kill-switch)
-      ├──► Tier 3: Proxmox VE (local lab linked clones)
-      ├──► Tier 4: Hyper-V (local Windows differencing clones)
-      └──► HIL Bench (mTLS board leases + artifact staging)
-```
 
 ## Quick Start
 
@@ -78,11 +63,11 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOWORK=off \
 
 ## Configuration & Deployment
 
-Live host inventory, cloud credentials, and board serials are kept **outside Git**:
+Live host inventory, cloud credentials, and board serials stay **outside Git**:
 
-- **Fleet inventory (`RA8_FLEET_FILE`)** — Point `RA8_FLEET_FILE` to your private fleet YAML (defaults to `~/.config/ra8ci/fleet.yml`). [`infra/fleet.yml`](infra/fleet.yml) is a non-routable sample used only for repository checks.
-- **Controller configs (`/etc/ra8-ci/`)** — Each scale-set unit (`ra8-ci-controller@<scale-set>.service`) loads a `0600` provider-suffixed JSON config (`-azure.json`, `-gcp.json`, `-proxmox.json`, or multi-tier) selected by `/etc/ra8-ci/controller-<scale-set>.env`.
-- **HIL board bindings (`RA8_CI_DEPLOYMENT_FILE`)** — Maps physical board IDs to authorized GitHub repositories and debug-probe serials; any board omitted from the deployment file is denied at startup.
+- **Fleet inventory (`RA8_FLEET_FILE`)** — Private fleet YAML (defaults to `~/.config/ra8ci/fleet.yml`); [`infra/fleet.yml`](infra/fleet.yml) is a non-routable sample for repo checks. See [`docs/CI_FLEET.md`](docs/CI_FLEET.md).
+- **Controller configs (`/etc/ra8-ci/`)** — Explicit provider-suffixed JSON configs selected via `/etc/ra8-ci/controller-<scale-set>.env`. See [`infra/ansible/ra8ci-service/README.md`](infra/ansible/ra8ci-service/README.md#provider-suffixed-controllers--azure-burst-deployment).
+- **HIL board bindings (`RA8_CI_DEPLOYMENT_FILE`)** — Maps physical board IDs to authorized GitHub repositories and debug-probe serials; omitted boards are denied at startup.
 
 ### Workstation Bootstrap & Deployment
 
@@ -93,9 +78,9 @@ just infra::setup
 just infra::doctor
 ```
 
-See the dedicated deployment guides for each layer:
+Dedicated deployment guides:
 
-- **Control plane & systemd units:** [`infra/ansible/ra8ci-service/README.md`](infra/ansible/ra8ci-service/README.md)
+- **Control plane & systemd units:** [`infra/ansible/ra8ci-service/README.md`](infra/ansible/ra8ci-service/README.md) and [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md)
 - **Azure IaC & images:** [`infra/terraform/environments/azure-lab/README.md`](infra/terraform/environments/azure-lab/README.md) and [`infra/azure/images/README.md`](infra/azure/images/README.md)
 - **GCP Spot burst & images:** [`infra/gcp/README.md`](infra/gcp/README.md) and [`infra/gcp/images/README.md`](infra/gcp/images/README.md)
 - **Windows Hyper-V overflow:** [`infra/hyperv/README.md`](infra/hyperv/README.md)

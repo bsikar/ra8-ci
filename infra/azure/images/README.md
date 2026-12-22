@@ -11,48 +11,43 @@ stored in Azure Compute Gallery `ra8ci_gallery` under resource group
 | `ra8ci-linux-ubuntu2404` | Linux / V2 | `SecurityType=TrustedLaunchSupported`, `IsAcceleratedNetworkSupported=true`, `DiskControllerTypes=SCSI,NVMe` | `Canonical:ubuntu-24_04-lts:server:latest` | `Standard_D4alds_v7` (`NvmeDisk` ephemeral OS) |
 | `ra8ci-win-2025` | Windows / V2 | `SecurityType=TrustedLaunchSupported`, `IsAcceleratedNetworkSupported=true`, `DiskControllerTypes=SCSI,NVMe` | `MicrosoftWindowsServer:WindowsServer:2025-datacenter-g2:latest` | `Standard_D4ads_v7` (`NvmeDisk` ephemeral OS) |
 
-### Why `DiskControllerTypes=SCSI,NVMe` and `V2`?
-
 The AMD `v7` SKUs (`Standard_D4alds_v7`, `Standard_D4ads_v7`) expose only `V2`
-Hyper-V generation and `NVMe` disk controllers (with `225280 MiB` local NVMe
-for ephemeral OS disks). Defining both gallery images with `HyperVGeneration=V2`
-and `DiskControllerTypes=SCSI,NVMe` is required so ephemeral `NvmeDisk`
-deployments succeed on `v7` VMs.
+Hyper-V generation and `NVMe` disk controllers (`225280 MiB` local NVMe), so
+defining both gallery images with `HyperVGeneration=V2` and
+`DiskControllerTypes=SCSI,NVMe` is required for ephemeral `NvmeDisk`
+deployments.
 
 ## Pre-baked Guest Layout
 
-### Linux (`setup_linux_image.sh`)
+Pinned toolchain versions and checksums are governed by
+[`infra/images/manifest.json`](../../images/manifest.json) (see
+[`docs/IMAGE_FACTORY.md`](../../../docs/IMAGE_FACTORY.md)):
 
-- **SSH & Sudo:** `openssh-server`, `systemd-resolved` (`1.1.1.1`, `1.0.0.1`),
-  passwordless sudo for `ra8ci` (`/etc/sudoers.d/90-ra8ci-nopasswd`), and
-  `apt-daily*` / `unattended-upgrades` disabled so ephemeral runners never hit
-  `dpkg` lock contention.
-- **Rootless Podman:** `podman`, `uidmap`, `fuse-overlayfs`, `slirp4netns`,
-  `catatonit`, `dbus-user-session`, `/etc/subuid` & `/etc/subgid` range for
-  `ra8ci`, systemd `user@.service` cgroup delegation, and `/etc/containers/{containers,storage}.conf`.
-- **Toolchains (SHA-256 verified):**
-  - Arm GNU Toolchain `15.2.rel1` (`/opt/arm-gnu-toolchain-15.2`, symlinked at `/opt/arm-gnu-toolchain-13.3` and `/usr/local/bin/arm-none-eabi-*`)
-  - Zig `0.17.0` (`/usr/local/zig/zig` -> `/usr/local/bin/zig`)
-  - Rust `1.89.0` (`RUSTUP_HOME=/usr/local/rustup`, `CARGO_HOME=/usr/local/cargo`, `rust-docs`, `rustfmt`, `clippy`, target `thumbv8m.main-none-eabihf`)
-  - Go `1.27.1` (`/usr/local/go/bin/{go,gofmt}`)
-  - `just 1.58.0`, `shellcheck 0.11.0`, `shfmt 3.13.1`, `gcc-14`, `g++-14`, `cmake`, `ninja-build`, `ccache`, `clang-format`, `gdb-multiarch`, `git-lfs`, `python3-venv`, `jq`, `libicu74` / `libicu*`, `tailscale` (disabled by default).
-
-### Windows (`setup_windows_image.ps1`)
-
-- **Clock & Filesystem:** UTC timezone with `RealTimeIsUniversal=1` and NTFS `LongPathsEnabled=1`.
-- **OpenSSH Server:** `OpenSSH.Server` enabled, firewall TCP/22 allowed, PowerShell configured as default shell, and `Match Group administrators` / `administrators_authorized_keys` enabled in `sshd_config`.
-- **Azure CustomData Boot Task:** `RA8CIAzureCustomData` scheduled task (`AtStartup` as `SYSTEM`) executes `C:\AzureData\CustomData.bin` so per-reservation SSH keys injected via `osProfile.customData` are installed automatically before `sshd` accepts connections.
-- **Toolchains (`ra8-emulator` `emulator-windows`):** `PortableGit 2.55.0.3` (`C:\ProgramData\ra8\mingit`, with `core.symlinks` & `core.longpaths` enabled and bash/coreutils on `PATH`) and `Zig 0.17.0` (`C:\ProgramData\ra8\zig`), plus `AllowDevelopmentWithoutDevLicense=1`.
+- **Linux (`setup_linux_image.sh`):** Ubuntu 24.04 LTS with OpenSSH,
+  `systemd-resolved` (`1.1.1.1`, `1.0.0.1`), passwordless sudo for `ra8ci`,
+  `apt-daily*` / `unattended-upgrades` disabled, rootless Podman
+  (`uidmap`, `fuse-overlayfs`, `slirp4netns`, `subuid`/`subgid`, cgroup
+  delegation), `tailscale` (disabled by default), `ZIG_GLOBAL_CACHE_DIR`
+  (`/home/ra8ci/.cache/zig`), and the full manifest-pinned Linux toolchain.
+  Reference cloud-init template: `cloud-init-linux.cfg`.
+- **Windows (`setup_windows_image.ps1`):** Windows Server 2025 with UTC clock
+  (`RealTimeIsUniversal=1`), NTFS `LongPathsEnabled=1`,
+  `AllowDevelopmentWithoutDevLicense=1`, `OpenSSH.Server` (TCP/22, PowerShell
+  default shell, `administrators_authorized_keys`), `ZIG_GLOBAL_CACHE_DIR`
+  (`C:\ProgramData\ra8\zig-cache`), the `RA8CIAzureCustomData` `AtStartup`
+  `SYSTEM` task (runs `C:\AzureData\CustomData.bin` to install per-reservation
+  SSH keys before `sshd` accepts connections), and manifest-pinned Windows
+  toolchains (`PortableGit`, `Zig`).
 
 ## Building & Capturing
 
 Both scripts use an `EXIT`/`INT`/`TERM` `trap` that deletes the ephemeral
-builder VM, NIC, OS disk, Public IP (Linux), NSG, and VNet, then verifies
-that **zero** builder resources remain in `rg-ra8ci-images`. Builder VMs are
-created with `--ephemeral-os-disk false` (`StandardSSD_LRS`) because Azure
-requires a managed OS disk to generalize and capture an image version; runtime
-CI runners spawned from the captured gallery image use `NvmeDisk` ephemeral OS
-disks.
+builder VM, NIC, OS disk, Public IP (Linux), NSG, and VNet, verifying **zero**
+builder resources remain in `rg-ra8ci-images`. Builder VMs use
+`--ephemeral-os-disk false` (`StandardSSD_LRS`) because Azure requires a managed
+OS disk to generalize and capture; runtime CI runners use `NvmeDisk` ephemeral
+OS disks. Pass `--candidate` for non-disruptive canary builds (see
+[`docs/IMAGE_FACTORY.md`](../../../docs/IMAGE_FACTORY.md)).
 
 ```bash
 # Build and capture Linux 0.1.0 replicated to centralus and eastus2:
@@ -61,5 +56,3 @@ disks.
 # Build and capture Windows 0.1.0 replicated to centralus and eastus2:
 ./infra/azure/images/build_windows_image.sh --version 0.1.0 --regions centralus,eastus2
 ```
-
-- Reference Linux cloud-init template: `cloud-init-linux.cfg`.
