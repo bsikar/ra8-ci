@@ -533,7 +533,12 @@ func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID 
 		if err != nil {
 			return scaleset.Result{}, err
 		}
-		return scaleset.Result{}, errors.New("Terraform state lock is still held; outcome remains unknown")
+		return scaleset.Result{}, &TerraformError{
+			Kind:     TerraformErrorStateLock,
+			Command:  "reconcile",
+			ExitCode: -1,
+			Detail:   "Terraform state lock is still held; outcome remains unknown",
+		}
 	}
 	state, hasState, err := p.ledger.ReadRunnerVMTerraformState(ctx, vm.ID)
 	if err != nil {

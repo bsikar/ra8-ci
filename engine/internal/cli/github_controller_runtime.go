@@ -761,6 +761,7 @@ func runSingleControllerSession(
 				DailySpendCapUSD:        ctrlCfg.DailySpendCapUSD,
 				MonthlySpendCapUSD:      ctrlCfg.MonthlySpendCapUSD,
 				OnCloudGuardrailBlocked: func(ev map[string]any) { encodeEvent(ev) },
+				OnTerraformQuarantined:  func(ev map[string]any) { encodeEvent(ev) },
 			}, st, stack.provisioner, deps.metadata, bootstrapper, runnerObserver, policy)
 			if err != nil {
 				return nil, err
@@ -814,6 +815,7 @@ func runSingleControllerSession(
 						PostBootIdleTimeout:    time.Duration(ovCfg.PostBootIdleTimeoutSeconds) * time.Second,
 						HILAllowedWorkflowRefs: ovHILRefs,
 						OnUnclaimedExpired:     wakeReaper,
+						OnTerraformQuarantined: func(ev map[string]any) { encodeEvent(ev) },
 					}, st, ovStack.provisioner, deps.metadata, ovBootstrapper, ovObserver, ovPolicy)
 					if err != nil {
 						return nil, err

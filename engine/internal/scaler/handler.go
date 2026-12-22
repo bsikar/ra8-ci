@@ -82,6 +82,10 @@ type Options struct {
 	// OnCloudGuardrailBlocked optionally receives structured log payloads when
 	// a cloud concurrency or spend cap blocks a new VM launch.
 	OnCloudGuardrailBlocked func(map[string]any)
+	// OnTerraformQuarantined optionally receives structured log payloads when
+	// a recoverable Terraform failure leaves a single reservation quarantined
+	// (unknown_outcome=true) instead of terminating the controller process.
+	OnTerraformQuarantined func(map[string]any)
 }
 
 // unclaimedLease is the configured provisioning lease or the default, never zero.
@@ -320,6 +324,9 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 				logRejectedScalerJob(job, err)
 				continue
 			}
+			if h.quarantineTerraformFailure(ctx, "assigned", canonical.JobID, nil, err) {
+				continue
+			}
 			return fmt.Errorf("assigned job %s: %w", job.JobID, err)
 		}
 	}
@@ -357,6 +364,9 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 				logRejectedScalerJob(job, err)
 				continue
 			}
+			if h.quarantineTerraformFailure(ctx, "started", canonical.JobID, nil, err) {
+				continue
+			}
 			return fmt.Errorf("started job %s: %w", job.JobID, err)
 		}
 	}
@@ -377,6 +387,9 @@ func (h *Handler) Process(ctx context.Context, message github.Message) error {
 			return fmt.Errorf("correlate completed job %s: %w", job.JobID, err)
 		}
 		if err := h.completed(ctx, canonical); err != nil {
+			if h.quarantineTerraformFailure(ctx, "completed", canonical.JobID, nil, err) {
+				continue
+			}
 			return fmt.Errorf("completed job %s: %w", job.JobID, err)
 		}
 	}
@@ -464,6 +477,10 @@ func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
 			continue
 		}
 		if _, err := h.reconcileOne(ctx, reservation); err != nil {
+			res := reservation
+			if h.quarantineTerraformFailure(ctx, "reconcile", reservation.JobID, &res, err) {
+				continue
+			}
 			return fmt.Errorf("reconcile reservation %s: %w", reservation.ID, err)
 		}
 	}
