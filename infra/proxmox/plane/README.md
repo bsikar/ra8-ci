@@ -36,9 +36,9 @@ internet for DNS, NTP, HTTP and HTTPS only. Everything else from or to the bridg
 including any private range and the host itself, is dropped. When `PLANE_RUNNER_BRIDGE` and
 `PLANE_HIL_UPLOAD_PORT` (default `8445`) are set together, local ephemeral
 runners may upload HIL ELF artifacts to `PLANE_IP:PLANE_HIL_UPLOAD_PORT`
-(production endpoint `10.250.20.10:8445`). Remote cloud burst runners (GCP,
+(production endpoint `<plane-ip>:8445`). Remote cloud burst runners (GCP,
 Azure) keep `PLANE_HIL_UPLOAD_PORT` unexposed on the WAN and reach
-`10.250.20.10:8445` either via the controller's SSH reverse tunnel or an
+`<plane-ip>:8445` either via the controller's SSH reverse tunnel or an
 explicit WireGuard/Tailscale overlay peer route; see
 [`infra/terraform/environments/gcp-burst/README.md`](../../terraform/environments/gcp-burst/README.md)
 for parity details.

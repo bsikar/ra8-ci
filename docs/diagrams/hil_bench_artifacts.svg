@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 790" width="1120" role="img" aria-label="RA8 CI physical HIL bench, branch-isolation guard, and 8445 artifact handoff. Ephemeral Proxmox runners on vmbr19 upload staged HIL ELF bundles directly to 10.250.20.10:8445 through the inet ra8ci_plane nftables table, while GCP Spot and Azure overflow runners keep port 8445 unexposed on WAN and upload over controller SSH reverse tunnels. On ra8ci-plane VM 9100, engine/internal/hilstore enforces reservation-bound HMAC tokens and write-once SHA-256 bundles (64 MiB per file, 8 GiB LRU, 48h TTL), engine/internal/scaler/branch_isolation.go emits deduplicated branch_isolation_stale_reservation alerts to wake the reaper and unblock main, and mTLS port 8443 manages exclusive PostgreSQL board leases. dev-hil (CT 107, isolated ra8-hil user and private ccache-ra8-hil) fetches staged ELFs and invokes star (Pi 5) ra8-ci-board-agent over pinned SSH to flash and test EK-RA8D2 via SEGGER J-Link, USB UART, ESP32-C6, Analog Discovery 2, and Tapo POR.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 790" width="1120" role="img" aria-label="RA8 CI physical HIL bench, branch-isolation guard, and 8445 artifact handoff. Ephemeral Proxmox runners on vmbr19 upload staged HIL ELF bundles directly to &lt;plane-ip&gt;:8445 through the inet ra8ci_plane nftables table, while GCP Spot and Azure overflow runners keep port 8445 unexposed on WAN and upload over controller SSH reverse tunnels. On ra8ci-plane control-plane VM, engine/internal/hilstore enforces reservation-bound HMAC tokens and write-once SHA-256 bundles (64 MiB per file, 8 GiB LRU, 48h TTL), engine/internal/scaler/branch_isolation.go emits deduplicated branch_isolation_stale_reservation alerts to wake the reaper and unblock main, and mTLS port 8443 manages exclusive PostgreSQL board leases. dev-hil (CT 107, isolated ra8-hil user and private ccache-ra8-hil) fetches staged ELFs and invokes star (Pi 5) ra8-ci-board-agent over pinned SSH to flash and test EK-RA8D2 via SEGGER J-Link, USB UART, ESP32-C6, Analog Discovery 2, and Tapo POR.">
   <defs>
     <marker id="aInk" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#1b1f24"/>
@@ -31,12 +31,12 @@
     <text x="204" y="120" text-anchor="middle" fill="#1b1f24" font-size="9">direct nftables rule (inet ra8ci_plane)</text>
     <text x="204" y="136" text-anchor="middle" fill="#57606a" font-size="9">PLANE_RUNNER_BRIDGE=vmbr19 -&gt; :8445</text>
     <text x="204" y="152" text-anchor="middle" fill="#57606a" font-size="9">POST ELF + manifest w/ reservation HMAC</text>
-    <text x="204" y="168" text-anchor="middle" fill="#57606a" font-size="9">endpoint: 10.250.20.10:8445</text>
+    <text x="204" y="168" text-anchor="middle" fill="#57606a" font-size="9">endpoint: &lt;plane-ip&gt;:8445</text>
 
     <rect x="392" y="82" width="336" height="94" rx="5" fill="none" stroke="#0969da" stroke-width="1.2"/>
     <text x="560" y="102" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">GCP Spot Burst Runners</text>
     <text x="560" y="120" text-anchor="middle" fill="#1b1f24" font-size="9">port 8445 unexposed on public WAN</text>
-    <text x="560" y="136" text-anchor="middle" fill="#57606a" font-size="9">controller SSH -R tunnel -&gt; 10.250.20.10</text>
+    <text x="560" y="136" text-anchor="middle" fill="#57606a" font-size="9">controller SSH -R tunnel -&gt; &lt;plane-ip&gt;</text>
     <text x="560" y="152" text-anchor="middle" fill="#57606a" font-size="9">alt: explicit WireGuard/Tailscale route</text>
     <text x="560" y="168" text-anchor="middle" fill="#57606a" font-size="9">short-lived reservation HMAC upload token</text>
 
@@ -44,12 +44,12 @@
     <text x="916" y="102" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">Azure Overflow Runners</text>
     <text x="916" y="120" text-anchor="middle" fill="#1b1f24" font-size="9">port 8445 unexposed on public WAN</text>
     <text x="916" y="136" text-anchor="middle" fill="#57606a" font-size="9">github_controller_bootstrap_hil_tunnel.go</text>
-    <text x="916" y="152" text-anchor="middle" fill="#57606a" font-size="9">controller SSH -R tunnel -&gt; 10.250.20.10</text>
+    <text x="916" y="152" text-anchor="middle" fill="#57606a" font-size="9">controller SSH -R tunnel -&gt; &lt;plane-ip&gt;</text>
     <text x="916" y="168" text-anchor="middle" fill="#57606a" font-size="9">short-lived reservation HMAC upload token</text>
 
     <!-- Connectors Lane 1 -> Lane 2 -->
     <line x1="204" y1="190" x2="204" y2="228" stroke="#1a7f37" stroke-width="1.3" marker-end="url(#aGrn)"/>
-    <text x="214" y="213" fill="#1a7f37" font-size="9">vmbr19 -&gt; 10.250.20.10:8445</text>
+    <text x="214" y="213" fill="#1a7f37" font-size="9">vmbr19 -&gt; &lt;plane-ip&gt;:8445</text>
 
     <line x1="560" y1="190" x2="560" y2="228" stroke="#0969da" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#aAcc)"/>
     <text x="570" y="213" fill="#0969da" font-size="9">SSH -R tunnel -&gt; :8445</text>
@@ -59,7 +59,7 @@
 
     <!-- ================= Lane 2: Control Plane ================= -->
     <rect x="20" y="230" width="1080" height="222" rx="8" fill="none" stroke="#8250df" stroke-width="1.3"/>
-    <text x="36" y="252" fill="#8250df" font-size="12" font-weight="bold">2. Control Plane (ra8ci-plane VM 9100, 10.250.20.10) -- HIL Store, Leases &amp; Isolation</text>
+    <text x="36" y="252" fill="#8250df" font-size="12" font-weight="bold">2. Control Plane (ra8ci-plane control-plane VM, &lt;plane-ip&gt;) -- HIL Store, Leases &amp; Isolation</text>
 
     <rect x="36" y="268" width="336" height="168" rx="5" fill="none" stroke="#0969da" stroke-width="1.2"/>
     <text x="204" y="288" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">HIL Artifact Server (:8445)</text>

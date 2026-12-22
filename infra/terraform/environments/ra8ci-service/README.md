@@ -1,6 +1,6 @@
 # Persistent ra8ci state tracking
 
-This root records the separately bootstrapped VM 9100 and audits drift. It has
+This root records the separately bootstrapped control-plane VM and audits drift. It has
 no authorization for ongoing configuration apply. Creation, template/image
 preparation, startup, guest bootstrap belong to separate
 coordinator procedures. The plane backing user and privilege-separated token

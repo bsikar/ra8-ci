@@ -47,7 +47,7 @@ Run [`bootstrap_regions.sh`](bootstrap_regions.sh) against
 `northcentralus,denmarkeast,swedencentral` (`--image-region northcentralus
 --skip-sp --budget-name ra8ci-students-100 --budget-amount 100 --budget-end
 2027-12-31`). Passing `--skip-sp` avoids rotating the live Free Trial SP secret
-(use `--sp-file /home/bsikar/.config/ra8-ci/azure-sp-students.json` for a
+(use `--sp-file ~/.config/ra8-ci/azure-sp-students.json` for a
 separate credential file).
 
 If an offer-specific billing API rejects programmatic budget updates, create a
@@ -75,7 +75,7 @@ AZURE_BUILD_VM_SIZE=Standard_B4als_v2 \
 1. Confirm zero active Azure runner VMs exist on the old subscription:
    ```sh
    python3 infra/azure/reap_orphans.py \
-     --sp-file /home/bsikar/.config/ra8-ci/azure-sp.json \
+     --sp-file ~/.config/ra8-ci/azure-sp.json \
      --max-age-minutes 0 --unattached-age-minutes 0 --dry-run
    ```
 2. Stage [`configs/controller-ra8-firmware-azure-students.example.json`](configs/controller-ra8-firmware-azure-students.example.json)
@@ -89,7 +89,7 @@ AZURE_BUILD_VM_SIZE=Standard_B4als_v2 \
    ```sh
    ra8-ci github budget-status --config /etc/ra8-ci/controller-ra8-firmware-azure-students.json
    ```
-4. Update `"subscription_id"` in `/home/bsikar/.config/ra8-ci/azure-sp.json`
+4. Update `"subscription_id"` in `~/.config/ra8-ci/azure-sp.json`
    (after backing up to `azure-sp.freetrial.bak`, mode `0600`), or atomically
    install a separate SP JSON (`install -m 0600`).
 5. Activate via [`switch_provider.sh`](switch_provider.sh)
@@ -100,7 +100,7 @@ AZURE_BUILD_VM_SIZE=Standard_B4als_v2 \
 
 Once `00000000-0000-0000-0000-000000000001` has zero active jobs:
 
-1. Run `reap_orphans.py --sp-file /home/bsikar/.config/ra8-ci/azure-sp.freetrial.bak --max-age-minutes 0 --unattached-age-minutes 0 --apply`
+1. Run `reap_orphans.py --sp-file ~/.config/ra8-ci/azure-sp.freetrial.bak --max-age-minutes 0 --unattached-age-minutes 0 --apply`
    and confirm `0` leftover VMs/NICs/disks/PIPs.
 2. Delete `rg-ra8ci-images` and `rg-ra8ci-runners-*` on the retired subscription
    if no longer needed and remove `azure-sp.freetrial.bak`.

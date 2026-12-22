@@ -21,7 +21,7 @@ physical boards and `ra8-ci-board-agent.service`.
 ## 1. Multi-tier compute hierarchy
 
 CI dispatch, authoritative board leases, and ephemeral single-job runner
-autoscaling are owned by `ra8-ci` (`VM 9100` `ra8ci-plane`, `10.250.20.10`,
+autoscaling are owned by `ra8-ci` (`ra8ci-plane` control-plane VM, `<plane-ip>`,
 PostgreSQL 17) and `ra8-ci-controller@<scale-set>` across four priority-ordered
 provider tiers with automatic budget, quota, and drain failover:
 
@@ -52,7 +52,7 @@ run configuration self-tests under `just check`.
 **Windows Cutover Receipt (`RA8CI-322`):** Verified on `2026-12-14` via
 `bsikar/ra8-emulator` workflow run `49379525434` (`job/151974118752`, branch
 `main`, commit `032933b7de429accc9ca6a0ea6b9a80b315fd000`) on provisioned
-Windows guest `ra8azwin-01` (`runner-01`, label `ra8-ci-windows`), running
+Azure Windows guest (`runner-01`, label `ra8-ci-windows`), running
 `C:\Program Files\ra8-ci\ra8-ci.exe emulator-windows` (`windows-sr2` host
 camera regression + `ReleaseFast` host history session suites, receipt
 `ra8-ci: local run c783cf1a456228718ee9c76c9378e422 unsynced`). Hosted

@@ -1,16 +1,16 @@
 # Plane recovery
 
-The control plane (`VM 9100`), state container (`CT 9102`), and runner
+The control-plane VM (`ra8ci-plane`), state container (`CT 9102`), and runner
 templates are rebuildable from version-controlled configuration. Off-host NAS
 exports, PostgreSQL archive/backup schedules, restore drills, and scheduled
 `CT 9102` `vzdump` jobs are retired (`RA8CI-113`).
 
-When rebuilding `VM 9100` from scratch while `pve1` survives:
+When rebuilding the control-plane VM from scratch while `pve1` survives:
 
 1. Reclaim any pre-loss disposable `ra8-lab-ci-*` (`9020-9039` and `9021`)
    guests in Proxmox pool `ra8-tf-lab` and any idle `ra8_lab_ci_*` nftables
    tables on `pve1` before re-enabling dispatch.
-2. Converge `VM 9100` with `infra/ansible/ra8ci-service/site.yml`
+2. Converge the control-plane VM with `infra/ansible/ra8ci-service/site.yml`
    (`archive_mode = 'off'`).
 3. Reconcile or reset `ra8ci board-agent` local high-water state and board
    quarantine on `star` before HIL dispatch (a fresh database starts at
