@@ -32,17 +32,23 @@
     lab_ci_stdout_offset_path: "C:\\ProgramData\\ra8\\ci\\stdout.offset"
     lab_ci_stderr_offset_path: "C:\\ProgramData\\ra8\\ci\\stderr.offset"
     lab_ci_wrapper_path: "C:\\ProgramData\\ra8\\ci\\run-ci.ps1"
-    lab_ci_just_url: "https://github.com/casey/just/releases/download/1.58.0/just-1.58.0-x86_64-pc-windows-msvc.zip"
-    lab_ci_just_sha256: "759f16fb7aa17c5c8b9594b6d4a8c1a6630dfd042cf2b3ff84841454d3d188dc"
-    lab_ci_just_zip: "C:\\Windows\\Temp\\just-1.58.0.zip"
+    lab_ci_manifest: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../images/manifest.json') | from_json }}"
+    lab_ci_tc: "{{ lab_ci_manifest.toolchains }}"
+    lab_ci_just_version: "{{ lab_ci_tc.just.version }}"
+    lab_ci_just_url: "https://github.com/casey/just/releases/download/{{ lab_ci_just_version }}/just-{{ lab_ci_just_version }}-x86_64-pc-windows-msvc.zip"
+    lab_ci_just_sha256: "{{ lab_ci_tc.just.sha256.windows_x86_64_msvc }}"
+    lab_ci_just_zip: "C:\\Windows\\Temp\\just-{{ lab_ci_just_version }}.zip"
     lab_ci_just_dir: "C:\\ProgramData\\ra8\\just"
-    lab_ci_mingit_url: "https://github.com/git-for-windows/git/releases/download/v2.55.0.windows.3/PortableGit-2.55.0.3-64-bit.7z.exe"
-    lab_ci_mingit_zip: "C:\\Windows\\Temp\\portablegit-2.55.0.3.7z.exe"
-    lab_ci_mingit_sha256: "ab00566336b5472120f9a52d34f2e79c5406535792acb0548001ffd0bd090e5d"
+    lab_ci_mingit_version: "{{ lab_ci_tc.portable_git.version }}"
+    lab_ci_mingit_tag: "{{ lab_ci_mingit_version | regex_replace('^([0-9]+\\.[0-9]+\\.[0-9]+)\\.([0-9]+)$', 'v\\1.windows.\\2') }}"
+    lab_ci_mingit_url: "https://github.com/git-for-windows/git/releases/download/{{ lab_ci_mingit_tag }}/PortableGit-{{ lab_ci_mingit_version }}-64-bit.7z.exe"
+    lab_ci_mingit_zip: "C:\\Windows\\Temp\\portablegit-{{ lab_ci_mingit_version }}.7z.exe"
+    lab_ci_mingit_sha256: "{{ lab_ci_tc.portable_git.sha256.windows_x64 }}"
     lab_ci_mingit_dir: "C:\\ProgramData\\ra8\\mingit"
-    lab_ci_zig_url: "https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip"
-    lab_ci_zig_zip: "C:\\Windows\\Temp\\zig-0.17.0.zip"
-    lab_ci_zig_sha256: "b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428"
+    lab_ci_zig_version: "{{ lab_ci_tc.zig.version }}"
+    lab_ci_zig_url: "https://ziglang.org/download/{{ lab_ci_zig_version }}/zig-x86_64-windows-{{ lab_ci_zig_version }}.zip"
+    lab_ci_zig_zip: "C:\\Windows\\Temp\\zig-{{ lab_ci_zig_version }}.zip"
+    lab_ci_zig_sha256: "{{ lab_ci_tc.zig.sha256.windows_x86_64 }}"
     lab_ci_zig_dir: "C:\\ProgramData\\ra8\\zig"
     lab_ci_git_lfs_url: "https://github.com/git-lfs/git-lfs/releases/download/v3.6.1/git-lfs-windows-amd64-v3.6.1.zip"
     lab_ci_git_lfs_sha256: "aaca788e04f91676e58654d5ecf96cf03c76768a63b3a6918281a9678884c20c"
@@ -66,23 +72,23 @@
       - "pyusb==1.3.1"
       - "python-dotenv==1.2.2"
       - "python-kasa==0.10.2"
-    lab_ci_go_url: "https://go.dev/dl/go1.27.1.windows-amd64.zip"
-    lab_ci_go_sha256: "a3911b5e0e1b1053f25ed0675f4c1c6aad1e2bfcf253df2b9be4caabd2edd95d"
-    lab_ci_go_zip: "C:\\Windows\\Temp\\go1.27.1.windows-amd64.zip"
+    lab_ci_go_version: "{{ lab_ci_tc.go.version }}"
+    lab_ci_go_url: "https://go.dev/dl/go{{ lab_ci_go_version }}.windows-amd64.zip"
+    lab_ci_go_sha256: "{{ lab_ci_tc.go.sha256.windows_amd64 }}"
+    lab_ci_go_zip: "C:\\Windows\\Temp\\go{{ lab_ci_go_version }}.windows-amd64.zip"
     lab_ci_go_dir: "C:\\ProgramData\\ra8\\go"
     lab_ci_go_bin: "C:\\ProgramData\\ra8\\go\\go\\bin"
     lab_ci_jq_url: "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe"
     lab_ci_jq_sha256: "7451fbbf37feffb9bf262bd97c54f0da558c63f0748e64152dd87b0a07b6d6ab"
     lab_ci_jq_path: "C:\\ProgramData\\ra8\\tools\\jq.exe"
-    lab_ci_hadolint_url: "https://github.com/hadolint/hadolint/releases/download/v2.14.0/hadolint-Windows-x86_64.exe"
-    lab_ci_hadolint_sha256: "8e0ee174f88edb14f207a68430c7a53c2883ed509cdbde9a3a26fffa140fa5e4"
-    lab_ci_hadolint_path: "C:\\ProgramData\\ra8\\tools\\hadolint.exe"
-    lab_ci_shfmt_url: "https://github.com/mvdan/sh/releases/download/v3.13.1/shfmt_v3.13.1_windows_amd64.exe"
-    lab_ci_shfmt_sha256: "60cd368533d0ad73fa86d93d5bbf95ef40587245ce684ed138c1b31557b5fe97"
+    lab_ci_shfmt_version: "{{ lab_ci_tc.shfmt.version }}"
+    lab_ci_shfmt_url: "https://github.com/mvdan/sh/releases/download/v{{ lab_ci_shfmt_version }}/shfmt_v{{ lab_ci_shfmt_version }}_windows_amd64.exe"
+    lab_ci_shfmt_sha256: "{{ lab_ci_tc.shfmt.sha256.windows_amd64 }}"
     lab_ci_shfmt_path: "C:\\ProgramData\\ra8\\tools\\shfmt.exe"
-    lab_ci_shellcheck_url: "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.zip"
-    lab_ci_shellcheck_sha256: "8a4e35ab0b331c85d73567b12f2a444df187f483e5079ceffa6bda1faa2e740e"
-    lab_ci_shellcheck_zip: "C:\\Windows\\Temp\\shellcheck-0.11.0.zip"
+    lab_ci_shellcheck_version: "{{ lab_ci_tc.shellcheck.version }}"
+    lab_ci_shellcheck_url: "https://github.com/koalaman/shellcheck/releases/download/v{{ lab_ci_shellcheck_version }}/shellcheck-v{{ lab_ci_shellcheck_version }}.zip"
+    lab_ci_shellcheck_sha256: "{{ lab_ci_tc.shellcheck.sha256.windows_x86_64 }}"
+    lab_ci_shellcheck_zip: "C:\\Windows\\Temp\\shellcheck-{{ lab_ci_shellcheck_version }}.zip"
     lab_ci_shellcheck_path: "C:\\ProgramData\\ra8\\tools\\shellcheck.exe"
     lab_ci_tools_dir: "C:\\ProgramData\\ra8\\tools"
     lab_ci_cmake_url: "https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-windows-x86_64.zip"
@@ -94,10 +100,11 @@
     lab_ci_ninja_sha256: "f550fec705b6d6ff58f2db3c374c2277a37691678d6aba463adcbb129108467a"
     lab_ci_ninja_zip: "C:\\Windows\\Temp\\ninja-1.12.1.zip"
     lab_ci_ninja_dir: "C:\\ProgramData\\ra8\\ninja"
-    # Arm GNU Toolchain 15.2.rel1, the release pinned in infra/images/manifest.json.
-    lab_ci_arm_url: "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-mingw-w64-i686-arm-none-eabi.zip"
-    lab_ci_arm_sha256: "b40db54536d2fdf0ff21f4316b56c1fc4d3b782b792c5b298bcbeaf5eccedb96"
-    lab_ci_arm_zip: "C:\\Windows\\Temp\\arm-gnu-toolchain-15.2.rel1.zip"
+    # Arm GNU Toolchain release and SHA-256 pinned in infra/images/manifest.json.
+    lab_ci_arm_version: "{{ lab_ci_tc.arm_gnu_toolchain.version }}"
+    lab_ci_arm_url: "https://developer.arm.com/-/media/Files/downloads/gnu/{{ lab_ci_arm_version }}/binrel/arm-gnu-toolchain-{{ lab_ci_arm_version }}-mingw-w64-i686-arm-none-eabi.zip"
+    lab_ci_arm_sha256: "{{ lab_ci_tc.arm_gnu_toolchain.sha256.windows_mingw_i686 }}"
+    lab_ci_arm_zip: "C:\\Windows\\Temp\\arm-gnu-toolchain-{{ lab_ci_arm_version }}.zip"
     lab_ci_arm_dir: "C:\\ProgramData\\ra8\\arm-gnu-toolchain"
     lab_ci_arm_bin: "C:\\ProgramData\\ra8\\arm-gnu-toolchain\\bin"
     lab_ci_windows_packages:
@@ -388,38 +395,37 @@
         repo='{{ lab_ci_wsl_repo_dir }}'
         mkdir -p "$repo"
         # DrvFS may expose Windows ACL-derived 0664 modes while tar copies the
-        # source into WSL's ext4 filesystem. The devcontainer context policy
-        # intentionally requires canonical modes, so normalize those inputs
-        # explicitly instead of relying on the WSL mount's umask semantics.
+        # source into WSL's ext4 filesystem. Normalize staged lockfile and
+        # script modes explicitly instead of relying on the WSL mount's umask.
         umask 022
         tar --no-same-owner -xf /mnt/c/source_archive.tmp -C "$repo"
-        chmod 0644 "$repo/.dockerignore" "$repo/pyproject.toml" "$repo/uv.lock" \
+        chmod 0644 "$repo/infra/images/manifest.json" "$repo/pyproject.toml" "$repo/uv.lock" \
           "$repo/scripts/dev/bootstrap_uv_exec.py" "$repo/scripts/dev/uv_release.json"
         chmod 0755 "$repo/scripts/dev/bootstrap_uv.py" \
           "$repo/scripts/dev/managed_python_env.py" \
           "$repo/scripts/dev/managed_python_env_checks.py"
-        find "$repo/.devcontainer" -type f -exec chmod 0644 {} +
         history='{{ lab_ci_wsl_history_dir }}'
         mkdir -p "$history"
         tar --no-same-owner -xf /mnt/c/history_archive.tmp -C "$history"
         history_depth=$(git -C "$history" rev-list --count HEAD)
         test "$history_depth" -ge 2
         if [[ -f /mnt/c/ra8_ci_archive.tmp ]]; then
-          ra8-ci='{{ lab_ci_wsl_ra8_ci_dir }}'
-          mkdir -p "$ra8-ci"
-          tar --no-same-owner -xf /mnt/c/ra8_ci_archive.tmp -C "$ra8-ci"
-          git -C "$ra8-ci" rev-parse HEAD >/dev/null
+          ra8_ci='{{ lab_ci_wsl_ra8_ci_dir }}'
+          mkdir -p "$ra8_ci"
+          tar --no-same-owner -xf /mnt/c/ra8_ci_archive.tmp -C "$ra8_ci"
+          git -C "$ra8_ci" rev-parse HEAD >/dev/null
+          ln -sfn "$ra8_ci" /opt/ra8-ci
         fi
         tmp='{{ lab_ci_wsl_tmp_dir }}'
         install -d -m 1777 "$tmp"
         cat > /usr/local/bin/ra8-lab-ci <<'EOF'
         #!/bin/bash -p
         set -euo pipefail
+        export TMPDIR='{{ lab_ci_wsl_tmp_dir }}'
         export RA8_CI_HISTORY_REPO='{{ lab_ci_wsl_history_dir }}'
         export RA8_CI_COMMIT_RANGE='HEAD~1..HEAD'
-        export RA8_CI_CONTAINER_ARGS='-v {{ lab_ci_wsl_history_dir }}:/ra8-ci-history:ro -v {{ lab_ci_wsl_tmp_dir }}:/ra8-ci-tmp:rw -e TMPDIR=/ra8-ci-tmp -e RA8_CI_HISTORY_REPO=/ra8-ci-history {{ "-v " ~ lab_ci_wsl_ra8_ci_dir ~ ":/opt/ra8-ci:ro" if (lab_ci_ra8_ci_archive | default("")) | length > 0 else "" }}'
         cd '{{ lab_ci_wsl_repo_dir }}'
-        exec /bin/bash -p scripts/ci.sh
+        exec /bin/bash -p scripts/ci.sh --native
         EOF
         chmod 0755 /usr/local/bin/ra8-lab-ci
         git -C "$repo" init --quiet --initial-branch=main

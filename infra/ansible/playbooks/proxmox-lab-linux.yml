@@ -361,11 +361,13 @@
           register: lab_ci_ra8_ci_rev
           changed_when: false
 
-    - name: Bind the ra8-ci checkout into the CI container when provisioned
-      ansible.builtin.set_fact:
-        lab_ci_ra8_ci_args: >-
-          {{ ((lab_ci_ra8_ci_archive | default('')) | length > 0)
-             | ternary('-v ' ~ lab_ci_ra8_ci_dir ~ ':/opt/ra8-ci:ro', '') }}
+    - name: Expose the provisioned ra8-ci checkout at /opt/ra8-ci
+      when: (lab_ci_ra8_ci_archive | default('')) | length > 0
+      ansible.builtin.file:
+        src: "{{ lab_ci_ra8_ci_dir }}"
+        dest: /opt/ra8-ci
+        state: link
+        force: true
 
     - name: Verify the disposable history archive contains real commits
       become_user: "{{ lab_ci_user }}"
@@ -392,24 +394,22 @@
           commit --allow-empty -m 'Disposable CI snapshot'
       changed_when: true
 
-    - name: Run the repository CI suite inside its pinned Linux container
+    - name: Run the repository CI suite natively on the disposable Linux guest
       become_user: "{{ lab_ci_user }}"
       ansible.builtin.command:
         argv:
           - /bin/bash
           - -p
-          - scripts/ci/devcontainer_run.sh
-          - --
-          - just
-          - ci
+          - scripts/ci.sh
+          - --native
         chdir: "{{ lab_ci_repo_dir }}"
       environment:
         HOME: "/home/{{ lab_ci_user }}"
         XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.getent_passwd[lab_ci_user][1] }}"
         DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ ansible_facts.getent_passwd[lab_ci_user][1] }}/bus"
+        TMPDIR: "{{ lab_ci_tmp_dir }}"
         RA8_CI_COMMIT_RANGE: "HEAD~1..HEAD"
-        RA8_CI_CONTAINER_ARGS: "-v {{ lab_ci_history_dir }}:/ra8-ci-history:ro -v {{ lab_ci_tmp_dir }}:/ra8-ci-tmp:rw -e TMPDIR=/ra8-ci-tmp -e RA8_CI_HISTORY_REPO=/ra8-ci-history {{ lab_ci_ra8_ci_args }}"
-        RA8_CI_HISTORY_REPO: /ra8-ci-history
+        RA8_CI_HISTORY_REPO: "{{ lab_ci_history_dir }}"
       register: lab_ci_result
       changed_when: false
       failed_when: false

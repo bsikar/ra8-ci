@@ -15,13 +15,16 @@
 # WHAT IS DELIBERATELY NOT RESTATED HERE
 # --------------------------------------
 # The pinned VERSIONS of the lint/format/coverage tools are not in this file.
-# They live in `.devcontainer/Dockerfile`, which the toolchain-parity gate and
+# They live in `infra/images/manifest.json` (and `pyproject.toml`/`uv.lock` for
+# Python tools), which the toolchain-parity gate and
 # `scripts/dev/provision_dev_box_toolchain.sh` already read, and this role reads
-# the same ARGs at run time. A second version list here would be a second thing
-# to bump and the first to go stale -- exactly the drift the gate exists to catch.
+# the same manifest at run time. A second version list here would be a second
+# thing to bump and the first to go stale -- exactly the drift the gate exists
+# to catch.
 #
-# Only pins the Dockerfile does NOT carry are declared below, and each says why
-# the version is load-bearing rather than incidental.
+# Only host-local pins that `infra/images/manifest.json` does NOT carry are
+# declared below, and each says why the value is load-bearing rather than
+# incidental.
 
 # The unprivileged user agents work as. Its ~/.local/bin, ~/opt and ~/ra8-ws
 # are what the workspace machinery uses.
@@ -97,52 +100,22 @@ dev_box_apt_source_build:
   - libmpfr-dev
   - texinfo
 
-# The container runtime `just ci` shells out to. See the profile.d fragment
-# below for why it runs as root inside this unprivileged LXC.
+# Container runtime used by integration tests (e.g. PostgreSQL store tests).
+# See the profile.d fragment below for why it runs as root inside this
+# unprivileged LXC.
 dev_box_apt_runtime:
   - podman
   - uidmap
 
-# --- The image `just ci` boots ----------------------------------------------
-#
-# Until the stale-image fix nothing in this tree owned it. scripts/ci.sh built it the first
-# time a machine had none and reused it forever after, so this box booted a
-# 2026-07-20 image under a 2026-07-28 tree: cmake-format, cmake-lint, yamllint,
-# hadolint, gcc-14 and g++-14 were all absent from it, and
-# toolchain-parity, lint-cmake, lint-yaml and lint-devcontainer therefore FAILED
-# inside the container while PASSING natively on the same box, on the same
-# commit. `just ci` is what every agent runs before a push, so that is four
-# reds per run that are indistinguishable from real ones until each is re-run by
-# hand.
-#
-# Two things now own it, and they share one definition of "current" --
-# scripts/ci/devcontainer_image.sh, which stamps the build context's sha256 onto
-# the image as a label and compares it back:
-#
-#   * every `just ci`, on any machine, rebuilds when the label disagrees with
-#     the tree it is about to test. That is the load-bearing half: it needs no
-#     converge, and it covers the Mac, which no Ansible run reaches.
-#   * this role, so `just infra::apply HOST=dev` leaves the box warm and asserts
-#     what the image carries, instead of the first agent after a Dockerfile
-#     change paying for the rebuild inside their gate run.
-dev_box_ci_image: "ra8-ci:latest"
-# The image build is entered both by the root Ansible warm-up and by the
-# interactive dev_box_user. Keep its lock out of sticky shared caches: Linux
-# fs.protected_regular deliberately rejects root opening another user's file
-# with O_CREAT there. The role pre-creates one stable inode in a root-owned,
-# group-searchable directory so both callers lock the same trusted object while
-# only root can replace its pathname. The helper carries this canonical path for
-# every non-explicit caller; a root-owned marker binds its numeric primary gid,
-# and the convergence checker binds both authorities and their task ordering.
-dev_box_image_lock_dir: /var/cache/ra8-devcontainer-image-lock
+# Managed isolated Python tool venv provisioned from pyproject.toml and uv.lock.
+dev_box_python_tool_venv: /opt/ra8-python-tools
 
 # --- Where this role's recipes come from ------------------------------------
 #
 # EVERY script and pin this role consumes is staged here, out of the checkout
-# the operator ran `just infra::apply` in, and read from here -- the Dockerfile
-# ARGs, provision_dev_box_toolchain.sh,
-# devcontainer_image.sh, check_tool_versions.py,
-# and the .devcontainer build context itself.
+# the operator ran `just infra::apply` in, and read from here --
+# infra/images/manifest.json, provision_dev_box_toolchain.sh, and
+# check_tool_versions.py.
 #
 # Not from dev_box_base_checkout. That tree is `update: false` on purpose --
 # agents' linked worktrees hang off it and a force checkout would discard
@@ -174,8 +147,6 @@ dev_box_context_helper_support_name: git_environment.py
 dev_box_context_helper_legacy_package_dir: /usr/local/libexec/ra8-stage-worktree-context
 dev_box_context_helper_command: /usr/local/bin/ra8-stage-worktree-context
 dev_box_context_paths:
-  - .devcontainer
-  - .dockerignore
   - docs/CI_FLEET.md
   - infra
   - pyproject.toml
@@ -188,7 +159,7 @@ dev_box_context_paths:
 # so each catches the warning families the other misses. Debian 12 ships gcc-12
 # and has no gcc-14 package, so this box builds the release from source into
 # /usr/local with `--program-suffix=-14` -- which is what puts `gcc-14` and
-# `g++-14` on PATH under the names every gate and the Dockerfile pin use.
+# `g++-14` on PATH under the names the host-tool gates use.
 #
 # The PAIR is mandatory. A lone gcc-14 without g++-14 is what sank the coverage
 # gate for hours (the coverage build does enable_language(CXX)), so the
@@ -212,13 +183,13 @@ dev_box_gcc_configure_extra: "--disable-multilib --disable-bootstrap --disable-w
 
 # --- Arm GNU Toolchain ------------------------------------------------------
 #
-# The cross-compiler, pinned to the release the devcontainer and the bench
-# install (#178: the miniz inflater's codegen is version-sensitive, and the
+# The cross-compiler, pinned to the release in infra/images/manifest.json and
+# on the bench (#178: the miniz inflater's codegen is version-sensitive, and the
 # EIL==HIL goldens depend on it). The URL and sha256 are NOT restated -- they
-# are read from .devcontainer/Dockerfile's ARM_GCC_* ARGs at run time.
+# are read from infra/images/manifest.json at run time.
 #
 # Installed to /opt rather than ~/opt so every user on the box gets it and the
-# path matches the devcontainer and hil_bench. cmake/toolchain-ra8d2.cmake
+# path matches infra/images/manifest.json and hil_bench. cmake/toolchain-ra8d2.cmake
 # HINTS search /opt and ~/opt both, so a box that already has the ~/opt copy
 # keeps working either way.
 dev_box_arm_gcc_prefix: /opt/arm-gnu-toolchain-15.2

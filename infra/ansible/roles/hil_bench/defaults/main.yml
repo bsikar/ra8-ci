@@ -24,7 +24,7 @@ hil_bench_uv_cache: /opt/ra8-uv-cache
 # NOTE: gcc-arm-none-eabi is deliberately NOT here -- apt ships an older GCC, but the
 # project pins Arm GNU Toolchain 15.2.rel1 (infra/images/manifest.json) for reproducible codegen (#178: the
 # miniz inflater is version-sensitive, which EIL==HIL goldens depend on). The
-# pinned toolchain is installed to /opt below, matching the devcontainer.
+# pinned toolchain is installed to /opt below, matching infra/images/manifest.json.
 hil_bench_apt_packages:
   - git
   - git-lfs
@@ -41,7 +41,7 @@ hil_bench_apt_packages:
   - uhubctl
   - jq
 
-# Pinned Arm GNU Toolchain (must match .devcontainer/Dockerfile exactly so the
+# Pinned Arm GNU Toolchain (must match infra/images/manifest.json exactly so the
 # bench builds byte-identical firmware to CI). Installed to the /opt path the
 # CMake toolchain (cmake/toolchain-ra8d2.cmake) searches.
 hil_bench_arm_gcc_release: "15.2.rel1"

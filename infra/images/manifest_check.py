@@ -85,11 +85,6 @@ def _extract_shell_pin(text: str, name: str) -> str | None:
     return fallback or literal
 
 
-def _extract_dockerfile_arg(text: str, name: str) -> str | None:
-    match = re.search(rf"^ARG\s+{re.escape(name)}=([^\s]+)\s*$", text, re.MULTILINE)
-    return match.group(1) if match else None
-
-
 def _check_shell_builder(
     root: Path,
     rel_path: str,
@@ -169,80 +164,83 @@ def _check_proxmox_linux(root: Path, tc: dict[str, object]) -> list[str]:
     return [f"{rel_path}: missing expected token {tok!r}" for tok in tokens if tok not in text]
 
 
-def _dockerfile_expected(tc: dict[str, object]) -> dict[str, str]:
-    arm = _require_dict(tc.get("arm_gnu_toolchain"), "arm_gnu_toolchain")
-    arm_sha = _require_dict(arm.get("sha256"), "arm.sha256")
-    zig = _require_dict(tc.get("zig"), "zig")
-    zig_sha = _require_dict(zig.get("sha256"), "zig.sha256")
-    go = _require_dict(tc.get("go"), "go")
-    go_sha = _require_dict(go.get("sha256"), "go.sha256")
-    rust = _require_dict(tc.get("rust"), "rust")
-    just = _require_dict(tc.get("just"), "just")
-    just_sha = _require_dict(just.get("sha256"), "just.sha256")
-    sc = _require_dict(tc.get("shellcheck"), "shellcheck")
-    sc_sha = _require_dict(sc.get("sha256"), "shellcheck.sha256")
-    shfmt = _require_dict(tc.get("shfmt"), "shfmt")
-    shfmt_sha = _require_dict(shfmt.get("sha256"), "shfmt.sha256")
-    return {
-        "ARM_GCC_RELEASE": str(arm["version"]),
-        "ARM_GCC_SHA256_X86_64": str(arm_sha["linux_x86_64"]),
-        "ARM_GCC_SHA256_AARCH64": str(arm_sha["linux_aarch64"]),
-        "ARM_GCC_SHA256_DARWIN_ARM64": str(arm_sha["darwin_arm64"]),
-        "ZIG_VERSION": str(zig["version"]),
-        "ZIG_SHA256_X86_64": str(zig_sha["linux_x86_64"]),
-        "ZIG_SHA256_AARCH64": str(zig_sha["linux_aarch64"]),
-        "GO_VERSION": str(go["version"]),
-        "GO_SHA256_AMD64": str(go_sha["linux_amd64"]),
-        "GO_SHA256_ARM64": str(go_sha["linux_arm64"]),
-        "RUST_VERSION": str(rust["version"]),
-        "JUST_VERSION": str(just["version"]),
-        "JUST_SHA256_X86_64": str(just_sha["linux_x86_64_musl"]),
-        "JUST_SHA256_AARCH64": str(just_sha["linux_aarch64_musl"]),
-        "SHELLCHECK_VERSION": str(sc["version"]),
-        "SHELLCHECK_SHA256_X86_64": str(sc_sha["linux_x86_64"]),
-        "SHELLCHECK_SHA256_AARCH64": str(sc_sha["linux_aarch64"]),
-        "SHFMT_VERSION": str(shfmt["version"]),
-        "SHFMT_SHA256_AMD64": str(shfmt_sha["linux_amd64"]),
-        "SHFMT_SHA256_ARM64": str(shfmt_sha["linux_arm64"]),
-    }
-
-
-def _check_dockerfile_and_uv(root: Path, tc: dict[str, object]) -> list[str]:
+def _check_manifest_self_consistency(tc: dict[str, object]) -> list[str]:
     errors: list[str] = []
-    df_path = root / ".devcontainer" / "Dockerfile"
-    if not df_path.is_file():
-        return [".devcontainer/Dockerfile: missing file"]
-    df_text = df_path.read_text(encoding="utf-8")
-    for key, want in _dockerfile_expected(tc).items():
-        got = _extract_dockerfile_arg(df_text, key)
-        if got != want:
-            errors.append(f".devcontainer/Dockerfile: ARG {key}={got!r}, expected {want!r}")
+    required_sha_keys: dict[str, tuple[str, ...]] = {
+        "arm_gnu_toolchain": (
+            "linux_x86_64",
+            "linux_aarch64",
+            "darwin_arm64",
+            "windows_mingw_i686",
+        ),
+        "zig": ("linux_x86_64", "linux_aarch64", "windows_x86_64"),
+        "go": ("linux_amd64", "linux_arm64", "windows_amd64"),
+        "rust": ("linux_x86_64", "linux_aarch64"),
+        "just": ("linux_x86_64_musl", "linux_aarch64_musl", "windows_x86_64_msvc"),
+        "shellcheck": ("linux_x86_64", "linux_aarch64", "windows_x86_64"),
+        "shfmt": ("linux_amd64", "linux_arm64", "windows_amd64"),
+        "uv": ("linux_x86_64_gnu",),
+        "gh_runner": ("linux_x64",),
+        "portable_git": ("windows_x64",),
+        "sccache": ("linux_x86_64_musl",),
+    }
+    for tool, keys in required_sha_keys.items():
+        block = _require_dict(tc.get(tool), tool)
+        version = block.get("version")
+        if not isinstance(version, str) or not version.strip():
+            errors.append(f"manifest.json: toolchains.{tool}.version must be a non-empty string")
+        sha_map = _require_dict(block.get("sha256"), f"{tool}.sha256")
+        for key in keys:
+            digest = sha_map.get(key)
+            if not isinstance(digest, str) or not SHA256_RE.match(digest):
+                errors.append(f"manifest.json: toolchains.{tool}.sha256.{key} missing or invalid")
     llvm = _require_dict(tc.get("llvm"), "llvm")
-    llvm_major = str(llvm["major"])
-    if f"clang-format-{llvm_major}" not in df_text:
-        errors.append(f".devcontainer/Dockerfile: missing clang-format-{llvm_major}")
+    llvm_major = str(llvm.get("major", ""))
+    binaries = llvm.get("binaries")
+    if not llvm_major.isdigit():
+        errors.append(f"manifest.json: toolchains.llvm.major={llvm_major!r} must be numeric")
+    elif not isinstance(binaries, list) or f"clang-format-{llvm_major}" not in binaries:
+        errors.append(f"manifest.json: toolchains.llvm.binaries missing clang-format-{llvm_major}")
+    return errors
 
+
+def _check_uv_release(root: Path, tc: dict[str, object]) -> list[str]:
+    errors: list[str] = []
     uv_path = root / "scripts" / "dev" / "uv_release.json"
     if not uv_path.is_file():
-        errors.append("scripts/dev/uv_release.json: missing file")
-    else:
-        uv_data = json.loads(uv_path.read_text(encoding="utf-8"))
-        uv_tc = _require_dict(tc.get("uv"), "uv")
-        uv_sha = _require_dict(uv_tc.get("sha256"), "uv.sha256")
-        want_uv = str(uv_tc["version"])
-        want_sha = str(uv_sha["linux_x86_64_gnu"])
-        if uv_data.get("version") != want_uv:
-            errors.append(
-                f"scripts/dev/uv_release.json: version={uv_data.get('version')!r}, "
-                f"expected {want_uv!r}"
-            )
-        got_sha = ((uv_data.get("assets") or {}).get("Linux|x86_64|gnu") or {}).get("sha256")
-        if got_sha != want_sha:
-            errors.append(
-                f"scripts/dev/uv_release.json: Linux|x86_64|gnu sha256={got_sha!r}, "
-                f"expected {want_sha!r}"
-            )
+        return ["scripts/dev/uv_release.json: missing file"]
+    uv_data = json.loads(uv_path.read_text(encoding="utf-8"))
+    uv_tc = _require_dict(tc.get("uv"), "uv")
+    uv_sha = _require_dict(uv_tc.get("sha256"), "uv.sha256")
+    want_uv = str(uv_tc["version"])
+    want_sha = str(uv_sha["linux_x86_64_gnu"])
+    if uv_data.get("version") != want_uv:
+        errors.append(
+            f"scripts/dev/uv_release.json: version={uv_data.get('version')!r}, expected {want_uv!r}"
+        )
+    got_sha = ((uv_data.get("assets") or {}).get("Linux|x86_64|gnu") or {}).get("sha256")
+    if got_sha != want_sha:
+        errors.append(
+            f"scripts/dev/uv_release.json: Linux|x86_64|gnu sha256={got_sha!r}, "
+            f"expected {want_sha!r}"
+        )
     return errors
+
+
+def _check_hil_bench_defaults(root: Path, tc: dict[str, object]) -> list[str]:
+    rel_path = "infra/ansible/roles/hil_bench/defaults/main.yml"
+    path = root / rel_path
+    if not path.is_file():
+        return [f"{rel_path}: missing file"]
+    text = path.read_text(encoding="utf-8")
+    arm = _require_dict(tc.get("arm_gnu_toolchain"), "arm_gnu_toolchain")
+    arm_sha = _require_dict(arm.get("sha256"), "arm.sha256")
+    tokens = (
+        f'hil_bench_arm_gcc_release: "{arm["version"]}"',
+        f'hil_bench_arm_gcc_compat_symlink: "{arm["compat_symlink"]}"',
+        f'hil_bench_arm_gcc_sha256_aarch64: "{arm_sha["linux_aarch64"]}"',
+    )
+    return [f"{rel_path}: missing expected pin {tok!r}" for tok in tokens if tok not in text]
 
 
 def _pin_env_map(manifest: dict[str, object]) -> dict[str, str]:
@@ -295,7 +293,7 @@ def _pin_env_map(manifest: dict[str, object]) -> dict[str, str]:
 
 
 def check_parity(root: Path = REPO_ROOT, manifest_path: Path | None = None) -> list[str]:
-    """Verify every builder script and Dockerfile pin matches ``manifest.json``."""
+    """Verify ``manifest.json`` self-consistency and parity across every builder script."""
     mpath = manifest_path or (root / "infra" / "images" / "manifest.json")
     manifest = load_manifest(mpath)
     tc = _require_dict(manifest.get("toolchains"), "toolchains")
@@ -322,6 +320,7 @@ def check_parity(root: Path = REPO_ROOT, manifest_path: Path | None = None) -> l
     cloud_extra = {k: env_map[k] for k in cloud_keys}
 
     errors: list[str] = []
+    errors.extend(_check_manifest_self_consistency(tc))
     errors.extend(
         _check_shell_builder(root, "infra/azure/images/setup_linux_image.sh", cloud_extra)
     )
@@ -330,7 +329,8 @@ def check_parity(root: Path = REPO_ROOT, manifest_path: Path | None = None) -> l
     errors.extend(_check_azure_windows_ps1(root, tc))
     errors.extend(_check_proxmox_windows(root, tc))
     errors.extend(_check_proxmox_linux(root, tc))
-    errors.extend(_check_dockerfile_and_uv(root, tc))
+    errors.extend(_check_uv_release(root, tc))
+    errors.extend(_check_hil_bench_defaults(root, tc))
 
     targets = _require_dict(manifest.get("targets"), "targets")
     for target_name, spec in targets.items():
@@ -383,7 +383,7 @@ def _selftest() -> int:
             "scripts/dev/bake_proxmox_lab_template.sh",
             "scripts/dev/prepare_proxmox_lab_windows_template.sh",
             "scripts/dev/uv_release.json",
-            ".devcontainer/Dockerfile",
+            "infra/ansible/roles/hil_bench/defaults/main.yml",
         ):
             dst = tmp_root / rel
             dst.parent.mkdir(parents=True, exist_ok=True)

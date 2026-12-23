@@ -221,12 +221,12 @@
   register: lab_ci_symlink_priv
   changed_when: "'granted-symlink-privilege' in lab_ci_symlink_priv.stdout"
 
-- name: Check whether pinned Zig 0.17.0 is already present
+- name: Check whether pinned Zig is already present
   ansible.windows.win_stat:
     path: "{{ lab_ci_zig_dir }}\\zig.exe"
   register: lab_ci_zig_stat
 
-- name: Download pinned Zig 0.17.0
+- name: Download pinned Zig
   ansible.windows.win_get_url:
     url: "{{ lab_ci_zig_url }}"
     dest: "{{ lab_ci_zig_zip }}"
@@ -235,12 +235,12 @@
     force: false
   when: not lab_ci_zig_stat.stat.exists
 
-- name: Extract pinned Zig 0.17.0
+- name: Extract pinned Zig
   ansible.windows.win_shell: |
     $ErrorActionPreference = 'Stop'
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zigDir = '{{ lab_ci_zig_dir }}'
-    $stage = 'C:\Windows\Temp\zig-0.17.0-stage'
+    $stage = 'C:\Windows\Temp\zig-{{ lab_ci_zig_version }}-stage'
     Remove-Item -Recurse -Force $zigDir, $stage -ErrorAction SilentlyContinue
     [IO.Compression.ZipFile]::ExtractToDirectory('{{ lab_ci_zig_zip }}', $stage)
     $top = Get-ChildItem -Directory $stage | Select-Object -First 1
@@ -403,14 +403,6 @@
     checksum_algorithm: sha256
     force: false
 
-- name: Download pinned hadolint
-  ansible.windows.win_get_url:
-    url: "{{ lab_ci_hadolint_url }}"
-    dest: "{{ lab_ci_hadolint_path }}"
-    checksum: "{{ lab_ci_hadolint_sha256 }}"
-    checksum_algorithm: sha256
-    force: false
-
 - name: Download pinned shfmt
   ansible.windows.win_get_url:
     url: "{{ lab_ci_shfmt_url }}"
@@ -472,7 +464,7 @@
     Import-Module "$env:ChocolateyInstall\helpers\chocolateyProfile.psm1"
     Update-SessionEnvironment
     $pathEntries = @('C:\ProgramData\chocolatey\bin', '{{ lab_ci_mingit_dir }}\\cmd', '{{ lab_ci_mingit_dir }}\\bin', '{{ lab_ci_mingit_dir }}\\mingw64\\bin', '{{ lab_ci_mingit_dir }}\\usr\\bin', '{{ lab_ci_git_lfs_dir }}', '{{ lab_ci_zig_dir }}', '{{ lab_ci_cmake_bin }}', '{{ lab_ci_ninja_dir }}', '{{ lab_ci_arm_bin }}', '{{ lab_ci_python_dir }}', '{{ lab_ci_python_scripts_dir }}', '{{ lab_ci_go_bin }}', '{{ lab_ci_tools_dir }}')
-    $executableNames = @('git.exe', 'git-lfs.exe', 'zig.exe', 'cmake.exe', 'ninja.exe', 'python.exe', 'arm-none-eabi-gcc.exe', 'go.exe', 'jq.exe', 'hadolint.exe', 'shfmt.exe', 'shellcheck.exe')
+    $executableNames = @('git.exe', 'git-lfs.exe', 'zig.exe', 'cmake.exe', 'ninja.exe', 'python.exe', 'arm-none-eabi-gcc.exe', 'go.exe', 'jq.exe', 'shfmt.exe', 'shellcheck.exe')
     foreach ($searchRoot in @($env:ChocolateyInstall + '\lib', 'C:\Program Files', 'C:\Program Files (x86)')) {
       if (Test-Path $searchRoot) {
         $pathEntries += Get-ChildItem $searchRoot -Recurse -File -Include $executableNames -ErrorAction SilentlyContinue |
@@ -499,7 +491,6 @@
       @{ Name = 'arm-none-eabi-gcc'; Command = 'arm-none-eabi-gcc'; Arguments = @('--version') },
       @{ Name = 'go'; Command = 'go'; Arguments = @('version') },
       @{ Name = 'jq'; Command = '{{ lab_ci_jq_path }}'; Arguments = @('--version') },
-      @{ Name = 'hadolint'; Command = '{{ lab_ci_hadolint_path }}'; Arguments = @('--version') },
       @{ Name = 'shfmt'; Command = '{{ lab_ci_shfmt_path }}'; Arguments = @('--version') },
       @{ Name = 'shellcheck'; Command = '{{ lab_ci_shellcheck_path }}'; Arguments = @('--version') },
       @{ Name = 'ruff'; Command = 'ruff'; Arguments = @('--version') },
@@ -517,8 +508,8 @@
       throw 'The pinned Python CI dependency set is incomplete.'
     }
     $zigVer = (& '{{ lab_ci_zig_dir }}\zig.exe' version | Select-Object -First 1).Trim()
-    if ($zigVer -ne '0.17.0') {
-      throw "Expected pinned Zig 0.17.0, got $zigVer"
+    if ($zigVer -ne '{{ lab_ci_zig_version }}') {
+      throw "Expected pinned Zig {{ lab_ci_zig_version }}, got $zigVer"
     }
     $symCfg = (& '{{ lab_ci_mingit_dir }}\cmd\git.exe' config --system --get core.symlinks | Select-Object -First 1).Trim()
     if ($symCfg -ne 'true') {
