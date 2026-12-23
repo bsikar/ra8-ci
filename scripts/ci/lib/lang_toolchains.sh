@@ -14,10 +14,10 @@
 # rustc, rustfmt and clippy-driver -- hard dependencies of ordinary gates.
 # unit-tests, ubsan, scan-build, mcdc, coverage, format and the whole
 # pre-commit suite all configure a tree whose cmake/zig_abi_contract.cmake
-# requires zig on PATH. .devcontainer/Dockerfile carries both pins; this makes
-# the gates work on an image built before those layers existed.
+# requires zig on PATH. infra/images/manifest.json carries both pins; this makes
+# the gates work on a host built before those layers existed.
 #
-# The pins are READ FROM .devcontainer/Dockerfile rather than copied here, so
+# The pins are READ FROM infra/images/manifest.json rather than copied here, so
 # that file stays the single source of truth the toolchain-parity gate checks
 # against and this provisioner cannot drift from the image it stands in for.
 #
@@ -27,7 +27,7 @@
 #   3. download of the official release, sha256-verified against the pin.
 #
 # Step 3, and only step 3, is LINUX ONLY, and deliberately so. The pins live in
-# .devcontainer/Dockerfile, which describes a Linux image, so the only release
+# infra/images/manifest.json, where Linux release archives are pinned, so the only release
 # archives this file can name AND sha256-verify are the Linux ones. On a macOS
 # host (the arm64 runner RA8FW-330 adds, and any developer Mac) the binary must
 # already be there, on PATH or in the cache; the provisioner says so and stops
@@ -56,13 +56,32 @@ if [ -z "${_RA8_LANG_TOOLCHAINS_SH:-}" ]; then
 
   _ra8_lang_log() { echo "lang_toolchains.sh: $*" >&2; }
 
-  # Read one `ARG NAME=value` pin out of .devcontainer/Dockerfile. Empty when
-  # the pin is absent, which the callers treat as "cannot provision".
+  # Read one pin out of infra/images/manifest.json. Empty when the pin is
+  # absent, which the callers treat as "cannot provision".
   _ra8_lang_pin() {
-    local name="$1" dockerfile
-    dockerfile="$(_ra8_lang_repo_root)/.devcontainer/Dockerfile"
-    [ -r "${dockerfile}" ] || return 0
-    sed -n "s/^ARG ${name}=\([^[:space:]]*\).*/\1/p" "${dockerfile}" | head -n 1
+    local name="$1" manifest path=""
+    manifest="$(_ra8_lang_repo_root)/infra/images/manifest.json"
+    [ -r "${manifest}" ] || return 0
+    case "${name}" in
+      ZIG_VERSION) path="toolchains.zig.version" ;;
+      ZIG_SHA256_X86_64) path="toolchains.zig.sha256.linux_x86_64" ;;
+      ZIG_SHA256_AARCH64) path="toolchains.zig.sha256.linux_aarch64" ;;
+      RUST_VERSION) path="toolchains.rust.version" ;;
+      RUST_SHA256_X86_64) path="toolchains.rust.sha256.linux_x86_64" ;;
+      RUST_SHA256_AARCH64) path="toolchains.rust.sha256.linux_aarch64" ;;
+      *) return 0 ;;
+    esac
+    python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    cur = json.load(fh)
+for part in sys.argv[2].split("."):
+    if not isinstance(cur, dict) or part not in cur:
+        sys.exit(0)
+    cur = cur[part]
+if isinstance(cur, str):
+    print(cur)
+' "${manifest}" "${path}" 2>/dev/null || true
   }
 
   # `uname` behind one seam so the selftest can prove every host row without
@@ -169,7 +188,7 @@ if [ -z "${_RA8_LANG_TOOLCHAINS_SH:-}" ]; then
     _ra8_lang_log \
       "cannot provision ${tool} ${want} on $(_ra8_lang_uname -s)/$(_ra8_lang_uname -m):"
     _ra8_lang_log \
-      "  .devcontainer/Dockerfile pins the Linux release archives only."
+      "  infra/images/manifest.json pins the Linux release archives only."
     _ra8_lang_log \
       "  Install ${tool} ${want} on the host and put it on PATH; the caller's"
     _ra8_lang_log \
@@ -308,7 +327,7 @@ if [ -z "${_RA8_LANG_TOOLCHAINS_SH:-}" ]; then
   # The rule is easy to regress and impossible to observe from the Linux boxes
   # that run CI: a macOS host must never enter the download path, and a macOS
   # host that already carries the pin must still succeed. Every external
-  # dependency is stubbed (uname, the Dockerfile pins, the cache directory,
+  # dependency is stubbed (uname, the manifest pins, the cache directory,
   # the fetch itself), so the whole host matrix runs on any host.
   # ==========================================================================
 

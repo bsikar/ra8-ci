@@ -513,7 +513,7 @@ if ! (dpkg -s libicu74 >/dev/null 2>&1 || dpkg -s libicu72 >/dev/null 2>&1) || !
   DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends "${icu_pkg}" ca-certificates git curl jq libfribidi0 libharfbuzz0b
 fi
 # test-suites fixtures build with the pinned Rust toolchain (see RA8FW docs/TOOLCHAIN.md).
-# Install the official rustup distribution the same way the devcontainer does, with real
+# Install the official rustup distribution matching infra/images/manifest.json, with real
 # binaries on PATH so no rustup shim environment is needed at task time.
 if ! cargo --version 2>/dev/null | grep -q '^cargo 1\.89\.0 ' || \
    ! /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustdoc --version >/dev/null 2>&1; then

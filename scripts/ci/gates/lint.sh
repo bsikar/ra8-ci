@@ -14,7 +14,7 @@
 # prevent.
 #
 # Gates in this file: lint-py-shell, lint-go, lint-zig, zig-abi-policy, lint-rust, lint-cmake,
-# lint-yaml, lint-just, lint-ld, lint-asm, lint-devcontainer
+# lint-yaml, lint-just, lint-ld, lint-asm
 
 # --- lint-py-shell --------------------------------------------------------
 # --require: fail (never skip) when a tool is missing. These gates fail on ANY
@@ -61,14 +61,14 @@ gate_lint_py_shell() (
 
 # --- lint-go --------------------------------------------------------------
 # `go vet` is the linter and staticcheck the deeper static analysis, both from
-# the Go toolchain pinned by GO_VERSION in .devcontainer/Dockerfile. Formatting
+# the Go toolchain pinned in infra/images/manifest.json (toolchains.go.version). Formatting
 # (gofmt) is enforced by the format gate, never here. check_go.py derives its
 # scope from `git ls-files`, so a new module is covered the day it lands.
 # --selftest first, both directions, as ever: an emptied tool or a collapsed
 # scope turns the selftest red instead of turning the tree green.
 gate_lint_go() (
   set -e
-  require_cmd go "the lint-go gate needs the pinned Go toolchain (.devcontainer/Dockerfile GO_VERSION)"
+  require_cmd go "the lint-go gate needs the pinned Go toolchain (infra/images/manifest.json toolchains.go.version)"
   require_tool_versions go
   python3 scripts/checks/check_go.py --selftest
   python3 scripts/checks/check_go.py --require
@@ -150,22 +150,4 @@ gate_lint_just() (
     just-references _lint_just_references \
     just-navigation _lint_just_navigation \
     just-help-format _lint_just_help_format
-)
-# --- lint-devcontainer ----------------------------------------------------
-# .devcontainer/Dockerfile and pyproject.toml own the tool versions CI resolves, so a defect in
-# it changes what every other gate runs -- and it was linted by nothing until
-# the lint-coverage audit. hadolint found DL4006 on its first run: eight `curl | tar` pipelines
-# under `/bin/sh -c`, where a failed download still reported success and built
-# an image with the pinned tool absent. The zshrc is checked with `zsh -n`,
-# which is the only real option: ShellCheck refuses zsh, and running it as
-# --shell=bash reports errors that are not errors on the file's own
-# `${(%):-%n}` and `plugins=(...)`.
-gate_lint_devcontainer() (
-  set -e
-  require_cmd hadolint \
-    "https://github.com/hadolint/hadolint/releases (pinned to 2.14.0)"
-  require_cmd zsh "apt-get install zsh (already in the devcontainer image)"
-  require_tool_versions hadolint
-  python3 scripts/checks/check_devcontainer.py --selftest
-  python3 scripts/checks/check_devcontainer.py
 )

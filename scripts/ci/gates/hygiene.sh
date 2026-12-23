@@ -32,12 +32,10 @@ gate_ci_parity() (
   suite_errexit_selftest
   suite_build_lifecycle_selftest
   bash scripts/ci/lib/nofile.sh --selftest
-  # Gate metadata includes WHERE a gate may run. `just quality::gate::run` sent
-  # every gate on macOS into the Linux devcontainer, which cannot answer a gate
-  # whose subject is the host itself: macos-host-build saw Linux inside the
-  # container and refused, so the documented entry point could never run it
-  # (RA8FW-330). The routing list is selftested here because a renamed gate would
-  # otherwise leave a dead row that routes nothing.
+  # Gate metadata includes WHERE a gate may run. Host-specific gates such as
+  # macos-host-build must run on their declared OS/arch (RA8FW-330). The
+  # routing list is selftested here because a renamed gate would otherwise
+  # leave a dead row that routes nothing.
   bash scripts/ci/lib/native_host_gates.sh --selftest
   # The runner must also be honest about runs that STOPPED. A SIGTERMed suite
   # once deleted its own snapshot and kept going, inventing a FAIL for every
@@ -585,7 +583,7 @@ gate_copyright() (
 # --- toolchain-parity -----------------------------------------------------
 # CI jobs execute inside Ansible-owned runner images, while native development
 # gates execute on the Ansible-owned Debian dev box. Both environments consume
-# the pins in .devcontainer/Dockerfile, but either deployed copy can still lag
+# the pins in infra/images/manifest.json, but either deployed copy can still lag
 # its declaration. This gate makes that drift loud in one place: --all verifies
 # every pinned tool and names any mismatch instead of failing cryptically in a
 # downstream build. --selftest proves the comparator both ways first. Repair

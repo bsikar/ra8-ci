@@ -405,7 +405,7 @@ if [ -z "${_RA8_TOOL_ENV_SH:-}" ]; then
 
   # require_tool_versions -- fail the calling gate unless each named tool
   # resolves to its project-pinned version. The pins live in one place
-  # (.devcontainer/Dockerfile) and are read by check_tool_versions.py, whose
+  # (infra/images/manifest.json) and are read by check_tool_versions.py, whose
   # --selftest proves the comparator. A gate calls this for the tools it uses,
   # right where require_cmd already guards their presence, turning "wrong
   # version" from a silent divergence into a loud failure (CLAUDE.md: gates fail

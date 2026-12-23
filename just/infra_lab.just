@@ -14,7 +14,7 @@ default:
     @echo "  just infra::lab::ssh [target] [cmd]        SSH into lab VM (interactive menu if multiple)"
     @echo "  just infra::lab::destroy [target]          Tear down preserved lab guest & network"
     @echo "  just infra::lab::setup-cache               Setup apt-cacher-ng & artifact HTTP cache on Proxmox"
-    @echo "  just infra::lab::bake-template             Pre-bake ra8-ci container into VM 9001 (~5s CI startup)"
+    @echo "  just infra::lab::bake-template             Pre-bake pinned CI toolchains into VM 9001 (~5s CI startup)"
     @echo "  just infra::lab::check                     Read-only lab/template preflight"
     @echo "  just infra::lab::setup [target]            Bootstrap host packages, pool, and templates"
     @echo "  just infra::lab::ci-terraform [profile]    Run CI through the local Terraform/Ansible driver"
@@ -99,7 +99,7 @@ setup target="all":
 setup-cache:
     scripts/dev/setup_lab_cache.sh
 
-# Pre-bake the ra8-ci:latest devcontainer directly into template VM 9001 for ~5s startup
-[confirm("Bake ra8-ci:latest devcontainer image into Debian template VM 9001 on Proxmox?")]
+# Pre-bake pinned CI toolchains directly into template VM 9001 for ~5s startup
+[confirm("Bake pinned CI toolchains into Debian template VM 9001 on Proxmox?")]
 bake-template:
     scripts/dev/bake_proxmox_lab_template.sh

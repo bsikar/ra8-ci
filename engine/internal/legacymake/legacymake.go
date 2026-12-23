@@ -29,7 +29,7 @@ var (
 	quotedCommand   = regexp.MustCompile("(?:\x60|'|\")(g?make)(?:\\s+([^\\s\x60'\"]+)|(?:\x60|'|\")+\\s+(?:target|recipe|task)\\b)")
 	guidanceCommand = regexp.MustCompile(`(?i)\b(?:run|use|invoke|try|rerun|execute)\s+(` + makeExecutable + `)\s+([^\s\x60'\"]+)`)
 	exactFiles      = map[string]bool{".clangd": true, ".cppcheck-suppressions": true, ".env.example": true, "CMakePresets.json": true, "justfile": true}
-	prefixes        = []string{".devcontainer/", ".github/workflows/", ".vscode/", "just/", "scripts/", "tools/mcp/"}
+	prefixes        = []string{".github/workflows/", ".vscode/", "just/", "scripts/", "tools/mcp/"}
 	excluded        = []string{"docs/sbom/upstream/", "libs/third_party/", "apps/shared_libs/third_party/", "port/netxduo/", "port/nimble/", "port/threadx/", "port/usbx/", "tests/fixtures/"}
 )
 

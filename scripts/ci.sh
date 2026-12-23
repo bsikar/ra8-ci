@@ -42,11 +42,10 @@
 # RUNNING IT
 # ---------------------------------------------------------------------------
 #   /bin/bash -p scripts/ci.sh --gate <name>   # one gate, natively (CI path)
-#   /bin/bash -p scripts/ci.sh --gate <name> --container   # toolchain image
 #   /bin/bash -p scripts/ci.sh --native        # all gates on a HEAD snapshot
 #   /bin/bash -p scripts/ci.sh --fast          # skip the slow gates
 #   /bin/bash -p scripts/ci.sh --list-gates    # machine-readable registry dump
-#   /bin/bash -p scripts/ci.sh                 # containerised (macOS path)
+#   /bin/bash -p scripts/ci.sh                 # all gates on a HEAD snapshot
 #
 # The suite's exit status is a THREE-value contract:
 #
@@ -58,14 +57,9 @@
 #                has no verdict. Never read it as a pass OR as a failure;
 #                re-run. scripts/ci/lib/abort.sh has the whole story.
 #
-# On Linux the native path IS the CI environment, so `--native` is the
-# supported local run and needs no container runtime. The container exists to
-# give macOS developers an Ubuntu userland: the format gate pins
-# clang-format-22 (Homebrew ships a different major), and the host unit tests
-# mmap peripheral RAM with MAP_FIXED below 4 GiB, which macOS arm64 refuses --
-# every test SIGKILLs before main() on the Mac. With no container runtime on a
-# Linux box this script runs natively rather than refusing; on macOS it
-# refuses, because a macOS "pass" would be a lie.
+# The suite runs natively on the host or CI runner against a clean HEAD
+# snapshot (or in place for `--gate <name>`). Tool pins come from
+# infra/images/manifest.json and pyproject.toml.
 #
 # ---------------------------------------------------------------------------
 # GATES FAIL LOUDLY ON MISSING TOOLS -- THEY NEVER SKIP
@@ -129,10 +123,6 @@ if [[ "$-" == *p* ]]; then
 
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-  # The tag the containerised path boots. Where it comes from, and what stops it
-  # going stale, is scripts/ci/devcontainer_image.sh -- the one place that knows
-  # how to build it and how to tell a current image from an old one.
-  IMAGE_TAG="ra8-ci:latest"
   # Exit status of the most recent run_gate_capture call. Pre-declared so `set -u`
   # cannot abort a reader before the first gate has run.
   RA8_GATE_RC=0
@@ -154,7 +144,7 @@ if [[ "$-" == *p* ]]; then
   # ===========================================================================
   RA8_GATE_REGISTRY=(
     "ci-parity|fast|gate registry, runner and gate-body self-tests"
-    "toolchain-parity|fast|pinned host tools match .devcontainer/Dockerfile versions"
+    "toolchain-parity|fast|pinned host tools match infra/images/manifest.json versions"
     "copyright|fast|SPDX + copyright headers"
     "no-ai-attribution|fast|attribution ban (tracked files)"
     "no-ai-attribution-commits|fast|attribution ban (commit messages)"
@@ -168,7 +158,6 @@ if [[ "$-" == *p* ]]; then
     "lint-zig|fast|zig fmt over first-party Zig"
     "lint-yaml|fast|yamllint over tracked YAML"
     "lint-just|fast|justfile structure, headers and portable ROOT"
-    "lint-devcontainer|fast|hadolint over the Dockerfile, zsh -n over the zshrc"
     "test-go|fast|go test with race detector and coverage floor"
     "test-zig|fast|zig test over first-party Zig"
   )
@@ -234,12 +223,9 @@ if [[ "$-" == *p* ]]; then
   . "${SCRIPT_DIR}/ci/lib/abort.sh"
 
   # use_pinned_lang_toolchains() -- resolve the pinned Zig and Rust toolchains
-  # the migrated libraries and the ABI fixtures build against. The deployed ARC
-  # runner image predates those .devcontainer/Dockerfile layers, so without this
-  # every gate that configures the tree dies on
-  # cmake/zig_abi_contract.cmake's "requires zig on PATH" instead of returning a
-  # verdict. Sourced like parallelism.sh; the pins come from the Dockerfile so
-  # there is no second copy to drift.
+  # the migrated libraries and the ABI fixtures build against. Sourced like
+  # parallelism.sh; the pins come from infra/images/manifest.json so there is no
+  # second copy to drift.
   # shellcheck source=scripts/ci/lib/lang_toolchains.sh
   . "${SCRIPT_DIR}/ci/lib/lang_toolchains.sh"
 
@@ -261,6 +247,7 @@ if [[ "$-" == *p* ]]; then
   # Run independent steps to completion and print one final verdict table.
   # Gate bodies use this when a later check is still meaningful after an
   # earlier one fails; prerequisites must remain in the same fail-fast group.
+  # shellcheck disable=SC2329  # invoked by sourced gate bodies under scripts/ci/gates/*.sh.
   ci_run_all() {
     local -a failures=() labels=() results=()
     local label helper output_file step_status restore_errexit=0
@@ -579,20 +566,15 @@ if [[ "$-" == *p* ]]; then
   # ===========================================================================
   usage() {
     cat <<'EOF'
-usage: /bin/bash -p scripts/ci.sh [--fast] [--native] [--rebuild]
-       /bin/bash -p scripts/ci.sh --gate <name> [--container]
+usage: /bin/bash -p scripts/ci.sh [--fast] [--native]
+       /bin/bash -p scripts/ci.sh --gate <name>
        /bin/bash -p scripts/ci.sh --list-gates
 
   --gate <name>  run exactly ONE registered gate, in place, natively.
                  This is what every CI workflow step invokes.
-  --container    with --gate: run that gate INSIDE the toolchain container on
-                 a clean HEAD snapshot, for a host that is not natively a
-                 CI-equivalent one (macOS; a runner host with no host toolchain).
   --list-gates   dump the registry as "name<TAB>speed<TAB>description".
-  --native       run the whole suite natively on a clean HEAD snapshot
-                 (no container). The supported path on Linux.
+  --native       run the whole suite natively on a clean HEAD snapshot.
   --fast         skip gates whose speed class is slow.
-  --rebuild      force a devcontainer image rebuild first (container path).
 
   --selftest-abort <mode>
                  INTERNAL. Runs the real suite runner over fixture gates so
@@ -600,24 +582,18 @@ usage: /bin/bash -p scripts/ci.sh [--fast] [--native] [--rebuild]
                  verdict. Modes: hang | destroy | fail. Its output is a
                  probe, never a suite verdict.
 
-With no flags: containerised on macOS; native on Linux when no container
-runtime is installed. See the header of this file for the design.
+With no flags: runs the full suite natively on a clean HEAD snapshot.
 EOF
   }
 
   fast=0
-  rebuild=0
-  native=0
-  container=0
   gate=""
   selftest_abort=""
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --fast) fast=1 ;;
-      --native) native=1 ;;
-      --container) container=1 ;;
-      --rebuild) rebuild=1 ;;
+      --native) ;;
       --selftest-abort)
         shift
         if [[ $# -eq 0 ]]; then
@@ -666,14 +642,8 @@ EOF
 
   # --- single-gate mode: the CI path ----------------------------------------
   # Runs in place (CI already provided a clean checkout) and natively (the
-  # runner IS the target environment). No container, so this path has no
-  # container-runtime dependency at all.
-  #
-  # `--container` opts out of this short-circuit and falls through to host mode,
-  # which re-enters with RA8_CI_GATE set. Some hosts are deliberately NOT
-  # CI-equivalent natively: macOS cannot be, and a runner host whose only
-  # toolchain is the image its runners boot is not either.
-  if [[ -n "$gate" && "$container" != "1" ]]; then
+  # runner IS the target environment).
+  if [[ -n "$gate" ]]; then
     gate_rc=0
     cd "$REPO_ROOT"
     export_tools_cache
@@ -687,44 +657,10 @@ EOF
     exit "$gate_rc"
   fi
 
-  if [[ "$container" == "1" && -z "$gate" ]]; then
-    echo "ci.sh: --container selects how --gate runs; it needs a gate name." >&2
-    echo "       The whole suite is already containerised by default." >&2
-    exit 2
-  fi
-
-  # --- in-container re-entry ------------------------------------------------
-  if [[ "${RA8_CI_INNER:-0}" == "1" ]]; then
-    export HOME=/home/ra8-ci
-    git config --global --add safe.directory "$REPO_ROOT"
-    # When the host tree is a linked worktree its git objects live in the main
-    # repo's git dir, bind-mounted separately at its host path (see the
-    # RA8_CI_GIT_COMMON_DIR block below). Git checks ownership of THAT directory
-    # too, and the container runs as root against files owned by the host user,
-    # so it needs its own exemption or discovery fails before `git archive`.
-    if [[ -n "${RA8_CI_GIT_COMMON_DIR:-}" ]]; then
-      git config --global --add safe.directory "$RA8_CI_GIT_COMMON_DIR"
-    fi
-    run_suite_on_snapshot "${RA8_CI_FAST:-$fast}" "${RA8_CI_GATE:-}"
-    exit $?
-  fi
-
   # --- native full-suite mode -----------------------------------------------
-  if [[ "$native" == "1" ]]; then
-    export_tools_cache
-    run_suite_on_snapshot "$fast"
-    exit $?
-  fi
-
-  # ===========================================================================
-  # HOST MODE. Build the devcontainer image, then re-enter inside the container.
-  # ===========================================================================
-  # The body lives in scripts/ci/lib/container.sh -- runtime selection and the
-  # `run` command line are transport, not a gate definition, and this file is
-  # the gate registry. It ends in `exec`, so control does not come back.
-  # shellcheck source=scripts/ci/lib/container.sh
-  . "${SCRIPT_DIR}/ci/lib/container.sh"
-  ci_host_mode_exec "$fast" "$gate" "$rebuild" "$IMAGE_TAG" "$REPO_ROOT"
+  export_tools_cache
+  run_suite_on_snapshot "$fast"
+  exit $?
 else
   [[ "$-" == *p* ]]
 fi

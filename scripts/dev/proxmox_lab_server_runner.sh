@@ -854,7 +854,7 @@ git add -A -f
 git commit --allow-empty -q -m "Disposable CI snapshot"
 GUEST_SETUP
 
-  echo "$(ts) Launching CI suite inside container..."
+  echo "$(ts) Launching CI suite..."
   # Start CI in background inside guest and persist its exit code. A later SSH
   # session cannot wait(2) for a process it did not create, so waiting on the
   # PID from the monitor loop would report a false failure after successful CI.
@@ -862,7 +862,7 @@ GUEST_SETUP
 set -u
 rm -f "$HOME/ci.pid" "$HOME/ci.exit"
 nohup /bin/bash -p -c '
-  env RA8_CONTAINER_RUNTIME="sudo podman" /bin/bash -p "$HOME/ra8-lab-ci/scripts/ci/devcontainer_run.sh" -- just ci
+  cd "$HOME/ra8-lab-ci" && just ci --native
   rc=$?
   echo "$rc" > "$HOME/ci.exit"
   exit "$rc"

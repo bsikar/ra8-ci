@@ -446,7 +446,7 @@ def _selftest_cases() -> list[tuple[str, str, bool]]:
         ),
         (
             "the runtime-free selftest spelling counts as running one",
-            "gate_x() (\n  set -e\n  bash scripts/ci/devcontainer_image.sh --selftest-offline\n)\n",
+            "gate_x() (\n  set -e\n  bash scripts/ci/lib/nofile.sh --selftest-offline\n)\n",
             False,
         ),
         (
