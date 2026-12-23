@@ -11,7 +11,8 @@
       "sha256": {
         "linux_x86_64": "597893282ac8c6ab1a4073977f2362990184599643b4c5ee34870a8215783a16",
         "linux_aarch64": "d061559d814b205ed30c5b7c577c03317ec447ca51cd5a159d26b12a5bbeb20c",
-        "darwin_arm64": "1938a84b7105c192e3fb4fa5e893ba25f425f7ddab40515ae608cd40f68669a8"
+        "darwin_arm64": "1938a84b7105c192e3fb4fa5e893ba25f425f7ddab40515ae608cd40f68669a8",
+        "windows_mingw_i686": "b40db54536d2fdf0ff21f4316b56c1fc4d3b782b792c5b298bcbeaf5eccedb96"
       }
     },
     "zig": {
@@ -26,7 +27,8 @@
       "version": "1.27.1",
       "sha256": {
         "linux_amd64": "63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445",
-        "linux_arm64": "3450b45a3f9ee8568792736a5c5e70a1f2e9b36c35a8f74958c03e51d7d92bec"
+        "linux_arm64": "3450b45a3f9ee8568792736a5c5e70a1f2e9b36c35a8f74958c03e51d7d92bec",
+        "windows_amd64": "a3911b5e0e1b1053f25ed0675f4c1c6aad1e2bfcf253df2b9be4caabd2edd95d"
       }
     },
     "rust": {
@@ -36,7 +38,11 @@
         "rust-docs",
         "rustfmt",
         "clippy"
-      ]
+      ],
+      "sha256": {
+        "linux_x86_64": "c4f2796b10ee886001f0799bc40caea38746403a33c379d77878c4f4683f9b51",
+        "linux_aarch64": "ae6f35b027cb32339fa4ac94dab37a21194e9a5c680491d01e54aa61e9da4de7"
+      }
     },
     "llvm": {
       "major": "22",
@@ -50,21 +56,24 @@
       "version": "1.58.0",
       "sha256": {
         "linux_x86_64_musl": "4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d",
-        "linux_aarch64_musl": "748237128c4c40cbdabc65e841d05ceba13cc23a91eaba395495894c1d9764df"
+        "linux_aarch64_musl": "748237128c4c40cbdabc65e841d05ceba13cc23a91eaba395495894c1d9764df",
+        "windows_x86_64_msvc": "759f16fb7aa17c5c8b9594b6d4a8c1a6630dfd042cf2b3ff84841454d3d188dc"
       }
     },
     "shellcheck": {
       "version": "0.11.0",
       "sha256": {
         "linux_x86_64": "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198",
-        "linux_aarch64": "12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e261eaa7e7c14588"
+        "linux_aarch64": "12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e261eaa7e7c14588",
+        "windows_x86_64": "8a4e35ab0b331c85d73567b12f2a444df187f483e5079ceffa6bda1faa2e740e"
       }
     },
     "shfmt": {
       "version": "3.13.1",
       "sha256": {
         "linux_amd64": "fb096c5d1ac6beabbdbaa2874d025badb03ee07929f0c9ff67563ce8c75398b1",
-        "linux_arm64": "32d92acaa5cd8abb29fc49dac123dc412442d5713967819d8af2c29f1b3857c7"
+        "linux_arm64": "32d92acaa5cd8abb29fc49dac123dc412442d5713967819d8af2c29f1b3857c7",
+        "windows_amd64": "60cd368533d0ad73fa86d93d5bbf95ef40587245ce684ed138c1b31557b5fe97"
       }
     },
     "uv": {

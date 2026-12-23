@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
-# yamllint configuration -- the version the lint-yaml gate, the devcontainer
-# image and the CI runners all install.
+# yamllint configuration -- the version the lint-yaml gate and the CI runners
+# install.
 #
 # Scope is the first-party workflow / config YAML files. The gate's tracked-file
 # list, not this config, decides what gets linted, so this config never has to

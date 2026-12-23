@@ -18,7 +18,7 @@ import (
 //
 // just is the human front door and the plane never goes through it. A front
 // door recipe exists to make a developer's machine convenient: it is free to
-// pick a devcontainer, re-exec itself, or change what it delegates to, none of
+// pick a host toolchain, re-exec itself, or change what it delegates to, none of
 // which a reviewed digest can pin. It also puts a second program on the runner
 // guest whose absence reads as a gate failure rather than a missing tool. The
 // gate script is the contract; the recipe is a convenience over it.

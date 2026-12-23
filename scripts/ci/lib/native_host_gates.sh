@@ -3,19 +3,11 @@
 # Copyright (c) 2026 Brighton Sikarskie
 # shellcheck shell=bash
 #
-# WHICH GATES MEASURE THE HOST, and therefore must never be routed into the
-# pinned Linux devcontainer.
+# WHICH GATES MEASURE THE HOST, and therefore must run natively on their
+# declared OS/architecture rather than on a remote Linux CI environment.
 #
-# `just quality::gate::run <name>` is the documented way to run one registered
-# gate on your own machine, and on macOS it sent EVERY gate into the Linux
-# devcontainer: the CI toolchain lives in that image and the low-address host
-# tests need Linux, so for almost every gate that is exactly right. It is
-# wrong for a gate whose subject IS the host. `macos-host-build` exists to
-# observe the native arm64 macOS SDK stub and Mach-O link path (RA8FW-330); inside
-# a Linux container it sees Linux/aarch64, refuses, and returns non-zero, so
-# the one gate a Mac owner most needs to run was unreachable through the
-# documented entry point. The nightly workflow calls
-# `just quality::local::gate macos-host-build` directly and so never hit this.
+# `macos-host-build` exists to observe the native arm64 macOS SDK stub and
+# Mach-O link path (RA8FW-330); on Linux it refuses and returns non-zero.
 #
 # The list lives here rather than in a justfile so there is ONE place that
 # knows it, and so the rule can be selftested: `--selftest` proves the
@@ -69,9 +61,8 @@ ra8_native_host_gate_host() {
 
 # ra8_gate_host_route <gate> <uname -s> -- "native" or "container".
 #
-# Off macOS nothing changes: Linux runs the exact gate natively, as it always
-# did. On macOS the devcontainer stays the default and only a host-measuring
-# gate is kept out of it.
+# Linux runs every gate natively. On macOS, only host-measuring gates route
+# natively; Linux-targeted gates route off-host.
 ra8_gate_host_route() {
   local name="${1:-}" host_os="${2:-}"
   if [ "${host_os}" != "Darwin" ]; then
@@ -90,7 +81,7 @@ ra8_native_host_gate_announce() {
   local reason want
   reason="$(ra8_native_host_gate_reason "${1:-}")" || return 0
   want="$(ra8_native_host_gate_host "${1:-}")"
-  printf '==> %s runs natively, not in the devcontainer: %s\n' "${1}" "${reason}" >&2
+  printf '==> %s requires a native host: %s\n' "${1}" "${reason}" >&2
   printf '==> it needs a %s host; the gate body refuses anything else.\n' "${want}" >&2
 }
 
@@ -158,7 +149,7 @@ ra8_native_host_gates_selftest() {
   check "$([ "$(ra8_gate_host_route macos-host-build Darwin)" = native ] && echo yes || echo no)" \
     "Darwin + macos-host-build routes native"
   check "$([ "$(ra8_gate_host_route tidy Darwin)" = container ] && echo yes || echo no)" \
-    "Darwin + tidy still routes into the devcontainer"
+    "Darwin + tidy routes off-host"
   check "$([ "$(ra8_gate_host_route macos-host-build Linux)" = native ] && echo yes || echo no)" \
     "Linux + macos-host-build routes native"
   check "$([ "$(ra8_gate_host_route tidy Linux)" = native ] && echo yes || echo no)" \

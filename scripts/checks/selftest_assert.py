@@ -8,7 +8,7 @@ that has quietly stopped matching is this repository's dominant defect class
 and reports success forever.
 
 Four gates had grown a byte-identical copy of that scaffolding:
-``check_asm``, ``check_devcontainer``, ``check_gitignore_scope`` and
+``check_asm``, ``check_gitignore_scope`` and
 ``check_lint_coverage`` each carried the same ``_expect`` and the same
 report-and-exit tail, down to the docstring. Four copies of an assertion
 helper is four places for the reporting convention to drift, and drift in a

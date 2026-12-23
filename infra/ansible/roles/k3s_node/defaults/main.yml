@@ -15,8 +15,9 @@
 #
 # Pinned by version AND by the sha256 of the release binary, then asserted. The
 # upstream one-liner (`curl -sfL https://get.k3s.io | sh -`) is not used as a
-# pipe: this tree does not pipe a live installer into a shell (see the pinned
-# git clones in .devcontainer/Dockerfile for the same reasoning). The script is
+# pipe: this tree does not pipe a live installer into a shell (every fetched
+# artifact in this tree is pinned by SHA-256 in infra/images/manifest.json or
+# its owning role for the same reasoning). The script is
 # fetched to disk, checked against a recorded sha256, and then run with
 # INSTALL_K3S_SKIP_DOWNLOAD so it only writes the systemd unit and the symlinks
 # around a binary this role already verified.

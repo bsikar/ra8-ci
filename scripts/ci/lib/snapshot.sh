@@ -9,15 +9,15 @@
 #
 # SOURCED, NEVER EXECUTED. Split out of scripts/ci.sh because that file is THE
 # gate registry: what a gate checks belongs there, and HOW the tree under test
-# comes into existence is mechanism, the same way scripts/ci/lib/container.sh
-# holds the transport. This file only owns clean committed-HEAD snapshots;
+# comes into existence is mechanism, separate from the gate definitions.
+# This file only owns clean committed-HEAD snapshots;
 # splitting it also keeps ci.sh under the tree's 1000-line cap.
 #
 # It pairs with scripts/ci/lib/abort.sh, which owns that snapshot's LIFECYCLE:
 # who may delete it, what happens when the run is signalled, and the guard that
 # refuses to dispatch a gate into a tree that is no longer there.
 #
-# Unlike container.sh this file does reach back for ci.sh's globals and
+# This file reaches back for ci.sh's globals and
 # functions -- REPO_ROOT, run_suite, run_one_gate. That is deliberate: this is
 # the suite runner, not transport beside it, and threading the repo root
 # through four call sites would buy an explicit contract that only restates

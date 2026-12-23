@@ -19,21 +19,19 @@ missing.
 Single source of truth
 -----------------------
 The pinned versions are not restated here. Native toolchain pins are parsed
-from ``.devcontainer/Dockerfile``; Python tool pins come from the exact direct
+from ``infra/images/manifest.json``; Python tool pins come from the exact direct
 dependencies in ``pyproject.toml`` and their transitive closure is committed in
-``uv.lock``. Reading each owning source keeps native and container checks equal.
+``uv.lock``. Reading each owning source keeps local and CI runner checks equal.
 
 Comparison modes
 ----------------
 * ``exact``     -- version string must equal the pin (just, ruff, shellcheck, shfmt,
-                   yamllint, hadolint).
+                   yamllint, go, zig, rustc, cargo).
                    These are the tools whose findings drift with the
                    exact version.
-* ``major``     -- major must equal the pin (clang-format-22,
-                   gcc-14). The clang family and the gcc-14 host-tool arm
-                   are pinned by major on purpose; the tree is
-                   formatted/linted/built to that major and the binary carries
-                   it in its name.
+* ``major``     -- major must equal the pin (clang-format-22). The LLVM family
+                   is pinned by major on purpose; the tree is formatted to that
+                   major and the binary carries it in its name.
 Non-vacuity
 -----------
 ``--selftest`` builds fake tools that report chosen versions, then asserts the
@@ -55,6 +53,7 @@ the wrong version, 2 when the pin source itself cannot be read.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -62,12 +61,11 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DOCKERFILE = REPO_ROOT / ".devcontainer" / "Dockerfile"
+MANIFEST = REPO_ROOT / "infra" / "images" / "manifest.json"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 
 EXIT_OK = 0
@@ -83,7 +81,6 @@ MODE_MAJOR = "major"
 # First dotted-number token (requires at least one dot, so a "2013-2023"
 # copyright range in a --version banner is never mistaken for the version).
 _VERSION_RE = re.compile(r"\d+(?:\.\d+)+")
-_ARG_RE = re.compile(r"^\s*ARG\s+([A-Z0-9_]+)=(\S+)", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -105,110 +102,80 @@ class ToolSpec:
     version_args: tuple[str, ...] = ("--version",)
 
 
-def _read_dockerfile() -> str:
-    """Return the devcontainer Dockerfile text, the pinned-version source.
+def _read_manifest_toolchains(manifest: Path = MANIFEST) -> dict[str, object]:
+    """Return the ``toolchains`` table from ``infra/images/manifest.json``.
+
+    Args:
+        manifest: Path to the JSON image manifest.
 
     Returns:
-        The full Dockerfile contents.
+        The parsed ``toolchains`` mapping.
 
     Raises:
-        FileNotFoundError: When the pinned-version source of truth is absent.
+        FileNotFoundError: When the manifest file is absent.
+        TypeError: When the parsed JSON does not contain a ``toolchains`` object.
+        ValueError: When the JSON cannot be parsed.
     """
-    if not DOCKERFILE.is_file():
-        message = f"pinned-version source of truth missing: {DOCKERFILE}"
+    if not manifest.is_file():
+        message = f"pinned-version source of truth missing: {manifest}"
         raise FileNotFoundError(message)
-    return DOCKERFILE.read_text(encoding="utf-8")
+    try:
+        document = json.loads(manifest.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        message = f"invalid JSON in {manifest}: {exc}"
+        raise ValueError(message) from exc
+    if not isinstance(document, dict) or not isinstance(document.get("toolchains"), dict):
+        message = f"{manifest} has no toolchains object"
+        raise TypeError(message)
+    return document["toolchains"]
 
 
-def _dockerfile_args(text: str) -> dict[str, str]:
-    """Parse every ``ARG NAME=value`` pin out of Dockerfile `text`.
-
-    Args:
-        text: The Dockerfile contents.
-
-    Returns:
-        Mapping of ARG name to its pinned value.
-    """
-    return {match.group(1): match.group(2) for match in _ARG_RE.finditer(text)}
-
-
-def _arg(args: dict[str, str], key: str) -> str:
-    """Return the pinned value for `key`, failing loudly when it is gone.
-
-    Args:
-        args: Parsed Dockerfile ARG map.
-        key: The ARG name that must exist.
-
-    Returns:
-        The pinned value.
-
-    Raises:
-        ValueError: When the pin is absent from the Dockerfile.
-    """
-    if key not in args:
-        message = f"Dockerfile no longer pins {key}; update {Path(__file__).name}"
+def _manifest_version(toolchains: dict[str, object], key: str) -> str:
+    """Return ``toolchains[key]['version']``, failing loudly when absent."""
+    entry = toolchains.get(key)
+    if not isinstance(entry, dict):
+        message = f"manifest no longer pins toolchains.{key}; update {Path(__file__).name}"
+        raise TypeError(message)
+    version = entry.get("version")
+    if not isinstance(version, str) or not version.strip():
+        message = f"manifest no longer pins toolchains.{key}.version; update {Path(__file__).name}"
         raise ValueError(message)
-    return args[key]
+    return version
 
 
-def _pkg_major(text: str, needle: str, label: str) -> str:
-    """Return the pinned major from a ``needle-NN`` package/binary token.
-
-    Used for the compiler families whose pin is carried in the package name
-    rather than an exact ARG: the clang-18 family and the gcc-14 arm.
-
-    Args:
-        text: The Dockerfile contents.
-        needle: Package/binary stem preceding the major (e.g. "clang-format").
-        label: Human label used in the error message.
-
-    Returns:
-        The major version, as text.
-
-    Raises:
-        ValueError: When no ``needle-NN`` token is present.
-    """
-    match = re.search(rf"{re.escape(needle)}-(\d+)", text)
-    if match is None:
-        message = f"no pinned {label} major ({needle}-NN) in {DOCKERFILE}"
+def _manifest_llvm_major(toolchains: dict[str, object], binary_family: str) -> str:
+    """Return the pinned LLVM major and verify ``binary_family-<major>`` is listed."""
+    llvm = toolchains.get("llvm")
+    if not isinstance(llvm, dict):
+        message = f"manifest no longer pins toolchains.llvm; update {Path(__file__).name}"
+        raise TypeError(message)
+    major = llvm.get("major")
+    if not isinstance(major, str) or not major.isdigit():
+        message = f"manifest toolchains.llvm.major must be digits, found {major!r}"
         raise ValueError(message)
-    return match.group(1)
+    binaries = llvm.get("binaries")
+    expected_bin = f"{binary_family}-{major}"
+    if not isinstance(binaries, list) or expected_bin not in binaries:
+        message = f"manifest toolchains.llvm.binaries does not list {expected_bin!r}"
+        raise ValueError(message)
+    return major
 
 
-def _upstream(value: str) -> str:
-    """Strip an apt/Debian revision suffix, keeping the upstream version.
-
-    Args:
-        value: An apt version such as "2.13.0-2ubuntu3" or "7.0-1".
-
-    Returns:
-        The upstream portion before the final Debian-revision hyphen.
-    """
-    return value.rsplit("-", 1)[0] if "-" in value else value
-
-
-def _spec(
-    args: dict[str, str],
+def _manifest_spec(
+    toolchains: dict[str, object],
     binary: str,
     key: str,
     mode: str,
-    transform: Callable[[str], str] | None = None,
+    version_args: tuple[str, ...] = ("--version",),
 ) -> ToolSpec:
-    """Build a ToolSpec whose pin comes from Dockerfile ARG `key`.
-
-    Args:
-        args: Parsed Dockerfile ARG map.
-        binary: Executable name to resolve on PATH.
-        key: The ARG whose value is the pin.
-        mode: Comparison mode (one of the MODE_* constants).
-        transform: Optional post-processor applied to the raw ARG value.
-
-    Returns:
-        The assembled ToolSpec.
-    """
-    raw = _arg(args, key)
-    value = transform(raw) if transform is not None else raw
-    return ToolSpec(binary, value, mode, f"ARG {key}")
+    """Build a ToolSpec whose pin comes from ``manifest.json`` ``toolchains[key]``."""
+    return ToolSpec(
+        binary,
+        _manifest_version(toolchains, key),
+        mode,
+        f"manifest.json:toolchains.{key}.version",
+        version_args,
+    )
 
 
 def _literal_shell_assignment(script: str, variable: str) -> str:
@@ -268,44 +235,34 @@ def _python_spec(binary: str, package: str) -> ToolSpec:
     return ToolSpec(binary, _python_pin(package), MODE_EXACT, f"pyproject.toml:{package}")
 
 
-def build_specs() -> list[ToolSpec]:
-    """Assemble the pinned-tool registry from the Dockerfile source of truth.
+def build_specs(manifest: Path = MANIFEST) -> list[ToolSpec]:
+    """Assemble the pinned-tool registry from ``infra/images/manifest.json``.
+
+    Args:
+        manifest: Path to the canonical image manifest.
 
     Returns:
         Every pinned tool the CI gates resolve, each with its comparison rule.
 
     Raises:
-        FileNotFoundError: When the Dockerfile is missing.
+        FileNotFoundError: When the manifest is missing.
         ValueError: When a pin the registry needs is absent.
     """
-    text = _read_dockerfile()
-    args = _dockerfile_args(text)
-    cf = _pkg_major(text, "clang-format", "clang-format")
-    gc = _pkg_major(text, "gcc", "gcc")
+    toolchains = _read_manifest_toolchains(manifest)
+    cf = _manifest_llvm_major(toolchains, "clang-format")
     return [
-        _spec(args, "just", "JUST_VERSION", MODE_EXACT),
+        _manifest_spec(toolchains, "just", "just", MODE_EXACT),
         _python_spec("ruff", "ruff"),
-        _spec(args, "shellcheck", "SHELLCHECK_VERSION", MODE_EXACT),
-        _spec(args, "shfmt", "SHFMT_VERSION", MODE_EXACT),
+        _manifest_spec(toolchains, "shellcheck", "shellcheck", MODE_EXACT),
+        _manifest_spec(toolchains, "shfmt", "shfmt", MODE_EXACT),
         _python_spec("yamllint", "yamllint"),
-        _spec(args, "hadolint", "HADOLINT_VERSION", MODE_EXACT),
         # `go --version` is not a thing: the toolchain spells it `go version`.
-        ToolSpec("go", _arg(args, "GO_VERSION"), MODE_EXACT, "ARG GO_VERSION", ("version",)),
+        _manifest_spec(toolchains, "go", "go", MODE_EXACT, ("version",)),
         # `zig --version` is not a thing: the toolchain spells it `zig version`.
-        ToolSpec("zig", _arg(args, "ZIG_VERSION"), MODE_EXACT, "ARG ZIG_VERSION", ("version",)),
-        _spec(args, "rustc", "RUST_VERSION", MODE_EXACT),
-        _spec(args, "cargo", "RUST_VERSION", MODE_EXACT),
-        ToolSpec(f"clang-format-{cf}", cf, MODE_MAJOR, f"clang-format-{cf}"),
-        # gcc-14 is the second host-tool compiler arm; the tools-build
-        # gate resolves it by exact binary name, so pin its major like clang's.
-        # `gcc-14 --version` prints a dotted "14.2.0"; `-dumpversion` prints a
-        # bare "14" the dotted-token parser would reject, so keep the default.
-        ToolSpec(f"gcc-{gc}", gc, MODE_MAJOR, f"gcc-{gc}"),
-        # g++-14 is gcc-14's C++ half. The host-test and coverage builds
-        # enable_language(CXX), and the gcc-first selector picks gcc-14; a
-        # gcc-14 without g++-14 sank the coverage gate for hours. Pin the pair
-        # so every environment (devcontainer, runner pod, bare-metal) has both.
-        ToolSpec(f"g++-{gc}", gc, MODE_MAJOR, f"g++-{gc}"),
+        _manifest_spec(toolchains, "zig", "zig", MODE_EXACT, ("version",)),
+        _manifest_spec(toolchains, "rustc", "rust", MODE_EXACT),
+        _manifest_spec(toolchains, "cargo", "rust", MODE_EXACT),
+        ToolSpec(f"clang-format-{cf}", cf, MODE_MAJOR, "manifest.json:toolchains.llvm.major"),
     ]
 
 
@@ -637,6 +594,56 @@ def _active_lines(text: str) -> list[str]:
     return [line.strip() for line in text.splitlines() if not line.lstrip().startswith("#")]
 
 
+def _manifest_pin_failures() -> list[str]:
+    """Prove manifest pin parsing accepts live pins and rejects missing/malformed ones."""
+    failures: list[str] = []
+    required_exact = (
+        "just",
+        "ruff",
+        "shellcheck",
+        "shfmt",
+        "yamllint",
+        "go",
+        "zig",
+        "rustc",
+        "cargo",
+    )
+    try:
+        live_names = {spec.binary for spec in build_specs()}
+    except (FileNotFoundError, TypeError, ValueError) as exc:
+        failures.append(f"  live manifest failed to load: {exc}")
+    else:
+        failures.extend(
+            f"  live manifest missing expected spec {name!r}"
+            for name in required_exact
+            if name not in live_names
+        )
+        clang_specs = [name for name in live_names if name.startswith("clang-format-")]
+        if len(clang_specs) != 1 or len(live_names) != len(required_exact) + 1:
+            failures.append(f"  live manifest spec set drifted: {sorted(live_names)}")
+    with tempfile.TemporaryDirectory() as tmp:
+        bad = Path(tmp) / "manifest.json"
+        bad_cases = (
+            ("missing-toolchains", "{}"),
+            (
+                "missing-zig",
+                '{"toolchains": {"llvm": {"major": "22", "binaries": ["clang-format-22"]}}}',
+            ),
+            (
+                "missing-llvm-binary",
+                '{"toolchains": {"llvm": {"major": "22", "binaries": ["clang-22"]}}}',
+            ),
+        )
+        for label, payload in bad_cases:
+            bad.write_text(payload, encoding="utf-8")
+            try:
+                build_specs(bad)
+            except (TypeError, ValueError):
+                continue
+            failures.append(f"  invalid manifest fixture {label!r} was accepted")
+    return failures
+
+
 def selftest() -> int:
     """Prove the version comparator fires in both directions for every mode.
 
@@ -651,6 +658,7 @@ def selftest() -> int:
         + _python_pin_failures()
         + _shell_assignment_failures()
         + _family_binary_failures()
+        + _manifest_pin_failures()
     )
     if failures:
         sys.stderr.write("check_tool_versions.py --selftest: FAILED\n")
@@ -698,7 +706,7 @@ def main(argv: list[str]) -> int:
             print(_family_binary(args.print_binary, specs))
             return EXIT_OK
         chosen = specs if (args.all or not args.names) else _select_specs(args.names, specs)
-    except (FileNotFoundError, ValueError) as exc:
+    except (FileNotFoundError, TypeError, ValueError) as exc:
         sys.stderr.write(f"check_tool_versions.py: FATAL -- {exc}\n")
         return EXIT_CONFIG
     return _run_checks(chosen)

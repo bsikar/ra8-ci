@@ -85,7 +85,6 @@ def _spec(name: str, kind: str, why: str) -> ClassSpec:
 CLASSES: dict[str, ClassSpec] = {
     "c-family": _spec("c-family", CODE, "firmware, host tools and tests"),
     "asm": _spec("asm", CODE, "hand-written startup and low-level entry code"),
-    "dockerfile": _spec("dockerfile", CODE, "the devcontainer that pins every CI tool version"),
     "zsh": _spec("zsh", CODE, "zsh dialect; shellcheck refuses zsh, so not `shell`"),
     "python": _spec("python", CODE, "the gate suite and host tooling"),
     "golang": _spec("golang", CODE, "host CLI and conversion policy"),
@@ -282,7 +281,6 @@ EXT_CLASS: dict[str, str] = {
 # ---------------------------------------------------------------------------
 NAME_CLASS: dict[str, str] = {
     "CMakeLists.txt": "cmake",
-    "Dockerfile": "dockerfile",
     "zshrc": "zsh",
     "justfile": "just",
     "Justfile": "just",
@@ -294,7 +292,6 @@ NAME_CLASS: dict[str, str] = {
     ".clang-format": "tool-config",
     ".clangd": "tool-config",
     ".editorconfig": "tool-config",
-    ".dockerignore": "tool-config",
     ".shellcheckrc": "tool-config",
     ".pylintrc": "tool-config",
     ".globalrc": "tool-config",
@@ -359,7 +356,6 @@ EXEMPT_PREFIXES: tuple[tuple[str, str], ...] = (
     # which is the same class of wrongness as one that conceals uncovered code.
     # Everything else under fixtures/ classifies as data on its own merits.
     ("tests/fuzz/corpus/", "libFuzzer corpora, machine-generated random inputs"),
-    (".devcontainer/p10k.zsh", "vendored powerlevel10k theme config, not a project script"),
 )
 
 
@@ -410,12 +406,12 @@ KNOWN_GAPS: tuple[Gap, ...] = (
         "RA8FW-362",
         "infra/terraform is real infrastructure code -- it provisions the lab "
         "fleet -- and nothing in this repo lints or formats it. The reason is "
-        "concrete rather than an oversight: .devcontainer/Dockerfile pins every "
+        "concrete rather than an oversight: infra/images/manifest.json pins every "
         "tool CI may run and mentions neither terraform nor tflint, so no gate "
         "could invoke `terraform fmt -check` today even if one wanted to. The "
         "count is both roles for every .tf file, so adding a module widens the "
         "gap and fails this gate rather than slipping in quietly. Closing it "
-        "means pinning the tool in the devcontainer and claiming the class "
+        "means pinning the tool in infra/images/manifest.json and claiming the class "
         "from a provider, not raising this number",
         lambda c: c.cls == "terraform",
     ),

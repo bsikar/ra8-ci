@@ -11,9 +11,9 @@ Self-hosted GitHub Actions scale-set control plane (`ra8-ci.service`), multi-pro
 ```bash
 # Build & verify
 just setup-python
-just check                       # Go, adapter, Python, shell, and Markdown gates
-just adapter-build ./ra8-ci      # unified control-plane + multi-provider binary
-just check-integration           # optional: PostgreSQL store tests (requires podman)
+just check  # Go, adapter, Python, shell, and Markdown gates
+just adapter-build ./ra8-ci  # unified control-plane + multi-provider binary
+just check-integration  # optional: PostgreSQL store tests (requires podman)
 
 # Cross-compile Windows runner helper binary (optional)
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOWORK=off \

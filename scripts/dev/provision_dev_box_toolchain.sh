@@ -10,7 +10,7 @@
 # asserts a Debian-family host, owns every apt package and source build, then
 # invokes this helper for release binaries and the isolated Python tool venv.
 # Python tool versions come from pyproject.toml and uv.lock; non-Python host
-# tools still read their pins from .devcontainer/Dockerfile. The final
+# tools read their pins from infra/images/manifest.json. The final
 # check_tool_versions.py --all is the exact toolchain-parity assertion.
 # Supported mutation: just infra::apply dev
 # Read-only audit:     /bin/bash -p scripts/dev/provision_dev_box_toolchain.sh --check-only
@@ -80,7 +80,8 @@ if [[ "$-" == *p* ]]; then
   fi
 
   ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-  DOCKERFILE="${ROOT}/.devcontainer/Dockerfile"
+  MANIFEST="${ROOT}/infra/images/manifest.json"
+  PYTHON_TOOL_VENV="/opt/ra8-python-tools"
   BIN_DIR="/usr/local/bin"
   UV_CACHE_ROOT="/opt/ra8-uv-cache"
   RELEASE_TMP_DIR=""
@@ -90,14 +91,24 @@ if [[ "$-" == *p* ]]; then
   RELEASE_TMP_ROOT_IDENTITY=""
   RELEASE_TMP_ALLOCATION_PENDING=0
   RELEASE_TMP_CHECKPOINT_MODE=""
-  RELEASE_SELFTEST_RAW_SHA256="b37e09ffed1540e744469bbc8ca285850ada7b99bd6c15abad96c0eec6fc1429"
+  RELEASE_SELFTEST_RAW_SHA256="330f201cde2a803e767c797d9eda75da8c9357097bfb20b21580e52db995d34a"
 
-  # Read `ARG <name>=<value>` from the Dockerfile. Fails loudly (non-empty guard
-  # by the caller) if the pin is absent, so a renamed ARG cannot silently skip a
-  # tool.
-  dockerfile_arg() {
-    local name="$1" value
-    value="$(sed -n "s/^ARG ${name}=\(.*\)$/\1/p" "${DOCKERFILE}" | head -1)"
+  # Read one dotted path from infra/images/manifest.json. Fails loudly (non-empty
+  # guard by the caller) if the pin is absent, so a renamed field cannot silently
+  # skip a tool.
+  manifest_pin() {
+    local path="$1" value
+    value="$(/usr/bin/python3 -B -I -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    cur = json.load(fh)
+for part in sys.argv[2].split("."):
+    if not isinstance(cur, dict) or part not in cur:
+        sys.exit(0)
+    cur = cur[part]
+if isinstance(cur, str):
+    sys.stdout.write(cur)
+' "${MANIFEST}" "${path}")"
     printf '%s' "${value}"
   }
 
@@ -303,11 +314,11 @@ if [[ "$-" == *p* ]]; then
     case "$(uname -m)" in
       x86_64)
         arch=x86_64
-        sha="$(dockerfile_arg SHELLCHECK_SHA256_X86_64)"
+        sha="$(manifest_pin toolchains.shellcheck.sha256.linux_x86_64)"
         ;;
       aarch64)
         arch=aarch64
-        sha="$(dockerfile_arg SHELLCHECK_SHA256_AARCH64)"
+        sha="$(manifest_pin toolchains.shellcheck.sha256.linux_aarch64)"
         ;;
       *)
         echo "error: unsupported shellcheck architecture: $(uname -m)" >&2
@@ -330,11 +341,11 @@ if [[ "$-" == *p* ]]; then
     case "$(uname -m)" in
       x86_64)
         arch=amd64
-        sha="$(dockerfile_arg SHFMT_SHA256_AMD64)"
+        sha="$(manifest_pin toolchains.shfmt.sha256.linux_amd64)"
         ;;
       aarch64)
         arch=arm64
-        sha="$(dockerfile_arg SHFMT_SHA256_ARM64)"
+        sha="$(manifest_pin toolchains.shfmt.sha256.linux_arm64)"
         ;;
       *)
         echo "error: unsupported shfmt architecture: $(uname -m)" >&2
@@ -349,40 +360,16 @@ if [[ "$-" == *p* ]]; then
     as_root install -m 0755 "${tmp}/shfmt" "${BIN_DIR}/shfmt"
   )
 
-  install_hadolint() (
-    local version="$1" arch sha tmp
-    case "$(uname -m)" in
-      x86_64)
-        arch=x86_64
-        sha="$(dockerfile_arg HADOLINT_SHA256_X86_64)"
-        ;;
-      aarch64)
-        arch=arm64
-        sha="$(dockerfile_arg HADOLINT_SHA256_ARM64)"
-        ;;
-      *)
-        echo "error: unsupported hadolint architecture: $(uname -m)" >&2
-        return 1
-        ;;
-    esac
-    release_tmp_begin
-    tmp="$RELEASE_TMP_DIR"
-    download_verified \
-      "https://github.com/hadolint/hadolint/releases/download/v${version}/hadolint-linux-${arch}" \
-      "${sha}" "${tmp}/hadolint"
-    as_root install -m 0755 "${tmp}/hadolint" "${BIN_DIR}/hadolint"
-  )
-
   install_just() (
     local version="$1" arch sha tmp
     case "$(uname -m)" in
       x86_64)
         arch=x86_64
-        sha="$(dockerfile_arg JUST_SHA256_X86_64)"
+        sha="$(manifest_pin toolchains.just.sha256.linux_x86_64_musl)"
         ;;
       aarch64)
         arch=aarch64
-        sha="$(dockerfile_arg JUST_SHA256_AARCH64)"
+        sha="$(manifest_pin toolchains.just.sha256.linux_aarch64_musl)"
         ;;
       *)
         echo "error: unsupported just architecture: $(uname -m)" >&2
@@ -399,20 +386,20 @@ if [[ "$-" == *p* ]]; then
     as_root install -m 0755 "${tmp}/extract/just" "${BIN_DIR}/just"
   )
 
-  # The pinned Go toolchain, installed exactly the way .devcontainer/Dockerfile
-  # installs it: same official archive, same sha256 check, same /usr/local/go
-  # destination. A directory tree rather than a single binary, so it extracts
-  # over the old tree instead of installing one file into BIN_DIR.
+  # The pinned Go toolchain, installed from the official archive pinned in
+  # infra/images/manifest.json into /usr/local/go. A directory tree rather than
+  # a single binary, so it extracts over the old tree instead of installing one
+  # file into BIN_DIR.
   install_go() (
     local version="$1" arch sha tmp
     case "$(uname -m)" in
       x86_64)
         arch=amd64
-        sha="$(dockerfile_arg GO_SHA256_AMD64)"
+        sha="$(manifest_pin toolchains.go.sha256.linux_amd64)"
         ;;
       aarch64)
         arch=arm64
-        sha="$(dockerfile_arg GO_SHA256_ARM64)"
+        sha="$(manifest_pin toolchains.go.sha256.linux_arm64)"
         ;;
       *)
         echo "error: unsupported Go architecture: $(uname -m)" >&2
@@ -444,11 +431,11 @@ if [[ "$-" == *p* ]]; then
     case "$(uname -m)" in
       x86_64)
         arch=x86_64
-        sha="$(dockerfile_arg ZIG_SHA256_X86_64)"
+        sha="$(manifest_pin toolchains.zig.sha256.linux_x86_64)"
         ;;
       aarch64)
         arch=aarch64
-        sha="$(dockerfile_arg ZIG_SHA256_AARCH64)"
+        sha="$(manifest_pin toolchains.zig.sha256.linux_aarch64)"
         ;;
       *)
         echo "error: unsupported Zig architecture: $(uname -m)" >&2
@@ -476,11 +463,11 @@ if [[ "$-" == *p* ]]; then
     case "$(uname -m)" in
       x86_64)
         arch=x86_64
-        sha="$(dockerfile_arg RUST_SHA256_X86_64)"
+        sha="$(manifest_pin toolchains.rust.sha256.linux_x86_64)"
         ;;
       aarch64)
         arch=aarch64
-        sha="$(dockerfile_arg RUST_SHA256_AARCH64)"
+        sha="$(manifest_pin toolchains.rust.sha256.linux_aarch64)"
         ;;
       *)
         echo "error: unsupported Rust architecture: $(uname -m)" >&2
@@ -506,16 +493,17 @@ if [[ "$-" == *p* ]]; then
   )
 
   require_release_digests() {
-    local name value
-    for name in SHELLCHECK_SHA256_X86_64 SHELLCHECK_SHA256_AARCH64 \
-      SHFMT_SHA256_AMD64 SHFMT_SHA256_ARM64 \
-      HADOLINT_SHA256_X86_64 HADOLINT_SHA256_ARM64 \
-      JUST_SHA256_X86_64 JUST_SHA256_AARCH64 \
-      GO_SHA256_AMD64 GO_SHA256_ARM64 ZIG_SHA256_X86_64 ZIG_SHA256_AARCH64 \
-      RUST_SHA256_X86_64 RUST_SHA256_AARCH64; do
-      value="$(dockerfile_arg "${name}")"
+    local path value
+    for path in \
+      toolchains.shellcheck.sha256.linux_x86_64 toolchains.shellcheck.sha256.linux_aarch64 \
+      toolchains.shfmt.sha256.linux_amd64 toolchains.shfmt.sha256.linux_arm64 \
+      toolchains.just.sha256.linux_x86_64_musl toolchains.just.sha256.linux_aarch64_musl \
+      toolchains.go.sha256.linux_amd64 toolchains.go.sha256.linux_arm64 \
+      toolchains.zig.sha256.linux_x86_64 toolchains.zig.sha256.linux_aarch64 \
+      toolchains.rust.sha256.linux_x86_64 toolchains.rust.sha256.linux_aarch64; do
+      value="$(manifest_pin "${path}")"
       [[ "${value}" =~ ^[0-9a-f]{64}$ ]] || {
-        echo "error: ${name} is not a sha256 pin in the Dockerfile" >&2
+        echo "error: ${path} is not a sha256 pin in ${MANIFEST}" >&2
         return 1
       }
     done
@@ -546,16 +534,14 @@ if [[ "$-" == *p* ]]; then
   # The GitHub-release binaries and uv-managed Python tools, at the versions
   # read from their native or project authorities. Split out of main() so each
   install_pinned_tools() {
-    local shellcheck_v="$1" shfmt_v="$2" hadolint_v="$3"
-    local just_v="$4" go_v="$5" zig_v="$6" rust_v="$7"
+    local shellcheck_v="$1" shfmt_v="$2"
+    local just_v="$3" go_v="$4" zig_v="$5" rust_v="$6"
     local just_bin="" just_installed_v=""
 
     ensure_release_tool shellcheck "${shellcheck_v}" \
       "$(shellcheck --version 2>/dev/null | sed -n 's/^version: //p')" install_shellcheck
     ensure_release_tool shfmt "${shfmt_v}" \
       "$(shfmt --version 2>/dev/null | sed 's/^v//')" install_shfmt
-    ensure_release_tool hadolint "${hadolint_v}" \
-      "$(hadolint --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')" install_hadolint
     just_bin="$(command -v just 2>/dev/null || true)"
     if [[ -n "$just_bin" ]]; then
       just_installed_v="$("$just_bin" --version 2>/dev/null | awk '{print $2}')"
@@ -668,36 +654,33 @@ if [[ "$-" == *p* ]]; then
     local check_only=0
     local uv_check_status=0
     [ "${1:-}" = "--check-only" ] && check_only=1
-    [ -f "${DOCKERFILE}" ] || {
-      echo "error: ${DOCKERFILE} not found -- run from a full checkout" >&2
+    [ -f "${MANIFEST}" ] || {
+      echo "error: ${MANIFEST} not found -- run from a full checkout" >&2
       exit 1
     }
-    local shellcheck_v shfmt_v hadolint_v just_v go_v zig_v rust_v
-    local python_venv
-    shellcheck_v="$(dockerfile_arg SHELLCHECK_VERSION)"
-    shfmt_v="$(dockerfile_arg SHFMT_VERSION)"
-    hadolint_v="$(dockerfile_arg HADOLINT_VERSION)"
-    just_v="$(dockerfile_arg JUST_VERSION)"
-    python_venv="$(dockerfile_arg PYTHON_TOOL_VENV)"
-    go_v="$(dockerfile_arg GO_VERSION)"
-    zig_v="$(dockerfile_arg ZIG_VERSION)"
-    rust_v="$(dockerfile_arg RUST_VERSION)"
-    for pair in "SHELLCHECK_VERSION=${shellcheck_v}" "SHFMT_VERSION=${shfmt_v}" \
-      "HADOLINT_VERSION=${hadolint_v}" \
-      "JUST_VERSION=${just_v}" "PYTHON_TOOL_VENV=${python_venv}" \
-      "GO_VERSION=${go_v}" \
-      "ZIG_VERSION=${zig_v}" "RUST_VERSION=${rust_v}"; do
+    local shellcheck_v shfmt_v just_v go_v zig_v rust_v
+    local python_venv="${PYTHON_TOOL_VENV}"
+    shellcheck_v="$(manifest_pin toolchains.shellcheck.version)"
+    shfmt_v="$(manifest_pin toolchains.shfmt.version)"
+    just_v="$(manifest_pin toolchains.just.version)"
+    go_v="$(manifest_pin toolchains.go.version)"
+    zig_v="$(manifest_pin toolchains.zig.version)"
+    rust_v="$(manifest_pin toolchains.rust.version)"
+    for pair in "toolchains.shellcheck.version=${shellcheck_v}" "toolchains.shfmt.version=${shfmt_v}" \
+      "toolchains.just.version=${just_v}" "PYTHON_TOOL_VENV=${python_venv}" \
+      "toolchains.go.version=${go_v}" \
+      "toolchains.zig.version=${zig_v}" "toolchains.rust.version=${rust_v}"; do
       [ -n "${pair#*=}" ] || {
-        echo "error: could not read ${pair%%=*} from the Dockerfile" >&2
+        echo "error: could not read ${pair%%=*} from ${MANIFEST}" >&2
         exit 1
       }
     done
     require_release_digests
 
     if [ "${check_only}" -eq 0 ]; then
-      echo "provisioning dev-box host tools from ${DOCKERFILE#"${ROOT}"/} pins:"
+      echo "provisioning dev-box host tools from ${MANIFEST#"${ROOT}"/} pins:"
       install_pinned_tools "${shellcheck_v}" "${shfmt_v}" \
-        "${hadolint_v}" "${just_v}" "${go_v}" "${zig_v}" "${rust_v}"
+        "${just_v}" "${go_v}" "${zig_v}" "${rust_v}"
       install_python_tools "${python_venv}"
     else
       if uv_cache_check; then

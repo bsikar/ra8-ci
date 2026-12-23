@@ -24,7 +24,7 @@ FIRMWARE_BUILD_RE = re.compile(
 )
 BARE_NESTED_JUST_RE = re.compile(r"(?:^\s*@?|\b(?:then|do|else)\s+|(?:&&|\|\||;)\s*)just(?=\s|$)")
 CI_SH_CALL_RE = re.compile(r"^\s*@?/bin/bash\s+-p\s+scripts/ci\.sh(?P<args>(?:\s+.*)?)$")
-CI_SH_SWITCHES = frozenset({"--container", "--fast", "--list-gates", "--native", "--rebuild"})
+CI_SH_SWITCHES = frozenset({"--fast", "--list-gates", "--native"})
 CI_SH_VALUE_OPTIONS = frozenset({"--gate", "--selftest-abort"})
 VALUE_OPTION_TOKEN_COUNT = 2
 REMOTE_CI_PREPARE_COUNT = 2
@@ -61,15 +61,10 @@ def check_nested_just_invocations(text: str, rel: str) -> list[str]:
 
     A recipe may be entered through an absolute executable while that
     executable's directory is absent from PATH, as on a noninteractive SSH
-    session. ``just_executable()`` preserves the known-good executable. A bare
-    ``just`` passed through ``devcontainer_run.sh`` is intentionally excluded:
-    it runs in the container's namespace, where the host executable path is
-    invalid and the image owns PATH.
+    session. ``just_executable()`` preserves the known-good executable.
     """
     findings: list[str] = []
     for number, line in enumerate(text.splitlines(), start=1):
-        if "scripts/ci/devcontainer_run.sh" in line:
-            continue
         # An SSH command runs on a different host, whose Just executable is
         # intentionally resolved from that host's PATH. The invoking
         # executable path is valid only for same-machine recursion.
@@ -278,9 +273,9 @@ def _selftest_nested_just() -> tuple[int, str | None]:
             "invoking executable stays quiet",
         ),
         (
-            "    bash scripts/ci/devcontainer_run.sh -- just quality::local::lint-go\n",
+            "    ssh dev just quality::local::lint-go\n",
             False,
-            "container-owned lookup stays quiet",
+            "remote ssh lookup stays quiet",
         ),
         ('    @echo "Run just quality::run"\n', False, "help prose stays quiet"),
     )

@@ -40,7 +40,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # Scope is DERIVED, never a hardcoded directory list. The previous revision
 # named ``SCAN_DIRS = (libs, src, tests, examples, port, scripts, docs)`` and so
 # silently exempted every other tracked file -- tools/ (the host tool
-# sources), .github/, .devcontainer/, cmake/ and the whole
+# sources), .github/, cmake/ and the whole
 # repo root -- from a ban CLAUDE.md and docs/AI_ATTRIBUTION_POLICY.md apply to
 # "any tracked file". Enumeration now comes from git ls-files via
 # first_party_paths, so a new top-level directory is policed the day it lands.

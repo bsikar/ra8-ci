@@ -3,8 +3,8 @@
 # Copyright (c) 2026 Brighton Sikarskie
 # SHEBANG-SECURITY: -p blocks BASH_ENV and exported-function startup injection.
 #
-# Bake the `ra8-ci:latest` devcontainer image directly into the Debian golden template (VM 9001).
-# Once baked, all disposable lab CI runs start in ~5 seconds with zero image-build overhead.
+# Bake pinned CI toolchains directly into the Debian golden template (VM 9001).
+# Once baked, all disposable lab CI runs start in ~5 seconds with zero toolchain-install overhead.
 
 # The real body is reachable only after the protected shebang has taken
 # effect. An explicit ordinary-Bash caller may already have run arbitrary
@@ -161,7 +161,7 @@ fi
 qm clone "$orig" "$baker" --name "ra8-lab-baker" --pool "$pool" --storage "$storage" --full 1
 qm set "$baker" --protection 0
 qm set "$baker" --cpu host
-qm set "$baker" --description "Temporary builder VM for baking ra8-ci devcontainer"
+qm set "$baker" --description "Temporary builder VM for baking pinned CI toolchains"
 qm set "$baker" --net0 "virtio,bridge=$bridge,firewall=1,rate=10"
 qm set "$baker" --ide2 "$storage:cloudinit"
 qm set "$baker" --ipconfig0 "ip=$ip/24,gw=$gw"
@@ -225,7 +225,7 @@ REMOTE
   fi
   success "Baker VM is online."
 
-  info "Packaging repository context for devcontainer build..."
+  info "Packaging repository context for template bake..."
   temp_tar="/tmp/ra8_bake_src.tar"
   python3 -c '
 import os, sys, subprocess, shutil
@@ -237,7 +237,7 @@ subprocess.run(["git", "-C", repo_root, "archive", "--format=tar", "-o", tar_out
   scp "${SSH_OPTS[@]}" -P "$proxy_port" "$temp_tar" "$GUEST_USER@127.0.0.1:/tmp/source.tar"
   rm -f "$temp_tar"
 
-  info "Building ra8-ci:latest inside baker VM (using local apt and artifact caches)..."
+  info "Baking pinned CI toolchains inside baker VM (using local apt and artifact caches)..."
   ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" bash -s -- "$GATEWAY" <<'GUEST_BAKE'
 set -euo pipefail
 gateway="${1:-10.250.19.1}"
@@ -336,17 +336,24 @@ mkdir -p ~/ra8-bake
 tar -xf /tmp/source.tar -C ~/ra8-bake
 rm -f /tmp/source.tar
 
-# Install pinned native host & cross toolchains (single source of truth: .devcontainer/Dockerfile)
-df_pin() {
-  local key="$1"
-  awk -F= -v k="ARG ${key}" '$1 == k { print $2; exit }' ~/ra8-bake/.devcontainer/Dockerfile
+# Install pinned native host & cross toolchains (single source of truth: infra/images/manifest.json)
+manifest_pin() {
+  local path="$1"
+  python3 -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    cur = json.load(fh)
+for part in sys.argv[2].split("."):
+    cur = cur[part]
+print(cur)
+' ~/ra8-bake/infra/images/manifest.json "$path"
 }
-zig_version="$(df_pin ZIG_VERSION)"
-zig_sha="$(df_pin ZIG_SHA256_X86_64)"
-just_version="$(df_pin JUST_VERSION)"
-just_sha="$(df_pin JUST_SHA256_X86_64)"
-arm_release="$(df_pin ARM_GCC_RELEASE)"
-arm_sha="$(df_pin ARM_GCC_SHA256_X86_64)"
+zig_version="$(manifest_pin toolchains.zig.version)"
+zig_sha="$(manifest_pin toolchains.zig.sha256.linux_x86_64)"
+just_version="$(manifest_pin toolchains.just.version)"
+just_sha="$(manifest_pin toolchains.just.sha256.linux_x86_64_musl)"
+arm_release="$(manifest_pin toolchains.arm_gnu_toolchain.version)"
+arm_sha="$(manifest_pin toolchains.arm_gnu_toolchain.sha256.linux_x86_64)"
 [[ -n "$zig_version" && -n "$zig_sha" && -n "$just_version" && -n "$just_sha" && -n "$arm_release" && -n "$arm_sha" ]]
 
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /tmp/zig.tar.xz \
@@ -572,7 +579,7 @@ sudo ln -sfn "$uv_bin" /usr/local/bin/uv
 /usr/local/bin/uv --version
 
 # Pinned Rust toolchain + rust-docs (matches ra8-ci bootstrap guard so runners skip download)
-rust_version="$(df_pin RUST_VERSION || true)"
+rust_version="$(manifest_pin toolchains.rust.version || true)"
 rust_version="${rust_version:-1.89.0}"
 sudo rm -rf /usr/local/rustup /usr/local/cargo
 sudo env RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo bash -c \
@@ -586,26 +593,6 @@ sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-
 test -d "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/lib/rustlib/thumbv8m.main-none-eabihf"
 /usr/bin/ld.lld --version | head -n 1
 
-# Build ra8-ci:latest through THE blessed builder, never a raw `podman build`.
-# The stale-image fix makes the image carry its build context's sha256 as an OCI label, and
-# scripts/ci/devcontainer_image.sh is the only thing that stamps it; a follow-up made
-# that script the sole builder so the staleness guarantee cannot be bypassed.
-# It matters most here of all places: a raw build would bake a label-less
-# ra8-ci:latest into the golden template every lab runner clones, so every
-# runner would start from an image the staleness check cannot judge, and
-# `just ci` on it would reuse that image forever.
-#
-# Root Podman, for two reasons the script already supports: rootless Podman
-# cannot build the devcontainer in this guest, and the image has to land in
-# root's container storage to survive into the template. RA8_IMAGE_LOCK_DIR
-# stays unset on purpose -- /var/cache/ra8-devcontainer-image-lock does not
-# exist in a fresh baker VM, so discovery takes the documented private
-# fallback and makes its own caller-owned 0700 lock.
-cd ~/ra8-bake
-df -h /
-RA8_CONTAINER_RUNTIME="sudo podman" scripts/ci/devcontainer_image.sh ensure
-sudo podman image prune -f >/dev/null 2>&1 || true
-sudo podman run --rm localhost/ra8-ci:latest /bin/true
 df -h /
 
 # Cleanup
@@ -616,7 +603,7 @@ sudo truncate -s 0 /etc/machine-id
 sudo sync
 GUEST_BAKE
 
-  success "ra8-ci:latest built successfully inside baker VM."
+  success "Pinned CI toolchains baked successfully inside baker VM."
 
   info "Gracefully powering off baker VM before sealing..."
   ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" \
@@ -656,7 +643,7 @@ qm destroy "$orig" --purge 1 >/dev/null 2>&1 || true
 
 # Clone baker cleanly to golden template ID
 qm clone "$baker" "$orig" --name "ra8-lab-debian-template" --pool "$pool" --storage "$storage" --full 1
-qm set "$orig" --description "Pre-baked Debian 12 amd64 template with ra8-ci:latest; RA8_LAB_TEMPLATE=linux-ci-v1"
+qm set "$orig" --description "Pre-baked Debian 12 amd64 template with pinned CI toolchains; RA8_LAB_TEMPLATE=linux-ci-v1"
 qm template "$orig"
 qm set "$orig" --protection 1
 

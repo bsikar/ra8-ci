@@ -91,18 +91,17 @@
 
 - name: Assert the staged context arrived
   # Most of what is staged fails loudly on its own: `bash <missing script>`
-  # exits 127 and takes the play with it. These two do not, which is why they
-  # are named. A missing Dockerfile makes the pin slurp fail with a path error
-  # rather than a reason, and a missing scripts/ci.sh leaves the image build
-  # with no gate driver -- this role must not depend on a later step to notice
-  # it staged half a tree.
+  # exits 127 and takes the play with it. These files do not, which is why they
+  # are named. A missing manifest makes the pin slurp fail with a path error
+  # rather than a reason, and a missing scripts/ci.sh leaves the gate driver
+  # absent -- this role must not depend on a later step to notice it staged
+  # half a tree.
   become: true
   ansible.builtin.stat:
     path: "{{ dev_box_context_dir }}/{{ item }}"
   register: dev_box_context_stat
   loop:
-    - .dockerignore
-    - .devcontainer/Dockerfile
+    - infra/images/manifest.json
     - pyproject.toml
     - scripts/ci.sh
     - scripts/dev/bootstrap_uv.py
@@ -151,43 +150,52 @@
 
 # --- Pinned versions: read, never restated ----------------------------------
 
-- name: Read the devcontainer Dockerfile (the pinned-version source of truth)
+- name: Read the canonical toolchain manifest (the pinned-version source of truth)
   ansible.builtin.slurp:
-    src: "{{ dev_box_context_dir }}/.devcontainer/Dockerfile"
-  register: dev_box_dockerfile
+    src: "{{ dev_box_context_dir }}/infra/images/manifest.json"
+  register: dev_box_manifest_raw
   tags: hil-runner
 
-- name: Parse its ARG pins
+- name: Parse tool pins from infra/images/manifest.json
+  vars:
+    dev_box_tc: "{{ (dev_box_manifest_raw.content | b64decode | from_json).toolchains }}"
   ansible.builtin.set_fact:
-    dev_box_pins: >-
-      {{ dict(dev_box_dockerfile.content | b64decode
-              | regex_findall('(?m)^ARG\s+([A-Z0-9_]+)=(\S+)')) }}
+    dev_box_pins:
+      ARM_GCC_RELEASE: "{{ dev_box_tc.arm_gnu_toolchain.version | default('') }}"
+      ARM_GCC_SHA256_X86_64: "{{ dev_box_tc.arm_gnu_toolchain.sha256.linux_x86_64 | default('') }}"
+      JUST_VERSION: "{{ dev_box_tc.just.version | default('') }}"
+      JUST_SHA256_X86_64: "{{ dev_box_tc.just.sha256.linux_x86_64_musl | default('') }}"
+      JUST_SHA256_AARCH64: "{{ dev_box_tc.just.sha256.linux_aarch64_musl | default('') }}"
+      RUST_VERSION: "{{ dev_box_tc.rust.version | default('') }}"
+      RUST_SHA256_X86_64: "{{ dev_box_tc.rust.sha256.linux_x86_64 | default('') }}"
+      RUST_SHA256_AARCH64: "{{ dev_box_tc.rust.sha256.linux_aarch64 | default('') }}"
+      SHELLCHECK_SHA256_X86_64: "{{ dev_box_tc.shellcheck.sha256.linux_x86_64 | default('') }}"
+      SHELLCHECK_SHA256_AARCH64: "{{ dev_box_tc.shellcheck.sha256.linux_aarch64 | default('') }}"
+      SHFMT_SHA256_AMD64: "{{ dev_box_tc.shfmt.sha256.linux_amd64 | default('') }}"
+      SHFMT_SHA256_ARM64: "{{ dev_box_tc.shfmt.sha256.linux_arm64 | default('') }}"
   tags: hil-runner
 
 - name: Assert every pin this role consumes is actually declared there
-  # A renamed ARG would otherwise make a task install an empty version string
-  # and "succeed". Fail on the rename instead.
+  # A renamed manifest field would otherwise make a task install an empty
+  # version string and "succeed". Fail on the rename instead.
   ansible.builtin.assert:
     that:
       - dev_box_pins[item] is defined
       - (dev_box_pins[item] | length) > 0
     fail_msg: >-
-      .devcontainer/Dockerfile declares no ARG {{ item }}, so this role cannot
+      infra/images/manifest.json declares no {{ item }} pin, so this role cannot
       learn that pin. It was renamed or removed -- update this role to match
       rather than hard-coding a second copy of the version here.
     quiet: true
   loop:
     - ARM_GCC_RELEASE
     - ARM_GCC_SHA256_X86_64
-    - HADOLINT_SHA256_ARM64
-    - HADOLINT_SHA256_X86_64
     - JUST_SHA256_AARCH64
     - JUST_VERSION
     - JUST_SHA256_X86_64
     - RUST_VERSION
     - RUST_SHA256_X86_64
     - RUST_SHA256_AARCH64
-    - PYTHON_TOOL_VENV
     - SHELLCHECK_SHA256_AARCH64
     - SHELLCHECK_SHA256_X86_64
     - SHFMT_SHA256_AMD64
@@ -372,7 +380,7 @@
       alongside clang-18; half a pair is a gate that cannot link.
     success_msg: "gcc + g++ {{ dev_box_gcc_version }} at {{ dev_box_gcc_prefix }}"
 
-# --- Arm GNU Toolchain (pin read from the Dockerfile) -----------------------
+# --- Arm GNU Toolchain (pin read from infra/images/manifest.json) -----------
 
 - name: Check the installed Arm toolchain version
   ansible.builtin.command:
@@ -476,7 +484,7 @@
   # sole Python-tool installer.
   ansible.builtin.command:
     cmd: >-
-      {{ dev_box_pins.PYTHON_TOOL_VENV }}/bin/python3
+      {{ dev_box_python_tool_venv }}/bin/python3
       -c "import yaml"
   changed_when: false
   check_mode: false
@@ -494,16 +502,14 @@
     content: |
       # RA8 verification box: container-runtime + compiler-cache selection.
       # Managed by the dev_box Ansible role -- edit the role, not this file.
-      export PATH={{ dev_box_pins.PYTHON_TOOL_VENV }}/bin:$PATH
+      export PATH={{ dev_box_python_tool_venv }}/bin:$PATH
       export RA8_UV_CACHE_ROOT=/opt/ra8-uv-cache
       #
-      # This box is an unprivileged LXC container. Rootless podman runs
-      # containers fine here, but CANNOT build the devcontainer image: apt drops
-      # privileges to the _apt user and its setgroups(2) call is denied inside
-      # the nested user namespace ("Failed to setgroups - setgroups (22:
-      # Invalid argument)"). Running podman as root inside this LXC avoids the
-      # nested namespace; root here is still an unprivileged uid on the Proxmox
-      # host, so nothing is escalated.
+      # This box is an unprivileged LXC container. Rootless podman hits nested
+      # user-namespace setgroups(2) denials inside this LXC when container
+      # processes drop privileges. Running podman as root inside this LXC avoids
+      # the nested namespace; root here is still an unprivileged uid on the
+      # Proxmox host, so nothing is escalated.
       #
       # Set centrally rather than per-agent so no one has to remember it.
       export RA8_CONTAINER_RUNTIME="{{ dev_box_container_runtime }}"
@@ -580,65 +586,6 @@
     group: "{{ dev_box_user }}"
     mode: "0755"
 
-# --- The image `just ci` boots ----------------------------------------------
-#
-# See dev_box_ci_image in defaults/main.yml for the four gates that failed in a
-# stale container while passing natively on this box. The build itself is
-# NOT reimplemented here: scripts/ci/devcontainer_image.sh is the one definition
-# of how the image is built and of what makes a cached one current, and it is
-# the same script `just ci` calls. A second `podman build` in YAML would be a
-# second thing to drift, and the drift would be invisible -- both would produce
-# an image, and only one of them would be the image the gates expect.
-
-# The build lock has its own authority instead of living in a mode-1777 cache.
-# With fs.protected_regular=2, root is correctly denied an O_CREAT open of a
-# dev_box_user-owned file in a sticky root-owned directory. A root-owned 0750
-# directory plus one root:numeric-primary-gid 0660 file gives both callers the
-# same stable lock inode without allowing the group to replace its pathname.
-
-- name: Converge the managed devcontainer image lock authority
-  ansible.builtin.include_tasks: image_lock.yml
-
-- name: Prove the staleness check itself works, before trusting its verdict
-  # The whole mechanism is one comparison: a digest stamped on the image against
-  # a digest computed from the context. If the label stopped round-tripping, or
-  # the digest stopped reacting to a context change, this role would report a
-  # converged box while converging nothing. Assert both directions first.
-  become: true
-  ansible.builtin.command:
-    argv:
-      - /bin/bash
-      - -p
-      - scripts/ci/devcontainer_image.sh
-      - --selftest
-    chdir: "{{ dev_box_context_dir }}"
-  environment:
-    RA8_CI_IMAGE: "{{ dev_box_ci_image }}"
-    RA8_IMAGE_LOCK_DIR: "{{ dev_box_image_lock_dir }}"
-  changed_when: false
-  # No check_mode:false here on purpose: the selftest BUILDS throwaway labelled
-  # images to exercise the staleness round-trip, and a dry run neither builds
-  # the real image nor consumes this task's result -- so it is left to skip
-  # under --check rather than doing container builds no dry run asked for.
-
-- name: Build the gate image unless the cached one matches this context
-  # Idempotent by construction: `ensure` compares the context digest recorded on
-  # the image with the staged context's and returns without building when they
-  # agree, so a re-converge costs one inspect.
-  become: true
-  ansible.builtin.command:
-    argv:
-      - /bin/bash
-      - -p
-      - scripts/ci/devcontainer_image.sh
-      - ensure
-    chdir: "{{ dev_box_context_dir }}"
-  environment:
-    RA8_CI_IMAGE: "{{ dev_box_ci_image }}"
-    RA8_IMAGE_LOCK_DIR: "{{ dev_box_image_lock_dir }}"
-  register: dev_box_image_build
-  changed_when: "'reusing cached' not in dev_box_image_build.stdout"
-
 # --- Fleet services ---------------------------------------------------------
 
 - name: Converge the dedicated native HIL Actions runner
@@ -674,12 +621,12 @@
   # cannot reach parity fails the play rather than reporting a provisioned host.
   ansible.builtin.command:
     cmd: >-
-      {{ dev_box_pins.PYTHON_TOOL_VENV }}/bin/python3
+      {{ dev_box_python_tool_venv }}/bin/python3
       scripts/checks/check_tool_versions.py --all
     chdir: "{{ dev_box_context_dir }}"
   environment:
     PATH: >-
-      {{ dev_box_pins.PYTHON_TOOL_VENV }}/bin:/usr/local/bin:/usr/bin:/bin
+      {{ dev_box_python_tool_venv }}/bin:/usr/local/bin:/usr/bin:/bin
   register: dev_box_parity
   changed_when: false
   check_mode: false
@@ -690,7 +637,6 @@
       dev box ready: {{ dev_box_parity.stdout_lines | last | trim }}
       gcc {{ dev_box_gcc_version }} (source),
       {{ dev_box_arm_installed.stdout_lines | first | trim }};
-      {{ dev_box_ci_image }} built;
       shared ccache at {{ dev_box_ccache_dir }}
       ({{ dev_box_ccache_max_size }}), workspaces at
       {{ dev_box_workspace_root }},

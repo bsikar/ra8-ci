@@ -22,7 +22,7 @@ default:
     @echo "  just check-go                 Go: gofmt clean, vet for linux/windows/darwin, then tests"
     @echo "  just check-adapter            Test all provider adapters (Azure, GCP, Proxmox, Hyper-V) against engine/"
     @echo "  just check-scripts            Run every Python check with its selftest, then scan the tree"
-    @echo "  just ci                       Run the full CI gate suite (the pinned-container entry)"
+    @echo "  just ci                       Run the full CI gate suite"
     @echo "  just engine-build <output>    Build the unified ra8-ci engine binary"
     @echo "  just adapter-build <output>   Build the ra8-ci controller with all provider adapters"
     @echo "  just check-integration        Run the store integration tests (needs podman)"
@@ -32,8 +32,8 @@ default:
     @echo ""
     @echo "Run 'just --list' for the machine-readable recipe list."
 
-# Run the full CI gate suite. The disposable lab guest and the devcontainer
-# image documentation both enter the suite through this recipe.
+# Run the full CI gate suite. The disposable lab guest and local runs both
+# enter the suite through this recipe.
 ci *args:
     bash -p scripts/ci.sh {{ args }}
 

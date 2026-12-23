@@ -127,7 +127,7 @@ just infra::register_hil "${hil_registration_vars}"
 
 On Debian 12, `dev_box` builds the second host-tool GCC major from a URL +
 SHA-256-pinned source tarball on first run (skipped on re-runs), reads other
-lint/format pins from `.devcontainer/Dockerfile`, and ends with
+tool pins from `infra/images/manifest.json`, and ends with
 `check_tool_versions.py --all` (matching `toolchain-parity`).
 
 ## The legacy `k3s-runner-*` pool is retired
@@ -154,17 +154,16 @@ skipping:
 
 ## Toolchain source of truth
 
-`.devcontainer/Dockerfile` pins host tools consumed by `just ci`, `dev_box`, and
-`toolchain-parity`. On Debian `dev`, Ansible owns apt packages and the GCC
-source build, then calls `scripts/dev/provision_dev_box_toolchain.sh` for pinned
-release binaries (x86_64 doxygen; arm64 uses apt) and the isolated Python venv.
+[`infra/images/manifest.json`](images/manifest.json) is the sole canonical pin
+source for native host and cross toolchains consumed by golden image builders,
+`dev_box`, and `toolchain-parity` (with Python tools locked in
+`pyproject.toml`/`uv.lock`). On Debian `dev`, Ansible owns apt packages and the
+GCC source build, then calls `scripts/dev/provision_dev_box_toolchain.sh` for
+pinned release binaries and the isolated Python venv (`/opt/ra8-python-tools`).
 
-`dev_box` stages `.devcontainer` input from the control node's worktree into an
+`dev_box` stages its reviewed worktree inputs (`infra/`, `scripts/`,
+`pyproject.toml`, `uv.lock`, `docs/CI_FLEET.md`) from the control node into an
 atomic root-private release under `/usr/local/libexec` switched via
 `/usr/local/bin/ra8-stage-worktree-context` (verified by exact two-file census,
 ownership, modes, and SHA-256 digests; `scripts/dev/stage_worktree_context.py` <!-- PATHREF-OK: retired helper -->
-was the earlier standalone helper). `scripts/ci/devcontainer_image.sh` tags the
-`just ci` image with a `.devcontainer/` SHA-256 and serializes builds on managed
-dev boxes via `/var/cache/ra8-devcontainer-image-lock` (`root:<dev-user-gid>`
-`0750`, pre-created `0660` lock opened without `O_CREAT` for
-`fs.protected_regular=2`, `0444` gid marker; `0700` per-user cache elsewhere).
+was the earlier standalone helper).

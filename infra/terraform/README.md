@@ -32,8 +32,8 @@ just infra::lab::ci windows
   localhost-only API tunnel through `pve`, a temporary SSH key, guest VMID
   `9000` cloned from reviewed Linux template `9001` (`RA8_LAB_TEMPLATE=linux-ci-v1`),
   and temporary `vmbr19` + per-run nftables firewall. Runs `HEAD` through
-  `scripts/ci/devcontainer_run.sh -- just ci` and removes the matching guest in
-  an exit trap (`--keep` for debugging).
+  `scripts/ci.sh --native` and removes the matching guest in an exit trap
+  (`--keep` for debugging).
 - **`infra/terraform/lab-guest.sh`:** Short-lived Linux (`9020-9039` except
   `9021`, template `9001`) and Windows Server 2025 (`9021`, template `9012`)
   lifecycles selected via `RA8_TOFU_GUEST_PROFILE` and `RA8_TOFU_GUEST_VM_ID`
