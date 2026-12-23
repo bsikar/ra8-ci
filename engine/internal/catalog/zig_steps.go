@@ -34,13 +34,13 @@ var reviewedZigBuildSteps = []string{
 	"lint",
 	"lint-test",
 	"parity",
+	"rtos-module-check",
 	"shapes",
 	"test",
 	"test-c",
 	"test-codecs",
 	"test-zig",
 	"tools",
-	"txm-module-check",
 }
 
 // ReviewedZigBuildSteps returns every `zig build <step>` target the catalog

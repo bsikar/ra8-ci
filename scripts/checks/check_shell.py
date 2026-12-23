@@ -109,8 +109,6 @@ SHELLCHECK_DISABLED_OPTIONAL = (
 )
 
 EXCLUDE_FRAGMENTS = (
-    "libs/third_party/",
-    "apps/shared_libs/third_party/",
     "libs/ra8_fonts/",
 )
 

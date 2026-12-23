@@ -87,8 +87,6 @@ SOURCE_SUFFIXES = (
 # explicit file list, which is the authoritative gate path.
 SCAN_ROOTS = ("libs", "port", "examples", "tools", "apps", "tests")
 EXCLUDE_FRAGMENTS = (
-    "libs/third_party/",
-    "apps/shared_libs/third_party/",
     "libs/ra8_fonts/",
 )
 

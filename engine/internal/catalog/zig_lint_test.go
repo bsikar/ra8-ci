@@ -42,3 +42,22 @@ func TestReviewedZigBuildStepsRetiresTestSoup(t *testing.T) {
 		t.Fatalf("zig build test-soup error = %v, want ErrInvalidCatalog + ErrFrontDoorProgram", err)
 	}
 }
+
+func TestReviewedZigBuildStepsRenamesTxmModuleCheckToRtosModuleCheck(t *testing.T) {
+	if !IsReviewedZigBuildStep("rtos-module-check") {
+		t.Fatal("rtos-module-check must be a reviewed zig build step")
+	}
+	rtosStep := Step{Name: "rtos-module-check", Program: DispatchZig, Args: []string{"build", "rtos-module-check"}}
+	if err := ValidateStepDispatch(rtosStep); err != nil {
+		t.Fatalf("zig build rtos-module-check rejected: %v", err)
+	}
+
+	if IsReviewedZigBuildStep("txm-module-check") {
+		t.Fatal("retired alias txm-module-check must not be a reviewed zig build step")
+	}
+	txmStep := Step{Name: "txm-module-check", Program: DispatchZig, Args: []string{"build", "txm-module-check"}}
+	err := ValidateStepDispatch(txmStep)
+	if !errors.Is(err, ErrInvalidCatalog) || !errors.Is(err, ErrFrontDoorProgram) {
+		t.Fatalf("zig build txm-module-check error = %v, want ErrInvalidCatalog + ErrFrontDoorProgram", err)
+	}
+}

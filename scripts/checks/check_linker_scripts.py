@@ -123,7 +123,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "dev"))
 from git_environment import isolated_git_environment, trusted_git_executable
 
 SYMBOL_PREFIX = "g_ra8_ls_"
-EXCLUDED_PREFIXES = ("libs/third_party/", "apps/shared_libs/third_party/", "libs/ra8_fonts/")
+EXCLUDED_PREFIXES = ("libs/ra8_fonts/",)
 
 # A comment in an ld script is /* ... */ only -- there is no line-comment form.
 _COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)

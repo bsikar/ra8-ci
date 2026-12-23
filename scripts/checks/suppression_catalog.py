@@ -47,15 +47,6 @@ REQUIRED_FAMILIES = frozenset(
         "workflow",
     }
 )
-THREADX_FIRST_PARTY_FILES = frozenset(
-    {
-        "port/threadx/inc/ra8_threadx.h",
-        "port/threadx/inc/tx_user.h",
-        "port/threadx/src/cortex_m85/tx_systick_ready.c",
-        "port/threadx/src/cortex_m85/tx_systick_retune.c",
-    }
-)
-
 KNOWN_PROJECT_MARKERS = frozenset(
     {
         "AI-OK",
@@ -249,11 +240,7 @@ def ownership(path: str) -> str:
     """Classify ownership from the repository's canonical path evidence."""
     if PATH_CLASS.get(path) in GENERATED_CLASSES:
         return "generated"
-    if path in THREADX_FIRST_PARTY_FILES:
-        return "first-party"
     if path.startswith(VENDOR_PREFIXES):
-        return "vendor"
-    if path.startswith("port/threadx/") and Path(path).suffix.lower() in C_FAMILY_SUFFIXES:
         return "vendor"
     if path.startswith(GENERATED_PREFIXES):
         return "generated"

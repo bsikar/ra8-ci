@@ -23,11 +23,8 @@ const forbidden = "--break-" + "system-packages"
 
 var excludedPrefixes = []string{
 	"docs/sbom/upstream/",
-	"libs/third_party/",
-	"apps/shared_libs/third_party/",
 	"port/netxduo/",
 	"port/nimble/",
-	"port/threadx/",
 	"port/usbx/",
 	"tests/fixtures/",
 }

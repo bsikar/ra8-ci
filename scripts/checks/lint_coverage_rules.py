@@ -336,8 +336,6 @@ SHEBANG_CLASS: tuple[tuple[str, str], ...] = (
 # unanswerable in the first place.
 # ---------------------------------------------------------------------------
 EXEMPT_PREFIXES: tuple[tuple[str, str], ...] = (
-    ("libs/third_party/", "vendored platform SOUP; CLAUDE.md exempts it"),
-    ("apps/shared_libs/third_party/", "vendored app SOUP; CLAUDE.md exempts it"),
     ("libs/ra8_fonts/", "generated glyph tables, not hand-authored"),
     ("tools/vela/generated/", "emitted by the Vela NPU compiler on every regen"),
     ("docs/reference/", "committed Renesas datasheet and HUM PDFs"),

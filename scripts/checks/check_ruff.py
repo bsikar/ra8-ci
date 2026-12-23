@@ -18,7 +18,7 @@ files that do exist.
 ``extend-exclude`` list in pyproject.toml (vendored SOUP, generated data,
 build trees) even though the paths are handed to it explicitly.  Explicit
 paths bypass exclusions without that flag, which would drag
-``libs/third_party`` into the gate.
+``libs/ra8_fonts`` into the gate.
 
 The previous revision hardcoded ``TARGETS = ("scripts", "tools", "tests")``.
 That left seven first-party files -- host tooling and the HIL fixture

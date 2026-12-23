@@ -24,8 +24,8 @@ var suffixes = map[string]bool{
 }
 var sourceNames = map[string]bool{"CMakeLists.txt": true, "justfile": true, "Justfile": true}
 var excludedPrefixes = []string{
-	"libs/third_party/", "apps/shared_libs/third_party/", "libs/ra8_fonts/",
-	"port/threadx/", "tools/vela/generated/",
+	"libs/ra8_fonts/",
+	"tools/vela/generated/",
 }
 var buildRoots = map[string]bool{
 	"docs": true, "examples": true, "local-poc": true, "port": true,

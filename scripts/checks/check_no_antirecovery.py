@@ -90,8 +90,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # First-party scope: everything git tracks, minus vendored / generated / binary
 # reference trees and the recovery scripts, which are pro-recovery by design.
 EXCLUDED_PREFIXES: tuple[str, ...] = (
-    "libs/third_party/",
-    "apps/shared_libs/third_party/",
     "libs/ra8_fonts/",
     "docs/reference/",
 )
