@@ -25,8 +25,6 @@ Scope (derived, not a hardcoded root list):
 
 Exemptions:
   * docs/reference/* paths (HUM PDFs etc).
-  * libs/third_party/* and apps/shared_libs/third_party/* (SOUP -- not our
-    citations to manage).
   * Any line containing `CITES-OK: <reason>` (reason text required).
   * CHANGELOG-style "moved from <file>:NNN to ..." historical notes.
   * `// SPDX-License-Identifier:` headers and `#include` directives.
@@ -73,7 +71,7 @@ EXPECTED_POISON_FINDINGS = 2
 EXPECTED_DOC_POISON_FINDINGS = 3
 EXPECTED_FENCE_POISON_FINDINGS = 4
 
-EXCLUDE_PREFIXES = ("libs/third_party/", "apps/shared_libs/third_party/")
+EXCLUDE_PREFIXES: tuple[str, ...] = ()
 # Vendored / generated doc trees. Not first-party prose, so out of scope --
 # named and reasoned rather than left to a positive root allowlist.
 DOC_EXCLUDE_PREFIXES = ("docs/doxygen_theme/", "libs/ra8_fonts/")
@@ -318,8 +316,8 @@ def _selftest_scope(failures: list[str]) -> None:
     expect(is_doc_in_scope("docs/reference/README.md"), "reference Markdown is in scope", failures)
     expect(is_doc_in_scope("docs/UPPER.MD"), "uppercase Markdown is in scope", failures)
     expect(
-        not is_in_scope("apps/shared_libs/third_party/miniz/miniz.c"),
-        "vendored SOUP stays out of scope",
+        not is_in_scope("libs/ra8_fonts/font.c"),
+        "generated font tables stay out of scope",
         failures,
     )
 

@@ -21,12 +21,12 @@ import (
 var nullToken = regexp.MustCompile(`\bNULL\b`)
 
 var (
-	soupPrefixes   = []string{"libs/third_party/", "apps/shared_libs/third_party/", "libs/ra8_fonts/", "tools/vela/generated/", "port/threadx/"}
-	generatedPaths = map[string]bool{"libs/ra8_c6link/src/ra8_media_download.pb-c.c": true, "libs/ra8_c6link/inc/ra8_media_download.pb-c.h": true}
-	allowedTokens  = []string{"UX_NULL", "TX_NULL", "FX_NULL", "NX_NULL"}
-	extensions     = []string{".c", ".h", ".cpp", ".hpp"}
-	toolOutputDirs = map[string]bool{"CMakeFiles": true, "_deps": true, "__pycache__": true, "node_modules": true}
-	buildTreeRoots = map[string]bool{"docs": true, "examples": true, "local-poc": true, "port": true, "tests": true, "tools": true, "apps": true}
+	excludedPrefixes = []string{"libs/ra8_fonts/", "tools/vela/generated/"}
+	generatedPaths   = map[string]bool{"libs/ra8_c6link/src/ra8_media_download.pb-c.c": true, "libs/ra8_c6link/inc/ra8_media_download.pb-c.h": true}
+	allowedTokens    = []string{"UX_NULL", "TX_NULL", "FX_NULL", "NX_NULL"}
+	extensions       = []string{".c", ".h", ".cpp", ".hpp"}
+	toolOutputDirs   = map[string]bool{"CMakeFiles": true, "_deps": true, "__pycache__": true, "node_modules": true}
+	buildTreeRoots   = map[string]bool{"docs": true, "examples": true, "local-poc": true, "port": true, "tests": true, "tools": true, "apps": true}
 )
 
 // Run checks explicit paths, --all, or --selftest.
@@ -124,8 +124,8 @@ func selfTest(out, errOut io.Writer) int {
 	generated := "libs/ra8_c6link/src/ra8_media_download.pb-c.c"
 	expect(generatedPaths[generated] && !inScope(generated), "registered generated source is exempt")
 	expect(inScope("libs/ra8_c6link/src/future_generated.pb-c.c"), "generated-looking future source is not automatically exempt")
-	expect(!inScope("libs/third_party/threadx/src/tx.c"), "platform SOUP exempt")
-	expect(!inScope("apps/shared_libs/third_party/miniz/miniz.c"), "app SOUP exempt")
+	expect(!inScope("libs/ra8_fonts/table.c"), "generated font table exempt")
+	expect(!inScope("tools/vela/generated/model.c"), "generated vela table exempt")
 	expect(inScope("apps/shared_libs/compress/src/compress.c"), "adjacent app first-party code remains in scope")
 	if failures > 0 {
 		fmt.Fprintf(errOut, "\nSELFTEST FAILED: %d assertion(s)\n", failures)
@@ -292,7 +292,7 @@ func inScope(rel string) bool {
 	if strings.Contains(rel, "/tests/") || strings.HasPrefix(rel, "tests/") || generatedPaths[rel] {
 		return false
 	}
-	for _, prefix := range soupPrefixes {
+	for _, prefix := range excludedPrefixes {
 		if strings.HasPrefix(rel, prefix) {
 			return false
 		}

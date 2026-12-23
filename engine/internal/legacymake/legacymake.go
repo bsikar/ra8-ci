@@ -30,7 +30,7 @@ var (
 	guidanceCommand = regexp.MustCompile(`(?i)\b(?:run|use|invoke|try|rerun|execute)\s+(` + makeExecutable + `)\s+([^\s\x60'\"]+)`)
 	exactFiles      = map[string]bool{".clangd": true, ".cppcheck-suppressions": true, ".env.example": true, "CMakePresets.json": true, "justfile": true}
 	prefixes        = []string{".github/workflows/", ".vscode/", "just/", "scripts/", "tools/mcp/"}
-	excluded        = []string{"docs/sbom/upstream/", "libs/third_party/", "apps/shared_libs/third_party/", "port/netxduo/", "port/nimble/", "port/threadx/", "port/usbx/", "tests/fixtures/"}
+	excluded        = []string{"docs/sbom/upstream/", "port/netxduo/", "port/nimble/", "port/usbx/", "tests/fixtures/"}
 )
 
 type finding struct {

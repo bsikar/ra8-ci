@@ -38,6 +38,23 @@ func TestRepositoryCatalogManifestIsValidAndCoversReviewedTools(t *testing.T) {
 		t.Fatal("test-suites does not dispatch zig build test-codecs")
 	}
 
+	// Verify zig-rtos-module-check replaces retired zig-txm-module-check.
+	if _, ok := cat.Task("zig-txm-module-check"); ok {
+		t.Fatal("catalog still carries retired task zig-txm-module-check")
+	}
+	rtosTask, ok := cat.Task("zig-rtos-module-check")
+	if !ok {
+		t.Fatal("catalog missing required task zig-rtos-module-check")
+	}
+	if len(rtosTask.Steps) != 1 ||
+		rtosTask.Steps[0].Name != "rtos-module-check" ||
+		rtosTask.Steps[0].Program != DispatchZig ||
+		len(rtosTask.Steps[0].Args) != 2 ||
+		rtosTask.Steps[0].Args[0] != "build" ||
+		rtosTask.Steps[0].Args[1] != "rtos-module-check" {
+		t.Fatalf("unexpected zig-rtos-module-check steps: %+v", rtosTask.Steps)
+	}
+
 	// Verify runner-clock is wired as a reviewed catalog task with selftest + ci-scan.
 	clockTask, ok := cat.Task("runner-clock")
 	if !ok {

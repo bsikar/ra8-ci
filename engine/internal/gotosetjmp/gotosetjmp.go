@@ -27,8 +27,6 @@ var sourceRoots = map[string]struct{}{
 }
 
 var excludedPrefixes = []string{
-	"libs/third_party/",
-	"apps/shared_libs/third_party/",
 	"libs/ra8_fonts/",
 }
 
@@ -303,8 +301,6 @@ func selfTest(stdout, stderr io.Writer) int {
 		{"tools/ra8ci/main.cpp", true},
 		{"examples/app/src/main.c", true},
 		{"tests/test.c", false},
-		{"libs/third_party/vendor.c", false},
-		{"apps/shared_libs/third_party/vendor.cpp", false},
 		{"libs/ra8_fonts/table.c", false},
 		{"tools/project/build/out.c", false},
 		{"tools/builders/build_app.c", true},

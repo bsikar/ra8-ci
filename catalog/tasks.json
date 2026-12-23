@@ -960,7 +960,7 @@
    "resource_hints": {}
   },
   {
-   "name": "zig-txm-module-check",
+   "name": "zig-rtos-module-check",
    "version": 1,
    "tier": "required",
    "scope": "safe-local-read-only",
@@ -976,11 +976,11 @@
    "board_policy": "none",
    "steps": [
     {
-     "name": "txm-module-check",
+     "name": "rtos-module-check",
      "program": "zig",
      "args": [
       "build",
-      "txm-module-check"
+      "rtos-module-check"
      ]
     }
    ],

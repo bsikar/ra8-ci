@@ -35,7 +35,7 @@ var (
 	scanBasenames = map[string]bool{
 		"justfile": true, "Dockerfile": true, "CMakeLists.txt": true, "GNUmakefile": true, "Justfile": true,
 	}
-	excludedPrefixes = []string{"libs/third_party/", "apps/shared_libs/third_party/", "libs/ra8_fonts/", "tools/vela/generated/"}
+	excludedPrefixes = []string{"libs/ra8_fonts/", "tools/vela/generated/"}
 	docsVendorDirs   = map[string]bool{"reference": true, "doxygen": true, "html": true}
 	buildRoots       = map[string]bool{"docs": true, "examples": true, "local-poc": true, "port": true, "tests": true, "tools": true, "apps": true}
 	buildOutputNames = map[string]bool{"CMakeFiles": true, "_deps": true, "__pycache__": true, "node_modules": true}
@@ -122,9 +122,6 @@ func sourceFiles(ctx context.Context, root string) ([]string, error) {
 		if !isScannedName(rel) {
 			continue
 		}
-		if strings.HasPrefix(rel, "port/threadx/") && isCSource(filepath.Ext(rel)) {
-			continue
-		}
 		selected[rel] = true
 	}
 	if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(self))); err == nil && info.Mode().IsRegular() {
@@ -140,15 +137,6 @@ func sourceFiles(ctx context.Context, root string) ([]string, error) {
 
 func isScannedName(rel string) bool {
 	return scanExtensions[filepath.Ext(rel)] || scanBasenames[filepath.Base(rel)]
-}
-
-func isCSource(ext string) bool {
-	switch ext {
-	case ".c", ".h", ".cpp", ".hpp", ".cc":
-		return true
-	default:
-		return false
-	}
 }
 
 func excluded(rel string) bool {

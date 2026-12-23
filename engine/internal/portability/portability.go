@@ -53,7 +53,7 @@ const (
 // vendoredDirs and skipDirs are the walk exclusions: vendored trees and build
 // artifacts never carry a portable library's own edges.
 var vendoredDirs = map[string]bool{
-	"netxduo": true, "threadx": true, "third_party": true,
+	"netxduo": true, "third_party": true,
 	"vendored": true, "external": true, "freertos": true,
 }
 

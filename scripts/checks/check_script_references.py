@@ -99,8 +99,6 @@ CATALOG_TASKS_PATH = "catalog/tasks.json"
 # unlike prose there is no edit that could make it resolve. Those rows are not
 # unchecked either: check_soup_upstream.py parses every one of them strictly.
 EXCLUDE_FRAGMENTS = (
-    "libs/third_party/",
-    "apps/shared_libs/third_party/",
     "libs/ra8_fonts/",
     "tools/vela/generated/",
     "docs/sbom/upstream/",

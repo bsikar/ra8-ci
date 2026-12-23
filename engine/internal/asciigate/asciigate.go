@@ -372,7 +372,7 @@ func hasShellOrPythonShebang(path string) bool {
 }
 
 func isExcluded(relative string) bool {
-	for _, prefix := range []string{"libs/third_party/", "apps/shared_libs/third_party/", "libs/ra8_fonts/", "tools/vela/generated/"} {
+	for _, prefix := range []string{"libs/ra8_fonts/", "tools/vela/generated/"} {
 		if strings.HasPrefix(relative, prefix) {
 			return true
 		}

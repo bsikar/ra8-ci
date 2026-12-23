@@ -31,7 +31,7 @@ Steps dispatch through reviewed doors only:
 - a `bash` step dispatches a reviewed `.sh` script path as its first
   argument, a script the checkout actually ships;
 - a `zig` step dispatches one of the reviewed build steps (`abi`, `arm`,
-  `parity`, `shapes`, `test`, `test-c`, `test-zig`, `txm-module-check`);
+  `parity`, `rtos-module-check`, `shapes`, `test`, `test-c`, `test-zig`);
 - `ra8ci:*` steps dispatch engine tools.
 
 Anything else is refused when the catalog is read, before a runner is

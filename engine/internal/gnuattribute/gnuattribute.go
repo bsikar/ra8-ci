@@ -25,7 +25,7 @@ var (
 	allowed    = map[string]bool{"interrupt": true, "cmse_nonsecure_entry": true, "cmse_nonsecure_call": true}
 	waiver     = regexp.MustCompile("ATTR-OK:\\s*\\S")
 	attr       = regexp.MustCompile("__attribute__\\s*\\(\\(")
-	excluded   = []string{"libs/third_party/", "apps/shared_libs/third_party/", "libs/ra8_fonts/"}
+	excluded   = []string{"libs/ra8_fonts/"}
 	outputDirs = map[string]bool{"CMakeFiles": true, "_deps": true, "__pycache__": true, "node_modules": true}
 	buildRoots = map[string]bool{"docs": true, "examples": true, "local-poc": true, "port": true, "tests": true, "tools": true, "apps": true}
 )

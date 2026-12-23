@@ -25,7 +25,7 @@ var (
 )
 
 var sourceSuffixes = map[string]bool{".c": true, ".h": true, ".cpp": true, ".hpp": true}
-var excludedPrefixes = []string{"libs/third_party/", "apps/shared_libs/third_party/", "libs/ra8_fonts/", "tools/vela/generated/", "port/threadx/"}
+var excludedPrefixes = []string{"libs/ra8_fonts/", "tools/vela/generated/"}
 var buildRoots = map[string]bool{"docs": true, "examples": true, "local-poc": true, "port": true, "tests": true, "tools": true, "apps": true}
 
 const trackedFloor = 1000
@@ -258,7 +258,7 @@ func selfTest(ctx context.Context, root string, stdout, stderr io.Writer) bool {
 		fmt.Fprintln(stderr, err)
 		return false
 	}
-	var hasTools, hasSOUP bool
+	var hasTools, hasGenerated bool
 	for _, path := range paths {
 		rel, relErr := filepath.Rel(root, path)
 		if relErr != nil {
@@ -268,12 +268,12 @@ func selfTest(ctx context.Context, root string, stdout, stderr io.Writer) bool {
 		if strings.HasPrefix(slash, "tools/") {
 			hasTools = true
 		}
-		if strings.HasPrefix(slash, "libs/third_party/") || strings.HasPrefix(slash, "apps/shared_libs/third_party/") {
-			hasSOUP = true
+		if strings.HasPrefix(slash, "libs/ra8_fonts/") || strings.HasPrefix(slash, "tools/vela/generated/") {
+			hasGenerated = true
 		}
 	}
-	if !hasTools || hasSOUP {
-		fmt.Fprintf(stderr, "scope selftest: tools=%t vendored=%t\n", hasTools, hasSOUP)
+	if !hasTools || hasGenerated {
+		fmt.Fprintf(stderr, "scope selftest: tools=%t generated=%t\n", hasTools, hasGenerated)
 		return false
 	}
 	fmt.Fprintln(stdout, "ra8ci since selftest passed (wrong/right values, missing API tag, derived scope).")

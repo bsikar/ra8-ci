@@ -79,7 +79,6 @@ target-version = "py311"
 # and silently skipped. `_deps` and `__pycache__` stay slashless on purpose:
 # CMake and CPython reserve those names, so they cannot collide with source.
 extend-exclude = [
-  "libs/third_party", # vendored dependencies are linted by their owning upstreams
   "libs/ra8_fonts", # generated font assets are checked by generation parity
   "_deps", # CMake-fetched dependency worktrees are not first-party source
   "__pycache__", # CPython bytecode caches are generated output
