@@ -4,12 +4,14 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import binascii
 import os
 import re
+import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -173,7 +175,11 @@ def _wrapper_parent(proc_root: Path, parent: int, repo_root: Path, current_pid: 
     except OSError as exc:
         msg = "cannot authenticate bench wrapper working directory"
         raise CapabilityError(msg) from exc
-    expected = (repo_root / "scripts/hil/bench.sh").resolve(strict=True)
+    try:
+        expected = (repo_root / "scripts/hil/bench.sh").resolve(strict=True)
+    except OSError as exc:
+        msg = "cannot resolve reviewed bench wrapper script"
+        raise CapabilityError(msg) from exc
     candidates = [
         (cwd / argument).resolve() for argument in argv[1:] if argument.endswith("bench.sh")
     ]
@@ -199,7 +205,11 @@ def authenticate(
     ):
         msg = "bench capability transport is malformed"
         raise CapabilityError(msg)
-    source = (repo_root / "scripts/hil/lib/bench_host.sh").read_bytes()
+    try:
+        source = (repo_root / "scripts/hil/lib/bench_host.sh").read_bytes()
+    except OSError as exc:
+        msg = "cannot read reviewed bench holder source"
+        raise CapabilityError(msg) from exc
     if not source:
         msg = "bench holder source is empty"
         raise CapabilityError(msg)
@@ -319,4 +329,52 @@ def run_selftest() -> list[str]:
         )
         detached = _Fixture(fixture.repo, fixture.proc, capability, detached_pid)
         _expect_refusal(detached, capability, "foreign process tree", failures)
+
+        # Missing bench_host.sh and missing bench.sh must fail closed with CapabilityError.
+        host_script = fixture.repo / "scripts/hil/lib/bench_host.sh"
+        saved_host = host_script.read_bytes()
+        host_script.unlink()
+        _expect_refusal(fixture, capability, "missing bench_host.sh", failures)
+        host_script.write_bytes(saved_host)
+
+        wrapper_script = fixture.repo / "scripts/hil/bench.sh"
+        saved_wrapper = wrapper_script.read_bytes()
+        wrapper_script.unlink()
+        _expect_refusal(fixture, capability, "missing bench.sh", failures)
+        wrapper_script.write_bytes(saved_wrapper)
+
+    for bad_env, label in (
+        ({}, "empty capability env"),
+        ({"RA8_BENCH_HOLDER_PID": "0", "RA8_BENCH_HOLDER_START_TICKS": "1"}, "zero holder PID"),
+        ({"RA8_BENCH_HOLDER_PID": "abc", "RA8_BENCH_HOLDER_START_TICKS": "1"}, "non-numeric PID"),
+    ):
+        try:
+            from_environment(bad_env)
+        except CapabilityError:
+            continue
+        failures.append(f"{label} escaped from_environment validation")
     return failures
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run controller capability self-tests when invoked directly."""
+    parser = argparse.ArgumentParser(description="Controller-side bench lock capability verifier.")
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="Run offline process-tree capability attack self-tests.",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("--selftest is required when invoking bench_lock_capability.py directly")
+    failures = run_selftest()
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("bench_lock_capability.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

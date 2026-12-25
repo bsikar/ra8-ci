@@ -20,13 +20,18 @@ Exit status: 0 if every test passes, non-zero otherwise.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
+import io
 import os
 import random
+import select
 import subprocess
 import sys
 import termios
+import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
@@ -81,9 +86,11 @@ def drain(fd: int, flags: int, quiet_for: float = 0.30) -> None:
                 if d:
                     last_data = time.monotonic()
                 else:
-                    time.sleep(0.01)
+                    break
             except BlockingIOError:  # non-blocking drain inside timed loop
                 time.sleep(0.01)
+            except OSError:
+                break
     finally:
         fcntl.fcntl(fd, fcntl.F_SETFL, flags & ~os.O_NONBLOCK)
     termios.tcflush(fd, termios.TCIOFLUSH)
@@ -112,9 +119,11 @@ def echo_one(fd: int, flags: int, msg: bytes, settle: float = 0.25, timeout: flo
                 if d:
                     total += d
                 else:
-                    time.sleep(0.05)
+                    break
             except BlockingIOError:  # non-blocking read-back inside timed loop
                 time.sleep(0.05)
+            except OSError:
+                break
     finally:
         fcntl.fcntl(fd, fcntl.F_SETFL, flags & ~os.O_NONBLOCK)
     return total
@@ -305,9 +314,11 @@ def test_throughput_chunked(
                     if d:
                         recv += d
                     else:
-                        time.sleep(0.001)
+                        break
                 except BlockingIOError:  # non-blocking read inside timed loop
                     time.sleep(0.001)
+                except OSError:
+                    break
         finally:
             fcntl.fcntl(fd, fcntl.F_SETFL, flags & ~os.O_NONBLOCK)
         chunk_report_limit = 3  # limit repeated mismatch output
@@ -330,7 +341,11 @@ def test_throughput_chunked(
 def find_cdc_device() -> str | None:
     """Return /dev/ttyACMx that maps to a 1209:xxxx (pid.codes) device."""
     dev_dir = Path("/dev")
-    for entry in sorted(dev_dir.iterdir()):
+    try:
+        entries = sorted(dev_dir.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
         if not entry.name.startswith("ttyACM"):
             continue
         try:
@@ -338,20 +353,100 @@ def find_cdc_device() -> str | None:
                 ["udevadm", "info", str(entry)],  # noqa: S607  # trusted: fixed udevadm argv
                 text=True,
             )
-        except subprocess.CalledProcessError:
+        except (subprocess.CalledProcessError, OSError):
             continue
         if "ID_VENDOR_ID=1209" in info:
             return str(entry)
     return None
 
 
-def main() -> NoReturn:
+_USAGE_EXIT = 2
+_SELFTEST_CHUNK_TOTAL = 256
+_SELFTEST_CHUNK_SIZE = 64
+_SELFTEST_CORRUPT_AT = 42
+
+
+def _run_pty_chunked(total_bytes: int, chunk_size: int, *, corrupt_at: int | None = None) -> bool:
+    """Exercise open_raw, drain, and test_throughput_chunked over a local PTY."""
+    master_fd, slave_fd = os.openpty()
+    slave_name = os.ttyname(slave_fd)
+    stop = threading.Event()
+
+    def echo_worker() -> None:
+        seen = 0
+        while not stop.is_set():
+            r, _, _ = select.select([master_fd], [], [], 0.05)
+            if not r:
+                continue
+            try:
+                chunk = os.read(master_fd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            out = bytearray(chunk)
+            if corrupt_at is not None and seen <= corrupt_at < seen + len(out):
+                out[corrupt_at - seen] ^= 0xFF
+            seen += len(out)
+            with contextlib.suppress(OSError):
+                os.write(master_fd, bytes(out))
+
+    worker = threading.Thread(target=echo_worker, daemon=True)
+    worker.start()
+    fd, flags = open_raw(slave_name)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return test_throughput_chunked(fd, flags, total_bytes, chunk_size, "selftest")
+    finally:
+        stop.set()
+        os.close(fd)
+        worker.join(timeout=1.0)
+        os.close(slave_fd)
+        os.close(master_fd)
+
+
+def run_selftest() -> int:
+    """Verify PTY echo pass/fail, corruption diagnostics, and CLI arg bounds."""
+    failures: list[str] = []
+
+    if not _run_pty_chunked(_SELFTEST_CHUNK_TOTAL, _SELFTEST_CHUNK_SIZE):
+        failures.append("clean PTY chunked benchmark failed")
+
+    if _run_pty_chunked(
+        _SELFTEST_CHUNK_TOTAL, _SELFTEST_CHUNK_SIZE, corrupt_at=_SELFTEST_CORRUPT_AT
+    ):
+        failures.append("corrupted PTY chunked benchmark was accepted")
+
+    report_out = io.StringIO()
+    with contextlib.redirect_stdout(report_out):
+        _report_corruption(b"abXd", b"abcd", 2, 4)
+    if "FIRST MISMATCH at offset 2" not in report_out.getvalue():
+        failures.append("_report_corruption did not locate mismatch offset")
+
+    for bad_args in (["--throughput-bytes", "0"], ["--throughput-chunk", "0"]):
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                main(bad_args)
+            except SystemExit as exc:
+                if exc.code == _USAGE_EXIT:
+                    continue
+        failures.append(f"invalid numeric CLI args accepted: {bad_args}")
+
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("benchmark.py --selftest: ALL PASS")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> NoReturn:
     """Run the correctness and throughput suite against one CDC ACM device.
 
     Never returns -- every path exits. Exit 2 means the device could not be
-    found at all (a rig fault, distinct from a test failure), exit 1 means at
-    least one test failed, exit 0 means all passed. The HIL suite depends on
-    that distinction to tell a broken bench from broken firmware.
+    found at all (or invalid args), exit 1 means at least one test failed, exit
+    0 means all passed. The HIL suite depends on that distinction to tell a
+    broken bench from broken firmware.
 
     ``--quick`` runs only a short length sweep and skips the random and
     throughput passes; it is for iterating on enumeration, not for validating
@@ -366,38 +461,51 @@ def main() -> NoReturn:
     parser.add_argument("--quick", action="store_true", help="only run lengths 1..32")
     parser.add_argument("--throughput-bytes", type=int, default=4096)
     parser.add_argument("--throughput-chunk", type=int, default=64)
-    args = parser.parse_args()
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="Run built-in PTY loopback and boundary self-tests.",
+    )
+    args = parser.parse_args(argv)
+    if args.selftest:
+        sys.exit(run_selftest())
+    if args.throughput_bytes <= 0 or args.throughput_chunk <= 0:
+        print("benchmark: --throughput-bytes and --throughput-chunk must be > 0", file=sys.stderr)
+        sys.exit(_USAGE_EXIT)
 
     device = args.device or find_cdc_device()
     if device is None:
         print("No /dev/ttyACMx with VID 1209 found; pass --device explicitly.")
-        sys.exit(2)
+        sys.exit(_USAGE_EXIT)
     print(f"Benchmarking {device}")
 
     fd, flags = open_raw(device)
-    time.sleep(0.5)
-    drain(fd, flags)
+    try:
+        time.sleep(0.5)
+        drain(fd, flags)
 
-    if args.quick:
-        ok = test_lengths(fd, flags, 32)
+        if args.quick:
+            ok = test_lengths(fd, flags, 32)
+            sys.exit(0 if ok else 1)
+
+        r1 = test_lengths(fd, flags, 64)
+        drain(fd, flags)
+        r2 = test_random(fd, flags, 50)
+        drain(fd, flags)
+        r3 = test_throughput_chunked(
+            fd, flags, args.throughput_bytes, args.throughput_chunk, "echo"
+        )
+
+        print()
+        print(f"  Test 1 (lengths 1..64)            :  {'PASS' if r1 else 'FAIL'}")
+        print(f"  Test 2 (50 random 1..255B)         :  {'PASS' if r2 else 'FAIL'}")
+        print(f"  Test 3 (chunked throughput)        :  {'PASS' if r3 else 'FAIL'}")
+        print()
+        overall = r1 and r2 and r3
+        print("OVERALL: " + ("ALL PASS" if overall else "FAIL"))
+        sys.exit(0 if overall else 1)
+    finally:
         os.close(fd)
-        sys.exit(0 if ok else 1)
-
-    r1 = test_lengths(fd, flags, 64)
-    drain(fd, flags)
-    r2 = test_random(fd, flags, 50)
-    drain(fd, flags)
-    r3 = test_throughput_chunked(fd, flags, args.throughput_bytes, args.throughput_chunk, "echo")
-
-    print()
-    print(f"  Test 1 (lengths 1..64)            :  {'PASS' if r1 else 'FAIL'}")
-    print(f"  Test 2 (50 random 1..255B)         :  {'PASS' if r2 else 'FAIL'}")
-    print(f"  Test 3 (chunked throughput)        :  {'PASS' if r3 else 'FAIL'}")
-    print()
-    overall = r1 and r2 and r3
-    print("OVERALL: " + ("ALL PASS" if overall else "FAIL"))
-    os.close(fd)
-    sys.exit(0 if overall else 1)
 
 
 if __name__ == "__main__":
