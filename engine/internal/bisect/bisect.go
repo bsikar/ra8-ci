@@ -276,6 +276,9 @@ func (d *Dispatcher) Run(ctx context.Context, cfg Config) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	if len(commits) == 0 {
+		return Result{}, fmt.Errorf("no commits found in %s..%s", goodSHA, badSHA)
+	}
 
 	res := Result{
 		SessionID:    cfg.SessionID,

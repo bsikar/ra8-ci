@@ -60,6 +60,9 @@ func (h *Handler) unclaimedReapBatch() int {
 // The report comes back whether or not the pass was complete, because the
 // counts are what actually happened either way.
 func (h *Handler) ReapUnclaimed(ctx context.Context, revoker UnclaimedRevoker) (UnclaimedReport, error) {
+	if ctx == nil {
+		return UnclaimedReport{}, errors.New("unclaimed reaper requires context")
+	}
 	reaper, err := h.UnclaimedReaper(revoker)
 	if err != nil {
 		return UnclaimedReport{}, err
@@ -72,8 +75,8 @@ func (h *Handler) ReapUnclaimed(ctx context.Context, revoker UnclaimedRevoker) (
 // same read the reaper performs, so an operator inspecting the queue and the
 // reaper acting on it cannot see different rows.
 func (h *Handler) ExpiredUnclaimed(ctx context.Context, now time.Time) ([]store.RunnerVM, error) {
-	if h == nil || h.ledger == nil {
-		return nil, errors.New("unclaimed queue needs a wired handler")
+	if h == nil || ctx == nil || h.ledger == nil {
+		return nil, errors.New("unclaimed queue needs a wired handler and context")
 	}
 	if now.IsZero() {
 		return nil, errors.New("unclaimed queue needs a clock")

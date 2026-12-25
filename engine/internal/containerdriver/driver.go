@@ -70,11 +70,36 @@ func (d driver) runCmd() commandRunner {
 	return defaultCommandRunner
 }
 
+const maxContainerCmdOutputBytes = 4 << 20
+
+type limitedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	remaining := l.max - l.buf.Len()
+	if remaining > 0 {
+		if len(p) <= remaining {
+			_, _ = l.buf.Write(p)
+		} else {
+			_, _ = l.buf.Write(p[:remaining])
+		}
+	}
+	// Always report full write so child process does not block on SIGPIPE/EPIPE
+	// while keeping captured memory strictly bounded.
+	return len(p), nil
+}
+
 func defaultCommandRunner(ctx context.Context, binary string, args ...string) (string, string, int, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	cmd := exec.CommandContext(ctx, binary, args...)
-	var outBuf, errBuf bytes.Buffer
-	cmd.Stdout = &outBuf
-	cmd.Stderr = &errBuf
+	outBuf := &limitedBuffer{max: maxContainerCmdOutputBytes}
+	errBuf := &limitedBuffer{max: maxContainerCmdOutputBytes}
+	cmd.Stdout = outBuf
+	cmd.Stderr = errBuf
 	err := cmd.Run()
 	exitCode := 0
 	if err != nil {
@@ -85,7 +110,7 @@ func defaultCommandRunner(ctx context.Context, binary string, args ...string) (s
 			exitCode = -1
 		}
 	}
-	return outBuf.String(), errBuf.String(), exitCode, err
+	return outBuf.buf.String(), errBuf.buf.String(), exitCode, err
 }
 
 // ResolveConfig validates container provider_config JSON and derives a ResolvedTopology.
@@ -262,6 +287,12 @@ func (c *controller) containerName(id scaleset.Identity) (string, error) {
 }
 
 func (c *controller) GetTemplate(ctx context.Context, templateID string) (scaleset.Template, error) {
+	if c == nil || c.run == nil {
+		return scaleset.Template{}, fmt.Errorf("%w: unconfigured container controller", scaleset.ErrInvalid)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	image := templateID
 	if image == "" {
 		image = c.cfg.Image
@@ -287,6 +318,12 @@ func (c *controller) GetTemplate(ctx context.Context, templateID string) (scales
 }
 
 func (c *controller) OccupiedInstances(ctx context.Context) ([]string, error) {
+	if c == nil || c.run == nil {
+		return nil, fmt.Errorf("%w: unconfigured container controller", scaleset.ErrInvalid)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	stdout, stderr, code, err := c.run(
 		ctx,
 		c.binary,
@@ -330,6 +367,12 @@ func (c *controller) ClearInheritedProtection(context.Context, scaleset.Identity
 }
 
 func (c *controller) Get(ctx context.Context, id scaleset.Identity) (scaleset.VM, error) {
+	if c == nil || c.run == nil {
+		return scaleset.VM{}, fmt.Errorf("%w: unconfigured container controller", scaleset.ErrInvalid)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	name, err := c.containerName(id)
 	if err != nil {
 		return scaleset.VM{}, err
@@ -373,6 +416,12 @@ func (c *controller) Get(ctx context.Context, id scaleset.Identity) (scaleset.VM
 }
 
 func (c *controller) Clone(ctx context.Context, _ scaleset.Action, spec scaleset.CloneSpec) (scaleset.Result, error) {
+	if c == nil || c.run == nil {
+		return scaleset.Result{}, fmt.Errorf("%w: unconfigured container controller", scaleset.ErrInvalid)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	name, err := c.containerName(spec.Target)
 	if err != nil {
 		return scaleset.Result{}, err
@@ -421,6 +470,12 @@ func (c *controller) Clone(ctx context.Context, _ scaleset.Action, spec scaleset
 }
 
 func (c *controller) Start(ctx context.Context, _ scaleset.Action, id scaleset.Identity) (scaleset.Result, error) {
+	if c == nil || c.run == nil {
+		return scaleset.Result{}, fmt.Errorf("%w: unconfigured container controller", scaleset.ErrInvalid)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	existing, err := c.Get(ctx, id)
 	if err != nil {
 		return scaleset.Result{}, err
@@ -440,6 +495,12 @@ func (c *controller) Start(ctx context.Context, _ scaleset.Action, id scaleset.I
 }
 
 func (c *controller) Stop(ctx context.Context, _ scaleset.Action, id scaleset.Identity, proof scaleset.IdleProof) (scaleset.Result, error) {
+	if c == nil || c.run == nil {
+		return scaleset.Result{}, fmt.Errorf("%w: unconfigured container controller", scaleset.ErrInvalid)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if !proof.Drained || !proof.NoActiveJob {
 		return scaleset.Result{}, fmt.Errorf("%w: idle proof must confirm drained runner with no active job", scaleset.ErrDenied)
 	}
@@ -462,6 +523,12 @@ func (c *controller) Stop(ctx context.Context, _ scaleset.Action, id scaleset.Id
 }
 
 func (c *controller) Destroy(ctx context.Context, _ scaleset.Action, id scaleset.Identity, proof scaleset.DestroyProof) (scaleset.Result, error) {
+	if c == nil || c.run == nil {
+		return scaleset.Result{}, fmt.Errorf("%w: unconfigured container controller", scaleset.ErrInvalid)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if !proof.RunnerDeregistered || !proof.StateReconciled {
 		return scaleset.Result{}, fmt.Errorf("%w: destroy requires deregistered runner and reconciled state", scaleset.ErrDenied)
 	}
@@ -480,6 +547,9 @@ func (c *controller) Destroy(ctx context.Context, _ scaleset.Action, id scaleset
 }
 
 func (c *controller) Reconcile(ctx context.Context, _ string, id scaleset.Identity, desiredStatus, _ string) (scaleset.Result, error) {
+	if c == nil || c.run == nil {
+		return scaleset.Result{}, fmt.Errorf("%w: unconfigured container controller", scaleset.ErrInvalid)
+	}
 	existing, err := c.Get(ctx, id)
 	if err != nil {
 		return scaleset.Result{}, err

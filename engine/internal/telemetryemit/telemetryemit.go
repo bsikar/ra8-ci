@@ -10,6 +10,7 @@ import (
 	"debug/elf"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -43,6 +44,12 @@ type options struct {
 
 // Run executes the ra8ci:telemetry-emit gate inside root.
 func Run(_ context.Context, root string, args []string, stdout, stderr io.Writer) int {
+	if stdout == nil {
+		stdout = io.Discard
+	}
+	if stderr == nil {
+		stderr = io.Discard
+	}
 	opts, code := parseOptions(args, stderr)
 	if code != 0 {
 		return code
@@ -192,6 +199,56 @@ func buildRequest(root string, opts options) (telemetry.IngestRequest, error) {
 	return req, nil
 }
 
+func pathWithinRoot(rootDir, target string) bool {
+	if target == rootDir {
+		return true
+	}
+	sep := string(filepath.Separator)
+	if strings.HasSuffix(rootDir, sep) {
+		return strings.HasPrefix(target, rootDir)
+	}
+	return strings.HasPrefix(target, rootDir+sep)
+}
+
+func verifyNoSymlinkEscape(absRoot, joined string) error {
+	realRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return fmt.Errorf("resolve checkout root: %w", err)
+	}
+	rel, err := filepath.Rel(absRoot, joined)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("path escapes checkout")
+	}
+	if rel == "." {
+		return nil
+	}
+	cur := absRoot
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		info, lerr := os.Lstat(cur)
+		if errors.Is(lerr, os.ErrNotExist) {
+			break
+		}
+		if lerr != nil {
+			return lerr
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("path component %q must not be a symlink", part)
+		}
+		resolved, rerr := filepath.EvalSymlinks(cur)
+		if rerr != nil {
+			return rerr
+		}
+		if !pathWithinRoot(realRoot, resolved) {
+			return fmt.Errorf("path %q escapes checkout via symlink", part)
+		}
+	}
+	return nil
+}
+
 func resolveSafePath(root, rel string) (string, error) {
 	if rel == "" || filepath.IsAbs(rel) {
 		return "", fmt.Errorf("path %q must be relative to checkout", rel)
@@ -205,8 +262,11 @@ func resolveSafePath(root, rel string) (string, error) {
 		return "", err
 	}
 	joined := filepath.Join(absRoot, cleaned)
-	if joined != absRoot && !strings.HasPrefix(joined, absRoot+string(filepath.Separator)) {
+	if !pathWithinRoot(absRoot, joined) {
 		return "", fmt.Errorf("path %q escapes checkout", rel)
+	}
+	if err := verifyNoSymlinkEscape(absRoot, joined); err != nil {
+		return "", fmt.Errorf("path %q: %w", rel, err)
 	}
 	return joined, nil
 }
@@ -216,10 +276,43 @@ func writeOutputWithinRoot(root, rel string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(absOut), 0o755); err != nil {
+	parent := filepath.Dir(absOut)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return fmt.Errorf("create output parent: %w", err)
 	}
-	return os.WriteFile(absOut, data, 0o644)
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	if err := verifyNoSymlinkEscape(absRoot, absOut); err != nil {
+		return fmt.Errorf("path %q: %w", rel, err)
+	}
+	tmp, err := os.CreateTemp(parent, ".telemetry-emit-*")
+	if err != nil {
+		return fmt.Errorf("create temp output: %w", err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = tmp.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		return fmt.Errorf("write temp output: %w", err)
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		return fmt.Errorf("chmod temp output: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp output: %w", err)
+	}
+	if err := os.Rename(tmpPath, absOut); err != nil {
+		return fmt.Errorf("commit output: %w", err)
+	}
+	cleanup = false
+	return nil
 }
 
 func runSelftest(stdout, stderr io.Writer) int {

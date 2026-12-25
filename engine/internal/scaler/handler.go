@@ -311,7 +311,7 @@ func NewHandler(cfg Options, ledger Ledger, vms Provisioner, metadata MetadataRe
 }
 
 func (h *Handler) Process(ctx context.Context, message github.Message) error {
-	if h == nil || message.ScaleSetID != int(h.config.ScaleSetID) {
+	if h == nil || ctx == nil || message.ScaleSetID != int(h.config.ScaleSetID) {
 		return errors.New("foreign or unconfigured scale-set message")
 	}
 	completedIDs := make(map[string]struct{})
@@ -477,7 +477,7 @@ func (h *Handler) canonicalDirectJob(ctx context.Context, job github.Job) (githu
 // Reconcile never invents a successful mutation from a desired VM state. It
 // only revisits previously committed intents and their provider task/marker.
 func (h *Handler) Reconcile(ctx context.Context, _ github.Statistics) error {
-	if h == nil {
+	if h == nil || ctx == nil || h.ledger == nil {
 		return errors.New("unconfigured scaler")
 	}
 	var (

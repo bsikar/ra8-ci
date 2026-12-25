@@ -7,8 +7,10 @@ package hilpolicy
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -80,12 +82,24 @@ func declaredTimeout(root, app string) (seconds int, found bool, err error) {
 	if !strings.HasPrefix(resolved, resolvedBase+string(filepath.Separator)) {
 		return 0, false, errors.New("HIL config escapes approved root")
 	}
+	const maxHILConfigBytes = 64 << 10
 	file, err := os.Open(resolved)
 	if err != nil {
 		return 0, false, err
 	}
 	defer file.Close()
-	scanner := bufio.NewScanner(file)
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxHILConfigBytes {
+		return 0, false, fmt.Errorf("%w: %s is not a bounded regular file", errUnresolvableConfig, path)
+	}
+	rawCfg, err := io.ReadAll(io.LimitReader(file, maxHILConfigBytes+1))
+	if err != nil {
+		return 0, false, err
+	}
+	if len(rawCfg) > maxHILConfigBytes {
+		return 0, false, fmt.Errorf("%w: %s exceeds %d byte limit", errUnresolvableConfig, path, maxHILConfigBytes)
+	}
+	scanner := bufio.NewScanner(bytes.NewReader(rawCfg))
 	// depth is what a shell sourcing this file would be inside when it
 	// reaches the current line. A statement about HIL_TIMEOUT_S read at any
 	// other depth is one this line-oriented reader cannot decide the fate
