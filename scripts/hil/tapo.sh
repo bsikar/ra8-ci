@@ -162,7 +162,7 @@ if [[ "$-" == *p* ]]; then
         exit 2
       }
     echo -e "${YELLOW}[hil_tapo]${NC} ${TARGET} plug, running locally: $CMD"
-    (cd "$ROOT" && "$py" -B -I "$TAPO_SCRIPT" "$TARGET" "$CMD")
+    (cd "$ROOT" && "$py" -B -E -s "$TAPO_SCRIPT" "$TARGET" "$CMD")
   }
 
   # True when we are executing on the Pi HIL host itself.
@@ -230,7 +230,7 @@ if [[ "$-" == *p* ]]; then
     # away and the unconditional DONE below then reported a failed power cycle as
     # a successful one.
     # shellcheck disable=SC2029  # $REMOTE_DIR and $CMD are validated local values.
-    ssh "$PI_HOST" "cd '$REMOTE_DIR/scripts/hil' && /opt/ra8-hil-python/bin/python3 -B -I tapo_control.py board $CMD; rc=\$?; rm -rf -- '$REMOTE_DIR'; exit \$rc" ||
+    ssh "$PI_HOST" "cd '$REMOTE_DIR/scripts/hil' && /opt/ra8-hil-python/bin/python3 -B -E -s tapo_control.py board $CMD; rc=\$?; rm -rf -- '$REMOTE_DIR'; exit \$rc" ||
       {
         echo -e "${RED}[hil_tapo FAIL]${NC} ${TARGET} $CMD -- plug did not switch"
         exit 1
