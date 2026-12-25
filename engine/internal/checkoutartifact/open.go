@@ -16,6 +16,9 @@ var ErrUnsafe = errors.New("unsafe checkout artifact")
 // Open reads a regular artifact under root. The descriptor remains confined
 // even if an ancestor is replaced between the component checks and Open.
 func Open(root *os.Root, name string) (*os.File, error) {
+	if root == nil {
+		return nil, fmt.Errorf("%w: nil checkout root", ErrUnsafe)
+	}
 	if !protocol.ValidArtifactPath(name) {
 		return nil, fmt.Errorf("%w: invalid artifact path %q", ErrUnsafe, name)
 	}
