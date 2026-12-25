@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -223,17 +224,33 @@ func firstNonEmptyLine(text string) string {
 }
 
 func readBoundedArtifact(path string) ([]byte, error) {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 		return nil, errors.New("artifact path is not a regular file")
 	}
 	if info.Size() > maxArtifactAttachBytes {
 		return nil, fmt.Errorf("artifact size %d exceeds %d byte limit", info.Size(), maxArtifactAttachBytes)
 	}
-	return os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) || !opened.Mode().IsRegular() {
+		return nil, errors.New("artifact path changed or is not a regular file")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxArtifactAttachBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxArtifactAttachBytes {
+		return nil, fmt.Errorf("artifact size exceeds %d byte limit", maxArtifactAttachBytes)
+	}
+	return data, nil
 }
 
 // discoverCrashFiles inspects artifactDir for a reproducer input and an

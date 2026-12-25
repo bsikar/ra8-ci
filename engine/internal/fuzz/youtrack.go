@@ -66,14 +66,26 @@ func NewYouTrackClient(cfg YouTrackConfig) (*YouTrackClient, error) {
 	if token == "" && !cfg.DryRun {
 		return nil, errors.New("youtrack bearer token is required")
 	}
-	client := cfg.HTTPClient
-	if client == nil {
+	noRedirect := func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	var client *http.Client
+	if cfg.HTTPClient == nil {
 		client = &http.Client{
-			Timeout: 30 * time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
+			Timeout:       30 * time.Second,
+			CheckRedirect: noRedirect,
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ResponseHeaderTimeout: 20 * time.Second,
+				IdleConnTimeout:       60 * time.Second,
 			},
 		}
+	} else {
+		cp := *cfg.HTTPClient
+		cp.CheckRedirect = noRedirect
+		client = &cp
 	}
 	return &YouTrackClient{
 		baseURL:    parsed,
