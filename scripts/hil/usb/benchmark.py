@@ -368,18 +368,18 @@ _SELFTEST_CORRUPT_AT = 42
 
 def _run_pty_chunked(total_bytes: int, chunk_size: int, *, corrupt_at: int | None = None) -> bool:
     """Exercise open_raw, drain, and test_throughput_chunked over a local PTY."""
-    master_fd, slave_fd = os.openpty()
-    slave_name = os.ttyname(slave_fd)
+    primary_fd, secondary_fd = os.openpty()
+    secondary_path = os.ttyname(secondary_fd)
     stop = threading.Event()
 
     def echo_worker() -> None:
         seen = 0
         while not stop.is_set():
-            r, _, _ = select.select([master_fd], [], [], 0.05)
+            r, _, _ = select.select([primary_fd], [], [], 0.05)
             if not r:
                 continue
             try:
-                chunk = os.read(master_fd, 4096)
+                chunk = os.read(primary_fd, 4096)
             except OSError:
                 break
             if not chunk:
@@ -389,11 +389,11 @@ def _run_pty_chunked(total_bytes: int, chunk_size: int, *, corrupt_at: int | Non
                 out[corrupt_at - seen] ^= 0xFF
             seen += len(out)
             with contextlib.suppress(OSError):
-                os.write(master_fd, bytes(out))
+                os.write(primary_fd, bytes(out))
 
     worker = threading.Thread(target=echo_worker, daemon=True)
     worker.start()
-    fd, flags = open_raw(slave_name)
+    fd, flags = open_raw(secondary_path)
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             return test_throughput_chunked(fd, flags, total_bytes, chunk_size, "selftest")
@@ -401,8 +401,8 @@ def _run_pty_chunked(total_bytes: int, chunk_size: int, *, corrupt_at: int | Non
         stop.set()
         os.close(fd)
         worker.join(timeout=1.0)
-        os.close(slave_fd)
-        os.close(master_fd)
+        os.close(secondary_fd)
+        os.close(primary_fd)
 
 
 def run_selftest() -> int:
