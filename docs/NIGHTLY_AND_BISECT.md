@@ -8,7 +8,7 @@ This document describes the **RA8CI-334** nightly QA, endurance, regression bise
 - **Firmware:** `zig build test --fuzz` (`TargetFirmwareZig`)
 - **Emulator:** `ra8_emulator fuzz` (`TargetEmulator`)
 
-Before each target runs, `fuzz.LocalCorpusStore` pulls content-addressed SHA-256 seeds from `--corpus-root` (default `/var/lib/ra8-ci/fuzz-corpus`). After execution — even if a crash occurs — newly discovered seeds are pushed back atomically. Reference systemd units live in `infra/nightly/ra8ci-nightly-fuzz.{service,timer}`.
+Before each target runs, `fuzz.LocalCorpusStore` pulls content-addressed SHA-256 seeds from `--corpus-root` (default `/var/lib/ra8-ci/fuzz-corpus`). After execution -- even if a crash occurs -- newly discovered seeds are pushed back atomically. Reference systemd units live in `infra/nightly/ra8ci-nightly-fuzz.{service,timer}`.
 
 ```sh
 ra8-ci nightly fuzz \

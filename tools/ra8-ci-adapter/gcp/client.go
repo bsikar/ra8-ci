@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
@@ -248,9 +249,68 @@ func isQuotaOrStockoutError(err error) bool {
 		strings.Contains(lower, "resource_exhausted")
 }
 
+func isBillingDisabledError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrBillingDisabled) {
+		return true
+	}
+	var gErr *googleapi.Error
+	if errors.As(err, &gErr) && gErr.Code == http.StatusForbidden {
+		for _, item := range gErr.Errors {
+			switch strings.ToLower(strings.TrimSpace(item.Reason)) {
+			case "billing_disabled", "accountdisabled", "billingnotactive":
+				return true
+			}
+		}
+		if len(gErr.Details) > 0 {
+			if raw, mErr := json.Marshal(gErr.Details); mErr == nil {
+				if strings.Contains(strings.ToLower(string(raw)), "billing_disabled") {
+					return true
+				}
+			}
+		}
+		combined := strings.ToLower(gErr.Message + " " + gErr.Body)
+		if strings.Contains(combined, "billing_disabled") ||
+			strings.Contains(combined, "billing must be enabled") ||
+			(strings.Contains(combined, "billing account") &&
+				(strings.Contains(combined, "not found") ||
+					strings.Contains(combined, "disabled") ||
+					strings.Contains(combined, "not enabled") ||
+					strings.Contains(combined, "closed"))) {
+			return true
+		}
+	}
+	lower := strings.ToLower(err.Error())
+	if strings.Contains(lower, "billing_disabled") || strings.Contains(lower, "billing must be enabled") {
+		return true
+	}
+	if strings.Contains(lower, "billing account") &&
+		(strings.Contains(lower, "not found") ||
+			strings.Contains(lower, "disabled") ||
+			strings.Contains(lower, "not enabled") ||
+			strings.Contains(lower, "closed")) {
+		return true
+	}
+	return false
+}
+
+func (c *Client) markBillingDisabled() {
+	if c != nil && c.budget != nil {
+		c.budget.MarkBillingDisabled(c.now())
+	}
+}
+
 func classifyGCPError(err error) error {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, ErrBillingDisabled) {
+		return err
+	}
+	if isBillingDisabledError(err) {
+		return fmt.Errorf("%w (%w, %w): %v", ErrBillingDisabled, ErrBudgetExhausted, ErrUnavailable, err)
 	}
 	if errors.Is(err, ErrInvalid) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict) ||
 		errors.Is(err, ErrDenied) || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrSettling) ||
@@ -306,6 +366,7 @@ func (c *Client) setVMZone(vmName, zone string) {
 func (c *Client) clearVMZone(vmName string) {
 	c.mu.Lock()
 	delete(c.vmZone, vmName)
+	delete(c.activeLocalVMs, vmName)
 	c.mu.Unlock()
 }
 
@@ -361,6 +422,9 @@ func (c *Client) findVM(ctx context.Context, vmName string) (string, *compute.In
 			return cachedZone, inst, nil
 		}
 		if !isNotFoundError(err) {
+			if isBillingDisabledError(err) {
+				c.markBillingDisabled()
+			}
 			return "", nil, classifyGCPError(err)
 		}
 		c.clearVMZone(vmName)
@@ -373,6 +437,9 @@ func (c *Client) findVM(ctx context.Context, vmName string) (string, *compute.In
 				return z, inst, nil
 			}
 			if !isNotFoundError(err) {
+				if isBillingDisabledError(err) {
+					c.markBillingDisabled()
+				}
 				return "", nil, classifyGCPError(err)
 			}
 		}
@@ -424,6 +491,9 @@ func (c *Client) findVM(ctx context.Context, vmName string) (string, *compute.In
 		}
 	}
 	if firstErr != nil {
+		if isBillingDisabledError(firstErr) {
+			c.markBillingDisabled()
+		}
 		return "", nil, firstErr
 	}
 	if ctx.Err() != nil {

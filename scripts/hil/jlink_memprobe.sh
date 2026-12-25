@@ -10,7 +10,7 @@
 #
 # Used for apps that have no UART (or shouldn't, because adding UART
 # would balloon the firmware footprint -- blink, blink_hal,
-# threadx_blink). The pure HIL_MODE=alive check only proves CycleCnt
+# rtos_blink). The pure HIL_MODE=alive check only proves CycleCnt
 # advances and PC is not in a fault spinner; it does NOT prove that
 # THIS app's specific main loop iterated. A counter symbol bridges
 # the gap: if the counter advances by >=N over the sample window, the

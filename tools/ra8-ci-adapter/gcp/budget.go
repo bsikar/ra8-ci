@@ -378,6 +378,28 @@ func (t *budgetTracker) FinalizeIfTrackedForReservation(vmName, reservationID st
 	return t.saveLedgerLocked(endedAt)
 }
 
+func (t *budgetTracker) MarkBillingDisabled(now time.Time) {
+	if t == nil {
+		return
+	}
+	if now.IsZero() {
+		now = t.now()
+	}
+	now = now.UTC()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.cachedBilling.ProjectID = t.cfg.ProjectID
+	t.cachedBilling.BillingEnabled = false
+	t.hasCached = true
+	t.lastPollAt = now
+	if err := t.loadLedgerLocked(now); err == nil {
+		be := false
+		t.ledger.BillingEnabled = &be
+		t.ledger.LastPollAt = now
+		_ = t.saveLedgerLocked(now)
+	}
+}
+
 func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapshot, error) {
 	return t.CheckBillingAndBudget(ctx, false)
 }
@@ -404,9 +426,22 @@ func (t *budgetTracker) CheckBillingAndBudget(ctx context.Context, forceBillingC
 	if t.api != nil && (forceBillingCheck || !t.hasCached || now.Sub(t.lastPollAt) >= pollInterval) {
 		info, err := t.api.GetProjectBillingInfo(ctx, t.cfg.ProjectID)
 		if err != nil {
-			apiErr = err
-			if t.cfg.requireBillingEnabledBool() && (forceBillingCheck || !t.hasCached) {
-				return labsupply.BudgetSnapshot{}, err
+			if isBillingDisabledError(err) {
+				t.cachedBilling = ProjectBillingInfo{
+					ProjectID:      t.cfg.ProjectID,
+					BillingEnabled: false,
+				}
+				t.hasCached = true
+				t.lastPollAt = now
+				be := false
+				t.ledger.BillingEnabled = &be
+				t.ledger.LastPollAt = now
+				polled = true
+			} else {
+				apiErr = err
+				if t.cfg.requireBillingEnabledBool() && (forceBillingCheck || !t.hasCached) {
+					return labsupply.BudgetSnapshot{}, err
+				}
 			}
 		} else {
 			t.cachedBilling = info

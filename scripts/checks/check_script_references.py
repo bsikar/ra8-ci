@@ -97,7 +97,7 @@ CATALOG_TASKS_PATH = "catalog/tasks.json"
 # `scripts/generate_errors.pl`  # PATHREF-OK: upstream's path, not ours
 # records what upstream publishes rather than referring to anything here, and
 # unlike prose there is no edit that could make it resolve. Those rows are not
-# unchecked either: check_soup_upstream.py parses every one of them strictly.
+# unchecked either: upstream manifest parsers validate every record strictly.
 EXCLUDE_FRAGMENTS = (
     "libs/ra8_fonts/",
     "tools/vela/generated/",

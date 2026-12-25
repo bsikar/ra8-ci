@@ -144,6 +144,31 @@ def _check_proxmox_windows(root: Path, tc: dict[str, object]) -> list[str]:
     return _check_shell_builder(root, rel_path, expected)
 
 
+def _check_linux_qemu(root: Path, tc: dict[str, object]) -> list[str]:
+    qemu = _require_dict(tc.get("qemu"), "qemu")
+    pkg = str(qemu.get("apt_package", ""))
+    bins = qemu.get("binaries")
+    tokens = [pkg, *(str(b) for b in bins)] if isinstance(bins, list) else [pkg]
+    errors: list[str] = []
+    for rel_path in (
+        "infra/azure/images/setup_linux_image.sh",
+        "infra/gcp/images/setup_linux_image.sh",
+        "infra/hyperv/bake-ci-toolchain.sh",
+        "scripts/dev/bake_proxmox_lab_template.sh",
+    ):
+        path = root / rel_path
+        if not path.is_file():
+            errors.append(f"{rel_path}: missing file")
+            continue
+        text = path.read_text(encoding="utf-8")
+        errors.extend(
+            f"{rel_path}: missing expected QEMU token {tok!r}"
+            for tok in tokens
+            if tok and tok not in text
+        )
+    return errors
+
+
 def _check_proxmox_linux(root: Path, tc: dict[str, object]) -> list[str]:
     rel_path = "scripts/dev/bake_proxmox_lab_template.sh"
     path = root / rel_path
@@ -201,6 +226,13 @@ def _check_manifest_self_consistency(tc: dict[str, object]) -> list[str]:
         errors.append(f"manifest.json: toolchains.llvm.major={llvm_major!r} must be numeric")
     elif not isinstance(binaries, list) or f"clang-format-{llvm_major}" not in binaries:
         errors.append(f"manifest.json: toolchains.llvm.binaries missing clang-format-{llvm_major}")
+    qemu = _require_dict(tc.get("qemu"), "qemu")
+    qemu_pkg = qemu.get("apt_package")
+    qemu_bins = qemu.get("binaries")
+    if not isinstance(qemu_pkg, str) or not qemu_pkg.strip():
+        errors.append("manifest.json: toolchains.qemu.apt_package must be a non-empty string")
+    if not isinstance(qemu_bins, list) or "qemu-system-riscv32" not in qemu_bins:
+        errors.append("manifest.json: toolchains.qemu.binaries missing qemu-system-riscv32")
     return errors
 
 
@@ -329,6 +361,7 @@ def check_parity(root: Path = REPO_ROOT, manifest_path: Path | None = None) -> l
     errors.extend(_check_azure_windows_ps1(root, tc))
     errors.extend(_check_proxmox_windows(root, tc))
     errors.extend(_check_proxmox_linux(root, tc))
+    errors.extend(_check_linux_qemu(root, tc))
     errors.extend(_check_uv_release(root, tc))
     errors.extend(_check_hil_bench_defaults(root, tc))
 
@@ -400,8 +433,19 @@ def _selftest() -> int:
             ),
             encoding="utf-8",
         )
+        hv_bake = tmp_root / "infra/hyperv/bake-ci-toolchain.sh"
+        hv_bake.write_text(
+            hv_bake.read_text(encoding="utf-8").replace("qemu-system-misc", "removed-qemu"),
+            encoding="utf-8",
+        )
         drift_errors = check_parity(tmp_root)
-        if not any("setup_linux_image.sh" in err and "ZIG_VERSION" in err for err in drift_errors):
+        zig_caught = any(
+            "setup_linux_image.sh" in err and "ZIG_VERSION" in err for err in drift_errors
+        )
+        qemu_caught = any(
+            "bake-ci-toolchain.sh" in err and "qemu-system-misc" in err for err in drift_errors
+        )
+        if not (zig_caught and qemu_caught):
             print(
                 f"manifest_check.py --selftest FAIL: drift was not detected: {drift_errors}",
                 file=sys.stderr,

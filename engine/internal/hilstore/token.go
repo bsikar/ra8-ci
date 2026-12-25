@@ -155,6 +155,10 @@ func VerifyUploadToken(key []byte, token string, now time.Time) (UploadTokenClai
 	if err := dec.Decode(&claims); err != nil {
 		return UploadTokenClaims{}, errInvalidToken
 	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return UploadTokenClaims{}, errInvalidToken
+	}
 	norm, err := validateClaims(claims)
 	if err != nil {
 		return UploadTokenClaims{}, errInvalidToken

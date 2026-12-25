@@ -49,7 +49,7 @@ for the full priority table:
 ## Spot Quota & Billing Export Notes
 
 - **Spot Quota (`PREEMPTIBLE_CPUS`):** Fresh GCP projects often start at `0`
-  in `us-central1`; request `32`–`64` vCPUs under **IAM & Admin -> Quotas**
+  in `us-central1`; request `32`-`64` vCPUs under **IAM & Admin -> Quotas**
   before launching Spot VMs.
 - **BigQuery Billing Export (optional):** Enable **Standard usage cost export
   to BigQuery** for historical SKU credit drawdown queries; live remaining

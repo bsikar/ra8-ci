@@ -382,11 +382,13 @@ def _interrupt(_signum: int, _frame: object) -> None:
 def main() -> int:
     """Parse the fixed service identity and execute the transaction."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("service")
+    parser.add_argument("service", nargs="?")
     parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args()
     if args.selftest:
         return run_selftest()
+    if not args.service:
+        parser.error("the following arguments are required: service")
     signal.signal(signal.SIGTERM, _interrupt)
     signal.signal(signal.SIGHUP, _interrupt)
     changed = idle_stop(args.service, Systemctl())

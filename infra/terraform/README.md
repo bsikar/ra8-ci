@@ -13,7 +13,7 @@ OpenTofu roots in this directory:
   Spot burst project, net-zero billing kill-switch, and `:8445` HIL egress parity.
 
 Read [`SECURITY.md`](SECURITY.md) before creating credentials or enabling any
-Proxmox guest network — it is the single source of truth for the safety
+Proxmox guest network -- it is the single source of truth for the safety
 contract, threat model, encryption key custody, network/API/template gates, and
 token/AppRole rotation.
 

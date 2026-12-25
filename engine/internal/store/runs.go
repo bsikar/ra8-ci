@@ -15,6 +15,12 @@ import (
 // CreateRun validates the complete task DAG, then inserts the run, tasks,
 // edges, audit history, event, and idempotency result in one transaction.
 func (s *Store) CreateRun(ctx context.Context, in CreateRunInput) (Run, error) {
+	if s == nil || s.pool == nil {
+		return Run{}, ErrUnavailable
+	}
+	if ctx == nil {
+		return Run{}, fmt.Errorf("%w: nil context", ErrInvalid)
+	}
 	if err := validateRun(in); err != nil {
 		return Run{}, err
 	}
@@ -213,7 +219,10 @@ func verifyTaskReservation(ctx context.Context, tx pgx.Tx, reservationID, reposi
 
 // GetRun returns durable status, never an inferred or optimistic result.
 func (s *Store) GetRun(ctx context.Context, id string) (Run, error) {
-	if !ValidID(id) {
+	if s == nil || s.pool == nil {
+		return Run{}, ErrUnavailable
+	}
+	if ctx == nil || !ValidID(id) {
 		return Run{}, fmt.Errorf("%w: run ID", ErrInvalid)
 	}
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -298,7 +307,10 @@ func (s *Store) GetRun(ctx context.Context, id string) (Run, error) {
 
 // GetRunEvents returns an ordered page. It is intentionally bounded.
 func (s *Store) GetRunEvents(ctx context.Context, id string, after int64, limit int) ([]json.RawMessage, error) {
-	if !ValidID(id) || after < 0 || limit < 1 || limit > 1000 {
+	if s == nil || s.pool == nil {
+		return nil, ErrUnavailable
+	}
+	if ctx == nil || !ValidID(id) || after < 0 || limit < 1 || limit > 1000 {
 		return nil, fmt.Errorf("%w: event page", ErrInvalid)
 	}
 	rows, err := s.pool.Query(ctx, `SELECT jsonb_build_object('seq', event_seq, 'kind', kind,

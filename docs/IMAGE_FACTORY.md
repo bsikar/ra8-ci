@@ -14,6 +14,7 @@ canonical manifest: [`infra/images/manifest.json`](../infra/images/manifest.json
   verifies SHA-256 format validity and cross-checks exact version/checksum parity
   across:
   - [`scripts/dev/uv_release.json`](../scripts/dev/uv_release.json) and [`infra/ansible/roles/hil_bench/defaults/main.yml`](../infra/ansible/roles/hil_bench/defaults/main.yml)
+  - Linux `qemu-system-misc` / `qemu-system-riscv32` parity across all four Linux tiers (for `multiarch-ports` RV32IMC smoke)
   - Azure Linux & Windows builders ([`infra/azure/images/setup_linux_image.sh`](../infra/azure/images/setup_linux_image.sh), [`infra/azure/images/setup_windows_image.ps1`](../infra/azure/images/setup_windows_image.ps1))
   - GCP Spot Linux builder ([`infra/gcp/images/setup_linux_image.sh`](../infra/gcp/images/setup_linux_image.sh))
   - Hyper-V Debian 12 builder ([`infra/hyperv/bake-ci-toolchain.sh`](../infra/hyperv/bake-ci-toolchain.sh))

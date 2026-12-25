@@ -14,12 +14,12 @@ the conclusion is worth writing down so the next person does not repeat it:
     (objdump, radare2, Ghidra) consume ASSEMBLED objects, not source text.
   * `as` / `gcc -c` does validate syntax -- but only for one target, with that
     target's toolchain present and the right `-I` and `-D` set. The first-party
-    assembly in the tree is `port/threadx/.../*.S`, Armv8.1-M Thumb, and only
+    assembly in the tree is Armv8.1-M Thumb (`*.S`), and only
     arm-none-eabi is provisioned. An assemble-based gate would therefore be
     silent on any source written for a target whose toolchain is absent -- and
     a gate that skips is the exact defect this suite exists to eliminate.
-  * Where assembling IS possible it is already happening: the ThreadX port file
-    is assembled by the `build-cross` gate as part of every ThreadX app. This
+  * Where assembling IS possible it is already happening in the target
+    `build-cross` gate. This
     text-level checker is the toolchain-independent layer on top of that, and is
     the ONLY coverage for any assembly a provisioned toolchain cannot build.
 

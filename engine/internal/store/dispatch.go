@@ -99,7 +99,10 @@ const claimableRunQuery = `SELECT r.id::text, r.state, r.repository, r.commit_sh
 	ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE OF r`
 
 func (s *Store) ClaimAgentTask(ctx context.Context, certDER []byte, facts protocol.HostFacts, tasks *catalog.Catalog, sources WorkerSourcePolicy) (*protocol.Assignment, error) {
-	if err := facts.Validate(); err != nil || tasks == nil || tasks.Digest() == "" || !sources.Enabled() {
+	if s == nil || s.pool == nil {
+		return nil, ErrUnavailable
+	}
+	if ctx == nil || facts.Validate() != nil || tasks == nil || tasks.Digest() == "" || !sources.Enabled() {
 		return nil, fmt.Errorf("%w: claim facts or catalog", ErrInvalid)
 	}
 	var names []string

@@ -36,8 +36,8 @@ The `ra8-ci` shared remote Zig build and artifact cache cuts ephemeral VM CI tur
 
 ### Recommended Sizing
 
-- A compressed `ZIG_GLOBAL_CACHE_DIR` (`p/`, `b/`, `z/`, `o/`, excluding `tmp/` and `*.lock`) typically measures **150–450 MiB** per platform (`linux/amd64` and `windows/amd64`) across `ra8-firmware` and `ra8-emulator`.
-- A **20 GiB** aggregate quota retains **40–100** recent branch/dependency generations across both repositories with headroom for concurrent PRs.
+- A compressed `ZIG_GLOBAL_CACHE_DIR` (`p/`, `b/`, `z/`, `o/`, excluding `tmp/` and `*.lock`) typically measures **150-450 MiB** per platform (`linux/amd64` and `windows/amd64`) across `ra8-firmware` and `ra8-emulator`.
+- A **20 GiB** aggregate quota retains **40-100** recent branch/dependency generations across both repositories with headroom for concurrent PRs.
 - Keep `RA8_CI_CACHE_MAX_BYTES` at `<= 50%` of free space on `/srv/ra8ci-data` (or the dedicated SeaweedFS/MinIO cache bucket) so Postgres WAL and Terraform state storage are never starved.
 
 ### Bounded LRU Eviction

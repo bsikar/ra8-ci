@@ -63,10 +63,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := s.authorizeDashboardRead(r); err != nil {
 		if errors.Is(err, store.ErrDenied) {
-			if s.audit != nil {
-				_ = s.audit.AuditDenied(r.Context(), certificateActor(r), "dashboard_read", r.URL.Path)
-			}
-			problem(w, http.StatusForbidden, "forbidden", "client certificate is not authorized to read fleet dashboard", false)
+			s.denyAuditAction(w, r, certificateActor(r), "dashboard_read", "dashboard",
+				http.StatusForbidden, "forbidden", "client certificate is not authorized to read fleet dashboard")
 			return
 		}
 		problem(w, http.StatusServiceUnavailable, "unavailable", "dashboard authorization unavailable", true)

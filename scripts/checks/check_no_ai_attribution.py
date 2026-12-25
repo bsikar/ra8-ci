@@ -72,9 +72,16 @@ TEXT_EXTS = {
     ".css",
     ".html",
     ".xml",
+    ".go",
+    ".j2",
+    ".just",
     ".ld",
+    ".ps1",
     ".s",
     ".S",
+    ".sql",
+    ".tf",
+    ".tfvars",
     ".zig",
 }
 

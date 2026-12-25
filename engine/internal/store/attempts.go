@@ -16,6 +16,12 @@ import (
 // StartAttempt atomically claims one scheduled task whose dependencies have
 // succeeded. Each claim creates a new attempt row rather than overwriting one.
 func (s *Store) StartAttempt(ctx context.Context, in StartAttemptInput) (Attempt, error) {
+	if s == nil || s.pool == nil {
+		return Attempt{}, ErrUnavailable
+	}
+	if ctx == nil {
+		return Attempt{}, fmt.Errorf("%w: nil context", ErrInvalid)
+	}
 	if in.AgentID != "" {
 		return Attempt{}, fmt.Errorf("%w: remote agents require fenced ClaimAgentTask", ErrInvalid)
 	}
@@ -206,7 +212,10 @@ func validateActiveHILLease(ctx context.Context, tx pgx.Tx, leaseID, actorID, bo
 // RecordStep persists a completed, named step exactly once with its measured
 // monotonic duration. Duplicate step keys and ordinals fail transactionally.
 func (s *Store) RecordStep(ctx context.Context, in StepInput) error {
-	if !ValidID(in.AttemptID) || in.ActorID == "" || len(in.Key) == 0 || len(in.Key) > 128 || in.Ordinal < 0 || len(in.Phase) == 0 || len(in.Phase) > 64 || in.StartedAt.IsZero() || in.EndedAt.IsZero() || in.EndedAt.Before(in.StartedAt) || in.DurationNS < 0 || !validStepState(in.State) {
+	if s == nil || s.pool == nil {
+		return ErrUnavailable
+	}
+	if ctx == nil || !ValidID(in.AttemptID) || in.ActorID == "" || len(in.Key) == 0 || len(in.Key) > 128 || in.Ordinal < 0 || len(in.Phase) == 0 || len(in.Phase) > 64 || in.StartedAt.IsZero() || in.EndedAt.IsZero() || in.EndedAt.Before(in.StartedAt) || in.DurationNS < 0 || !validStepState(in.State) {
 		return fmt.Errorf("%w: step metadata", ErrInvalid)
 	}
 	if err := checkRecordedStepDuration(in); err != nil {
@@ -296,7 +305,10 @@ func taskResultFor(attemptResult string, evidenceComplete bool) string {
 // FinishAttempt writes the exact result, skips every dependent scheduled task
 // after non-success, and closes the run only when all its tasks are terminal.
 func (s *Store) FinishAttempt(ctx context.Context, in FinishAttemptInput) error {
-	if !validAttemptResult(in) {
+	if s == nil || s.pool == nil {
+		return ErrUnavailable
+	}
+	if ctx == nil || !validAttemptResult(in) {
 		return fmt.Errorf("%w: terminal attempt result", ErrInvalid)
 	}
 	tx, err := s.pool.Begin(ctx)

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/github"
@@ -79,9 +80,20 @@ type Options struct {
 	// MonthlySpendCapUSD optionally blocks new cloud VM reservations when
 	// rolling 30d cloud spend reaches or exceeds this USD limit. Zero disables.
 	MonthlySpendCapUSD float64
+	// MaxConcurrentVMs optionally caps active (non-released) runner VMs on
+	// this (Provider, Location) across all repositories before reserving a new
+	// VM (for example preventing CPU thrashing on Proxmox nodes). Zero disables.
+	MaxConcurrentVMs int
+	// MaxRepoConcurrentVMs optionally caps active (non-released) runner VMs
+	// for this (Repository, ScaleSetID, Provider) before reserving a new VM.
+	// Zero disables.
+	MaxRepoConcurrentVMs int
 	// OnCloudGuardrailBlocked optionally receives structured log payloads when
 	// a cloud concurrency or spend cap blocks a new VM launch.
 	OnCloudGuardrailBlocked func(map[string]any)
+	// OnConcurrencyGuardrailBlocked optionally receives structured log payloads
+	// when MaxConcurrentVMs or MaxRepoConcurrentVMs blocks a new reservation.
+	OnConcurrencyGuardrailBlocked func(map[string]any)
 	// OnBranchIsolationEvent optionally receives structured log payloads for
 	// HIL branch isolation events (branch_isolation_stale_reservation and
 	// branch_isolation_deferred).
@@ -225,6 +237,7 @@ type Handler struct {
 	bootstrap Bootstrapper
 	runners   RunnerObserver
 	admission github.Admission
+	reserveMu sync.Mutex
 }
 
 var _ MetadataResolver = (*github.MetadataResolver)(nil)
@@ -285,6 +298,10 @@ func NewHandler(cfg Options, ledger Ledger, vms Provisioner, metadata MetadataRe
 	}
 	if !cfg.cloudGuardrailOptions().Valid() {
 		return nil, errors.New("scaler cloud guardrail options are out of range")
+	}
+	if cfg.MaxConcurrentVMs < 0 || cfg.MaxConcurrentVMs > 1000 ||
+		cfg.MaxRepoConcurrentVMs < 0 || cfg.MaxRepoConcurrentVMs > 1000 {
+		return nil, errors.New("scaler concurrency guardrail options are out of range")
 	}
 	cfg.InstanceIDs = append([]string(nil), cfg.InstanceIDs...)
 	cfg.InstanceNames = maps.Clone(cfg.InstanceNames)
@@ -714,6 +731,13 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 	}
 	if err := h.checkBranchDispatchAdmission(ctx, repo, job); err != nil {
 		return store.RunnerVM{}, err
+	}
+	if h.hasConcurrencyCaps() {
+		h.reserveMu.Lock()
+		defer h.reserveMu.Unlock()
+		if err := h.checkConcurrencyGuardrails(ctx, repo, job); err != nil {
+			return store.RunnerVM{}, err
+		}
 	}
 	var capErr error
 	for _, instanceID := range h.config.InstanceIDs {

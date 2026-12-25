@@ -310,7 +310,10 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 			return scaleset.Result{VM: &obs, ProviderTaskID: taskID}, nil
 		}
 		c.releasePendingRegion(region)
-		c.cleanupPartialRegionResources(context.WithoutCancel(ctx), region, spec.Target.Name)
+		cleanTimeout := min(2*time.Minute, c.cfg.operationTimeout())
+		cleanCtx, cleanCancel := context.WithTimeout(context.WithoutCancel(ctx), cleanTimeout)
+		c.cleanupPartialRegionResources(cleanCtx, region, spec.Target.Name)
+		cleanCancel()
 		if isQuotaOrAllocationError(createErr) {
 			c.setCooldownForError(region.Location, createErr)
 			lastQuotaErr = createErr

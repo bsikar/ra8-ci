@@ -192,6 +192,26 @@ type BranchIsolationCheckConfig struct {
 	OnStaleReapable func(store.RunnerVM)
 }
 
+// CheckBatchBranchIsolation checks whether job conflicts in HIL privilege
+// domain with any job already accepted in the same acquisition batch.
+func CheckBatchBranchIsolation(allowedRefs []string, job github.Job, batch []github.Job) error {
+	if len(allowedRefs) == 0 || job.WorkflowRef == "" || len(batch) == 0 {
+		return nil
+	}
+	for _, existing := range batch {
+		if existing.WorkflowRef == "" {
+			continue
+		}
+		if HILDomainsConflict(allowedRefs, existing.WorkflowRef, job.WorkflowRef) {
+			return &HILBranchConflictError{
+				ConflictingRef: existing.WorkflowRef,
+				JobWorkflowRef: job.WorkflowRef,
+			}
+		}
+	}
+	return nil
+}
+
 // CheckBranchIsolation enforces HIL privilege-domain isolation across active
 // unclaimed runner reservations while bounding blocking by each row's claim
 // deadline and MaxAge.

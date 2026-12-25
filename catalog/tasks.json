@@ -1021,6 +1021,37 @@
    "resource_hints": {}
   },
   {
+   "name": "multiarch-ports",
+   "version": 1,
+   "tier": "required",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 1800,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "check-multiarch-ports",
+     "program": "bash",
+     "args": [
+      "scripts/checks/check_multiarch_ports.sh",
+      "--require-qemu"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
    "name": "host-builds",
    "version": 1,
    "tier": "required",

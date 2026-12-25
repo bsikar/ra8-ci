@@ -68,6 +68,19 @@ func TestRepositoryCatalogManifestIsValidAndCoversReviewedTools(t *testing.T) {
 		t.Fatalf("unexpected runner-clock steps: %+v", clockTask.Steps)
 	}
 
+	// Verify multiarch-ports is wired as a reviewed catalog task enforcing --require-qemu (RA8FW-1832).
+	multiarchTask, ok := cat.Task("multiarch-ports")
+	if !ok {
+		t.Fatal("catalog missing multiarch-ports task")
+	}
+	if len(multiarchTask.Steps) != 1 ||
+		multiarchTask.Steps[0].Program != DispatchShell ||
+		len(multiarchTask.Steps[0].Args) != 2 ||
+		multiarchTask.Steps[0].Args[0] != "scripts/checks/check_multiarch_ports.sh" ||
+		multiarchTask.Steps[0].Args[1] != "--require-qemu" {
+		t.Fatalf("unexpected multiarch-ports steps: %+v", multiarchTask.Steps)
+	}
+
 	// Pin that every reviewed ra8ci:* tool in ReviewedToolPrograms is wired in catalog/tasks.json.
 	usedTools := make(map[string]bool)
 	for _, name := range cat.Names() {

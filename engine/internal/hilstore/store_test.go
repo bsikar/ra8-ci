@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -215,5 +216,110 @@ func TestTokenSignVerifyAndLoadKeyFile(t *testing.T) {
 	}
 	if _, err := VerifyUploadToken(loaded, tok+"tamper", now); !errors.Is(err, errInvalidToken) {
 		t.Fatalf("tampered token error = %v, want ErrInvalidToken", err)
+	}
+}
+
+type blockingReader struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+	r       *bytes.Reader
+}
+
+func (b *blockingReader) Read(p []byte) (int, error) {
+	b.once.Do(func() {
+		close(b.started)
+		<-b.release
+	})
+	return b.r.Read(p)
+}
+
+func TestStoreConcurrentPutAndPruneNoStagingRace(t *testing.T) {
+	st, err := New(Config{
+		RootDir:       filepath.Join(t.TempDir(), "hil-artifacts"),
+		MaxFileBytes:  4096,
+		MaxTotalBytes: 64 << 10,
+		TTL:           time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	t0 := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+
+	// Seed an artifact in a bundle that will expire at t0+2h.
+	kOld := Key{Owner: "bsikar", Repo: "ra8-firmware", Board: "ek-ra8d2", RunID: "77", SHA: "1234567", Name: "old.elf"}
+	if _, err := st.Put(kOld, strings.NewReader("old-payload"), "", t0); err != nil {
+		t.Fatalf("seed Put() error = %v", err)
+	}
+
+	// Start a slow Put into the SAME bundle while Prune removes the expired bundle.
+	kNew := kOld
+	kNew.Name = "new.elf"
+	payload := []byte("fresh-payload-after-prune")
+	br := &blockingReader{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		r:       bytes.NewReader(payload),
+	}
+	putErrCh := make(chan error, 1)
+	go func() {
+		_, err := st.Put(kNew, br, shaHex(payload), t0.Add(2*time.Hour))
+		putErrCh <- err
+	}()
+
+	<-br.started
+	if _, err := st.Prune(t0.Add(2 * time.Hour)); err != nil {
+		t.Fatalf("concurrent Prune() error = %v", err)
+	}
+	close(br.release)
+
+	if err := <-putErrCh; err != nil {
+		t.Fatalf("Put() raced with concurrent Prune(): %v", err)
+	}
+	f, sz, gotSHA, _, err := st.Get(kNew)
+	if err != nil {
+		t.Fatalf("Get(kNew) after concurrent Prune() error = %v", err)
+	}
+	_ = f.Close()
+	if sz != int64(len(payload)) || gotSHA != shaHex(payload) {
+		t.Fatalf("Get(kNew) = (%d, %s), want (%d, %s)", sz, gotSHA, len(payload), shaHex(payload))
+	}
+
+	// Hammer concurrent Put / Get / Prune under -race.
+	var wg sync.WaitGroup
+	for i := range 6 {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			for j := range 8 {
+				k := Key{
+					Owner: "bsikar", Repo: "ra8-firmware", Board: "ek-ra8d2",
+					RunID: "900", SHA: "abcdef1", Name: "f-" + string(rune('a'+idx)) + "-" + string(rune('0'+j)) + ".elf",
+				}
+				data := []byte("concurrent-body")
+				if _, err := st.Put(k, bytes.NewReader(data), shaHex(data), t0.Add(2*time.Hour)); err != nil {
+					t.Errorf("concurrent Put(%s) error = %v", k.Name, err)
+					return
+				}
+				if f, _, _, _, err := st.Get(k); err == nil {
+					_ = f.Close()
+				}
+				if j%3 == 0 {
+					_, _ = st.Prune(t0.Add(2 * time.Hour))
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+}
+
+func TestVerifyUploadTokenRejectsTrailingJSON(t *testing.T) {
+	key := bytes.Repeat([]byte{0x42}, MinKeyBytes)
+	rawClaims := `{"v":1,"res":"res-1","repo":"bsikar/ra8-firmware","run":42,"sha":"` + strings.Repeat("a", 40) + `","exp":4102444800}{"extra":true}`
+	payload := base64.RawURLEncoding.EncodeToString([]byte(rawClaims))
+	mac := computeTokenMAC(key, payload)
+	tok := payload + "." + base64.RawURLEncoding.EncodeToString(mac)
+	if _, err := VerifyUploadToken(key, tok, time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)); err == nil {
+		t.Fatal("VerifyUploadToken accepted trailing JSON after claims object")
 	}
 }

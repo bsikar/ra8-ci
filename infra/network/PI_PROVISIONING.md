@@ -15,7 +15,7 @@ Before first boot, populate the boot (FAT) partition with all six files:
 | `ssh` | Empty flag file. `ssh.service` ships disabled; `sshswitch.service` consumes this file on boot to enable `sshd` (writing `authorized_keys` via cloud-init does not enable it). |
 | `userconf.txt` | Single line `username:sha512-hash` (e.g., `echo -n 'password' | openssl passwd -6 -stdin`). cloud-init `users:` silently creates no account on this image even while `hostname`/`packages` apply. |
 | `user-data` | cloud-init `hostname`, `packages`, and SSH keys (not account creation; older Pi Imager `custom.toml` is silently ignored). |
-| `network-config` | cloud-init network config — applied **on first boot only**. Bumping `instance_id` re-runs `user-data` modules but never re-renders `network-config` (re-flash or edit live if wrong). |
+| `network-config` | cloud-init network config -- applied **on first boot only**. Bumping `instance_id` re-runs `user-data` modules but never re-renders `network-config` (re-flash or edit live if wrong). |
 | `meta-data` | cloud-init metadata (may be empty or carry `instance_id`). |
 
 ## Ubuntu 24.04 ("noble") arm64 & Zero-Touch Reprovisioning (`hil_bench`)
@@ -40,7 +40,7 @@ boot and network details:
   Renesas Flash Programmer `rfp-cli`, `ra8_emulator`, WaveForms `.deb` for
   `ad2_tools`) plus out-of-tree secrets/certs (`/etc/ra8-ci/tapo.env`,
   board-agent mTLS certs/keys, neutral signing key, `hil_bench_runner_*`).
-- Converge with `just infra::apply star` — provisions `/usr/local/bin/ra8-ci`,
+- Converge with `just infra::apply star` -- provisions `/usr/local/bin/ra8-ci`,
   `/etc/udev/rules.d/99-uhubctl.rules`, multi-board `ra8-ci-board-agent*` units
   with `/etc/ra8-ci/deployment.yml`, `/usr/local/libexec/ra8-hil-board-power-cycle`
   + sudoers for automated POR recovery, and `ra8-ci-hil-runner.service`.

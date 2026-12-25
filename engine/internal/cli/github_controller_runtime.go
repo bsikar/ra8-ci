@@ -113,6 +113,13 @@ func githubListenController(ctx context.Context, out io.Writer) error {
 	return runControllerWithFailover(ctx, ctrlPath, ctrlCfg, sessionCfg.ScaleSetID, out, defaultFailoverDeps(deps))
 }
 
+func nonCloudMaxConcurrentVMs(provider string, capVMs int) int {
+	if capVMs <= 0 || provider == "azure" || provider == "gcp" {
+		return 0
+	}
+	return capVMs
+}
+
 func applyControllerLimits(sessionCfg github.SessionConfig, deps listenRuntimeDeps, ctrlCfg controllerConfig, lookup func(string) string) (github.SessionConfig, listenRuntimeDeps, error) {
 	if ctrlCfg.MaxRunners > 0 {
 		sessionCfg.MaxRunners = ctrlCfg.MaxRunners
@@ -215,6 +222,9 @@ func runSingleControllerSession(
 			if spec.MaxConcurrentVMs > 0 && (loaded.MaxConcurrentVMs == 0 || spec.MaxConcurrentVMs < loaded.MaxConcurrentVMs) {
 				loaded.MaxConcurrentVMs = spec.MaxConcurrentVMs
 			}
+			if spec.MaxPerRepoVMs > 0 && (loaded.MaxPerRepoVMs == 0 || spec.MaxPerRepoVMs < loaded.MaxPerRepoVMs) {
+				loaded.MaxPerRepoVMs = spec.MaxPerRepoVMs
+			}
 			ovStack, ovErr := openControllerStack(ctx, sessionCfg, st, loaded)
 			if ovErr != nil {
 				encodeEvent(map[string]any{
@@ -228,6 +238,9 @@ func runSingleControllerSession(
 			ovSlots := len(loaded.topology.InstanceIDs)
 			if loaded.MaxConcurrentVMs > 0 && loaded.MaxConcurrentVMs < ovSlots {
 				ovSlots = loaded.MaxConcurrentVMs
+			}
+			if loaded.MaxPerRepoVMs > 0 && loaded.MaxPerRepoVMs < ovSlots {
+				ovSlots = loaded.MaxPerRepoVMs
 			}
 			prio := spec.Priority
 			if prio <= 0 {
@@ -249,6 +262,7 @@ func runSingleControllerSession(
 		lifecycleMu   sync.RWMutex
 		activeSession *github.Session
 		activeHandler *scaler.Handler
+		activeHybrid  *hybridControllerHandler
 		reapWake      = make(chan struct{}, 1)
 	)
 	wakeReaper := func() {
@@ -282,31 +296,34 @@ func runSingleControllerSession(
 				catalogDigest:   deps.taskCatalog.Digest(),
 			}
 			handler, err := scaler.NewHandler(scaler.Options{
-				Actor:                   ctrlCfg.Actor,
-				ScaleSetID:              int64(sessionCfg.ScaleSetID),
-				Repository:              repoSlug,
-				Provider:                ctrlCfg.Provider,
-				InstanceIDs:             ctrlCfg.topology.InstanceIDs,
-				InstanceNames:           ctrlCfg.instanceNames,
-				RunnerNames:             ctrlCfg.runnerNames,
-				Location:                ctrlCfg.topology.Location,
-				Scope:                   ctrlCfg.topology.Scope,
-				Storage:                 ctrlCfg.topology.Storage,
-				TemplateID:              ctrlCfg.topology.TemplateID,
-				TemplateName:            ctrlCfg.topology.TemplateName,
-				TemplateDigest:          stack.templateDigest,
-				CleanupApprovalID:       ctrlCfg.CleanupApprovalID,
-				UnclaimedLease:          time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,
-				PostBootIdleTimeout:     time.Duration(ctrlCfg.PostBootIdleTimeoutSeconds) * time.Second,
-				HILAllowedWorkflowRefs:  hilAllowedRefs,
-				OnUnclaimedExpired:      wakeReaper,
-				MaxCloudVMs:             ctrlCfg.MaxCloudVMs,
-				HourlyCostUSD:           ctrlCfg.HourlyCostUSD,
-				DailySpendCapUSD:        ctrlCfg.DailySpendCapUSD,
-				MonthlySpendCapUSD:      ctrlCfg.MonthlySpendCapUSD,
-				OnCloudGuardrailBlocked: func(ev map[string]any) { encodeEvent(ev) },
-				OnBranchIsolationEvent:  func(ev map[string]any) { encodeEvent(ev) },
-				OnTerraformQuarantined:  func(ev map[string]any) { encodeEvent(ev) },
+				Actor:                         ctrlCfg.Actor,
+				ScaleSetID:                    int64(sessionCfg.ScaleSetID),
+				Repository:                    repoSlug,
+				Provider:                      ctrlCfg.Provider,
+				InstanceIDs:                   ctrlCfg.topology.InstanceIDs,
+				InstanceNames:                 ctrlCfg.instanceNames,
+				RunnerNames:                   ctrlCfg.runnerNames,
+				Location:                      ctrlCfg.topology.Location,
+				Scope:                         ctrlCfg.topology.Scope,
+				Storage:                       ctrlCfg.topology.Storage,
+				TemplateID:                    ctrlCfg.topology.TemplateID,
+				TemplateName:                  ctrlCfg.topology.TemplateName,
+				TemplateDigest:                stack.templateDigest,
+				CleanupApprovalID:             ctrlCfg.CleanupApprovalID,
+				UnclaimedLease:                time.Duration(ctrlCfg.UnclaimedLeaseSeconds) * time.Second,
+				PostBootIdleTimeout:           time.Duration(ctrlCfg.PostBootIdleTimeoutSeconds) * time.Second,
+				HILAllowedWorkflowRefs:        hilAllowedRefs,
+				OnUnclaimedExpired:            wakeReaper,
+				MaxCloudVMs:                   ctrlCfg.MaxCloudVMs,
+				MaxConcurrentVMs:              nonCloudMaxConcurrentVMs(ctrlCfg.Provider, deps.maxConcurrentVMs),
+				MaxRepoConcurrentVMs:          ctrlCfg.MaxPerRepoVMs,
+				HourlyCostUSD:                 ctrlCfg.HourlyCostUSD,
+				DailySpendCapUSD:              ctrlCfg.DailySpendCapUSD,
+				MonthlySpendCapUSD:            ctrlCfg.MonthlySpendCapUSD,
+				OnCloudGuardrailBlocked:       func(ev map[string]any) { encodeEvent(ev) },
+				OnConcurrencyGuardrailBlocked: func(ev map[string]any) { encodeEvent(ev) },
+				OnBranchIsolationEvent:        func(ev map[string]any) { encodeEvent(ev) },
+				OnTerraformQuarantined:        func(ev map[string]any) { encodeEvent(ev) },
 			}, st, stack.provisioner, deps.metadata, bootstrapper, runnerObserver, policy)
 			if err != nil {
 				return nil, err
@@ -342,26 +359,29 @@ func runSingleControllerSession(
 					}
 					ovPolicy.SetPullRequestBaseResolver(deps.metadata.ResolvePullRequestBaseBranch)
 					ovHandler, err := scaler.NewHandler(scaler.Options{
-						Actor:                  ovCfg.Actor,
-						ScaleSetID:             scaleSetID,
-						Repository:             repoSlug,
-						Provider:               ovCfg.Provider,
-						InstanceIDs:            ovCfg.topology.InstanceIDs,
-						InstanceNames:          ovCfg.instanceNames,
-						RunnerNames:            ovCfg.runnerNames,
-						Location:               ovCfg.topology.Location,
-						Scope:                  ovCfg.topology.Scope,
-						Storage:                ovCfg.topology.Storage,
-						TemplateID:             ovCfg.topology.TemplateID,
-						TemplateName:           ovCfg.topology.TemplateName,
-						TemplateDigest:         ovStack.templateDigest,
-						CleanupApprovalID:      ovCfg.CleanupApprovalID,
-						UnclaimedLease:         time.Duration(ovCfg.UnclaimedLeaseSeconds) * time.Second,
-						PostBootIdleTimeout:    time.Duration(ovCfg.PostBootIdleTimeoutSeconds) * time.Second,
-						HILAllowedWorkflowRefs: ovHILRefs,
-						OnUnclaimedExpired:     wakeReaper,
-						OnBranchIsolationEvent: func(ev map[string]any) { encodeEvent(ev) },
-						OnTerraformQuarantined: func(ev map[string]any) { encodeEvent(ev) },
+						Actor:                         ovCfg.Actor,
+						ScaleSetID:                    scaleSetID,
+						Repository:                    repoSlug,
+						Provider:                      ovCfg.Provider,
+						InstanceIDs:                   ovCfg.topology.InstanceIDs,
+						InstanceNames:                 ovCfg.instanceNames,
+						RunnerNames:                   ovCfg.runnerNames,
+						Location:                      ovCfg.topology.Location,
+						Scope:                         ovCfg.topology.Scope,
+						Storage:                       ovCfg.topology.Storage,
+						TemplateID:                    ovCfg.topology.TemplateID,
+						TemplateName:                  ovCfg.topology.TemplateName,
+						TemplateDigest:                ovStack.templateDigest,
+						CleanupApprovalID:             ovCfg.CleanupApprovalID,
+						UnclaimedLease:                time.Duration(ovCfg.UnclaimedLeaseSeconds) * time.Second,
+						PostBootIdleTimeout:           time.Duration(ovCfg.PostBootIdleTimeoutSeconds) * time.Second,
+						MaxConcurrentVMs:              nonCloudMaxConcurrentVMs(ovCfg.Provider, ovCfg.MaxConcurrentVMs),
+						MaxRepoConcurrentVMs:          ovCfg.MaxPerRepoVMs,
+						HILAllowedWorkflowRefs:        ovHILRefs,
+						OnUnclaimedExpired:            wakeReaper,
+						OnConcurrencyGuardrailBlocked: func(ev map[string]any) { encodeEvent(ev) },
+						OnBranchIsolationEvent:        func(ev map[string]any) { encodeEvent(ev) },
+						OnTerraformQuarantined:        func(ev map[string]any) { encodeEvent(ev) },
 					}, st, ovStack.provisioner, deps.metadata, ovBootstrapper, ovObserver, ovPolicy)
 					if err != nil {
 						return nil, err
@@ -387,7 +407,7 @@ func runSingleControllerSession(
 						parallel: providerSupportsParallel(ovProv),
 						eligible: eligibleFn,
 						availableSlots: func(callCtx context.Context) (int, error) {
-							return countAvailableOverflowSlots(callCtx, ovStackRef, ovCfgRef, ovCap, st, ovProv, ovLoc)
+							return countAvailableOverflowSlotsForRepo(callCtx, ovStackRef, ovCfgRef, ovCap, st, ovProv, ovLoc, repoSlug, scaleSetID, ovCfgRef.MaxPerRepoVMs)
 						},
 					})
 				}
@@ -411,7 +431,7 @@ func runSingleControllerSession(
 						wakeReaper,
 					)
 				}
-				return &hybridControllerHandler{
+				hybrid := &hybridControllerHandler{
 					mu:              &lifecycleMu,
 					primaryProvider: ctrlCfg.Provider,
 					primary:         handler,
@@ -460,12 +480,38 @@ func runSingleControllerSession(
 						return st.CloudSpendSummary(callCtx, time.Time{})
 					}, stack.checkBudget, encodeEvent),
 					encodeEvent: encodeEvent,
-				}, nil
+				}
+				activeHybrid = hybrid
+				return hybrid, nil
 			}
 			return &serializedControllerHandler{mu: &lifecycleMu, parallelProcess: providerSupportsParallel(ctrlCfg.Provider), inner: handler}, nil
 		})
 	if err != nil {
 		return err
+	}
+	if len(hilAllowedRefs) > 0 {
+		leaseSeconds := make([]int, 0, 1+len(overflowTiers))
+		leaseSeconds = append(leaseSeconds, ctrlCfg.UnclaimedLeaseSeconds)
+		for _, tier := range overflowTiers {
+			if tier != nil {
+				leaseSeconds = append(leaseSeconds, tier.cfg.UnclaimedLeaseSeconds)
+			}
+		}
+		var pendingCheck func(github.Job) error
+		if activeHybrid != nil {
+			pendingCheck = activeHybrid.CheckPendingBranchConflict
+		}
+		controllerSession.SetAcquireGate(newControllerAcquireGate(
+			st,
+			hilAllowedRefs,
+			repoSlug,
+			int64(sessionCfg.ScaleSetID),
+			maxBranchIsolationAge(leaseSeconds...),
+			nil,
+			pendingCheck,
+			encodeEvent,
+			wakeReaper,
+		))
 	}
 	if err := wireControllerDemand(controllerSession, demandRegistry, deps.metadata, encodeEvent); err != nil {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -549,7 +595,7 @@ func runSingleControllerSession(
 				if tier.slots <= 0 {
 					continue
 				}
-				ovFree, ovErr := countAvailableOverflowSlots(callCtx, tier.stack, tier.cfg, tier.slots, st, tier.cfg.Provider, tier.cfg.topology.Location)
+				ovFree, ovErr := countAvailableOverflowSlotsForRepo(callCtx, tier.stack, tier.cfg, tier.slots, st, tier.cfg.Provider, tier.cfg.topology.Location, repoSlug, scaleSetID, tier.cfg.MaxPerRepoVMs)
 				if ovErr == nil && ovFree > 0 {
 					capNow = min(maxRunners, capNow+ovFree)
 				}

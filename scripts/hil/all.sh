@@ -535,21 +535,51 @@ if [[ "$-" == *p* ]]; then
     esac
 
     rc=0
+    set +e
     case "$HIL_MODE" in
-      uart_scrape) run_uart_scrape "$app" || rc=$? ;;
-      usb_cdc) run_usb_cdc "$app" || rc=$? ;;
-      usb_hid) run_usb_hid "$app" || rc=$? ;;
-      usb_msc) run_usb_msc "$app" || rc=$? ;;
-      alive) run_alive "$app" || rc=$? ;;
-      jlink_memprobe) run_jlink_memprobe "$app" || rc=$? ;;
-      hil_eth_tcp) run_hil_eth_tcp "$app" || rc=$? ;;
-      rtt_scrape) run_rtt_scrape "$app" || rc=$? ;;
-      c6_camera_livestream) run_c6_camera_livestream "$app" || rc=$? ;;
+      uart_scrape) (
+        set -e
+        run_uart_scrape "$app"
+      ) ;;
+      usb_cdc) (
+        set -e
+        run_usb_cdc "$app"
+      ) ;;
+      usb_hid) (
+        set -e
+        run_usb_hid "$app"
+      ) ;;
+      usb_msc) (
+        set -e
+        run_usb_msc "$app"
+      ) ;;
+      alive) (
+        set -e
+        run_alive "$app"
+      ) ;;
+      jlink_memprobe) (
+        set -e
+        run_jlink_memprobe "$app"
+      ) ;;
+      hil_eth_tcp) (
+        set -e
+        run_hil_eth_tcp "$app"
+      ) ;;
+      rtt_scrape) (
+        set -e
+        run_rtt_scrape "$app"
+      ) ;;
+      c6_camera_livestream) (
+        set -e
+        run_c6_camera_livestream "$app"
+      ) ;;
       *)
         echo -e "${RED}[hil_all]${NC} ${app}: unknown HIL_MODE='${HIL_MODE}'"
-        rc=99
+        (exit 99)
         ;;
     esac
+    rc=$?
+    set -e
 
     if ((rc == 0)); then
       echo -e "${GREEN}[hil_all]${NC} ${app} PASS"

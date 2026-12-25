@@ -25,8 +25,8 @@ and revokes the token immediately afterward.
 Alert thresholds (via `engine/internal/provision.LookupAppRoleSecretIDStatus`):
 
 - `fresh`: remaining TTL `>= 7d` (override with `RA8_CI_OPENBAO_WARN_THRESHOLD`)
-- `expiring`: `0 < remaining < 7d` — schedule rotation immediately
-- `expired`: remaining `<= 0` or HTTP `404` — rotate immediately
+- `expiring`: `0 < remaining < 7d` -- schedule rotation immediately
+- `expired`: remaining `<= 0` or HTTP `404` -- rotate immediately
 
 ## 2. Mint Replacement `secret_id`
 

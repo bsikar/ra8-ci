@@ -91,7 +91,10 @@ func (s *nsgSyncer) fetchPublicIPv4CIDR(ctx context.Context, endpoint string) (s
 	if err != nil {
 		return "", fmt.Errorf("%w: query %s: %v", ErrUnavailable, endpoint, err)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}()
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("%w: query %s returned HTTP %d", ErrUnavailable, endpoint, resp.StatusCode)
 	}

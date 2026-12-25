@@ -13,6 +13,7 @@ import (
 	"regexp"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const maxTerraformStateBytes = 16 << 20
@@ -186,7 +187,11 @@ func (s *Store) LockRunnerVMTerraformState(ctx context.Context, actor, reservati
 		return nil, false, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO runner_vm_terraform_states (runner_vm_id) VALUES ($1) ON CONFLICT DO NOTHING`, reservationID); err != nil {
-		return nil, false, fmt.Errorf("%w: initialize Terraform state lock: %v", ErrConflict, err)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			return nil, false, fmt.Errorf("%w: runner reservation %s", ErrNotFound, reservationID)
+		}
+		return nil, false, classifyMutationError(err, "initialize Terraform state lock")
 	}
 	var currentID *string
 	var currentInfo []byte

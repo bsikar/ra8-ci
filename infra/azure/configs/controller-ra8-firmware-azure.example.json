@@ -117,6 +117,7 @@
         ],
         "job_names": [
           "regen-drift",
+          "multiarch-ports",
           "host-builds",
           "build-examples-pr",
           "test-suites",
@@ -137,6 +138,7 @@
         ],
         "job_names": [
           "build-cross",
+          "multiarch-ports",
           "test-suites",
           "test-suites (1)",
           "test-suites (2)",

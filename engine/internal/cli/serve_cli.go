@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -24,6 +25,7 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/server"
 	"github.com/bsikar/ra8-ci/engine/internal/store"
 	"github.com/bsikar/ra8-ci/engine/mtls"
+	"github.com/bsikar/ra8-ci/engine/privatefile"
 )
 
 func serve(ctx context.Context) error {
@@ -104,21 +106,9 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load client CA: %w", err)
 	}
-	stateKeyInfo, err := os.Lstat(stateKeyPath)
+	decodedStateKey, err := loadTerraformStateKeyFile(stateKeyPath)
 	if err != nil {
-		return fmt.Errorf("stat Terraform state key: %w", err)
-	}
-	if !stateKeyInfo.Mode().IsRegular() || stateKeyInfo.Mode().Perm()&0o077 != 0 {
-		return errors.New("Terraform state key must be a regular file readable only by its owner")
-	}
-	stateKey, err := os.ReadFile(stateKeyPath)
-	if err != nil {
-		return fmt.Errorf("read Terraform state key: %w", err)
-	}
-	decodedStateKey, err := base64.StdEncoding.Strict().DecodeString(string(stateKey))
-	clear(stateKey)
-	if err != nil {
-		return fmt.Errorf("decode Terraform state key: %w", err)
+		return err
 	}
 	st, err := store.OpenWithTerraformStateKey(ctx, dsn, decodedStateKey)
 	clear(decodedStateKey)
@@ -196,8 +186,10 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	maintenanceFailed := make(chan error, 1)
+	maintDone := make(chan struct{})
 	lastHILPrune := time.Now().UTC()
 	go func() {
+		defer close(maintDone)
 		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -243,6 +235,7 @@ func serve(ctx context.Context) error {
 	err = httpServer.Serve(tls.NewListener(listener, tlsConfig))
 	serverCancel()
 	<-done
+	<-maintDone
 	if uploadServer != nil {
 		if uErr := <-uploadErrCh; uErr != nil && (err == nil || errors.Is(err, http.ErrServerClosed)) {
 			err = uErr
@@ -257,6 +250,38 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+const maxTerraformStateKeyFileBytes = 4096
+
+func loadTerraformStateKeyFile(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("stat Terraform state key: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || privatefile.Check(path) != nil {
+		return nil, errors.New("Terraform state key must be a regular file readable only by its owner")
+	}
+	handle, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open Terraform state key: %w", err)
+	}
+	defer handle.Close()
+	opened, err := handle.Stat()
+	if err != nil || !os.SameFile(info, opened) || opened.Size() < 1 || opened.Size() > maxTerraformStateKeyFileBytes ||
+		privatefile.CheckFile(handle) != nil {
+		return nil, errors.New("Terraform state key changed or exceeds policy bounds")
+	}
+	raw, err := io.ReadAll(io.LimitReader(handle, maxTerraformStateKeyFileBytes+1))
+	defer clear(raw)
+	if err != nil || int64(len(raw)) != opened.Size() {
+		return nil, errors.New("read Terraform state key")
+	}
+	decoded, err := base64.StdEncoding.Strict().DecodeString(string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("decode Terraform state key: %w", err)
+	}
+	return decoded, nil
 }
 
 func loadHILArtifactServerConfig() (*hilstore.Config, string, []byte, []string, error) {

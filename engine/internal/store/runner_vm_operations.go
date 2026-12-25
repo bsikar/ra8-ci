@@ -97,14 +97,17 @@ func (s *Store) BeginRunnerVMOperation(ctx context.Context, actor, reservationID
 		nullable(proof.EvidenceID), nullTime(proof.ObservedAt), nullable(proof.ExpectedConfigDigest),
 		nullable(proof.ApprovalID), proof.RunnerDeregistered, nullablePositive(proof.ExternalRunnerID))
 	if err != nil {
-		return RunnerVMOperation{}, fmt.Errorf("%w: VM operation was already issued: %v", ErrConflict, err)
+		return RunnerVMOperation{}, classifyMutationError(err, "VM operation was already issued")
 	}
 	tag, err := tx.Exec(ctx, `UPDATE runner_vms SET state=$3,generation=$4,
 		unknown_outcome=true,current_operation_id=$5,updated_at=clock_timestamp()
 		WHERE id=$1 AND generation=$2 AND unknown_outcome=false`,
 		vm.ID, vm.Generation, pending, nextGeneration, opID)
-	if err != nil || tag.RowsAffected() != 1 {
-		return RunnerVMOperation{}, fmt.Errorf("%w: VM intent CAS: %v", ErrConflict, err)
+	if err != nil {
+		return RunnerVMOperation{}, classifyMutationError(err, "VM intent CAS")
+	}
+	if tag.RowsAffected() != 1 {
+		return RunnerVMOperation{}, fmt.Errorf("%w: VM intent CAS: concurrent modification", ErrConflict)
 	}
 	if err := appendAudit(ctx, tx, actor, "runner_vm."+kind+".intended", "runner_vm", vm.ID,
 		"unresolved", vm.State, pending, "", map[string]any{"operation_id": opID,
@@ -566,8 +569,11 @@ func (s *Store) ResolveRunnerVMOperation(ctx context.Context, actor, reservation
 			ELSE estimated_cost_usd END
 		WHERE id=$1 AND generation=$2 AND current_operation_id=$4 AND unknown_outcome=true`,
 		reservationID, vm.Generation, nextState, operationID, nextCreationOpID)
-	if err != nil || tag.RowsAffected() != 1 {
-		return RunnerVM{}, fmt.Errorf("%w: VM reconciliation CAS: %v", ErrConflict, err)
+	if err != nil {
+		return RunnerVM{}, classifyMutationError(err, "VM reconciliation CAS")
+	}
+	if tag.RowsAffected() != 1 {
+		return RunnerVM{}, fmt.Errorf("%w: VM reconciliation CAS: concurrent modification", ErrConflict)
 	}
 	if err := appendAudit(ctx, tx, actor, "runner_vm."+op.Kind+"."+proof.Outcome,
 		"runner_vm", reservationID, proof.Outcome, vm.State, nextState, "",

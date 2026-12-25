@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -118,5 +119,57 @@ func TestDashboardOverviewIncludesCacheMetricsAndFailOpenAlerts(t *testing.T) {
 	}
 	if !foundOffline {
 		t.Fatalf("expected cache_offline alert, got %+v", ov3.Alerts)
+	}
+}
+
+func TestDashboardOverviewReusesCacheClientUnderConcurrency(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	tokenPath := filepath.Join(t.TempDir(), "cache.token")
+	if err := os.WriteFile(tokenPath, []byte("test-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/cache/metrics" || r.Header.Get("Authorization") != "Bearer test-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(cache.MetricsSnapshot{
+			Enabled: true,
+			Backend: "local",
+			Status:  "ok",
+			Hits:    7,
+			Misses:  3,
+		})
+	}))
+	defer srv.Close()
+
+	h, err := NewHandler(&fakeStoreReader{}, Config{
+		CacheMetricsURL:   srv.URL + "/v1/cache/metrics",
+		CacheMetricsToken: tokenPath,
+		Now:               func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ov, bErr := h.BuildOverview(context.Background())
+			if bErr != nil {
+				t.Errorf("BuildOverview error = %v", bErr)
+				return
+			}
+			if ov.Cache == nil || ov.Cache.Status != "ok" || ov.Cache.Hits != 7 {
+				t.Errorf("unexpected cache overview: %+v", ov.Cache)
+			}
+		}()
+	}
+	wg.Wait()
+	if h.cacheClient == nil {
+		t.Fatal("expected cached cache.Client to be initialized and reused")
 	}
 }

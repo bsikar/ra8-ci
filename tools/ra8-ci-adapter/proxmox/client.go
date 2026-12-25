@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/mtls"
@@ -67,6 +68,11 @@ type Config struct {
 	RequestTimeout   time.Duration
 	OperationTimeout time.Duration
 	TaskPollInterval time.Duration
+	MaxConcurrentVMs int
+	MaxTotalVCPUs    int
+	MaxTotalMemoryMB int
+	DefaultCores     int
+	DefaultMemoryMB  int
 }
 
 // Client does not expose its credentials, transport, or arbitrary API paths.
@@ -84,6 +90,16 @@ type Client struct {
 	requestTimeout   time.Duration
 	operationTimeout time.Duration
 	pollInterval     time.Duration
+	maxConcurrentVMs int
+	maxTotalVCPUs    int
+	maxTotalMemoryMB int
+	defaultCores     int
+	defaultMemoryMB  int
+
+	mu              sync.Mutex
+	pendingVMs      int
+	pendingVCPUs    int
+	pendingMemoryMB int
 }
 
 // New requires a TLS CA and exactly one protected token source.
@@ -161,11 +177,29 @@ func New(cfg Config) (*Client, error) {
 	if !scaleset.ValidVMName(prefix + "0") {
 		return nil, fmt.Errorf("%w: invalid VM name prefix", ErrInvalid)
 	}
+	if cfg.MaxConcurrentVMs < 0 || cfg.MaxConcurrentVMs > 1000 ||
+		cfg.MaxTotalVCPUs < 0 || cfg.MaxTotalVCPUs > 4096 ||
+		cfg.MaxTotalMemoryMB < 0 || cfg.MaxTotalMemoryMB > 16777216 {
+		return nil, fmt.Errorf("%w: proxmox concurrency or resource cap out of bounds", ErrInvalid)
+	}
+	cores := cfg.DefaultCores
+	if cores <= 0 {
+		cores = defaultCores
+	}
+	memMB := cfg.DefaultMemoryMB
+	if memMB <= 0 {
+		memMB = defaultMemoryMB
+	}
+	if cores > 128 || memMB < 512 || memMB > 1048576 {
+		return nil, fmt.Errorf("%w: proxmox default cores or memory_mb out of bounds", ErrInvalid)
+	}
 	return &Client{
 		endpoint: *u, httpClient: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		token: token, node: cfg.Node, pool: cfg.Pool, storage: cfg.Storage, vmNamePrefix: prefix,
 		allowedVMIDs: allowed, templateVMIDs: templates, bridges: bridges,
 		requestTimeout: requestTimeout, operationTimeout: operationTimeout, pollInterval: pollInterval,
+		maxConcurrentVMs: cfg.MaxConcurrentVMs, maxTotalVCPUs: cfg.MaxTotalVCPUs, maxTotalMemoryMB: cfg.MaxTotalMemoryMB,
+		defaultCores: cores, defaultMemoryMB: memMB,
 	}, nil
 }
 
@@ -262,7 +296,10 @@ func (c *Client) request(ctx context.Context, method, path string, form url.Valu
 	if err != nil {
 		return 0, fmt.Errorf("%w: transport or deadline: %v", ErrUnavailable, err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		switch resp.StatusCode {
 		case http.StatusUnauthorized, http.StatusForbidden:

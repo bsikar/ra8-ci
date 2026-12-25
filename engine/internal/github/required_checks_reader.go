@@ -145,7 +145,7 @@ func (r *RequiredCheckReader) RequiredContexts(ctx context.Context, branch strin
 	if err != nil {
 		return nil, fmt.Errorf("read branch protection: %w", err)
 	}
-	defer response.Body.Close()
+	defer drainAndCloseBody(response.Body)
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%w: HTTP %d", errBranchProtectionUnreadable, response.StatusCode)
 	}

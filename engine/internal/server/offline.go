@@ -20,7 +20,7 @@ import (
 // scheduled task or runs code on the server. The mTLS peer, not the JSON,
 // supplies the principal written to durable history.
 func (s *Server) ingestOffline(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Content-Type") != "application/json" {
+	if !isJSONContentType(r) {
 		problem(w, http.StatusUnsupportedMediaType, "invalid_argument", "content type must be application/json", false)
 		return
 	}

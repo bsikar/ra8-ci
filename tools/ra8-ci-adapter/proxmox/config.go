@@ -37,26 +37,29 @@ type InstanceOverride struct {
 // ProviderConfig is the operator-supplied JSON block under "provider_config"
 // when "provider" is "proxmox".
 type ProviderConfig struct {
-	Node           string                      `json:"node"`
-	Pool           string                      `json:"pool"`
-	Storage        string                      `json:"storage"`
-	Bridge         string                      `json:"bridge"`
-	TemplateVMID   int                         `json:"template_vmid"`
-	TemplateName   string                      `json:"template_name"`
-	AllowedVMIDs   []int                       `json:"allowed_vmids"`
-	ExcludedVMIDs  []int                       `json:"excluded_vmids,omitempty"`
-	VMNamePrefix   string                      `json:"vm_name_prefix"`
-	IPv4Subnet     string                      `json:"ipv4_subnet"`
-	IPv4Gateway    string                      `json:"ipv4_gateway"`
-	IPv4HostOffset int                         `json:"ipv4_host_offset"`
-	GuestOS        string                      `json:"guest_os,omitempty"`
-	AllowedGuestOS []string                    `json:"allowed_guest_os,omitempty"`
-	UserName       string                      `json:"user_name"`
-	Cores          int                         `json:"cores,omitempty"`
-	MemoryMB       int                         `json:"memory_mb,omitempty"`
-	SSHHost        string                      `json:"ssh_host"`
-	Labels         map[string]string           `json:"labels,omitempty"`
-	Instances      map[string]InstanceOverride `json:"instances,omitempty"`
+	Node             string                      `json:"node"`
+	Pool             string                      `json:"pool"`
+	Storage          string                      `json:"storage"`
+	Bridge           string                      `json:"bridge"`
+	TemplateVMID     int                         `json:"template_vmid"`
+	TemplateName     string                      `json:"template_name"`
+	AllowedVMIDs     []int                       `json:"allowed_vmids"`
+	ExcludedVMIDs    []int                       `json:"excluded_vmids,omitempty"`
+	VMNamePrefix     string                      `json:"vm_name_prefix"`
+	IPv4Subnet       string                      `json:"ipv4_subnet"`
+	IPv4Gateway      string                      `json:"ipv4_gateway"`
+	IPv4HostOffset   int                         `json:"ipv4_host_offset"`
+	GuestOS          string                      `json:"guest_os,omitempty"`
+	AllowedGuestOS   []string                    `json:"allowed_guest_os,omitempty"`
+	UserName         string                      `json:"user_name"`
+	Cores            int                         `json:"cores,omitempty"`
+	MemoryMB         int                         `json:"memory_mb,omitempty"`
+	MaxConcurrentVMs int                         `json:"max_concurrent_vms,omitempty"`
+	MaxTotalVCPUs    int                         `json:"max_total_vcpus,omitempty"`
+	MaxTotalMemoryMB int                         `json:"max_total_memory_mb,omitempty"`
+	SSHHost          string                      `json:"ssh_host"`
+	Labels           map[string]string           `json:"labels,omitempty"`
+	Instances        map[string]InstanceOverride `json:"instances,omitempty"`
 }
 
 func decodeProviderConfig(raw json.RawMessage) (ProviderConfig, error) {
@@ -115,6 +118,15 @@ func validateBaseProviderConfig(cfg *ProviderConfig) error {
 	}
 	if cfg.Cores < 1 || cfg.Cores > 128 || cfg.MemoryMB < 512 || cfg.MemoryMB > 1048576 {
 		return fmt.Errorf("%w: proxmox cores or memory_mb out of bounds", ErrInvalid)
+	}
+	if cfg.MaxConcurrentVMs < 0 || cfg.MaxConcurrentVMs > 1000 {
+		return fmt.Errorf("%w: proxmox max_concurrent_vms %d out of range [0,1000]", ErrInvalid, cfg.MaxConcurrentVMs)
+	}
+	if cfg.MaxTotalVCPUs < 0 || cfg.MaxTotalVCPUs > 4096 {
+		return fmt.Errorf("%w: proxmox max_total_vcpus %d out of range [0,4096]", ErrInvalid, cfg.MaxTotalVCPUs)
+	}
+	if cfg.MaxTotalMemoryMB < 0 || cfg.MaxTotalMemoryMB > 16777216 {
+		return fmt.Errorf("%w: proxmox max_total_memory_mb %d out of range [0,16777216]", ErrInvalid, cfg.MaxTotalMemoryMB)
 	}
 	return nil
 }

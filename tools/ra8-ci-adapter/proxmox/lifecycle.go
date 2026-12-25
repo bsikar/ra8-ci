@@ -80,6 +80,8 @@ type resource struct {
 	Pool     string          `json:"pool"`
 	Status   string          `json:"status"`
 	Template json.RawMessage `json:"template"`
+	MaxCPU   int             `json:"maxcpu"`
+	MaxMem   int64           `json:"maxmem"`
 }
 
 func validateAction(a Action) error {
@@ -199,6 +201,136 @@ func (c *Client) NetworkPresent(ctx context.Context, name string) (bool, error) 
 		}
 	}
 	return false, nil
+}
+
+func (c *Client) measurePoolUsage(resources map[int]resource) (freeAllowed, activeVMs, activeVCPUs, activeMemoryMB int) {
+	for vmid := range c.allowedVMIDs {
+		if _, occupied := resources[vmid]; !occupied {
+			freeAllowed++
+		}
+	}
+	for _, r := range resources {
+		if r.Type != "qemu" || r.Node != c.node || r.Pool != c.pool {
+			continue
+		}
+		if isTpl, err := flagRaw(r.Template); err == nil && isTpl {
+			continue
+		}
+		activeVMs++
+		vcpus := r.MaxCPU
+		if vcpus <= 0 {
+			vcpus = c.defaultCores
+		}
+		activeVCPUs += vcpus
+		memMB := int(r.MaxMem / (1024 * 1024))
+		if memMB <= 0 {
+			memMB = c.defaultMemoryMB
+		}
+		activeMemoryMB += memMB
+	}
+	return freeAllowed, activeVMs, activeVCPUs, activeMemoryMB
+}
+
+// AvailableSlots returns how many additional runner VMs can currently be
+// launched on this Proxmox node/pool without exceeding free allowed_vmids,
+// max_concurrent_vms, max_total_vcpus, or max_total_memory_mb.
+func (c *Client) AvailableSlots(ctx context.Context) (int, error) {
+	if c == nil || ctx == nil {
+		return 0, ErrInvalid
+	}
+	resources, err := c.resources(ctx)
+	if err != nil {
+		return 0, err
+	}
+	freeAllowed, activeVMs, activeVCPUs, activeMemoryMB := c.measurePoolUsage(resources)
+	c.mu.Lock()
+	effVMs := activeVMs + c.pendingVMs
+	effVCPUs := activeVCPUs + c.pendingVCPUs
+	effMemMB := activeMemoryMB + c.pendingMemoryMB
+	c.mu.Unlock()
+
+	avail := freeAllowed
+	if c.maxConcurrentVMs > 0 {
+		rem := c.maxConcurrentVMs - effVMs
+		if rem < 0 {
+			rem = 0
+		}
+		if rem < avail {
+			avail = rem
+		}
+	}
+	if c.maxTotalVCPUs > 0 && c.defaultCores > 0 {
+		remVCPUs := c.maxTotalVCPUs - effVCPUs
+		rem := 0
+		if remVCPUs > 0 {
+			rem = remVCPUs / c.defaultCores
+		}
+		if rem < avail {
+			avail = rem
+		}
+	}
+	if c.maxTotalMemoryMB > 0 && c.defaultMemoryMB > 0 {
+		remMem := c.maxTotalMemoryMB - effMemMB
+		rem := 0
+		if remMem > 0 {
+			rem = remMem / c.defaultMemoryMB
+		}
+		if rem < avail {
+			avail = rem
+		}
+	}
+	if avail < 0 {
+		return 0, nil
+	}
+	return avail, nil
+}
+
+func (c *Client) acquireCloneCapacity(resources map[int]resource) (func(), error) {
+	if c.maxConcurrentVMs <= 0 && c.maxTotalVCPUs <= 0 && c.maxTotalMemoryMB <= 0 {
+		return func() {}, nil
+	}
+	_, activeVMs, activeVCPUs, activeMemoryMB := c.measurePoolUsage(resources)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	effVMs := activeVMs + c.pendingVMs
+	effVCPUs := activeVCPUs + c.pendingVCPUs
+	effMemMB := activeMemoryMB + c.pendingMemoryMB
+	if c.maxConcurrentVMs > 0 && effVMs >= c.maxConcurrentVMs {
+		return nil, fmt.Errorf("%w: proxmox node %s pool %s max_concurrent_vms (%d) reached (%d active)",
+			ErrUnavailable, c.node, c.pool, c.maxConcurrentVMs, effVMs)
+	}
+	if c.maxTotalVCPUs > 0 && effVCPUs+c.defaultCores > c.maxTotalVCPUs {
+		return nil, fmt.Errorf("%w: proxmox node %s pool %s max_total_vcpus (%d) reached (%d active + %d requested)",
+			ErrUnavailable, c.node, c.pool, c.maxTotalVCPUs, effVCPUs, c.defaultCores)
+	}
+	if c.maxTotalMemoryMB > 0 && effMemMB+c.defaultMemoryMB > c.maxTotalMemoryMB {
+		return nil, fmt.Errorf("%w: proxmox node %s pool %s max_total_memory_mb (%d) reached (%d active + %d requested)",
+			ErrUnavailable, c.node, c.pool, c.maxTotalMemoryMB, effMemMB, c.defaultMemoryMB)
+	}
+	c.pendingVMs++
+	c.pendingVCPUs += c.defaultCores
+	c.pendingMemoryMB += c.defaultMemoryMB
+	released := false
+	return func() {
+		c.mu.Lock()
+		if !released {
+			released = true
+			if c.pendingVMs > 0 {
+				c.pendingVMs--
+			}
+			if c.pendingVCPUs >= c.defaultCores {
+				c.pendingVCPUs -= c.defaultCores
+			} else {
+				c.pendingVCPUs = 0
+			}
+			if c.pendingMemoryMB >= c.defaultMemoryMB {
+				c.pendingMemoryMB -= c.defaultMemoryMB
+			} else {
+				c.pendingMemoryMB = 0
+			}
+		}
+		c.mu.Unlock()
+	}, nil
 }
 
 // OccupiedInstances returns sorted cluster-wide VMID strings so allocation
@@ -481,6 +613,11 @@ func (c *Client) Clone(ctx context.Context, action Action, spec CloneSpec) (Resu
 	if err := c.verifyCloneTemplate(opCtx, resources, tplVMID, spec); err != nil {
 		return Result{}, err
 	}
+	releaseCap, err := c.acquireCloneCapacity(resources)
+	if err != nil {
+		return Result{}, err
+	}
+	defer releaseCap()
 	form := url.Values{
 		"newid": {strconv.Itoa(targetVMID)}, "name": {spec.Target.Name},
 		"description": {identityMarker(spec.Target)}, "full": {"1"},

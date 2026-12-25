@@ -84,6 +84,12 @@ func nullableText(value string) any {
 // after the completed one all converge on the same row: the identity is the
 // job and run attempt, and only a strictly later phase moves it.
 func (s *Store) RecordDemandEvent(ctx context.Context, event demand.Event) (DemandOutcome, error) {
+	if s == nil || s.pool == nil {
+		return "", ErrUnavailable
+	}
+	if ctx == nil {
+		return "", fmt.Errorf("%w: nil context", ErrInvalid)
+	}
 	if err := event.Validate(); err != nil {
 		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
@@ -211,6 +217,12 @@ func recordDemandDelivery(ctx context.Context, tx pgx.Tx, key string, event dema
 
 // GetDemandEvent reads the current state of one unit of demand.
 func (s *Store) GetDemandEvent(ctx context.Context, key string) (DemandRecord, error) {
+	if s == nil || s.pool == nil {
+		return DemandRecord{}, ErrUnavailable
+	}
+	if ctx == nil || key == "" {
+		return DemandRecord{}, fmt.Errorf("%w: demand key", ErrInvalid)
+	}
 	var record DemandRecord
 	var labels []byte
 	var runnerName, conclusion *string
@@ -252,7 +264,10 @@ func (s *Store) GetDemandEvent(ctx context.Context, key string) (DemandRecord, e
 // queue time first. The reconciliation pass uses it to ask GitHub about work
 // whose completion delivery may simply never have arrived.
 func (s *Store) ListOpenDemand(ctx context.Context, limit int) ([]DemandRecord, error) {
-	if limit < 1 || limit > 1000 {
+	if s == nil || s.pool == nil {
+		return nil, ErrUnavailable
+	}
+	if ctx == nil || limit < 1 || limit > 1000 {
 		return nil, fmt.Errorf("%w: demand page size", ErrInvalid)
 	}
 	rows, err := s.pool.Query(ctx, `SELECT demand_key FROM demand_events

@@ -18,14 +18,15 @@ import (
 // Sentinels every provider shares. Adapters wrap or return these directly;
 // callers match with errors.Is, never on wording.
 var (
-	ErrInvalid        = errors.New("invalid provider input")
-	ErrDenied         = errors.New("provider access denied")
-	ErrNotFound       = errors.New("provider VM not found")
-	ErrConflict       = errors.New("provider VM identity conflict")
-	ErrUnavailable    = errors.New("provider API unavailable")
-	ErrSettling       = errors.New("provider state is still settling; retry after a short wait")
-	ErrUnknownOutcome = errors.New("provider mutation outcome unknown; reconcile before retry")
-	ErrProtocol       = errors.New("invalid provider API response")
+	ErrInvalid         = errors.New("invalid provider input")
+	ErrDenied          = errors.New("provider access denied")
+	ErrNotFound        = errors.New("provider VM not found")
+	ErrConflict        = errors.New("provider VM identity conflict")
+	ErrUnavailable     = errors.New("provider API unavailable")
+	ErrSettling        = errors.New("provider state is still settling; retry after a short wait")
+	ErrUnknownOutcome  = errors.New("provider mutation outcome unknown; reconcile before retry")
+	ErrProtocol        = errors.New("invalid provider API response")
+	ErrBillingDisabled = errors.New("provider billing disabled")
 )
 
 var (

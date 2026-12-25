@@ -45,7 +45,10 @@ type boundTaskCandidate struct {
 // to reservationID. Unbound tasks and other reservations' tasks are never
 // offered, and an enrolled agent bound to a different reservation is denied.
 func (s *Store) ClaimAgentReservationTask(ctx context.Context, certDER []byte, reservationID string, facts protocol.HostFacts, tasks *catalog.Catalog, sources WorkerSourcePolicy, isolated bool) (*protocol.Assignment, error) {
-	if !protocol.ValidID(reservationID) || facts.Validate() != nil || tasks == nil ||
+	if s == nil || s.pool == nil {
+		return nil, ErrUnavailable
+	}
+	if ctx == nil || !protocol.ValidID(reservationID) || facts.Validate() != nil || tasks == nil ||
 		tasks.Digest() == "" || !sources.Enabled() {
 		return nil, fmt.Errorf("%w: reservation claim facts or catalog", ErrInvalid)
 	}
@@ -120,8 +123,11 @@ func markReservationClaimedTx(ctx context.Context, tx pgx.Tx, actor string, vm c
 	}
 	tag, err := tx.Exec(ctx, `UPDATE runner_vms SET claimed_at=clock_timestamp(),
 		updated_at=clock_timestamp() WHERE id=$1 AND claimed_at IS NULL`, vm.ID)
-	if err != nil || tag.RowsAffected() != 1 {
-		return fmt.Errorf("%w: reservation claim CAS: %v", ErrConflict, err)
+	if err != nil {
+		return classifyMutationError(err, "reservation claim CAS")
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("%w: reservation claim CAS: concurrent modification", ErrConflict)
 	}
 	if err := appendAudit(ctx, tx, actor, "runner_vm.claimed", "runner_vm", vm.ID,
 		"ok", vm.State, vm.State, "", map[string]any{

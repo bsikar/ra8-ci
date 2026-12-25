@@ -289,7 +289,7 @@ func (r *CheckRunReconciler) get(ctx context.Context, token string, endpoint url
 	if err != nil {
 		return nil, fmt.Errorf("read GitHub check run listing: %w", err)
 	}
-	defer response.Body.Close()
+	defer drainAndCloseBody(response.Body)
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%w: listing returned HTTP %d", errPublishedCheckRunsUnreadable, response.StatusCode)
 	}

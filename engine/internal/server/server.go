@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"slices"
 	"strings"
@@ -281,8 +282,13 @@ func persistedTaskArguments(definition catalog.Task, values map[string]string) (
 	return json.Marshal(argumentData)
 }
 
+func isJSONContentType(r *http.Request) bool {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return err == nil && mediaType == "application/json"
+}
+
 func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+	if !isJSONContentType(r) {
 		problem(w, http.StatusUnsupportedMediaType, "invalid_argument", "content type must be application/json", false)
 		return
 	}
@@ -443,6 +449,9 @@ func writeStoreError(w http.ResponseWriter, err error) {
 
 func problem(w http.ResponseWriter, status int, code, detail string, retryable bool) {
 	w.Header().Set("Content-Type", "application/problem+json")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	body := map[string]any{
 		"type": "about:blank", "status": status, "code": code,
 		"detail": detail, "retryable": retryable,
@@ -459,6 +468,9 @@ func problem(w http.ResponseWriter, status int, code, detail string, retryable b
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }

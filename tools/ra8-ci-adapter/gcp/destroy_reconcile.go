@@ -32,19 +32,35 @@ func (c *Client) Stop(ctx context.Context, action scaleset.Action, identity scal
 	if !validIdleProof(identity, proof, c.now()) {
 		return scaleset.Result{}, fmt.Errorf("%w: stop requires fresh idle proof", ErrDenied)
 	}
+	taskID := "gcp-stop-" + action.ID
 	zone, inst, err := c.findVM(ctx, identity.Name)
 	if err != nil {
+		if isNotFoundError(err) || isBillingDisabledError(err) {
+			if isBillingDisabledError(err) {
+				c.markBillingDisabled()
+			}
+			_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+			c.clearVMZone(identity.Name)
+			return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
+		}
 		return scaleset.Result{}, err
 	}
 	if err := checkReservationMarkers(inst, identity); err != nil {
 		return scaleset.Result{}, err
 	}
-	taskID := "gcp-stop-" + action.ID
 	if resolveVMStatus(inst) == "stopped" {
 		obs := c.toScalesetVM(identity, zone, inst)
 		return scaleset.Result{VM: &obs, ProviderTaskID: taskID, AlreadySatisfied: true}, nil
 	}
 	if err := c.stopAndWait(ctx, zone, identity.Name); err != nil {
+		if isNotFoundError(err) || isBillingDisabledError(err) {
+			if isBillingDisabledError(err) {
+				c.markBillingDisabled()
+			}
+			_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+			c.clearVMZone(identity.Name)
+			return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
+		}
 		return scaleset.Result{}, &scaleset.UnknownOutcomeError{
 			OperationID:    action.ID,
 			ProviderTaskID: taskID,
@@ -73,9 +89,19 @@ func (c *Client) Destroy(ctx context.Context, action scaleset.Action, identity s
 	taskID := "gcp-destroy-" + action.ID
 	zone, inst, err := c.findVM(ctx, identity.Name)
 	if err != nil {
+		if isBillingDisabledError(err) {
+			c.markBillingDisabled()
+			_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+			c.clearVMZone(identity.Name)
+			c.sshKeys.Delete(identity.ReservationID)
+			return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
+		}
 		if isNotFoundError(err) {
 			if cleanErr := c.cleanupLeftoversAcrossZones(ctx, identity.Name); cleanErr != nil {
-				return scaleset.Result{}, cleanErr
+				if !isBillingDisabledError(cleanErr) {
+					return scaleset.Result{}, cleanErr
+				}
+				c.markBillingDisabled()
 			}
 			_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
 			c.clearVMZone(identity.Name)
@@ -97,6 +123,13 @@ func (c *Client) Destroy(ctx context.Context, action scaleset.Action, identity s
 	}
 
 	if err := c.destroyInstanceAndDisks(ctx, zone, inst); err != nil {
+		if isBillingDisabledError(err) {
+			c.markBillingDisabled()
+			_ = c.budget.RecordVMEnd(identity.Name, c.cfg.MachineType, metadataCreatedAtTime(inst.Metadata), c.now())
+			c.clearVMZone(identity.Name)
+			c.sshKeys.Delete(identity.ReservationID)
+			return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
+		}
 		return scaleset.Result{}, &scaleset.UnknownOutcomeError{
 			OperationID:    action.ID,
 			ProviderTaskID: taskID,
@@ -252,7 +285,12 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 	case "stop":
 		zone, inst, err := c.findVM(ctx, identity.Name)
 		if err != nil {
-			if isNotFoundError(err) {
+			if isNotFoundError(err) || isBillingDisabledError(err) {
+				if isBillingDisabledError(err) {
+					c.markBillingDisabled()
+				}
+				_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+				c.clearVMZone(identity.Name)
 				return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
 			}
 			return scaleset.Result{}, err
@@ -266,6 +304,14 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 				return scaleset.Result{}, fmt.Errorf("%w: VM %q status is %q during stop reconciliation", ErrSettling, identity.Name, obs.Status)
 			}
 			if stopErr := c.stopAndWait(ctx, zone, identity.Name); stopErr != nil {
+				if isNotFoundError(stopErr) || isBillingDisabledError(stopErr) {
+					if isBillingDisabledError(stopErr) {
+						c.markBillingDisabled()
+					}
+					_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+					c.clearVMZone(identity.Name)
+					return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
+				}
 				return scaleset.Result{}, classifyGCPError(stopErr)
 			}
 			if refreshed, getErr := c.Get(ctx, identity); getErr == nil {
@@ -280,11 +326,21 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 		if err == nil {
 			return scaleset.Result{}, fmt.Errorf("%w: VM %q still present during destroy reconciliation", ErrSettling, identity.Name)
 		}
+		if isBillingDisabledError(err) {
+			c.markBillingDisabled()
+			_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+			c.clearVMZone(identity.Name)
+			c.sshKeys.Delete(identity.ReservationID)
+			return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
+		}
 		if !isNotFoundError(err) {
 			return scaleset.Result{}, err
 		}
 		if cleanErr := c.cleanupLeftoversAcrossZones(ctx, identity.Name); cleanErr != nil {
-			return scaleset.Result{}, cleanErr
+			if !isBillingDisabledError(cleanErr) {
+				return scaleset.Result{}, cleanErr
+			}
+			c.markBillingDisabled()
 		}
 		_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
 		c.clearVMZone(identity.Name)

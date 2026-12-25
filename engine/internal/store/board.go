@@ -297,7 +297,10 @@ func (s *Store) applyBoardCommand(ctx context.Context, actor BoardActor, command
 
 // GetBoard returns a consistent snapshot. It never creates a board on read.
 func (s *Store) GetBoard(ctx context.Context, boardID string) (board.Snapshot, error) {
-	if !validBoardID(boardID) {
+	if s == nil || s.pool == nil {
+		return board.Snapshot{}, ErrUnavailable
+	}
+	if ctx == nil || !validBoardID(boardID) {
 		return board.Snapshot{}, fmt.Errorf("%w: board ID", ErrInvalid)
 	}
 	var version int64

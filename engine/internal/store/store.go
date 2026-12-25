@@ -17,6 +17,7 @@ import (
 
 	"github.com/bsikar/ra8-ci/engine/migrations"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -148,7 +149,24 @@ func (s *Store) checkRuntimePrivileges(ctx context.Context, rule privilegeRule) 
 // withTx runs fn inside a transaction and commits only if fn succeeds. The
 // rollback is unconditional; committing first makes it a no-op. stage names the
 // step in any error, so a caller reads which boundary failed.
+// classifyMutationError distinguishes PostgreSQL integrity constraint
+// violations (unique/check/FK -> ErrConflict) from transient database,
+// connection, or context cancellation failures (-> ErrUnavailable).
+func classifyMutationError(err error, stage string) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && (pgErr.Code == "23505" || pgErr.Code == "23514" || pgErr.Code == "23503") {
+		return fmt.Errorf("%w: %s: %v", ErrConflict, stage, err)
+	}
+	return fmt.Errorf("%w: %s: %v", ErrUnavailable, stage, err)
+}
+
 func (s *Store) withTx(ctx context.Context, stage string, fn func(pgx.Tx) error) error {
+	if s == nil || s.pool == nil {
+		return fmt.Errorf("%w: store is nil", ErrUnavailable)
+	}
+	if ctx == nil {
+		return fmt.Errorf("%w: nil context", ErrInvalid)
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("%w: begin %s: %v", ErrUnavailable, stage, err)
@@ -182,7 +200,10 @@ func (s *Store) Health(ctx context.Context) error {
 // with the principal's own kind, so an agent or board-agent certificate cannot
 // spend a client grant here even when it holds one for another surface.
 func (s *Store) AuthorizeCertificate(ctx context.Context, certDER []byte, repository, permission string) (string, error) {
-	if len(certDER) == 0 || repository == "" || !validAPIPermission(permission) {
+	if s == nil || s.pool == nil {
+		return "", ErrUnavailable
+	}
+	if ctx == nil || len(certDER) == 0 || repository == "" || !validAPIPermission(permission) {
 		return "", fmt.Errorf("%w: invalid certificate scope request", ErrInvalid)
 	}
 	sum := sha256.Sum256(certDER)
@@ -208,7 +229,10 @@ func (s *Store) AuthorizeCertificate(ctx context.Context, certDER []byte, reposi
 }
 
 func (s *Store) LookupRunRepository(ctx context.Context, id string) (string, error) {
-	if !ValidID(id) {
+	if s == nil || s.pool == nil {
+		return "", ErrUnavailable
+	}
+	if ctx == nil || !ValidID(id) {
 		return "", fmt.Errorf("%w: run ID", ErrInvalid)
 	}
 	var repository string
@@ -321,7 +345,7 @@ func validLoad(load float64) bool {
 
 // WaitForReady checks the same persisted readiness boundary under a deadline.
 func (s *Store) WaitForReady(ctx context.Context, interval time.Duration) error {
-	if interval <= 0 {
+	if ctx == nil || interval <= 0 {
 		return fmt.Errorf("%w: retry interval", ErrInvalid)
 	}
 	ticker := time.NewTicker(interval)

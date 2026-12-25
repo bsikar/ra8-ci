@@ -57,8 +57,8 @@ func TestCloudGuardrailOptionsValidation(t *testing.T) {
 }
 
 func TestIsCloudProvider(t *testing.T) {
-	if IsCloudProvider("") || IsCloudProvider("proxmox") {
-		t.Fatal("empty and proxmox must not be treated as cloud providers")
+	if IsCloudProvider("") || IsCloudProvider("proxmox") || IsCloudProvider("hyperv") {
+		t.Fatal("empty, proxmox, and hyperv must not be treated as cloud providers")
 	}
 	for _, prov := range []string{"azure", "gcp", "aws"} {
 		if !IsCloudProvider(prov) {

@@ -89,8 +89,11 @@ func (s *Store) ReleaseUnclaimedRunnerVM(ctx context.Context, actor, reservation
 		estimated_cost_usd=GREATEST(0::double precision, EXTRACT(EPOCH FROM (clock_timestamp() - created_at))) * hourly_cost_usd / 3600.0
 		WHERE id=$1 AND generation=$2 AND claimed_at IS NULL
 			AND unknown_outcome=false AND state<>'released'`, vm.ID, vm.Generation)
-	if err != nil || tag.RowsAffected() != 1 {
-		return RunnerVM{}, fmt.Errorf("%w: unclaimed release CAS: %v", ErrConflict, err)
+	if err != nil {
+		return RunnerVM{}, classifyMutationError(err, "unclaimed release CAS")
+	}
+	if tag.RowsAffected() != 1 {
+		return RunnerVM{}, fmt.Errorf("%w: unclaimed release CAS: concurrent modification", ErrConflict)
 	}
 	if err := appendAudit(ctx, tx, actor, "runner_vm.unclaimed_released", "runner_vm", vm.ID,
 		"ok", vm.State, "released", "", map[string]any{
