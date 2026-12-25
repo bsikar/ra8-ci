@@ -145,6 +145,9 @@ func scan(content, path string) []string {
 				out = append(out, fmt.Sprintf("%s:%d: cast in second arg of TEST_ASSERT_EQ: ...%s", path, line, trunc(strings.TrimSpace(b), 60)))
 			}
 		}
+		if close >= len(content) {
+			break
+		}
 		pos = close + 1
 	}
 	return out
@@ -163,7 +166,7 @@ func findCloseParen(s string, start int) int {
 			}
 		}
 	}
-	return len(s) - 1
+	return len(s)
 }
 
 func trunc(s string, n int) string {
