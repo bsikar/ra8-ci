@@ -1794,7 +1794,10 @@
      "program": "zig",
      "args": [
       "build",
-      "eil-harness"
+      "--build-file",
+      "tools/eil_harness/build.zig",
+      "install",
+      "-Dcpu=baseline"
      ]
     }
    ],
@@ -1827,7 +1830,10 @@
      "program": "zig",
      "args": [
       "build",
-      "emu-cli-canary"
+      "--build-file",
+      "tools/eil_harness/build.zig",
+      "emu-cli-canary",
+      "-Dbuild-cli=true"
      ]
     }
    ],
