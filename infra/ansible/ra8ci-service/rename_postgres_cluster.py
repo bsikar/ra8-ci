@@ -32,13 +32,23 @@ class ClusterPaths:
 def validate_rename_args(version: str, old: str, new: str) -> None:
     """Validate two-digit PostgreSQL major and distinct supported cluster names."""
     if (
-        not re.fullmatch(r"[1-9][0-9]", version)
+        not isinstance(version, str)
+        or not re.fullmatch(r"[1-9][0-9]", version)
         or old not in CLUSTER_NAMES
         or new not in CLUSTER_NAMES
         or old == new
     ):
         message = "expected a two-digit major and distinct cluster names"
         raise ValueError(message)
+
+
+def _source_layout_valid(mount: Path, data: Path, config: Path, old: str) -> bool:
+    """Verify mount, data, config, and postgresql.conf are real non-symlink entries."""
+    conf = config / old / "postgresql.conf"
+    paths_no_symlink = (mount, data.parent, data, data / old, config, config / old, conf)
+    if any(item.is_symlink() for item in paths_no_symlink):
+        return False
+    return (data / old).is_dir() and conf.is_file()
 
 
 def rename_cluster(
@@ -55,12 +65,7 @@ def rename_cluster(
     mount = resolved_paths.mount
     data = mount / "postgresql" / version
     config = resolved_paths.config_root / version
-    if (
-        (data / old).is_symlink()
-        or (config / old).is_symlink()
-        or not (data / old).is_dir()
-        or not (config / old / "postgresql.conf").is_file()
-    ):
+    if not _source_layout_valid(mount, data, config, old):
         print("The expected source cluster or data directory is absent.", file=sys.stderr)
         raise SystemExit(1)
     if os.path.lexists(data / new) or os.path.lexists(config / new):
@@ -90,16 +95,36 @@ def rename_cluster(
         except (OSError, subprocess.SubprocessError):
             # Re-anchor any surviving configuration before removing the alias.
             for name in (old, new):
-                if (config / name / "postgresql.conf").is_file():
-                    disk_name = new if (data / new).is_dir() else old
+                conf = config / name / "postgresql.conf"
+                if (config / name).is_symlink() or conf.is_symlink() or not conf.is_file():
+                    continue
+                new_is_real_dir = not (data / new).is_symlink() and (data / new).is_dir()
+                disk_name = new if new_is_real_dir else old
+                try:
                     set_data(name, data / disk_name)
+                except (OSError, subprocess.SubprocessError) as rollback_exc:
+                    print(
+                        f"rename_postgres_cluster: rollback re-anchor failed for {name}: "
+                        f"{rollback_exc}",
+                        file=sys.stderr,
+                    )
             raise
 
 
 def _selftest_args() -> list[str]:
     """Verify validate_rename_args rejects malformed major versions and cluster names."""
     failures: list[str] = []
-    for bad in (("9", "ra8ci", "ra8-ci"), ("16", "ra8ci", "ra8ci"), ("16", "other", "ra8ci")):
+    bad_cases = (
+        ("9", "ra8ci", "ra8-ci"),
+        ("09", "ra8ci", "ra8-ci"),
+        ("100", "ra8ci", "ra8-ci"),
+        ("16\n", "ra8ci", "ra8-ci"),
+        ("", "ra8ci", "ra8-ci"),
+        ("16", "ra8ci", "ra8ci"),
+        ("16", "other", "ra8ci"),
+        ("16", "ra8ci", "other"),
+    )
+    for bad in bad_cases:
         try:
             validate_rename_args(*bad)
         except ValueError:
@@ -109,10 +134,55 @@ def _selftest_args() -> list[str]:
     return failures
 
 
-def _selftest_rollback_and_symlink(
-    base: Path, mount: Path, paths: ClusterPaths, ok_runner: CommandRunner
+def _selftest_collisions_and_symlinks(
+    base: Path, mount: Path, cfg_root: Path, paths: ClusterPaths, ok_runner: CommandRunner
 ) -> list[str]:
-    """Verify mid-rename timeout rollback and symlinked-source refusal."""
+    """Verify destination collision, dangling symlink, and config symlink refusals."""
+    failures: list[str] = []
+    # Dangling symlink at destination must block rename via os.path.lexists.
+    dst_data = mount / "postgresql" / "16" / "ra8ci"
+    dst_data.symlink_to(base / "nonexistent-target")
+    try:
+        rename_cluster("16", "ra8-ci", "ra8ci", paths=paths, runner=ok_runner)
+    except SystemExit:
+        pass
+    else:
+        failures.append("rename_cluster accepted dangling symlink at destination data dir")
+    dst_data.unlink()
+
+    # Symlinked postgresql.conf must be refused.
+    real_conf = base / "outside.conf"
+    real_conf.write_text("# conf\n", encoding="ascii")
+    src_conf = cfg_root / "16" / "ra8-ci" / "postgresql.conf"
+    src_conf.unlink()
+    src_conf.symlink_to(real_conf)
+    try:
+        rename_cluster("16", "ra8-ci", "ra8ci", paths=paths, runner=ok_runner)
+    except SystemExit:
+        pass
+    else:
+        failures.append("rename_cluster accepted symlinked postgresql.conf")
+    src_conf.unlink()
+    src_conf.write_text("# conf\n", encoding="ascii")
+
+    # Symlinked source data directory must be refused.
+    real_dir = base / "real-pg"
+    real_dir.mkdir()
+    (mount / "postgresql" / "16" / "ra8-ci").rmdir()
+    (mount / "postgresql" / "16" / "ra8-ci").symlink_to(real_dir, target_is_directory=True)
+    try:
+        rename_cluster("16", "ra8-ci", "ra8ci", paths=paths, runner=ok_runner)
+    except SystemExit:
+        pass
+    else:
+        failures.append("rename_cluster accepted symlinked source data directory")
+    return failures
+
+
+def _selftest_rollback_and_symlink(
+    base: Path, mount: Path, cfg_root: Path, paths: ClusterPaths, ok_runner: CommandRunner
+) -> list[str]:
+    """Verify mid-rename timeout rollback, rollback error preservation, and symlink refusals."""
     failures: list[str] = []
     expected_calls = 3
     rollback_calls: list[list[str]] = []
@@ -138,16 +208,29 @@ def _selftest_rollback_and_symlink(
     ):
         failures.append(f"rollback did not re-anchor data_directory: {rollback_calls!r}")
 
-    real_dir = base / "real-pg"
-    real_dir.mkdir()
-    (mount / "postgresql" / "16" / "ra8-ci").rmdir()
-    (mount / "postgresql" / "16" / "ra8-ci").symlink_to(real_dir, target_is_directory=True)
+    # Even if rollback pg_conftool itself fails, the original TimeoutExpired must propagate.
+    call_idx = 0
+
+    def _double_fail_runner(
+        argv: list[str], *, check: bool, timeout: int
+    ) -> subprocess.CompletedProcess[bytes]:
+        nonlocal call_idx
+        _ = check
+        call_idx += 1
+        if argv[0] == "/usr/bin/pg_renamecluster":
+            raise subprocess.TimeoutExpired(cmd=argv, timeout=timeout)
+        if call_idx >= expected_calls:
+            raise subprocess.CalledProcessError(returncode=1, cmd=argv)
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
     try:
-        rename_cluster("16", "ra8-ci", "ra8ci", paths=paths, runner=ok_runner)
-    except SystemExit:
+        rename_cluster("16", "ra8-ci", "ra8ci", paths=paths, runner=_double_fail_runner)
+    except subprocess.TimeoutExpired:
         pass
     else:
-        failures.append("rename_cluster accepted symlinked source data directory")
+        failures.append("rollback error masked original TimeoutExpired")
+
+    failures.extend(_selftest_collisions_and_symlinks(base, mount, cfg_root, paths, ok_runner))
     return failures
 
 
@@ -185,7 +268,7 @@ def _selftest() -> list[str]:
             or calls[2][-1] != str(mount / "postgresql" / "16" / "ra8-ci")
         ):
             failures.append(f"happy-path rename sequence drifted: {calls!r}")
-        failures.extend(_selftest_rollback_and_symlink(base, mount, paths, _ok_runner))
+        failures.extend(_selftest_rollback_and_symlink(base, mount, cfg_root, paths, _ok_runner))
     return failures
 
 

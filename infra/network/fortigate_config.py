@@ -10,6 +10,7 @@ import os
 import re
 import shlex
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -32,7 +33,12 @@ EDIT_TOKEN_COUNT = 2
 CONFIG_MIN_TOKEN_COUNT = 2
 SET_MIN_TOKEN_COUNT = 3
 COMMAND_TOKEN_COUNT = 1
+ASCII_CTRL_MIN = 32
+ASCII_DEL = 127
 MAC_ADDRESS_RE = re.compile(r"^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$")
+ZERO_MAC = "00:00:00:00:00:00"
+BROADCAST_MAC = "ff:ff:ff:ff:ff:ff"
+BROADCAST_IPV4 = ipaddress.IPv4Address("255.255.255.255")
 AP_RESERVED_IP = "192.0.2.10"
 AP_RESERVED_MAC = "02:00:00:00:00:10"
 STAR_RESERVED_IP = "192.0.2.101"
@@ -68,20 +74,30 @@ class ConfigLintState:
     config_count: int = 0
 
 
+def _has_console_control_char(line: str) -> bool:
+    """Return True if line contains disallowed ASCII control or non-ASCII bytes."""
+    return any(
+        (ord(ch) < ASCII_CTRL_MIN and ch != "\t") or ord(ch) >= ASCII_DEL for ch in line
+    )
+
+
 def load_config_lines(path: Path) -> list[str]:
     """Load replayable commands from a FortiOS declaration.
 
     Blank lines and full-line comments are documentation and are never sent to
     the console. ASCII decoding is deliberate: the repository accepts only
-    7-bit source, and rejecting any other byte keeps dry-run and live replay
-    byte-for-byte consistent.
+    7-bit source, and rejecting control bytes keeps dry-run and live serial
+    replay byte-for-byte safe.
     """
     text = path.read_text(encoding="ascii")
-    return [
-        line.rstrip()
-        for line in text.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
+    lines: list[str] = []
+    for line_number, raw_line in enumerate(text.splitlines(), start=1):
+        if _has_console_control_char(raw_line):
+            msg = f"{path}:{line_number}: disallowed control character in FortiOS declaration"
+            raise ValueError(msg)
+        if raw_line.strip() and not raw_line.lstrip().startswith("#"):
+            lines.append(raw_line.rstrip())
+    return lines
 
 
 def render_config_lines(lines: list[str], lan: str) -> list[str]:
@@ -100,8 +116,8 @@ def _lint_edit(state: ConfigLintState, tokens: list[str], line_number: int) -> N
     if not state.stack:
         state.errors.append(f"line {line_number}: edit outside a config block")
         return
-    if len(tokens) != EDIT_TOKEN_COUNT:
-        state.errors.append(f"line {line_number}: edit requires exactly one key")
+    if len(tokens) != EDIT_TOKEN_COUNT or not tokens[1]:
+        state.errors.append(f"line {line_number}: edit requires exactly one non-empty key")
         return
     frame = state.stack[-1]
     if frame.edit is not None:
@@ -124,11 +140,14 @@ def _lint_set(state: ConfigLintState, tokens: list[str], line_number: int) -> No
     if not state.stack:
         state.errors.append(f"line {line_number}: set outside a config block")
         return
-    if len(tokens) < SET_MIN_TOKEN_COUNT:
-        state.errors.append(f"line {line_number}: set requires a key and value")
+    if len(tokens) < SET_MIN_TOKEN_COUNT or not tokens[1]:
+        state.errors.append(f"line {line_number}: set requires a non-empty key and value")
         return
     frame = state.stack[-1]
-    if frame.name != "reserved-address" or frame.edit is None:
+    if frame.name != "reserved-address":
+        return
+    if frame.edit is None:
+        state.errors.append(f"line {line_number}: reserved-address set requires an open edit")
         return
     key = tokens[1]
     if key in frame.fields:
@@ -180,13 +199,14 @@ def _lint_command(state: ConfigLintState, tokens: list[str], line_number: int) -
     """Dispatch one tokenized FortiOS declaration command."""
     command = tokens[0]
     if command == "config":
-        if len(tokens) < CONFIG_MIN_TOKEN_COUNT:
-            state.errors.append(f"line {line_number}: config requires a block name")
+        name = " ".join(tokens[1:]).strip()
+        if len(tokens) < CONFIG_MIN_TOKEN_COUNT or not name:
+            state.errors.append(f"line {line_number}: config requires a non-empty block name")
             return
         parent = state.stack[-1] if state.stack else None
         state.stack.append(
             ConfigFrame(
-                name=" ".join(tokens[1:]),
+                name=name,
                 parent_config=parent.name if parent else "",
                 parent_edit=parent.edit if parent and parent.edit else "",
             )
@@ -208,6 +228,9 @@ def _lint_structure(lines: list[str]) -> ConfigLintState:
     """Parse structural commands and collect reservation records."""
     state = ConfigLintState()
     for line_number, line in enumerate(lines, start=1):
+        if _has_console_control_char(line):
+            state.errors.append(f"line {line_number}: disallowed control character in replay line")
+            continue
         try:
             tokens = shlex.split(line, comments=False, posix=True)
         except ValueError as exc:
@@ -223,8 +246,28 @@ def _lint_structure(lines: list[str]) -> ConfigLintState:
     return state
 
 
+def _validate_reservation_ip(edit: str, ip: str) -> str | None:
+    """Validate one unicast host IPv4 address for a DHCP reservation."""
+    try:
+        addr = ipaddress.IPv4Address(ip)
+    except ValueError:
+        return f"reserved-address edit {edit!r} has invalid IPv4 {ip!r}"
+    if addr.is_unspecified or addr.is_multicast or addr.is_loopback or addr == BROADCAST_IPV4:
+        return f"reserved-address edit {edit!r} has non-host IPv4 {ip!r}"
+    return None
+
+
+def _validate_reservation_mac(edit: str, mac: str) -> str | None:
+    """Validate one unicast non-zero MAC address for a DHCP reservation."""
+    if not MAC_ADDRESS_RE.fullmatch(mac):
+        return f"reserved-address edit {edit!r} has invalid MAC {mac!r}"
+    if mac in {ZERO_MAC, BROADCAST_MAC} or (int(mac[:2], 16) & 1) != 0:
+        return f"reserved-address edit {edit!r} has non-unicast MAC {mac!r}"
+    return None
+
+
 def _reservation_inventory_errors(reservations: list[dict[str, str]]) -> list[str]:
-    """Reject incomplete, duplicate, and transient-client reservations."""
+    """Reject incomplete, non-unicast, duplicate, and transient-client reservations."""
     errors: list[str] = []
     seen_ips: dict[str, str] = {}
     seen_macs: dict[str, str] = {}
@@ -235,12 +278,12 @@ def _reservation_inventory_errors(reservations: list[dict[str, str]]) -> list[st
         if not ip or not mac:
             errors.append(f"reserved-address edit {edit!r} must set both ip and mac")
             continue
-        try:
-            ipaddress.IPv4Address(ip)
-        except ValueError:
-            errors.append(f"reserved-address edit {edit!r} has invalid IPv4 {ip!r}")
-        if not MAC_ADDRESS_RE.fullmatch(mac):
-            errors.append(f"reserved-address edit {edit!r} has invalid MAC {mac!r}")
+        ip_err = _validate_reservation_ip(edit, ip)
+        if ip_err is not None:
+            errors.append(ip_err)
+        mac_err = _validate_reservation_mac(edit, mac)
+        if mac_err is not None:
+            errors.append(mac_err)
         if ip in seen_ips:
             errors.append(
                 f"reserved address {ip} is duplicated by edits {seen_ips[ip]!r} and {edit!r}"
@@ -332,6 +375,74 @@ def read_valid_config(path: Path, lan: str = "internal") -> list[str]:
     return lines
 
 
+def _selftest_edge_cases() -> list[str]:
+    """Verify console control-byte rejection, empty tokens, and non-unicast reservations."""
+    failures: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="ra8-fg-cfg-") as scratch:
+        for ch, label in (("\x03", "Ctrl-C"), ("\x1b", "ESC"), ("\x00", "NUL"), ("\x7f", "DEL")):
+            bad_file = Path(scratch) / f"bad-{ord(ch)}.conf"
+            bad_file.write_text(
+                f"config system global\nset hostname a{ch}b\nend\n", encoding="ascii"
+            )
+            try:
+                load_config_lines(bad_file)
+            except ValueError:
+                pass
+            else:
+                failures.append(f"load_config_lines accepted {label} control byte")
+
+    edge_struct = _lint_structure(
+        [
+            "config system global\x1b",
+            'config ""',
+            "config reserved-address",
+            'edit ""',
+            'set "" val',
+            "set ip 192.0.2.10",
+            "next extra",
+            "end extra",
+            "end",
+            "bogus cmd",
+        ]
+    ).errors
+    expected_needles = (
+        "disallowed control character",
+        "non-empty block name",
+        "non-empty key",
+        "reserved-address set requires an open edit",
+        "next accepts no arguments",
+        "end accepts no arguments",
+        "unsupported replay command",
+    )
+    failures.extend(
+        f"_lint_structure missed {needle!r}: {edge_struct}"
+        for needle in expected_needles
+        if not any(needle in err for err in edge_struct)
+    )
+
+    unspec_ip = str(ipaddress.IPv4Address(0))
+    bad_net = _reservation_inventory_errors(
+        [
+            {"edit": "1", "ip": unspec_ip, "mac": ZERO_MAC},
+            {"edit": "2", "ip": str(BROADCAST_IPV4), "mac": BROADCAST_MAC},
+            {"edit": "3", "ip": "224.0.0.1", "mac": "01:00:5e:00:00:01"},
+            {"edit": "4", "ip": "127.0.0.1", "mac": "02:00:00:00:00:aa"},
+            {"edit": "5", "ip": "192.0.2.50", "mac": "02:00:00:00:00:AA"},
+        ]
+    )
+    expected_non_host_ips = 4
+    expected_non_unicast_macs = 3
+    if sum("non-host IPv4" in err for err in bad_net) != expected_non_host_ips:
+        failures.append(f"expected {expected_non_host_ips} non-host IPv4 findings, got: {bad_net}")
+    if sum("non-unicast MAC" in err for err in bad_net) != expected_non_unicast_macs:
+        failures.append(
+            f"expected {expected_non_unicast_macs} non-unicast MAC findings, got: {bad_net}"
+        )
+    if not any("reserved MAC 02:00:00:00:00:aa is duplicated" in err for err in bad_net):
+        failures.append(f"case-insensitive duplicate MAC missed: {bad_net}")
+    return failures
+
+
 def _selftest() -> list[str]:
     """Verify example config validation, rendering, and IP/MAC/structure guards."""
     failures: list[str] = []
@@ -340,7 +451,10 @@ def _selftest() -> list[str]:
     rendered = render_config_lines(lines, "lan1")
     if not any('"lan1"' in line for line in rendered):
         failures.append("render_config_lines did not substitute primary LAN name")
-    for bad_lan in ("", "bad/name", "a" * (MAX_LAN_NAME_LENGTH + 1)):
+    max_lan = "a" * MAX_LAN_NAME_LENGTH
+    if not any(f'"{max_lan}"' in line for line in render_config_lines(lines, max_lan)):
+        failures.append("render_config_lines rejected max-length interface name")
+    for bad_lan in ("", "bad/name", "a b", 'bad"q', "a" * (MAX_LAN_NAME_LENGTH + 1)):
         try:
             render_config_lines(lines, bad_lan)
         except ValueError:
@@ -366,6 +480,7 @@ def _selftest() -> list[str]:
         "unclosed config block" in err for err in bad_struct
     ):
         failures.append(f"_lint_structure missed quote/unclosed errors: {bad_struct}")
+    failures.extend(_selftest_edge_cases())
     return failures
 
 

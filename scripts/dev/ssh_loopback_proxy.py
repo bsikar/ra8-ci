@@ -18,6 +18,8 @@ import socket
 import socketserver
 import subprocess
 import threading
+from types import SimpleNamespace
+from typing import cast
 
 SSH_ALIAS = "pve"
 LOOPBACK = "127.0.0.1"
@@ -49,6 +51,8 @@ def resolve_target(target: str, vmid: int | None) -> tuple[str, str]:
     if target == "guest":
         if (
             vmid is None
+            or isinstance(vmid, bool)
+            or not isinstance(vmid, int)
             or not GUEST_VMID_FIRST <= vmid <= GUEST_VMID_LAST
             or vmid in RESERVED_VMIDS
         ):
@@ -75,8 +79,11 @@ def copy_socket_to_child(connection: socket.socket, child: subprocess.Popen[byte
                 break
             stdin.write(chunk)
             stdin.flush()
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        pass
     finally:
-        stdin.close()
+        with contextlib.suppress(OSError):
+            stdin.close()
 
 
 def copy_child_to_socket(connection: socket.socket, child: subprocess.Popen[bytes]) -> None:
@@ -90,6 +97,8 @@ def copy_child_to_socket(connection: socket.socket, child: subprocess.Popen[byte
             if not chunk:
                 break
             connection.sendall(chunk)
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        pass
     finally:
         with contextlib.suppress(OSError):
             connection.shutdown(socket.SHUT_WR)
@@ -124,18 +133,26 @@ class ProxyHandler(socketserver.BaseRequestHandler):
         from_child = threading.Thread(
             target=copy_child_to_socket, args=(self.request, child), daemon=True
         )
-        to_child.start()
-        from_child.start()
-        while to_child.is_alive() and from_child.is_alive() and child.poll() is None:
-            to_child.join(timeout=0.2)
-        if child.poll() is None:
-            child.terminate()
-            try:
-                child.wait(timeout=2.0)
-            except subprocess.TimeoutExpired:
-                child.kill()
-        to_child.join(timeout=1.0)
-        from_child.join(timeout=1.0)
+        try:
+            to_child.start()
+            from_child.start()
+            while to_child.is_alive() and from_child.is_alive() and child.poll() is None:
+                to_child.join(timeout=0.2)
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        child.wait(timeout=2.0)
+            to_child.join(timeout=1.0)
+            from_child.join(timeout=1.0)
+            for stream in (child.stdin, child.stdout):
+                if stream is not None:
+                    with contextlib.suppress(OSError):
+                        stream.close()
 
 
 class ProxyServer(socketserver.ThreadingTCPServer):
@@ -150,8 +167,85 @@ class ProxyServer(socketserver.ThreadingTCPServer):
         self.target = target
 
 
+def _selftest_pumping(parser: argparse.ArgumentParser) -> None:
+    """Exercise bidirectional byte pumping and broken-pipe cleanup offline."""
+    client_sock, proxy_sock = socket.socketpair()
+    r_in, w_in = os.pipe()
+    r_out, w_out = os.pipe()
+    try:
+        fake_child = cast(
+            "subprocess.Popen[bytes]",
+            SimpleNamespace(stdin=os.fdopen(w_in, "wb"), stdout=os.fdopen(r_out, "rb")),
+        )
+        w_in = -1
+        r_out = -1
+        try:
+            client_sock.sendall(b"hello-proxy")
+            client_sock.shutdown(socket.SHUT_WR)
+            copy_socket_to_child(proxy_sock, fake_child)
+            got_in = os.read(r_in, 64)
+            if got_in != b"hello-proxy":
+                parser.error(f"selftest socket->child mismatch: {got_in!r}")
+
+            os.write(w_out, b"hello-client")
+            os.close(w_out)
+            w_out = -1
+            copy_child_to_socket(proxy_sock, fake_child)
+            got_out = client_sock.recv(64)
+            if got_out != b"hello-client":
+                parser.error(f"selftest child->socket mismatch: {got_out!r}")
+        finally:
+            if fake_child.stdout is not None:
+                with contextlib.suppress(OSError):
+                    fake_child.stdout.close()
+    finally:
+        for fd in (r_in, w_in, r_out, w_out):
+            if fd >= 0:
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+        client_sock.close()
+        proxy_sock.close()
+
+    # Broken pipe on early child close must exit cleanly without raising.
+    c2, p2 = socket.socketpair()
+    br_in, bw_in = os.pipe()
+    os.close(br_in)
+    try:
+        broken_child = cast(
+            "subprocess.Popen[bytes]",
+            SimpleNamespace(stdin=os.fdopen(bw_in, "wb"), stdout=None),
+        )
+        c2.sendall(b"trigger-epipe")
+        c2.close()
+        copy_socket_to_child(p2, broken_child)
+    finally:
+        p2.close()
+
+
+def _selftest_vmid_sweep(parser: argparse.ArgumentParser) -> None:
+    """Exhaustively check allowed, reserved, and out-of-range guest VMID mappings."""
+    for vmid in range(GUEST_VMID_FIRST, GUEST_VMID_LAST + 1):
+        if vmid in RESERVED_VMIDS:
+            try:
+                resolve_target("guest", vmid)
+            except ValueError:
+                continue
+            parser.error(f"selftest accepted reserved guest VMID {vmid}")
+        else:
+            host_ip, port = resolve_target("guest", vmid)
+            want_ip = f"{GUEST_SUBNET_PREFIX}{vmid - GUEST_VMID_FIRST + GUEST_HOST_OFFSET}"
+            if (host_ip, port) != (want_ip, GUEST_SSH_PORT):
+                parser.error(f"selftest VMID {vmid} mapped to {(host_ip, port)!r}")
+    for vmid in (None, -1, 0, 8999, 9100, True, False):
+        try:
+            resolve_target("guest", vmid)
+        except ValueError:
+            continue
+        parser.error(f"selftest accepted invalid guest VMID {vmid!r}")
+
+
 def selftest(parser: argparse.ArgumentParser) -> None:
-    """Check the VMID address mapping and the fixed allowlist, then report PASS."""
+    """Check the VMID address mapping, fixed allowlist, and stream pumping."""
     expected = {
         9002: ("10.250.19.12", "22"),
         9010: ("10.250.19.20", "22"),
@@ -160,22 +254,24 @@ def selftest(parser: argparse.ArgumentParser) -> None:
     }
     if any(resolve_target("guest", vmid) != address for vmid, address in expected.items()):
         parser.error("selftest failed VMID address mapping")
-    for vmid in (None, 9000, 9001, 9011, 9012, 9021, 9100):
-        try:
-            resolve_target("guest", vmid)
-        except ValueError:
-            continue
-        parser.error(f"selftest accepted invalid guest VMID {vmid}")
+    _selftest_vmid_sweep(parser)
     if resolve_target("api", None) != (LOOPBACK, "8006"):
         parser.error("selftest changed API allowlist")
     if resolve_target("guest_windows", None) != ("10.250.19.31", "22"):
         parser.error("selftest changed the Windows guest address")
-    for retired in ("guest_windows_winrm",):
+    for fixed_target in ("api", "guest_windows"):
+        try:
+            resolve_target(fixed_target, 9002)
+        except ValueError:
+            continue
+        parser.error(f"selftest accepted --vmid for fixed target {fixed_target}")
+    for retired in ("guest_windows_winrm", "", "pve"):
         try:
             resolve_target(retired, None)
         except ValueError:
             continue
-        parser.error(f"selftest accepted retired target {retired}")
+        parser.error(f"selftest accepted disallowed target {retired!r}")
+    _selftest_pumping(parser)
     print("ssh_loopback_proxy.py --selftest: PASS")
 
 
@@ -187,8 +283,8 @@ def main() -> None:
     parser.add_argument("--target", choices=sorted((*FIXED_TARGETS, "guest")))
     parser.add_argument("--vmid", type=int)
     args = parser.parse_args()
-    if args.selftest:
-        args.port = args.port or SELFTEST_PORT
+    if args.selftest and args.port is None:
+        args.port = SELFTEST_PORT
     if args.port is None or not UNPRIVILEGED_PORT_FIRST <= args.port <= PORT_LAST:
         parser.error("--port must be an unprivileged local port")
     if args.selftest:

@@ -83,6 +83,20 @@ def _contains(parent: Path, child: Path) -> bool:
     return True
 
 
+def _validate_workspace_name(name: str) -> None:
+    """Require a single flat printable ASCII filename for one metadata slot."""
+    if (
+        not name
+        or name in {".", ".."}
+        or "/" in name
+        or "\\" in name
+        or any(ch.isspace() for ch in name)
+        or not name.isascii()
+        or not name.isprintable()
+    ):
+        fail("workspace name must be a flat printable ASCII identifier")
+
+
 def validate_root(raw_root: str, raw_upstream: str) -> tuple[Path, Path]:
     """Validate or safely create the narrowly scoped workspace root."""
     root = lexical(raw_root)
@@ -143,37 +157,38 @@ def open_lock(root: Path) -> int:
 def run_locked(root: str, upstream: str, script: str, argv: list[str]) -> int:
     """Hold the validated lock while one shell lifecycle transaction runs."""
     validated_root, validated_upstream = validate_root(root, upstream)
-    descriptor = open_lock(validated_root)
-    environment = os.environ.copy()
-    environment.update(
-        {
-            "RA8_WS_ROOT": str(validated_root),
-            "RA8_WS_UPSTREAM": str(validated_upstream),
-            "RA8_WS_LOCKED": "1",
-            "RA8_WS_LOCK_FD": str(descriptor),
-        }
-    )
     bash = Path("/bin/bash")
     if not bash.is_file() or not os.access(bash, os.X_OK):
         fail("/bin/bash is required for workspace lifecycle transactions")
-    child = subprocess.Popen(  # noqa: S603 -- resolved Bash, fixed script argv, no shell
-        [str(bash), "-p", script, *argv],
-        env=environment,
-        pass_fds=(descriptor,),
-    )
-
-    def forward(signum: int, _frame: object) -> None:
-        """Forward termination to the transaction that owns the lock."""
-        if child.poll() is None:
-            child.send_signal(signum)
-
-    signals = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
-    previous = {sig: signal.signal(sig, forward) for sig in signals}
+    descriptor = open_lock(validated_root)
+    previous: dict[int, object] = {}
     try:
+        environment = os.environ.copy()
+        environment.update(
+            {
+                "RA8_WS_ROOT": str(validated_root),
+                "RA8_WS_UPSTREAM": str(validated_upstream),
+                "RA8_WS_LOCKED": "1",
+                "RA8_WS_LOCK_FD": str(descriptor),
+            }
+        )
+        child = subprocess.Popen(  # noqa: S603 -- resolved Bash, fixed script argv, no shell
+            [str(bash), "-p", script, *argv],
+            env=environment,
+            pass_fds=(descriptor,),
+        )
+
+        def forward(signum: int, _frame: object) -> None:
+            """Forward termination to the transaction that owns the lock."""
+            if child.poll() is None:
+                child.send_signal(signum)
+
+        signals = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+        previous = {sig: signal.signal(sig, forward) for sig in signals}
         return child.wait()
     finally:
         for sig, handler in previous.items():
-            signal.signal(sig, handler)
+            signal.signal(sig, handler)  # type: ignore[arg-type]
         os.close(descriptor)
 
 
@@ -201,8 +216,12 @@ def _metadata_fields(path: Path) -> dict[str, str]:
         os.close(fd)
     if len(raw) > _MAX_METADATA_BYTES:
         fail("metadata exceeds maximum allowed size")
+    try:
+        text = raw.decode("ascii")
+    except UnicodeDecodeError as exc:
+        fail("metadata must contain only 7-bit ASCII", exc)
     fields: dict[str, str] = {}
-    for line in raw.decode("ascii").splitlines():
+    for line in text.splitlines():
         key, separator, value = line.partition("=")
         if not separator or key in fields or not value or not value.isprintable():
             fail("metadata contains an invalid or duplicate field")
@@ -214,11 +233,13 @@ def _metadata_fields(path: Path) -> dict[str, str]:
 
 def validate_metadata(raw_path: str, raw_root: str, name: str, owner: str) -> int:
     """Validate deletion authority for one exact metadata record."""
+    _validate_workspace_name(name)
     path = lexical(raw_path)
     root = lexical(raw_root)
     expected = root / ".meta" / name
     if path != expected:
         fail("metadata path is outside its exact reserved slot")
+    reject_symlink_components(path)
     fields = _metadata_fields(path)
     if fields["name"] != name or fields["path"] != str(root / name):
         fail("metadata name/path binding is inconsistent")
@@ -234,6 +255,117 @@ def validate_metadata(raw_path: str, raw_root: str, name: str, owner: str) -> in
     elif name.startswith("work-"):
         fail("agent metadata may not occupy a reserved work-* name")
     return 0
+
+
+def _expect_guard_error(fn: object, label: str) -> None:
+    """Invoke zero-arg callable and require GuardError."""
+    try:
+        fn()  # type: ignore[operator]
+    except GuardError:
+        return
+    fail(f"expected GuardError for {label}")
+
+
+def _selftest_root_and_names(base: Path, v_root: Path, upstream: Path) -> None:
+    """Verify validate_root broad-path refusals and metadata name-slot traversal blocks."""
+    _expect_guard_error(lambda: validate_root("/", str(upstream)), "root slash")
+    _expect_guard_error(lambda: validate_root(str(Path.home()), str(upstream)), "root HOME")
+    _expect_guard_error(lambda: validate_root(str(upstream), str(upstream)), "root == upstream")
+    _expect_guard_error(lambda: validate_root(str(base), str(upstream)), "root ancestor upstream")
+    sym_parent = base / "sym_parent"
+    sym_parent.symlink_to(base, target_is_directory=True)
+    _expect_guard_error(
+        lambda: validate_root(str(sym_parent / "ws2"), str(upstream)), "symlinked parent"
+    )
+    bad_dir = base / "world_ws"
+    bad_dir.mkdir(mode=0o777)
+    bad_dir.chmod(0o777)
+    _expect_guard_error(
+        lambda: validate_root(str(bad_dir), str(upstream)), "world-writable workspace root"
+    )
+
+    for bad_name in ("", ".", "..", "a/b", "../evil", "bad\\name", "a b", "bad\nname"):
+        _expect_guard_error(
+            lambda n=bad_name: validate_metadata(str(v_root / ".meta" / n), str(v_root), n, "any"),
+            f"bad name {bad_name!r}",
+        )
+
+
+def _selftest_metadata_edge_cases(base: Path, v_root: Path, meta_dir: Path) -> None:
+    """Exercise symlinked .meta, non-ASCII, hardlink, permissions, and schema failures."""
+    def _write_meta(target: Path, owner: str, name: str, branch: str, schema: str = "2") -> None:
+        target.write_text(
+            f"schema={schema}\nname={name}\ncreated=2026-12-25T00:00:00Z\nby=tester\n"
+            f"ref=origin/main\nbase_commit={'a' * 40}\npath={v_root / name}\n"
+            f"branch={branch}\nowner={owner}\n",
+            encoding="ascii",
+        )
+        target.chmod(0o600)
+
+    non_ascii = meta_dir / "non-ascii"
+    non_ascii.write_bytes(b"schema=2\nname=non-ascii\xff\n")
+    non_ascii.chmod(0o600)
+    _expect_guard_error(
+        lambda: validate_metadata(str(non_ascii), str(v_root), "non-ascii", "any"),
+        "non-ASCII metadata",
+    )
+
+    bad_schema = meta_dir / "bad-schema"
+    _write_meta(bad_schema, "agent", "bad-schema", "feat/s", schema="1")
+    _expect_guard_error(
+        lambda: validate_metadata(str(bad_schema), str(v_root), "bad-schema", "any"),
+        "schema 1",
+    )
+
+    bad_owner = meta_dir / "bad-owner"
+    _write_meta(bad_owner, "root", "bad-owner", "feat/o")
+    _expect_guard_error(
+        lambda: validate_metadata(str(bad_owner), str(v_root), "bad-owner", "any"),
+        "unsupported owner",
+    )
+
+    bad_branch = meta_dir / "work-branch"
+    _write_meta(bad_branch, "work", "work-branch", "feat/wrong")
+    _expect_guard_error(
+        lambda: validate_metadata(str(bad_branch), str(v_root), "work-branch", "work"),
+        "work wrong branch",
+    )
+
+    wide_mode = meta_dir / "wide-mode"
+    _write_meta(wide_mode, "agent", "wide-mode", "feat/m")
+    wide_mode.chmod(0o660)
+    _expect_guard_error(
+        lambda: validate_metadata(str(wide_mode), str(v_root), "wide-mode", "agent"),
+        "group-writable metadata",
+    )
+
+    linked = meta_dir / "hard-linked"
+    _write_meta(linked, "agent", "hard-linked", "feat/h")
+    alias = base / "hardlink-alias"
+    os.link(linked, alias)
+    _expect_guard_error(
+        lambda: validate_metadata(str(linked), str(v_root), "hard-linked", "agent"),
+        "hardlinked metadata",
+    )
+
+    # Symlinked .meta directory must be refused even when final target is a regular file.
+    ws_sym_meta = base / "ws-sym-meta"
+    ws_sym_meta.mkdir(mode=0o700)
+    real_meta = base / "outside-meta"
+    real_meta.mkdir(mode=0o700)
+    outside_entry = real_meta / "a1"
+    outside_entry.write_text(
+        f"schema=2\nname=a1\ncreated=2026-12-25T00:00:00Z\nby=tester\n"
+        f"ref=origin/main\nbase_commit={'a' * 40}\npath={ws_sym_meta / 'a1'}\n"
+        "branch=feat/x\nowner=agent\n",
+        encoding="ascii",
+    )
+    outside_entry.chmod(0o600)
+    (ws_sym_meta / ".meta").symlink_to(real_meta, target_is_directory=True)
+    _expect_guard_error(
+        lambda: validate_metadata(str(ws_sym_meta / ".meta" / "a1"), str(ws_sym_meta), "a1", "any"),
+        "symlinked .meta directory",
+    )
 
 
 def _selftest() -> int:
@@ -254,6 +386,7 @@ def _selftest() -> int:
         meta_dir = v_root / ".meta"
         meta_dir.mkdir(mode=0o700)
         agent_meta = meta_dir / "agent-1"
+
         def _write_meta(target: Path, owner: str, name: str, branch: str) -> None:
             target.write_text(
                 f"schema=2\nname={name}\ncreated=2026-12-25T00:00:00Z\nby=tester\n"
@@ -289,11 +422,10 @@ def _selftest() -> int:
             ("reserved-name", (str(bad_work), str(v_root), "work-hijack", "any")),
         ]
         for label, args in bad_cases:
-            try:
-                validate_metadata(*args)
-            except GuardError:
-                continue
-            fail(f"expected GuardError for {label}")
+            _expect_guard_error(lambda a=args: validate_metadata(*a), label)
+
+        _selftest_root_and_names(base, v_root, upstream)
+        _selftest_metadata_edge_cases(base, v_root, meta_dir)
 
     print("workspace_guard selftest: PASS")
     return 0

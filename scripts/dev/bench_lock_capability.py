@@ -29,6 +29,8 @@ SSH_PREFIX = (
 LOCK_ID_RE = re.compile(r"[0-9a-f]{16}")
 PID_RE = re.compile(r"[1-9][0-9]*")
 MAX_ANCESTORS = 64
+ASCII_CTRL_MIN = 32
+ASCII_DEL = 127
 
 
 @dataclass(frozen=True)
@@ -72,10 +74,15 @@ def _stat_fields(proc_root: Path, pid: int) -> tuple[int, int]:
     try:
         raw = (proc_root / str(pid) / "stat").read_text(encoding="ascii")
         tail = raw[raw.rindex(")") + 2 :].split()
-        return int(tail[1]), int(tail[19])
+        ppid = int(tail[1])
+        ticks = int(tail[19])
     except (OSError, ValueError, IndexError) as exc:
         msg = f"cannot authenticate controller PID {pid}"
         raise CapabilityError(msg) from exc
+    if ppid < 0 or ticks <= 0:
+        msg = f"invalid proc stat identity for PID {pid}"
+        raise CapabilityError(msg)
+    return ppid, ticks
 
 
 def _argv(proc_root: Path, pid: int) -> list[str]:
@@ -180,12 +187,28 @@ def _wrapper_parent(proc_root: Path, parent: int, repo_root: Path, current_pid: 
     except OSError as exc:
         msg = "cannot resolve reviewed bench wrapper script"
         raise CapabilityError(msg) from exc
-    candidates = [
-        (cwd / argument).resolve() for argument in argv[1:] if argument.endswith("bench.sh")
-    ]
+    try:
+        candidates = [
+            (cwd / argument).resolve() for argument in argv[1:] if argument.endswith("bench.sh")
+        ]
+    except (OSError, ValueError) as exc:
+        msg = "cannot resolve bench wrapper script argument"
+        raise CapabilityError(msg) from exc
     if candidates != [expected] or "run" not in argv:
         msg = "controller ancestry does not contain the reviewed bench wrapper"
         raise CapabilityError(msg)
+
+
+def _is_valid_target(target: str) -> bool:
+    """Return True when target is non-empty printable ASCII without option prefix or spaces."""
+    return bool(
+        isinstance(target, str)
+        and target
+        and not target.startswith("-")
+        and not any(
+            ch.isspace() or ord(ch) < ASCII_CTRL_MIN or ord(ch) >= ASCII_DEL for ch in target
+        )
+    )
 
 
 def authenticate(
@@ -195,13 +218,20 @@ def authenticate(
     current_pid: int | None = None,
 ) -> None:
     """Authenticate one inherited hold against the exact local process tree."""
-    if LOCK_ID_RE.fullmatch(capability.lock_id) is None or capability.holder_pid <= 1:
+    if (
+        not isinstance(capability.lock_id, str)
+        or LOCK_ID_RE.fullmatch(capability.lock_id) is None
+        or isinstance(capability.holder_pid, bool)
+        or not isinstance(capability.holder_pid, int)
+        or capability.holder_pid <= 1
+    ):
         msg = "bench capability identity is malformed"
         raise CapabilityError(msg)
     if (
-        capability.holder_start_ticks <= 0
-        or not capability.target
-        or any(character.isspace() for character in capability.target)
+        isinstance(capability.holder_start_ticks, bool)
+        or not isinstance(capability.holder_start_ticks, int)
+        or capability.holder_start_ticks <= 0
+        or not _is_valid_target(capability.target)
     ):
         msg = "bench capability transport is malformed"
         raise CapabilityError(msg)
@@ -306,6 +336,50 @@ def _expect_refusal(
     failures.append(f"{label} escaped controller capability authentication")
 
 
+def _selftest_edge_cases(fixture: _Fixture, failures: list[str]) -> None:
+    """Exercise bool/control-char inputs, cyclic ancestry, and corrupt proc files."""
+    cap = fixture.capability
+    bad_caps = (
+        (Capability("0123456789abcde", cap.holder_pid, 600, cap.target), "short lock_id"),
+        (Capability("0123456789ABCDEF", cap.holder_pid, 600, cap.target), "uppercase lock_id"),
+        (
+            Capability(cap.lock_id, holder_pid=True, holder_start_ticks=600, target=cap.target),
+            "bool holder_pid",
+        ),
+        (
+            Capability(
+                cap.lock_id, cap.holder_pid, holder_start_ticks=True, target=cap.target
+            ),
+            "bool start_ticks",
+        ),
+        (Capability(cap.lock_id, cap.holder_pid, 600, "-oProxyCommand=id"), "option target"),
+        (Capability(cap.lock_id, cap.holder_pid, 600, "star\n.local"), "newline target"),
+        (Capability(cap.lock_id, cap.holder_pid, 600, "star\x00.local"), "NUL target"),
+        (Capability(cap.lock_id, cap.holder_pid, 600, "star\x7f.local"), "DEL target"),
+    )
+    for bad_cap, label in bad_caps:
+        _expect_refusal(fixture, bad_cap, label, failures)
+
+    # Cyclic /proc ancestry must terminate and fail closed.
+    cyc_a, cyc_b = 200, 201
+    _write_process(fixture.proc, _SyntheticProcess(cyc_a, cyc_b, 801, "/usr/bin/python3", ["py"]))
+    _write_process(fixture.proc, _SyntheticProcess(cyc_b, cyc_a, 802, "/usr/bin/python3", ["py"]))
+    _expect_refusal(
+        _Fixture(fixture.repo, fixture.proc, cap, cyc_a), cap, "cyclic proc ancestry", failures
+    )
+
+    # Malformed stat and non-UTF8 cmdline must fail closed with CapabilityError.
+    bad_pid = 202
+    bad_proc = fixture.proc / str(bad_pid)
+    bad_proc.mkdir(parents=True)
+    (bad_proc / "stat").write_text("corrupt-no-paren\n", encoding="ascii")
+    (bad_proc / "cmdline").write_bytes(b"\xff\xfe\0")
+    (bad_proc / "exe").symlink_to("/usr/bin/ssh")
+    _expect_refusal(
+        fixture, Capability(cap.lock_id, bad_pid, 600, cap.target), "corrupt proc", failures
+    )
+
+
 def run_selftest() -> list[str]:
     """Exercise PID, ancestry, target, source, and sibling binding offline."""
     failures: list[str] = []
@@ -342,6 +416,8 @@ def run_selftest() -> list[str]:
         wrapper_script.unlink()
         _expect_refusal(fixture, capability, "missing bench.sh", failures)
         wrapper_script.write_bytes(saved_wrapper)
+
+        _selftest_edge_cases(fixture, failures)
 
     for bad_env, label in (
         ({}, "empty capability env"),

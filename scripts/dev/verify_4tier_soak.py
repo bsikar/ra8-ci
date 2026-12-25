@@ -6,15 +6,20 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
+import secrets
 import subprocess
 import sys
+import tempfile
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CHECK_TIMEOUT_SECONDS = 600.0
+MAX_TEMP_ATTEMPTS = 16
 
 
 @dataclass(frozen=True)
@@ -85,10 +90,67 @@ SOAK_CHECKS: tuple[CheckSpec, ...] = (
 )
 
 
+def _tail_lines(raw: str | bytes | None) -> list[str]:
+    """Return up to the last 10 lines of captured output safely decoded."""
+    if raw is None:
+        return []
+    text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+    return text.strip().splitlines()[-10:]
+
+
+def _run_one_check(
+    spec: CheckSpec,
+    env: dict[str, str],
+    timeout_seconds: float,
+) -> tuple[bool, dict[str, object]]:
+    """Run one CheckSpec with bounded timeout and structured error capture."""
+    try:
+        proc = subprocess.run(  # noqa: S603 -- fixed repo soak check command
+            list(spec.command),
+            cwd=REPO_ROOT / spec.cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        return False, {
+            "name": spec.name,
+            "cwd": spec.cwd,
+            "command": list(spec.command),
+            "returncode": -1,
+            "status": "timeout",
+            "stdout_tail": _tail_lines(exc.stdout),
+            "stderr_tail": [*_tail_lines(exc.stderr), f"timed out after {timeout_seconds}s"],
+        }
+    except OSError as exc:
+        return False, {
+            "name": spec.name,
+            "cwd": spec.cwd,
+            "command": list(spec.command),
+            "returncode": -1,
+            "status": "error",
+            "stdout_tail": [],
+            "stderr_tail": [str(exc)],
+        }
+    ok = proc.returncode == 0
+    return ok, {
+        "name": spec.name,
+        "cwd": spec.cwd,
+        "command": list(spec.command),
+        "returncode": proc.returncode,
+        "status": "passed" if ok else "failed",
+        "stdout_tail": _tail_lines(proc.stdout),
+        "stderr_tail": _tail_lines(proc.stderr),
+    }
+
+
 def run_suite(
     checks: tuple[CheckSpec, ...] = SOAK_CHECKS,
     *,
     dry_run: bool = False,
+    timeout_seconds: float = DEFAULT_CHECK_TIMEOUT_SECONDS,
 ) -> dict[str, object]:
     """Execute every soak/failover/killswitch/reaper check and return structured results."""
     results: list[dict[str, object]] = []
@@ -106,28 +168,10 @@ def run_suite(
                 }
             )
             continue
-        proc = subprocess.run(  # noqa: S603 -- fixed repo soak check command
-            list(spec.command),
-            cwd=REPO_ROOT / spec.cwd,
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        ok = proc.returncode == 0
+        ok, entry = _run_one_check(spec, env, timeout_seconds)
         if not ok:
             all_passed = False
-        results.append(
-            {
-                "name": spec.name,
-                "cwd": spec.cwd,
-                "command": list(spec.command),
-                "returncode": proc.returncode,
-                "status": "passed" if ok else "failed",
-                "stdout_tail": proc.stdout.strip().splitlines()[-10:],
-                "stderr_tail": proc.stderr.strip().splitlines()[-10:],
-            }
-        )
+        results.append(entry)
     return {
         "schema": 1,
         "generated_at": datetime.now(UTC).isoformat(),
@@ -135,6 +179,92 @@ def run_suite(
         "all_passed": all_passed,
         "checks": results,
     }
+
+
+def _write_report_atomic(path: Path, rendered: str) -> None:
+    """Atomically write the JSON report while refusing symlink and directory targets."""
+    if path.is_symlink():
+        msg = f"refusing to write soak report through symlink: {path}"
+        raise OSError(msg)
+    if path.is_dir():
+        msg = f"soak report target is a directory: {path}"
+        raise OSError(msg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    for attr in ("O_CLOEXEC", "O_NOFOLLOW"):
+        flags |= getattr(os, attr, 0)
+    tmp_path: Path | None = None
+    fd = -1
+    for _ in range(MAX_TEMP_ATTEMPTS):
+        candidate = path.parent / f".{path.name}.{secrets.token_hex(8)}.tmp"
+        try:
+            fd = os.open(candidate, flags, 0o600)
+            tmp_path = candidate
+            break
+        except FileExistsError:
+            continue
+    if fd < 0 or tmp_path is None:
+        msg = f"cannot allocate temporary soak report next to {path}"
+        raise OSError(msg)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = -1
+            handle.write(rendered)
+            handle.flush()
+            os.fsync(handle.fileno())
+        tmp_path.replace(path)
+        tmp_path = None
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        if tmp_path is not None:
+            with contextlib.suppress(OSError):
+                tmp_path.unlink()
+
+
+def _selftest_runtime() -> list[str]:
+    """Exercise pass, failure, missing-binary error, timeout, and atomic report guards."""
+    failures: list[str] = []
+    synthetic = (
+        CheckSpec("pass-check", ".", (sys.executable, "-c", "print('ok')"), {}),
+        CheckSpec("fail-check", ".", (sys.executable, "-c", "import sys; sys.exit(7)"), {}),
+        CheckSpec("missing-bin", ".", ("/nonexistent-ra8-soak-binary",), {}),
+        CheckSpec("timeout-check", ".", (sys.executable, "-c", "import time; time.sleep(2)"), {}),
+    )
+    report = run_suite(synthetic, dry_run=False, timeout_seconds=0.2)
+    checks = report["checks"]
+    if report["all_passed"] or not isinstance(checks, list):
+        return [f"synthetic suite unexpectedly passed: {report!r}"]
+    by_name = {item["name"]: item for item in checks}
+    if by_name["pass-check"]["status"] != "passed":
+        failures.append(f"pass-check drifted: {by_name['pass-check']!r}")
+    expected_fail_rc = 7
+    if (
+        by_name["fail-check"]["status"] != "failed"
+        or by_name["fail-check"]["returncode"] != expected_fail_rc
+    ):
+        failures.append(f"fail-check drifted: {by_name['fail-check']!r}")
+    if by_name["missing-bin"]["status"] != "error":
+        failures.append(f"missing-bin drifted: {by_name['missing-bin']!r}")
+    if by_name["timeout-check"]["status"] != "timeout":
+        failures.append(f"timeout-check drifted: {by_name['timeout-check']!r}")
+
+    with tempfile.TemporaryDirectory(prefix="ra8-soak-report-") as scratch:
+        base = Path(scratch)
+        out = base / "report.json"
+        _write_report_atomic(out, '{"ok":true}\n')
+        if json.loads(out.read_text(encoding="utf-8")) != {"ok": True}:
+            failures.append("atomic report content mismatch")
+        sym = base / "sym.json"
+        sym.symlink_to(out)
+        for bad_target, label in ((sym, "symlink"), (base, "directory")):
+            try:
+                _write_report_atomic(bad_target, "{}\n")
+            except OSError:
+                pass
+            else:
+                failures.append(f"_write_report_atomic accepted {label} target")
+    return failures
 
 
 def _selftest() -> int:
@@ -148,6 +278,11 @@ def _selftest() -> int:
     dry = run_suite(dry_run=True)
     if not dry["all_passed"] or len(dry["checks"]) != len(SOAK_CHECKS):  # type: ignore[arg-type]
         print(f"verify_4tier_soak.py --selftest FAIL: {dry}", file=sys.stderr)
+        return 1
+    failures = _selftest_runtime()
+    if failures:
+        for item in failures:
+            print(f"verify_4tier_soak.py --selftest FAIL: {item}", file=sys.stderr)
         return 1
     print("verify_4tier_soak.py --selftest: PASS")
     return 0
@@ -167,8 +302,11 @@ def main(argv: list[str] | None = None) -> int:
     report = run_suite(dry_run=bool(args.dry_run))
     rendered = json.dumps(report, indent=2) + "\n"
     if args.report_out is not None:
-        args.report_out.parent.mkdir(parents=True, exist_ok=True)
-        args.report_out.write_text(rendered, encoding="utf-8")
+        try:
+            _write_report_atomic(args.report_out, rendered)
+        except OSError as exc:
+            print(f"verify_4tier_soak: {exc}", file=sys.stderr)
+            return 1
     sys.stdout.write(rendered)
     return 0 if report["all_passed"] else 1
 

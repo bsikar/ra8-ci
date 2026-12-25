@@ -31,8 +31,9 @@ import os
 import tempfile
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -40,6 +41,9 @@ _DEFAULT_CREDS = Path.home() / ".config" / "hil" / "openbao.env"
 _HTTP_TIMEOUT_S = 6.0
 _MAX_RESPONSE_BYTES = 256 * 1024
 _GET_ARG_COUNT = 4
+_FORBIDDEN_PATH_CHARS = frozenset("?#\\%")
+_ASCII_CTRL_MIN = 32
+_ASCII_DEL = 127
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -64,6 +68,47 @@ _HTTP_OPENER = urllib.request.build_opener(_NoRedirectHandler)
 
 class OpenBaoError(RuntimeError):
     """Any OpenBao transport, auth, or KV error (never leaks secret values)."""
+
+
+def _has_unsafe_url_char(value: str) -> bool:
+    """Return True if value contains whitespace, control bytes, or non-ASCII."""
+    return any(
+        ch.isspace() or ord(ch) < _ASCII_CTRL_MIN or ord(ch) >= _ASCII_DEL for ch in value
+    )
+
+
+def _validate_url_segment(value: str, label: str) -> str:
+    """Validate one single OpenBao URL path segment without traversal or smuggling."""
+    if (
+        not isinstance(value, str)
+        or not value
+        or "/" in value
+        or value in {".", ".."}
+        or any(ch in _FORBIDDEN_PATH_CHARS for ch in value)
+        or _has_unsafe_url_char(value)
+    ):
+        msg = f"invalid OpenBao {label}"
+        raise OpenBaoError(msg)
+    return value
+
+
+def _validate_kv_path(path: str, label: str = "KV path") -> str:
+    """Validate a slash-delimited OpenBao relative path against traversal and smuggling."""
+    if (
+        not isinstance(path, str)
+        or not path
+        or path.startswith("/")
+        or path.endswith("/")
+        or any(ch in _FORBIDDEN_PATH_CHARS for ch in path)
+        or _has_unsafe_url_char(path)
+    ):
+        msg = f"invalid OpenBao {label}"
+        raise OpenBaoError(msg)
+    segments = path.split("/")
+    if any(not seg or seg in {".", ".."} for seg in segments):
+        msg = f"invalid OpenBao {label}"
+        raise OpenBaoError(msg)
+    return path
 
 
 def creds_path() -> Path:
@@ -93,20 +138,36 @@ def load_config() -> dict[str, str]:
     return {k: os.environ[k] for k in keys if k in os.environ}
 
 
+def _validate_http_url(url: str) -> None:
+    """Require a well-formed http(s) URL with a non-empty host and no control chars."""
+    if not isinstance(url, str) or not url or _has_unsafe_url_char(url):
+        msg = "refusing malformed OpenBao URL"
+        raise OpenBaoError(msg)
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        msg = "refusing non-http(s) OpenBao URL"
+        raise OpenBaoError(msg)
+
+
 def _http_json(
     url: str,
     headers: dict[str, str],
     payload: dict | None = None,
     method: str | None = None,
 ) -> dict:
-    if not url.startswith(("http://", "https://")):
-        msg = "refusing non-http(s) OpenBao URL"
-        raise OpenBaoError(msg)
-    body = json.dumps(payload).encode("ascii") if payload is not None else None
+    _validate_http_url(url)
+    if payload is not None:
+        try:
+            body: bytes | None = json.dumps(payload, allow_nan=False).encode("ascii")
+        except (TypeError, ValueError) as exc:
+            msg = f"OpenBao request payload is not valid JSON for {url}"
+            raise OpenBaoError(msg) from exc
+    else:
+        body = None
     verb = method or ("POST" if payload is not None else "GET")
     hdrs = {"Content-Type": "application/json"} if body is not None else {}
     hdrs.update(headers)
-    # Scheme guarded above; BAO_ADDR comes from a local 0600 operator-controlled
+    # Scheme and hostname guarded above; BAO_ADDR comes from a local 0600 operator-controlled
     # creds file, never untrusted input.
     req = urllib.request.Request(  # noqa: S310 -- HTTPS scheme validated above
         url, data=body, headers=hdrs, method=verb
@@ -169,8 +230,9 @@ class OpenBaoClient:
         if not self.configured:
             msg = "OpenBao not configured (missing BAO_ADDR / ROLE_ID / SECRET_ID)"
             raise OpenBaoError(msg)
+        approle = _validate_kv_path(self.approle, "AppRole mount")
         resp = _http_json(
-            f"{self.addr}/v1/auth/{self.approle}/login",
+            f"{self.addr}/v1/auth/{approle}/login",
             {},
             {"role_id": self.role_id, "secret_id": self.secret_id},
         )
@@ -183,13 +245,18 @@ class OpenBaoClient:
         return token
 
     def _mount(self, mount: str | None) -> str:
-        return mount or self.mount
+        chosen = self.mount if mount is None else mount
+        return _validate_kv_path(chosen, "KV mount")
 
     def kv_get(self, path: str, version: int | None = None, mount: str | None = None) -> dict:
         """Return one KV v2 version's secret data (latest unless version given)."""
-        url = f"{self.addr}/v1/{self._mount(mount)}/data/{path}"
+        safe_path = _validate_kv_path(path)
+        url = f"{self.addr}/v1/{self._mount(mount)}/data/{safe_path}"
         if version is not None:
-            url = f"{url}?version={int(version)}"
+            if isinstance(version, bool) or not isinstance(version, int) or version <= 0:
+                msg = "OpenBao KV version must be a positive integer"
+                raise OpenBaoError(msg)
+            url = f"{url}?version={version}"
         resp = _http_json(url, {"X-Vault-Token": self.login()})
         outer = resp.get("data")
         inner = outer.get("data") if isinstance(outer, dict) else None
@@ -202,22 +269,31 @@ class OpenBaoClient:
 
     def kv_put(self, path: str, data: dict, mount: str | None = None) -> int:
         """Write a new KV v2 version; return the created version number."""
+        safe_path = _validate_kv_path(path)
         resp = _http_json(
-            f"{self.addr}/v1/{self._mount(mount)}/data/{path}",
+            f"{self.addr}/v1/{self._mount(mount)}/data/{safe_path}",
             {"X-Vault-Token": self.login()},
             {"data": data},
         )
         outer = resp.get("data")
         raw_ver = outer.get("version", 0) if isinstance(outer, dict) else 0
+        if isinstance(raw_ver, bool):
+            msg = "OpenBao KV put returned non-integer version"
+            raise OpenBaoError(msg)
         try:
-            return int(raw_ver)
+            ver = int(raw_ver)
         except (TypeError, ValueError) as exc:
             msg = "OpenBao KV put returned non-integer version"
             raise OpenBaoError(msg) from exc
+        if ver < 0:
+            msg = "OpenBao KV put returned negative version"
+            raise OpenBaoError(msg)
+        return ver
 
     def kv_metadata(self, path: str, mount: str | None = None) -> dict:
         """Return KV v2 metadata (per-version created_time, custom_metadata)."""
-        url = f"{self.addr}/v1/{self._mount(mount)}/metadata/{path}"
+        safe_path = _validate_kv_path(path)
+        url = f"{self.addr}/v1/{self._mount(mount)}/metadata/{safe_path}"
         try:
             resp = _http_json(url, {"X-Vault-Token": self.login()})
         except OpenBaoError as exc:
@@ -234,8 +310,9 @@ class OpenBaoClient:
         mount: str | None = None,
     ) -> None:
         """Set path-level custom_metadata (tags) on a KV v2 secret."""
+        safe_path = _validate_kv_path(path)
         _http_json(
-            f"{self.addr}/v1/{self._mount(mount)}/metadata/{path}",
+            f"{self.addr}/v1/{self._mount(mount)}/metadata/{safe_path}",
             {"X-Vault-Token": self.login()},
             {"custom_metadata": custom_metadata},
         )
@@ -252,60 +329,71 @@ class OpenBaoClient:
         Never returns or logs the secret_id value. HTTP 404 is reported as
         ``state="expired"`` with ``http_status=404``.
         """
-        if not role_name or "/" in role_name or role_name in {".", ".."}:
-            msg = "invalid OpenBao AppRole name"
-            raise OpenBaoError(msg)
+        safe_role = _validate_url_segment(role_name, "AppRole name")
+        approle = _validate_kv_path(self.approle, "AppRole mount")
         if secret_id_accessor is not None:
-            url = f"{self.addr}/v1/auth/{self.approle}/role/{role_name}/secret-id-accessor/lookup"
+            if not isinstance(secret_id_accessor, str) or not secret_id_accessor.strip():
+                msg = "invalid OpenBao secret_id_accessor"
+                raise OpenBaoError(msg)
+            url = f"{self.addr}/v1/auth/{approle}/role/{safe_role}/secret-id-accessor/lookup"
             payload = {"secret_id_accessor": secret_id_accessor}
         else:
-            url = f"{self.addr}/v1/auth/{self.approle}/role/{role_name}/secret-id/lookup"
+            url = f"{self.addr}/v1/auth/{approle}/role/{safe_role}/secret-id/lookup"
             payload = {"secret_id": self.secret_id}
         try:
             resp = _http_json(url, {"X-Vault-Token": self.login()}, payload)
         except OpenBaoError as exc:
             if "HTTP 404" in str(exc):
                 return {
-                    "role_name": role_name,
+                    "role_name": safe_role,
                     "state": "expired",
                     "remaining_seconds": 0,
                     "warn_threshold_seconds": warn_threshold_s,
                     "http_status": 404,
                 }
             raise
-        data = resp.get("data") or {}
-        exp_raw = str(data.get("expiration_time") or "").strip()
-        if not exp_raw:
-            return {
-                "role_name": role_name,
-                "state": "fresh",
-                "non_expiring": True,
-                "warn_threshold_seconds": warn_threshold_s,
-                "secret_id_accessor": data.get("secret_id_accessor", ""),
-            }
-        try:
-            expires = datetime.fromisoformat(exp_raw)
-        except ValueError as exc:
-            msg = "OpenBao returned invalid expiration_time"
-            raise OpenBaoError(msg) from exc
-        if expires.tzinfo is None:
-            expires = expires.replace(tzinfo=UTC)
-        remaining_s = int((expires - datetime.now(UTC)).total_seconds())
-        if remaining_s <= 0:
-            state = "expired"
-        elif remaining_s < warn_threshold_s:
-            state = "expiring"
-        else:
-            state = "fresh"
+        raw_data = resp.get("data")
+        if raw_data is not None and not isinstance(raw_data, dict):
+            msg = "OpenBao lookup_secret_id returned non-object data"
+            raise OpenBaoError(msg)
+        return _classify_secret_id_expiry(safe_role, raw_data or {}, warn_threshold_s)
+
+
+def _classify_secret_id_expiry(
+    role_name: str, data: dict, warn_threshold_s: int
+) -> dict:
+    """Classify one OpenBao secret_id lookup payload into fresh, expiring, or expired."""
+    exp_raw = str(data.get("expiration_time") or "").strip()
+    if not exp_raw:
         return {
             "role_name": role_name,
-            "state": state,
-            "expires_at": expires.isoformat(),
-            "remaining_seconds": remaining_s,
+            "state": "fresh",
+            "non_expiring": True,
             "warn_threshold_seconds": warn_threshold_s,
             "secret_id_accessor": data.get("secret_id_accessor", ""),
         }
-
+    try:
+        expires = datetime.fromisoformat(exp_raw)
+    except ValueError as exc:
+        msg = "OpenBao returned invalid expiration_time"
+        raise OpenBaoError(msg) from exc
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    remaining_s = int((expires - datetime.now(UTC)).total_seconds())
+    if remaining_s <= 0:
+        state = "expired"
+    elif remaining_s < warn_threshold_s:
+        state = "expiring"
+    else:
+        state = "fresh"
+    return {
+        "role_name": role_name,
+        "state": state,
+        "expires_at": expires.isoformat(),
+        "remaining_seconds": remaining_s,
+        "warn_threshold_seconds": warn_threshold_s,
+        "secret_id_accessor": data.get("secret_id_accessor", ""),
+    }
 
 
 _EXPECTED_KV_VERSION = 3
@@ -323,11 +411,28 @@ def _expect_openbao_error(fn: object, label: str) -> None:
 
 def _make_selftest_handler() -> type[BaseHTTPRequestHandler]:
     """Build a mock OpenBao server handler covering valid and hostile replies."""
+    soon = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
     post_routes: dict[str, tuple[int, bytes]] = {
         "/v1/auth/approle/login": (200, b'{"auth":{"client_token":"tok-1"}}'),
         "/v1/auth/null/login": (200, b'{"auth":null}'),
         "/v1/secret/data/app": (200, b'{"data":{"version":3}}'),
+        "/v1/secret/data/boolver": (200, b'{"data":{"version":true}}'),
+        "/v1/secret/data/negver": (200, b'{"data":{"version":-2}}'),
+        "/v1/secret/metadata/app": (204, b""),
         "/v1/auth/approle/role/expired/secret-id/lookup": (404, b"{}"),
+        "/v1/auth/approle/role/past/secret-id/lookup": (
+            200,
+            b'{"data":{"expiration_time":"2000-01-01T00:00:00+00:00"}}',
+        ),
+        "/v1/auth/approle/role/expiring/secret-id/lookup": (
+            200,
+            json.dumps({"data": {"expiration_time": soon, "secret_id_accessor": "acc-1"}}).encode(),
+        ),
+        "/v1/auth/approle/role/nonexp/secret-id-accessor/lookup": (
+            200,
+            b'{"data":{"secret_id_accessor":"acc-2"}}',
+        ),
+        "/v1/auth/approle/role/listdata/secret-id/lookup": (200, b'{"data":[1,2]}'),
         "/v1/auth/approle/role/badts/secret-id/lookup": (
             200,
             b'{"data":{"expiration_time":"not-a-date"}}',
@@ -339,6 +444,9 @@ def _make_selftest_handler() -> type[BaseHTTPRequestHandler]:
     }
     get_routes: dict[str, tuple[int, bytes, dict[str, str]]] = {
         "/v1/secret/data/app": (200, b'{"data":{"data":{"k":"v"}}}', {}),
+        "/v1/secret/data/app?version=2": (200, b'{"data":{"data":{"k":"v2"}}}', {}),
+        "/v1/secret/data/nondict": (200, b'{"data":{"data":[1,2]}}', {}),
+        "/v1/secret/data/empty": (200, b"", {}),
         "/v1/secret/data/redir": (302, b"{}", {"Location": "http://127.0.0.1/elsewhere"}),
         "/v1/secret/data/badjson": (200, b"<html>not-json</html>", {}),
         "/v1/secret/data/listjson": (200, b"[1,2,3]", {}),
@@ -357,7 +465,8 @@ def _make_selftest_handler() -> type[BaseHTTPRequestHandler]:
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
-            self.wfile.write(body)
+            if body:
+                self.wfile.write(body)
 
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
@@ -372,27 +481,88 @@ def _make_selftest_handler() -> type[BaseHTTPRequestHandler]:
     return _Handler
 
 
+def _verify_client_traversal_and_edge_cases(cli: OpenBaoClient, base: str) -> None:
+    """Exercise path smuggling, bad versions, and malformed URLs against OpenBaoClient."""
+    bad_paths = (
+        "",
+        "/",
+        "/leading",
+        "trailing/",
+        "../sys/raw",
+        "a/../b",
+        "a/./b",
+        "a//b",
+        "a?version=1",
+        "a#frag",
+        "a\\b",
+        "a%2fb",
+        "a\r\nX-Inject: 1",
+        "a b",
+    )
+    for bad in bad_paths:
+        _expect_openbao_error(lambda p=bad: cli.kv_get(p), f"kv_get bad path {bad!r}")
+        _expect_openbao_error(lambda p=bad: cli.kv_put(p, {"k": "v"}), f"kv_put bad path {bad!r}")
+        _expect_openbao_error(lambda p=bad: cli.kv_metadata(p), f"kv_metadata bad path {bad!r}")
+        _expect_openbao_error(
+            lambda p=bad: cli.kv_get("app", mount=p), f"kv_get bad mount {bad!r}"
+        )
+    for bad_role in ("", ".", "..", "a/b", "role?x=1", "role#f", "role%2f..", "role\nX", "a b"):
+        _expect_openbao_error(
+            lambda r=bad_role: cli.lookup_secret_id(r), f"lookup_secret_id bad role {bad_role!r}"
+        )
+    for bad_ver in (0, -1, True, False, "2"):
+        _expect_openbao_error(
+            lambda v=bad_ver: cli.kv_get("app", version=v),  # type: ignore[arg-type]
+            f"kv_get bad version {bad_ver!r}",
+        )
+    for bad_url in ("file:///etc/passwd", "https://", "http://127.0.0.1\r\n/x", "http://a b/x"):
+        _expect_openbao_error(lambda u=bad_url: _http_json(u, {}), f"bad url {bad_url!r}")
+    _expect_openbao_error(
+        lambda: _http_json(f"{base}/v1/secret/data/app", {}, {"bad": float("nan")}),
+        "NaN JSON payload",
+    )
+    _expect_openbao_error(lambda: OpenBaoClient({}).login(), "unconfigured login")
+    bad_approle = OpenBaoClient(
+        {"BAO_ADDR": base, "ROLE_ID": "r", "SECRET_ID": "s", "BAO_APPROLE_PATH": "../sys"}
+    )
+    _expect_openbao_error(bad_approle.login, "traversal approle")
+
+
 def _verify_client_selftest(base: str) -> None:
     """Exercise valid and error paths of OpenBaoClient against local mock server."""
     cli = OpenBaoClient({"BAO_ADDR": base, "ROLE_ID": "r", "SECRET_ID": "s"})
+    cli.kv_put_metadata("app", {"env": "test"})
+    valid_accessor = "acc-2"
+    nonexp = cli.lookup_secret_id("nonexp", secret_id_accessor=valid_accessor)
     checks = [
         (cli.kv_get("app") == {"k": "v"}, "kv_get valid failed"),
+        (cli.kv_get("app", version=2) == {"k": "v2"}, "kv_get versioned failed"),
+        (cli.kv_get("empty") == {}, "kv_get empty body failed"),
         (cli.kv_put("app", {"k": "v2"}) == _EXPECTED_KV_VERSION, "kv_put valid failed"),
         (cli.kv_metadata("missing") == {}, "kv_metadata 404 failed"),
         (cli.lookup_secret_id("expired")["state"] == "expired", "lookup_secret_id 404 failed"),
+        (cli.lookup_secret_id("past")["state"] == "expired", "lookup_secret_id past failed"),
+        (cli.lookup_secret_id("expiring")["state"] == "expiring", "lookup_secret_id soon failed"),
+        (nonexp["state"] == "fresh" and nonexp.get("non_expiring") is True, "non_expiring failed"),
         (cli.lookup_secret_id("fresh")["state"] == "fresh", "lookup_secret_id fresh failed"),
     ]
     for ok, err_msg in checks:
         if not ok:
             raise RuntimeError(err_msg)
 
+    _expect_openbao_error(lambda: cli.kv_get("nondict"), "non-dict kv data")
+    _expect_openbao_error(lambda: cli.kv_put("boolver", {"k": "v"}), "bool version")
+    _expect_openbao_error(lambda: cli.kv_put("negver", {"k": "v"}), "negative version")
     _expect_openbao_error(lambda: cli.kv_get("redir"), "redirect")
     _expect_openbao_error(lambda: cli.kv_get("badjson"), "bad json")
     _expect_openbao_error(lambda: cli.kv_get("listjson"), "non-dict json")
     _expect_openbao_error(lambda: cli.kv_get("oversized"), "oversized body")
     _expect_openbao_error(lambda: cli.lookup_secret_id("badts"), "bad timestamp")
-    _expect_openbao_error(lambda: cli.lookup_secret_id("../bad"), "invalid role")
-    _expect_openbao_error(lambda: _http_json("file:///etc/passwd", {}), "bad scheme")
+    _expect_openbao_error(lambda: cli.lookup_secret_id("listdata"), "non-dict lookup data")
+    _expect_openbao_error(
+        lambda: cli.lookup_secret_id("fresh", secret_id_accessor=" " * 3), "blank accessor"
+    )
+    _verify_client_traversal_and_edge_cases(cli, base)
     null_cli = OpenBaoClient(
         {"BAO_ADDR": base, "ROLE_ID": "r", "SECRET_ID": "s", "BAO_APPROLE_PATH": "null"}
     )
