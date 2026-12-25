@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 )
@@ -172,7 +173,22 @@ func reserveLoopbackPort() (int, error) {
 	return addr.Port, nil
 }
 
+func makeIdempotentProcessCloser(kill func() error, exitCh <-chan error) func() {
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			if kill != nil {
+				_ = kill()
+			}
+			<-exitCh
+		})
+	}
+}
+
 func openGuestSSHTunnel(ctx context.Context, host HostConfig, guestIP string, guestPort int) (int, func(), error) {
+	if ctx == nil {
+		return 0, nil, fmt.Errorf("%w: nil context", ErrInvalid)
+	}
 	localPort, err := reserveLoopbackPort()
 	if err != nil {
 		return 0, nil, fmt.Errorf("reserve local SSH tunnel port: %w", err)
@@ -188,12 +204,12 @@ func openGuestSSHTunnel(ctx context.Context, host HostConfig, guestIP string, gu
 	exitCh := make(chan error, 1)
 	go func() { exitCh <- cmd.Wait() }()
 
-	closeFn := func() {
+	closeFn := makeIdempotentProcessCloser(func() error {
 		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
+			return cmd.Process.Kill()
 		}
-		<-exitCh
-	}
+		return nil
+	}, exitCh)
 
 	readyDeadline := time.NewTimer(15 * time.Second)
 	defer readyDeadline.Stop()
@@ -213,7 +229,7 @@ func openGuestSSHTunnel(ctx context.Context, host HostConfig, guestIP string, gu
 			return 0, nil, fmt.Errorf("SSH tunnel to %s via %s did not bind %s in time",
 				guestIP, host.Name, tunnelAddr)
 		case <-poll.C:
-			conn, dialErr := net.DialTimeout("tcp", tunnelAddr, 200*time.Millisecond)
+			conn, dialErr := (&net.Dialer{Timeout: 200 * time.Millisecond}).DialContext(ctx, "tcp", tunnelAddr)
 			if dialErr == nil {
 				_ = conn.Close()
 				return localPort, closeFn, nil
@@ -230,6 +246,9 @@ func (e *SSHPowerShellExecutor) runner() CommandRunner {
 }
 
 func (e *SSHPowerShellExecutor) runPS(ctx context.Context, host HostConfig, script string) ([]byte, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("%w: nil context", ErrInvalid)
+	}
 	if TransportKind(host.Transport) != TransportSSH {
 		return nil, fmt.Errorf("%w: SSHPowerShellExecutor refused non-ssh host %q (transport=%q)", ErrDenied, host.Name, host.Transport)
 	}

@@ -223,6 +223,9 @@ func (token *AppRoleToken) Clear() {
 	if token != nil {
 		clear(token.value)
 		token.value = nil
+		if token.client != nil {
+			token.client.CloseIdleConnections()
+		}
 	}
 }
 

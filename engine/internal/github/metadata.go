@@ -237,7 +237,7 @@ func (r *MetadataResolver) resolveWorkflowRunAndJob(ctx context.Context, token s
 	if err != nil {
 		return workflowRunResponse{}, 0, "", fmt.Errorf("fetch GitHub workflow metadata: %w", err)
 	}
-	defer response.Body.Close()
+	defer drainAndCloseBody(response.Body)
 	if response.StatusCode != http.StatusOK {
 		metaErr := fmt.Errorf("GitHub workflow metadata returned HTTP %d", response.StatusCode)
 		if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusGone {
@@ -288,11 +288,11 @@ func (r *MetadataResolver) findWorkflowJob(ctx context.Context, token string, jo
 			return 0, fmt.Errorf("fetch GitHub workflow jobs: %w", err)
 		}
 		if response.StatusCode != http.StatusOK {
-			response.Body.Close()
+			drainAndCloseBody(response.Body)
 			return 0, fmt.Errorf("GitHub workflow jobs returned HTTP %d", response.StatusCode)
 		}
 		body, readErr := io.ReadAll(io.LimitReader(response.Body, maxMetadataResponse+1))
-		response.Body.Close()
+		drainAndCloseBody(response.Body)
 		if readErr != nil || len(body) > maxMetadataResponse {
 			return 0, errors.New("GitHub workflow jobs response is unreadable or too large")
 		}
@@ -400,17 +400,38 @@ func newMetadataGETRequest(ctx context.Context, endpoint, token, buildErrMsg str
 	return request, nil
 }
 
+const maxMetadataRetryAfter = 10 * time.Second
+
 func isRetryableMetadataStatus(status int) bool {
 	switch status {
-	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+	case http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return true
 	default:
 		return false
 	}
 }
 
+func metadataRetryBackoff(resp *http.Response, attempt int) time.Duration {
+	backoff := time.Second << attempt
+	if resp == nil {
+		return backoff
+	}
+	raw := strings.TrimSpace(resp.Header.Get("Retry-After"))
+	if raw == "" {
+		return backoff
+	}
+	if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+		d := time.Duration(secs) * time.Second
+		if d > maxMetadataRetryAfter {
+			return maxMetadataRetryAfter
+		}
+		return d
+	}
+	return backoff
+}
+
 // doRequestWithRetry executes up to maxMetadataRequestAttempts GET attempts with
-// 1s then 2s backoff on transport/timeout errors or 500/502/503/504 responses.
+// bounded backoff (respecting Retry-After on 429) on transport errors or 429/500/502/503/504.
 func (r *MetadataResolver) doRequestWithRetry(ctx context.Context, buildReq func() (*http.Request, error)) (*http.Response, error) {
 	for attempt := 0; attempt < maxMetadataRequestAttempts; attempt++ {
 		request, err := buildReq()
@@ -421,15 +442,16 @@ func (r *MetadataResolver) doRequestWithRetry(ctx context.Context, buildReq func
 		if err == nil && !isRetryableMetadataStatus(response.StatusCode) {
 			return response, nil
 		}
+		backoff := time.Second << attempt
 		if err == nil {
 			if attempt == maxMetadataRequestAttempts-1 {
 				return response, nil
 			}
+			backoff = metadataRetryBackoff(response, attempt)
 			drainAndCloseBody(response.Body)
 		} else if ctx.Err() != nil || attempt == maxMetadataRequestAttempts-1 {
 			return nil, err
 		}
-		backoff := time.Second << attempt
 		if err := r.waitForRetry(ctx, backoff); err != nil {
 			return nil, err
 		}

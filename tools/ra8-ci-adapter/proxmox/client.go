@@ -273,6 +273,9 @@ type envelope struct {
 }
 
 func (c *Client) request(ctx context.Context, method, path string, form url.Values, out any) (int, error) {
+	if c == nil || c.httpClient == nil || ctx == nil {
+		return 0, fmt.Errorf("%w: nil proxmox client or context", ErrInvalid)
+	}
 	callCtx, cancel := context.WithTimeout(ctx, c.requestTimeout)
 	defer cancel()
 	u := c.endpoint

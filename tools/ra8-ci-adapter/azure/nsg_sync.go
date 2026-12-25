@@ -41,9 +41,13 @@ type nsgSyncer struct {
 	lastSyncCIDR string
 }
 
+func refuseRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
 func newNSGSyncer() *nsgSyncer {
 	return &nsgSyncer{
-		httpClient: &http.Client{Timeout: defaultIPHTTPTimeout},
+		httpClient: &http.Client{Timeout: defaultIPHTTPTimeout, CheckRedirect: refuseRedirect},
 		lookupURLs: slices.Clone(defaultPublicIPLookupURLs),
 		cacheTTL:   defaultIPCacheTTL,
 	}
@@ -85,7 +89,14 @@ func (s *nsgSyncer) fetchPublicIPv4CIDR(ctx context.Context, endpoint string) (s
 	}
 	client := s.httpClient
 	if client == nil {
-		client = &http.Client{Timeout: defaultIPHTTPTimeout}
+		client = &http.Client{Timeout: defaultIPHTTPTimeout, CheckRedirect: refuseRedirect}
+	} else {
+		copyClient := *client
+		copyClient.CheckRedirect = refuseRedirect
+		if copyClient.Timeout == 0 {
+			copyClient.Timeout = defaultIPHTTPTimeout
+		}
+		client = &copyClient
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -98,9 +109,12 @@ func (s *nsgSyncer) fetchPublicIPv4CIDR(ctx context.Context, endpoint string) (s
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("%w: query %s returned HTTP %d", ErrUnavailable, endpoint, resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPublicIPBodyBytes))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPublicIPBodyBytes+1))
 	if err != nil {
 		return "", fmt.Errorf("%w: read %s response: %v", ErrUnavailable, endpoint, err)
+	}
+	if len(body) > maxPublicIPBodyBytes {
+		return "", fmt.Errorf("%w: %s response exceeds %d bytes", ErrInvalid, endpoint, maxPublicIPBodyBytes)
 	}
 	return validatePublicIPv4CIDR(string(body))
 }
@@ -121,6 +135,15 @@ func (s *nsgSyncer) detectPublicIPv4CIDR(ctx context.Context) (string, error) {
 	return "", fmt.Errorf("%w: all public IPv4 lookup endpoints failed: %v", ErrUnavailable, errors.Join(errs...))
 }
 
+func (c *Client) getOrInitNSGSyncer() *nsgSyncer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.nsgSync == nil {
+		c.nsgSync = newNSGSyncer()
+	}
+	return c.nsgSync
+}
+
 func (c *Client) ensureLabSSHAccess(ctx context.Context, targetRegion RegionConfig) error {
 	if c == nil || !c.cfg.AutoSyncSSHCIDR {
 		return nil
@@ -128,20 +151,21 @@ func (c *Client) ensureLabSSHAccess(ctx context.Context, targetRegion RegionConf
 	if ctx == nil {
 		return fmt.Errorf("%w: nil context", ErrInvalid)
 	}
-	if c.nsgSync == nil {
-		c.nsgSync = newNSGSyncer()
+	if c.network == nil {
+		return fmt.Errorf("%w: azure network client is nil", ErrInvalid)
 	}
+	syncer := c.getOrInitNSGSyncer()
 
-	c.nsgSync.mu.Lock()
-	defer c.nsgSync.mu.Unlock()
+	syncer.mu.Lock()
+	defer syncer.mu.Unlock()
 
 	now := c.now()
-	if c.nsgSync.cacheTTL > 0 && !c.nsgSync.lastSyncAt.IsZero() && c.nsgSync.lastSyncCIDR != "" &&
-		now.Before(c.nsgSync.lastSyncAt.Add(c.nsgSync.cacheTTL)) {
+	if syncer.cacheTTL > 0 && !syncer.lastSyncAt.IsZero() && syncer.lastSyncCIDR != "" &&
+		now.Before(syncer.lastSyncAt.Add(syncer.cacheTTL)) {
 		return nil
 	}
 
-	desiredCIDR, err := c.nsgSync.detectPublicIPv4CIDR(ctx)
+	desiredCIDR, err := syncer.detectPublicIPv4CIDR(ctx)
 	if err != nil {
 		return err
 	}
@@ -161,8 +185,8 @@ func (c *Client) ensureLabSSHAccess(ctx context.Context, targetRegion RegionConf
 		}
 	}
 
-	c.nsgSync.lastSyncAt = now
-	c.nsgSync.lastSyncCIDR = desiredCIDR
+	syncer.lastSyncAt = now
+	syncer.lastSyncCIDR = desiredCIDR
 	return nil
 }
 

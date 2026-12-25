@@ -235,6 +235,12 @@ func newActionsAPIAt(baseURL, token string, client *http.Client) (*actionsAPI, e
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
+	} else {
+		copyClient := *client
+		if copyClient.Timeout == 0 {
+			copyClient.Timeout = 30 * time.Second
+		}
+		client = &copyClient
 	}
 	priorRedirect := client.CheckRedirect
 	client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
@@ -282,7 +288,10 @@ func (api *actionsAPI) get(ctx context.Context, endpoint string, query url.Value
 	if err != nil {
 		return fmt.Errorf("GitHub API request failed: %w", err)
 	}
-	defer response.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		_ = response.Body.Close()
+	}()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return fmt.Errorf("GitHub API GET failed: HTTP %d %s", response.StatusCode, http.StatusText(response.StatusCode))
 	}

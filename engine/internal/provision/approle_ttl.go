@@ -158,7 +158,7 @@ func buildAppRoleLookupRequest(
 	address *url.URL,
 	config AppRoleSecretIDTTLConfig,
 	token []byte,
-) (*http.Request, error) {
+) (*http.Request, []byte, error) {
 	var (
 		subpath string
 		body    []byte
@@ -167,12 +167,12 @@ func buildAppRoleLookupRequest(
 	if config.SecretIDAccessorFile != "" {
 		raw, readErr := readRegularFile(config.SecretIDAccessorFile, 4096, true)
 		if readErr != nil {
-			return nil, fmt.Errorf("read AppRole secret_id accessor: %w", readErr)
+			return nil, nil, fmt.Errorf("read AppRole secret_id accessor: %w", readErr)
 		}
 		defer clear(raw)
 		accessor := strings.TrimSpace(string(raw))
 		if !appRoleAccessorPattern.MatchString(accessor) {
-			return nil, errors.New("AppRole secret_id accessor file has invalid contents")
+			return nil, nil, errors.New("AppRole secret_id accessor file has invalid contents")
 		}
 		subpath = "secret-id-accessor/lookup"
 		body, err = json.Marshal(struct {
@@ -181,12 +181,12 @@ func buildAppRoleLookupRequest(
 	} else {
 		raw, readErr := readRegularFile(config.SecretIDFile, 4096, true)
 		if readErr != nil {
-			return nil, fmt.Errorf("read AppRole secret ID: %w", readErr)
+			return nil, nil, fmt.Errorf("read AppRole secret ID: %w", readErr)
 		}
 		defer clear(raw)
 		secretID := strings.TrimSpace(string(raw))
 		if !appRoleSecretPattern.MatchString(secretID) {
-			return nil, errors.New("AppRole credential file has invalid contents")
+			return nil, nil, errors.New("AppRole credential file has invalid contents")
 		}
 		subpath = "secret-id/lookup"
 		body, err = json.Marshal(struct {
@@ -195,9 +195,8 @@ func buildAppRoleLookupRequest(
 	}
 	if err != nil {
 		clear(body)
-		return nil, errors.New("encode AppRole secret-id lookup request")
+		return nil, nil, errors.New("encode AppRole secret-id lookup request")
 	}
-	defer clear(body)
 	lookupURL := *address
 	lookupURL.Path = path.Join(
 		strings.TrimRight(address.Path, "/"),
@@ -205,11 +204,12 @@ func buildAppRoleLookupRequest(
 	)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, lookupURL.String(), bytes.NewReader(body))
 	if err != nil {
-		return nil, errors.New("create AppRole secret-id lookup request")
+		clear(body)
+		return nil, nil, errors.New("create AppRole secret-id lookup request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Vault-Token", string(token))
-	return req, nil
+	return req, body, nil
 }
 
 // LookupAppRoleSecretIDStatus calls OpenBao's secret-id/lookup (or
@@ -269,19 +269,24 @@ func LookupAppRoleSecretIDStatus(ctx context.Context, config AppRoleSecretIDTTLC
 		DialContext:         (&net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout: timeout, ResponseHeaderTimeout: timeout,
 	}
+	defer transport.CloseIdleConnections()
 	client := &http.Client{
 		Transport: transport, Timeout: timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	req, err := buildAppRoleLookupRequest(ctx, address, config, token)
+	req, reqBody, err := buildAppRoleLookupRequest(ctx, address, config, token)
 	if err != nil {
 		return AppRoleSecretIDStatus{}, err
 	}
+	defer clear(reqBody)
 	response, err := client.Do(req)
 	if err != nil {
 		return AppRoleSecretIDStatus{}, errors.New("AppRole secret-id lookup request failed")
 	}
-	defer response.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		_ = response.Body.Close()
+	}()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxAppRoleResponseBytes+1))
 	if err != nil || len(body) > maxAppRoleResponseBytes {
 		clear(body)
