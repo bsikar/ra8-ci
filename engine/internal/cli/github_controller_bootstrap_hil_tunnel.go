@@ -66,6 +66,9 @@ func buildHILUploadSpecForVM(cfg *controllerHILArtifactUploadCfg, vm store.Runne
 func (b *sshGuestBootstrapper) configureLinuxHILUpload(ctx context.Context, vm store.RunnerVM,
 	serviceUser, userHost string, port int, identityFile, knownHosts string,
 	hilUploadEnabled bool, hilUploadToken string, hilCACert []byte) (string, error) {
+	if b == nil {
+		return "", errors.New("HIL upload configuration requires a non-nil guest bootstrapper")
+	}
 	if !hilUploadEnabled {
 		if hilUploadNeedsTunnel(b.cfg.Provider) {
 			cleanupStaleHILTunnels(b.cfg.RuntimeDirectory, vm.InstanceID, "")
@@ -74,6 +77,9 @@ func (b *sshGuestBootstrapper) configureLinuxHILUpload(ctx context.Context, vm s
 			return "", fmt.Errorf("scrub HIL upload directory on instance %s: %w: %s", vm.InstanceID, err, out)
 		}
 		return "", nil
+	}
+	if b.cfg.HILArtifactUpload == nil || strings.TrimSpace(b.cfg.HILArtifactUpload.ServerURL) == "" {
+		return "", errors.New("HIL artifact upload is enabled without a configured server_url")
 	}
 	if hilUploadNeedsTunnel(b.cfg.Provider) {
 		if err := b.ensureHILReverseTunnel(ctx, vm, userHost, port, identityFile, knownHosts); err != nil {
@@ -131,6 +137,9 @@ func buildHILTunnelSSHArgs(userHost string, port int, identityFile, knownHosts, 
 }
 
 func (b *sshGuestBootstrapper) ensureHILReverseTunnel(ctx context.Context, vm store.RunnerVM, userHost string, port int, identityFile, knownHosts string) error {
+	if b == nil || b.cfg.HILArtifactUpload == nil {
+		return errors.New("HIL reverse tunnel requires a configured hil_artifact_upload block")
+	}
 	hilHost, hilPort, err := parseHILServerHostPort(b.cfg.HILArtifactUpload.ServerURL)
 	if err != nil {
 		return err
