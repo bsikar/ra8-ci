@@ -89,6 +89,8 @@ VERDICT_NAME = {
 # line endings arrive after the marker by construction. Anything longer than
 # this that is not the wake marker is the core demonstrably still running.
 TRAILING_SLACK = 16
+MAX_CAPTURE_BYTES = 16 * 1024 * 1024
+MAX_PROBE_BYTES = 1024 * 1024
 
 
 def _decode(raw: bytes) -> str:
@@ -102,7 +104,10 @@ def _classify_probe_report(probe: dict) -> tuple[int, str]:
         return USAGE, "probe report is not a JSON object"
     if "wake_observed" not in probe:
         return USAGE, "probe report has no 'wake_observed' field"
-    if probe.get("wake_observed") is True:
+    wake_observed = probe.get("wake_observed")
+    if not isinstance(wake_observed, bool):
+        return USAGE, "probe report 'wake_observed' field must be a boolean"
+    if wake_observed:
         asleep = probe.get("asleep_observed")
         detail = "" if asleep is None else f", asleep_observed={asleep}"
         return PASS, f"rig probe observed the wake{detail}"
@@ -124,6 +129,17 @@ def _classify_unprobed_tail(after: str, enter: str, wake: str) -> tuple[int, str
     )
 
 
+def _check_negative(negative: str, text: str) -> tuple[int, str] | None:
+    """Return a FAIL or USAGE verdict when ``negative`` matches or is invalid."""
+    try:
+        hit = re.search(negative, text, re.IGNORECASE)
+    except re.error as exc:
+        return USAGE, f"invalid --negative regex {negative!r}: {exc}"
+    if hit:
+        return FAIL, f"matched negative pattern {negative!r}: {hit.group(0)!r}"
+    return None
+
+
 def classify(
     capture: bytes,
     enter: str,
@@ -138,9 +154,9 @@ def classify(
     text = _decode(capture)
 
     if negative:
-        hit = re.search(negative, text, re.IGNORECASE)
-        if hit:
-            return FAIL, f"matched negative pattern {negative!r}: {hit.group(0)!r}"
+        neg_verdict = _check_negative(negative, text)
+        if neg_verdict is not None:
+            return neg_verdict
 
     at = text.find(enter)
     if at < 0:
@@ -163,7 +179,11 @@ def classify(
 
 def _load_probe(path: str) -> dict | None:
     with Path(path).open("rb") as handle:
-        return json.loads(handle.read().decode("utf-8"))
+        raw = handle.read(MAX_PROBE_BYTES + 1)
+    if len(raw) > MAX_PROBE_BYTES:
+        msg = f"probe report exceeds {MAX_PROBE_BYTES} bytes"
+        raise ValueError(msg)
+    return json.loads(raw.decode("utf-8"))
 
 
 # ---------------------------------------------------------------------------
@@ -251,6 +271,18 @@ def _selftest() -> int:
             {"wake": wake, "negative": neg},
             SLEEPING_UNPROBED,
         ),
+        (
+            "malformed negative regex -> USAGE, never traceback",
+            b"lpm_ulpt: sleeping\n",
+            {"wake": wake, "negative": "[unclosed"},
+            USAGE,
+        ),
+        (
+            "non-boolean wake_observed -> USAGE, never silent FAIL",
+            b"lpm_ulpt: sleeping\n",
+            {"wake": wake, "probe": {"wake_observed": "yes"}},
+            USAGE,
+        ),
     ]
 
     failures = 0
@@ -305,9 +337,12 @@ def main(argv: list[str]) -> int:
 
     try:
         with Path(args.capture).open("rb") as handle:
-            capture = handle.read()
+            capture = handle.read(MAX_CAPTURE_BYTES + 1)
     except OSError as exc:
         print(f"error: cannot read capture {args.capture}: {exc}", file=sys.stderr)
+        return USAGE
+    if len(capture) > MAX_CAPTURE_BYTES:
+        print(f"error: capture exceeds {MAX_CAPTURE_BYTES} bytes", file=sys.stderr)
         return USAGE
 
     probe = None

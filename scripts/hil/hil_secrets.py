@@ -79,19 +79,26 @@ def _fetch_from_openbao() -> dict | None:
     return out
 
 
+def _try_load_dotenv(path: Path) -> bool:
+    """Load a regular non-symlink dotenv file, swallowing OSError cleanly."""
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        load_dotenv(path)
+    except OSError:
+        return False
+    return True
+
+
 def populate_env(env_file: Path, fallback_env: Path) -> str:
     """Populate os.environ with the TAPO_* secrets and return the source used.
 
     The .env baseline is loaded first so it is always present as a fallback,
     then OpenBao values are overlaid on top when -- and only when -- the vault
-    yields a complete set. Any OpenBao error is swallowed.
+    yields a complete set. Any OpenBao or dotenv read error is swallowed.
     """
     source = "none"
-    if env_file.exists():
-        load_dotenv(env_file)
-        source = "dotenv"
-    elif fallback_env.exists():
-        load_dotenv(fallback_env)
+    if _try_load_dotenv(env_file) or _try_load_dotenv(fallback_env):
         source = "dotenv"
 
     try:
@@ -198,6 +205,10 @@ def _selftest() -> int:
 
             os.environ["HIL_OPENBAO_ENV"] = str(missing)
             _check_hil_case(mode, "complete", (missing, missing), "none")
+
+            sym_env = root / "symlink.env"
+            sym_env.symlink_to(dotenv_file)
+            _check_hil_case(mode, "complete", (sym_env, missing), "none")
     finally:
         for k, v in saved_env.items():
             if v is None:

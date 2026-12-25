@@ -36,6 +36,7 @@ import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import NoReturn, Protocol
+from unittest.mock import patch
 
 CDC_DATA_INTERFACE_CLASS = 0x0A  # USB CDC data class (bInterfaceClass)
 USB_TRANSFER_TYPE_BULK = 0x02  # bmAttributes transfer-type field value
@@ -47,6 +48,7 @@ _SELFTEST_PAYLOAD_BYTES = 1024
 _SELFTEST_URB_BYTES = 128
 _SELFTEST_EP_OUT = 0x02
 _SELFTEST_EP_IN = 0x82
+_PUMP_DEADLINE_S = 30.0
 
 
 class _EndpointLike(Protocol):
@@ -184,11 +186,13 @@ def _pump(
     sent = 0
     recv = bytearray()
     start = time.monotonic()
-    deadline = start + 30.0
+    deadline = start + _PUMP_DEADLINE_S
     while sent < total_bytes or len(recv) < total_bytes:
         if sent < total_bytes:
             with contextlib.suppress(timeout_exc):
-                sent += dev.write(ep_out, payload[sent : sent + urb_size], timeout=1000)
+                written = dev.write(ep_out, payload[sent : sent + urb_size], timeout=1000)
+                if written > 0:
+                    sent += written
         with contextlib.suppress(timeout_exc):
             got = dev.read(ep_in, urb_size, timeout=50)
             if got:
@@ -232,8 +236,8 @@ def bench(vidpid: str, total_bytes: int, urb_size: int) -> NoReturn:
     import usb.util  # noqa: PLC0415 -- optional HIL-only dependency
 
     dev, intf_num, ep_out, ep_in = _open_device(vidpid)
-    _detach_kernel_driver(dev, intf_num)
     try:
+        _detach_kernel_driver(dev, intf_num)
         usb.util.claim_interface(dev, intf_num)
         payload = bytes((i * 131 + 17) & 0xFF for i in range(total_bytes))
         sent, recv, elapsed = _pump(
@@ -382,6 +386,25 @@ def run_selftest() -> int:
         )
         if _report(sent_b, recv_b, payload, elapsed_b):
             failures.append("corrupted stub echo was accepted by _report")
+
+        class _SilentDev(_StubDevice):
+            def write(self, _ep: int, _data: bytes, timeout: int = 1000) -> int:
+                _ = timeout
+                return 0
+
+            def read(self, _ep: int, _size: int, timeout: int = 50) -> bytes:
+                _ = timeout
+                return b""
+
+        with patch.object(sys.modules[__name__], "_PUMP_DEADLINE_S", 0.01):
+            sent_t, recv_t, _ = _pump(
+                _SilentDev(cfg),
+                (_SELFTEST_EP_OUT, _SELFTEST_EP_IN),
+                b"abcd",
+                4,
+            )
+        if sent_t != 0 or recv_t:
+            failures.append("stalled zero-write device did not stop cleanly at deadline")
 
     for bad_args in (
         ["--vidpid", "1209:000c", "--bytes", "0"],
