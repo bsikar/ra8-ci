@@ -67,7 +67,8 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	}
 	transport := &http.Transport{
 		Proxy:               http.ProxyFromEnvironment,
-		MaxIdleConns:        16,
+		MaxIdleConns:        32,
+		MaxIdleConnsPerHost: 16,
 		IdleConnTimeout:     30 * time.Second,
 		TLSHandshakeTimeout: 5 * time.Second,
 	}
@@ -133,7 +134,7 @@ func (c *Client) doRequest(ctx context.Context, client *http.Client, method, pat
 	return client.Do(req)
 }
 
-// GetManifest fetches a repository-scoped cache manifest.
+// GetManifest fetches a repository-scoped cache manifest (v1 or v2).
 func (c *Client) GetManifest(ctx context.Context, owner, repo, key string) (Manifest, error) {
 	if _, err := validateRepo(owner, repo); err != nil {
 		return Manifest{}, err
@@ -163,11 +164,20 @@ func (c *Client) GetManifest(ctx context.Context, owner, repo, key string) (Mani
 		return Manifest{}, fmt.Errorf("cache GET manifest status %d", resp.StatusCode)
 	}
 	var m Manifest
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&m); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&m); err != nil {
 		return Manifest{}, fmt.Errorf("%w: invalid manifest JSON: %v", errCorruptObject, err)
 	}
-	if m.Repository != owner+"/"+repo || !sha256HexPattern.MatchString(m.BlobSHA256) {
-		return Manifest{}, fmt.Errorf("%w: manifest failed repository/digest check", errCorruptObject)
+	if m.Repository != owner+"/"+repo {
+		return Manifest{}, fmt.Errorf("%w: manifest failed repository check", errCorruptObject)
+	}
+	if m.SchemaVersion == ManifestSchemaDelta {
+		if _, _, err := validateDeltaManifestEntries(&m); err != nil {
+			return Manifest{}, fmt.Errorf("%w: %v", errCorruptObject, err)
+		}
+		return m, nil
+	}
+	if !sha256HexPattern.MatchString(m.BlobSHA256) {
+		return Manifest{}, fmt.Errorf("%w: manifest failed digest check", errCorruptObject)
 	}
 	return m, nil
 }
@@ -206,10 +216,70 @@ func (c *Client) PutManifest(ctx context.Context, owner, repo, key string, m Man
 		return Manifest{}, fmt.Errorf("cache PUT manifest status %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
 	var saved Manifest
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&saved); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&saved); err != nil {
 		return Manifest{}, err
 	}
 	return saved, nil
+}
+
+// MissingBlobs queries POST /v1/cache/{owner}/{repo}/blobs/missing in batches
+// to determine which Layer-3 CAS blobs need to be uploaded.
+func (c *Client) MissingBlobs(ctx context.Context, owner, repo string, digests []string) (MissingBlobsResponse, error) {
+	if _, err := validateRepo(owner, repo); err != nil {
+		return MissingBlobsResponse{}, err
+	}
+	if len(digests) == 0 {
+		return MissingBlobsResponse{Missing: []string{}, Present: []string{}}, nil
+	}
+	combined := MissingBlobsResponse{
+		Missing: make([]string, 0, len(digests)),
+		Present: make([]string, 0, len(digests)),
+	}
+	path := fmt.Sprintf("/v1/cache/%s/%s/blobs/missing", owner, repo)
+	for start := 0; start < len(digests); start += MaxMissingBatchDigests {
+		end := start + MaxMissingBatchDigests
+		if end > len(digests) {
+			end = len(digests)
+		}
+		raw, err := json.Marshal(MissingBlobsRequest{Digests: digests[start:end]})
+		if err != nil {
+			return MissingBlobsResponse{}, err
+		}
+		reqCtx, cancel := context.WithTimeout(ctx, c.requestTimeout)
+		resp, err := c.doRequest(reqCtx, c.httpClient, http.MethodPost, path, bytes.NewReader(raw), int64(len(raw)), map[string]string{
+			"Content-Type": "application/json",
+		})
+		if err != nil {
+			cancel()
+			return MissingBlobsResponse{}, err
+		}
+		var chunk MissingBlobsResponse
+		status := resp.StatusCode
+		var readErr error
+		if status == http.StatusOK {
+			readErr = json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&chunk)
+		} else {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		}
+		_ = resp.Body.Close()
+		cancel()
+
+		if status == http.StatusUnauthorized {
+			return MissingBlobsResponse{}, errInvalidToken
+		}
+		if status == http.StatusForbidden {
+			return MissingBlobsResponse{}, errForbidden
+		}
+		if status != http.StatusOK {
+			return MissingBlobsResponse{}, fmt.Errorf("cache POST blobs/missing status %d", status)
+		}
+		if readErr != nil {
+			return MissingBlobsResponse{}, readErr
+		}
+		combined.Missing = append(combined.Missing, chunk.Missing...)
+		combined.Present = append(combined.Present, chunk.Present...)
+	}
+	return combined, nil
 }
 
 // HeadBlob checks whether a blob exists on the remote cache server.
@@ -248,82 +318,9 @@ func (c *Client) GetBlobToFile(ctx context.Context, owner, repo, shaHex, dstPath
 	if err != nil {
 		return 0, err
 	}
-	xferCtx, cancel := context.WithTimeout(ctx, c.transferTimeout)
-	defer cancel()
 	path := fmt.Sprintf("/v1/cache/%s/%s/blobs/%s", owner, repo, digest)
-	resp, err := c.doRequest(xferCtx, c.transferClient, http.MethodGet, path, nil, 0, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return 0, errNotFound
-	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		return 0, errInvalidToken
-	}
-	if resp.StatusCode == http.StatusForbidden {
-		return 0, errForbidden
-	}
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("cache GET blob status %d", resp.StatusCode)
-	}
-
-	tmp, err := os.CreateTemp("", "ra8-cache-dl-*")
-	if err != nil {
-		return 0, err
-	}
-	tmpPath := tmp.Name()
-	cleanupTmp := func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-	}
-	hasher := sha256.New()
-	n, err := io.Copy(io.MultiWriter(tmp, hasher), io.LimitReader(resp.Body, DefaultMaxObjectBytes+1))
-	if err != nil {
-		cleanupTmp()
-		return 0, err
-	}
-	if n > DefaultMaxObjectBytes {
-		cleanupTmp()
-		return 0, errTooLarge
-	}
-	gotSHA := hex.EncodeToString(hasher.Sum(nil))
-	if gotSHA != digest {
-		cleanupTmp()
-		return 0, fmt.Errorf("%w: remote blob digest %s != expected %s", errCorruptObject, gotSHA, digest)
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return 0, err
-	}
-	if err := os.Rename(tmpPath, dstPath); err != nil {
-		// Cross-device rename fallback.
-		src, openErr := os.Open(tmpPath)
-		if openErr != nil {
-			_ = os.Remove(tmpPath)
-			return 0, err
-		}
-		dst, createErr := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-		if createErr != nil {
-			_ = src.Close()
-			_ = os.Remove(tmpPath)
-			return 0, createErr
-		}
-		_, cpErr := io.Copy(dst, src)
-		_ = src.Close()
-		closeErr := dst.Close()
-		_ = os.Remove(tmpPath)
-		if cpErr != nil {
-			_ = os.Remove(dstPath)
-			return 0, cpErr
-		}
-		if closeErr != nil {
-			_ = os.Remove(dstPath)
-			return 0, closeErr
-		}
-	}
-	return n, nil
+	n, _, err := c.downloadVerifiedToFile(ctx, path, digest, dstPath)
+	return n, err
 }
 
 // PutBlobFile uploads filePath as a content-addressed blob after verifying its digest.
@@ -335,6 +332,252 @@ func (c *Client) PutBlobFile(ctx context.Context, owner, repo, shaHex, filePath 
 	if err != nil {
 		return PutResult{}, err
 	}
+	path := fmt.Sprintf("/v1/cache/%s/%s/blobs/%s", owner, repo, digest)
+	return c.uploadFile(ctx, path, digest, filePath, "application/octet-stream")
+}
+
+// PutBlobBytes uploads an in-memory content-addressed blob with SHA-256 verification.
+func (c *Client) PutBlobBytes(ctx context.Context, owner, repo, shaHex string, data []byte) (PutResult, error) {
+	if _, err := validateRepo(owner, repo); err != nil {
+		return PutResult{}, err
+	}
+	digest, err := validateDigest(shaHex)
+	if err != nil {
+		return PutResult{}, err
+	}
+	xferCtx, cancel := context.WithTimeout(ctx, c.transferTimeout)
+	defer cancel()
+	path := fmt.Sprintf("/v1/cache/%s/%s/blobs/%s", owner, repo, digest)
+	resp, err := c.doRequest(xferCtx, c.transferClient, http.MethodPut, path, bytes.NewReader(data), int64(len(data)), map[string]string{
+		"Content-Type":   "application/octet-stream",
+		"X-Cache-SHA256": digest,
+	})
+	if err != nil {
+		return PutResult{}, err
+	}
+	defer resp.Body.Close()
+	return parsePutResponse(resp)
+}
+
+// HeadSharedPkg checks whether a Layer-1 immutable Zig package archive exists.
+func (c *Client) HeadSharedPkg(ctx context.Context, pkgHash string) (bool, string, error) {
+	validPkg, err := validateSharedPkgParam(pkgHash)
+	if err != nil {
+		return false, "", err
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, c.requestTimeout)
+	defer cancel()
+	path := fmt.Sprintf("/v1/cache/shared/zig-pkg/%s.tar.zst", validPkg)
+	resp, err := c.doRequest(reqCtx, c.httpClient, http.MethodHead, path, nil, 0, nil)
+	if err != nil {
+		return false, "", err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return false, "", nil
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return false, "", errInvalidToken
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		return false, "", errForbidden
+	}
+	if resp.StatusCode != http.StatusOK {
+		return false, "", fmt.Errorf("cache HEAD shared zig-pkg status %d", resp.StatusCode)
+	}
+	return true, strings.ToLower(strings.TrimSpace(resp.Header.Get("X-Cache-SHA256"))), nil
+}
+
+// GetSharedPkgToFile downloads a Layer-1 immutable Zig package archive (.tar.zst)
+// to dstPath and verifies its SHA-256 against expectedSHA (or server X-Cache-SHA256).
+func (c *Client) GetSharedPkgToFile(ctx context.Context, pkgHash, expectedSHA, dstPath string) (int64, string, error) {
+	validPkg, err := validateSharedPkgParam(pkgHash)
+	if err != nil {
+		return 0, "", err
+	}
+	path := fmt.Sprintf("/v1/cache/shared/zig-pkg/%s.tar.zst", validPkg)
+	return c.downloadVerifiedToFile(ctx, path, expectedSHA, dstPath)
+}
+
+// PutSharedPkgFile uploads a Layer-1 immutable Zig package archive (.tar.zst).
+func (c *Client) PutSharedPkgFile(ctx context.Context, pkgHash, expectedSHA, filePath string) (PutResult, error) {
+	validPkg, err := validateSharedPkgParam(pkgHash)
+	if err != nil {
+		return PutResult{}, err
+	}
+	path := fmt.Sprintf("/v1/cache/shared/zig-pkg/%s.tar.zst", validPkg)
+	return c.uploadFile(ctx, path, expectedSHA, filePath, "application/zstd")
+}
+
+// HeadArtifact checks whether a Layer-2 compiled harness/tool artifact exists.
+func (c *Client) HeadArtifact(ctx context.Context, owner, repo, name, contentKey string) (bool, string, error) {
+	if _, err := validateRepo(owner, repo); err != nil {
+		return false, "", err
+	}
+	validName, err := validateArtifactName(name)
+	if err != nil {
+		return false, "", err
+	}
+	validKey, err := validateArtifactKey(contentKey)
+	if err != nil {
+		return false, "", err
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, c.requestTimeout)
+	defer cancel()
+	path := fmt.Sprintf("/v1/cache/%s/%s/artifacts/%s/%s", owner, repo, validName, validKey)
+	resp, err := c.doRequest(reqCtx, c.httpClient, http.MethodHead, path, nil, 0, nil)
+	if err != nil {
+		return false, "", err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return false, "", nil
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return false, "", errInvalidToken
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		return false, "", errForbidden
+	}
+	if resp.StatusCode != http.StatusOK {
+		return false, "", fmt.Errorf("cache HEAD artifact status %d", resp.StatusCode)
+	}
+	return true, strings.ToLower(strings.TrimSpace(resp.Header.Get("X-Cache-SHA256"))), nil
+}
+
+// GetArtifactToFile downloads a Layer-2 compiled harness/tool artifact to dstPath
+// with SHA-256 verification.
+func (c *Client) GetArtifactToFile(ctx context.Context, owner, repo, name, contentKey, expectedSHA, dstPath string) (int64, string, error) {
+	if _, err := validateRepo(owner, repo); err != nil {
+		return 0, "", err
+	}
+	validName, err := validateArtifactName(name)
+	if err != nil {
+		return 0, "", err
+	}
+	validKey, err := validateArtifactKey(contentKey)
+	if err != nil {
+		return 0, "", err
+	}
+	path := fmt.Sprintf("/v1/cache/%s/%s/artifacts/%s/%s", owner, repo, validName, validKey)
+	return c.downloadVerifiedToFile(ctx, path, expectedSHA, dstPath)
+}
+
+// PutArtifactFile uploads a Layer-2 compiled harness/tool artifact file.
+func (c *Client) PutArtifactFile(ctx context.Context, owner, repo, name, contentKey, expectedSHA, filePath string) (PutResult, error) {
+	if _, err := validateRepo(owner, repo); err != nil {
+		return PutResult{}, err
+	}
+	validName, err := validateArtifactName(name)
+	if err != nil {
+		return PutResult{}, err
+	}
+	validKey, err := validateArtifactKey(contentKey)
+	if err != nil {
+		return PutResult{}, err
+	}
+	path := fmt.Sprintf("/v1/cache/%s/%s/artifacts/%s/%s", owner, repo, validName, validKey)
+	return c.uploadFile(ctx, path, expectedSHA, filePath, "application/zstd")
+}
+
+func (c *Client) downloadVerifiedToFile(ctx context.Context, reqPath, expectedSHA, dstPath string) (int64, string, error) {
+	var wantSHA string
+	if strings.TrimSpace(expectedSHA) != "" {
+		var err error
+		wantSHA, err = validateDigest(expectedSHA)
+		if err != nil {
+			return 0, "", err
+		}
+	}
+	xferCtx, cancel := context.WithTimeout(ctx, c.transferTimeout)
+	defer cancel()
+	resp, err := c.doRequest(xferCtx, c.transferClient, http.MethodGet, reqPath, nil, 0, nil)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return 0, "", errNotFound
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return 0, "", errInvalidToken
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		return 0, "", errForbidden
+	}
+	if resp.StatusCode != http.StatusOK {
+		return 0, "", fmt.Errorf("cache GET %s status %d", reqPath, resp.StatusCode)
+	}
+	hdrSHA := strings.ToLower(strings.TrimSpace(resp.Header.Get("X-Cache-SHA256")))
+	if wantSHA == "" && sha256HexPattern.MatchString(hdrSHA) {
+		wantSHA = hdrSHA
+	}
+
+	tmp, err := os.CreateTemp("", "ra8-cache-dl-*")
+	if err != nil {
+		return 0, "", err
+	}
+	tmpPath := tmp.Name()
+	cleanupTmp := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}
+	hasher := sha256.New()
+	n, err := io.Copy(io.MultiWriter(tmp, hasher), io.LimitReader(resp.Body, DefaultMaxObjectBytes+1))
+	if err != nil {
+		cleanupTmp()
+		return 0, "", err
+	}
+	if n > DefaultMaxObjectBytes {
+		cleanupTmp()
+		return 0, "", errTooLarge
+	}
+	gotSHA := hex.EncodeToString(hasher.Sum(nil))
+	if wantSHA != "" && gotSHA != wantSHA {
+		cleanupTmp()
+		return 0, "", fmt.Errorf("%w: remote object digest %s != expected %s", errCorruptObject, gotSHA, wantSHA)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return 0, "", err
+	}
+	if err := moveTempFile(tmpPath, dstPath); err != nil {
+		return 0, "", err
+	}
+	return n, gotSHA, nil
+}
+
+func moveTempFile(tmpPath, dstPath string) error {
+	if err := os.Rename(tmpPath, dstPath); err == nil {
+		return nil
+	}
+	src, openErr := os.Open(tmpPath)
+	if openErr != nil {
+		_ = os.Remove(tmpPath)
+		return openErr
+	}
+	dst, createErr := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if createErr != nil {
+		_ = src.Close()
+		_ = os.Remove(tmpPath)
+		return createErr
+	}
+	_, cpErr := io.Copy(dst, src)
+	_ = src.Close()
+	closeErr := dst.Close()
+	_ = os.Remove(tmpPath)
+	if cpErr != nil {
+		_ = os.Remove(dstPath)
+		return cpErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(dstPath)
+		return closeErr
+	}
+	return nil
+}
+
+func (c *Client) uploadFile(ctx context.Context, reqPath, expectedSHA, filePath, contentType string) (PutResult, error) {
 	info, err := os.Stat(filePath)
 	if err != nil {
 		return PutResult{}, err
@@ -345,26 +588,41 @@ func (c *Client) PutBlobFile(ctx context.Context, owner, repo, shaHex, filePath 
 	}
 	defer f.Close()
 
+	headers := map[string]string{
+		"Content-Type": contentType,
+	}
+	if strings.TrimSpace(expectedSHA) != "" {
+		digest, err := validateDigest(expectedSHA)
+		if err != nil {
+			return PutResult{}, err
+		}
+		headers["X-Cache-SHA256"] = digest
+	}
+
 	xferCtx, cancel := context.WithTimeout(ctx, c.transferTimeout)
 	defer cancel()
-	path := fmt.Sprintf("/v1/cache/%s/%s/blobs/%s", owner, repo, digest)
-	resp, err := c.doRequest(xferCtx, c.transferClient, http.MethodPut, path, f, info.Size(), map[string]string{
-		"Content-Type":   "application/octet-stream",
-		"X-Cache-SHA256": digest,
-	})
+	resp, err := c.doRequest(xferCtx, c.transferClient, http.MethodPut, reqPath, f, info.Size(), headers)
 	if err != nil {
 		return PutResult{}, err
 	}
 	defer resp.Body.Close()
+	return parsePutResponse(resp)
+}
+
+func parsePutResponse(resp *http.Response) (PutResult, error) {
 	if resp.StatusCode == http.StatusForbidden {
 		return PutResult{}, errForbidden
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		return PutResult{}, errInvalidToken
 	}
+	if resp.StatusCode == http.StatusConflict {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return PutResult{}, fmt.Errorf("%w: %s", errImmutableConflict, strings.TrimSpace(string(msg)))
+	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return PutResult{}, fmt.Errorf("cache PUT blob status %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		return PutResult{}, fmt.Errorf("cache PUT status %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
 	var res PutResult
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&res); err != nil {

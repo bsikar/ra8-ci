@@ -33,6 +33,7 @@ type blobEntry struct {
 	repo         string
 	sha256       string
 	backendKey   string
+	metaKey      string
 	sizeBytes    int64
 	lastAccessed time.Time
 	elem         *list.Element
@@ -221,9 +222,13 @@ func (s *Store) repoStatsLocked(repo string) *repoStats {
 }
 
 func (s *Store) rebuildIndex(ctx context.Context) error {
-	items, err := s.backend.List(ctx, "repos/")
-	if err != nil {
-		return fmt.Errorf("list cache backend: %w", err)
+	var items []ObjectInfo
+	for _, prefix := range []string{"repos/", "shared/"} {
+		listed, err := s.backend.List(ctx, prefix)
+		if err != nil {
+			return fmt.Errorf("list cache backend (%s): %w", prefix, err)
+		}
+		items = append(items, listed...)
 	}
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].ModifiedAt.Equal(items[j].ModifiedAt) {
@@ -234,19 +239,20 @@ func (s *Store) rebuildIndex(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, item := range items {
-		repoSlug, shaHex, ok := parseBlobBackendKey(item.Key)
+		repoSlug, id, metaKey, ok := parseIndexedObjectKey(item.Key)
 		if !ok {
 			continue
 		}
-		id := repoSlug + "/" + shaHex
 		if _, dup := s.entries[id]; dup {
 			continue
 		}
+		shaHex := filepath.Base(item.Key)
 		entry := &blobEntry{
 			id:           id,
 			repo:         repoSlug,
 			sha256:       shaHex,
 			backendKey:   item.Key,
+			metaKey:      metaKey,
 			sizeBytes:    item.SizeBytes,
 			lastAccessed: item.ModifiedAt.UTC(),
 		}
@@ -314,12 +320,7 @@ func (s *Store) PutBlob(ctx context.Context, owner, repo, expectedSHA string, r 
 		if headErr == nil && headFound {
 			_ = s.backend.Touch(ctx, bKey, now)
 			cleanupTmp()
-			s.mu.Lock()
-			if e := s.entries[id]; e != nil {
-				e.lastAccessed = now
-				s.lru.MoveToFront(e.elem)
-			}
-			s.mu.Unlock()
+			s.touchIndexedEntry(id, now)
 			return PutResult{SHA256: shaHex, SizeBytes: n, AlreadyExists: true}, nil
 		}
 	}
@@ -330,41 +331,7 @@ func (s *Store) PutBlob(ctx context.Context, owner, repo, expectedSHA string, r 
 	}
 	cleanupTmp()
 
-	s.mu.Lock()
-	if e, exists := s.entries[id]; exists {
-		s.totalBytes -= e.sizeBytes
-		rs := s.repoStatsLocked(repoSlug)
-		rs.storedBytes -= e.sizeBytes
-		e.sizeBytes = n
-		e.lastAccessed = now
-		s.totalBytes += n
-		rs.storedBytes += n
-		s.lru.MoveToFront(e.elem)
-	} else {
-		e := &blobEntry{
-			id:           id,
-			repo:         repoSlug,
-			sha256:       shaHex,
-			backendKey:   bKey,
-			sizeBytes:    n,
-			lastAccessed: now,
-		}
-		e.elem = s.lru.PushFront(e)
-		s.entries[id] = e
-		s.totalBytes += n
-		rs := s.repoStatsLocked(repoSlug)
-		rs.storedBytes += n
-		rs.objectCount++
-	}
-	s.puts++
-	s.bytesUploaded += uint64(n)
-	rs := s.repoStatsLocked(repoSlug)
-	rs.puts++
-	rs.bytesUploaded += uint64(n)
-	evictList := s.planEvictionsLocked(repoSlug, id)
-	s.mu.Unlock()
-
-	evictedCount, evictedBytes := s.executeEvictions(ctx, evictList)
+	evictedCount, evictedBytes := s.recordPutAndEvict(ctx, repoSlug, id, bKey, "", shaHex, n, now)
 	return PutResult{
 		SHA256:        shaHex,
 		SizeBytes:     n,
@@ -425,7 +392,7 @@ func (s *Store) GetBlob(ctx context.Context, owner, repo, expectedSHA string) (i
 
 	now := s.now().UTC()
 	_ = s.backend.Touch(ctx, bKey, now)
-	s.recordHit(repoSlug, id, bKey, n, now)
+	s.recordHitWithMeta(repoSlug, id, bKey, "", shaHex, n, now)
 	return &tempFileReadCloser{file: tmp, path: tmpPath}, n, nil
 }
 
@@ -446,17 +413,13 @@ func (s *Store) HeadBlob(ctx context.Context, owner, repo, expectedSHA string) (
 	}
 	now := s.now().UTC()
 	_ = s.backend.Touch(ctx, bKey, now)
-	id := repoSlug + "/" + shaHex
-	s.mu.Lock()
-	if e := s.entries[id]; e != nil {
-		e.lastAccessed = now
-		s.lru.MoveToFront(e.elem)
-	}
-	s.mu.Unlock()
+	s.touchIndexedEntry(repoSlug+"/"+shaHex, now)
 	return info.SizeBytes, true, nil
 }
 
-// PutManifest stores a repository-scoped logical cache manifest pointing to a blob.
+// PutManifest stores a repository-scoped logical cache manifest pointing either
+// to a single tarball blob (SchemaVersion == 1) or a Layer-3 CAS delta set
+// (SchemaVersion == 2).
 func (s *Store) PutManifest(ctx context.Context, owner, repo, key string, m Manifest) (Manifest, error) {
 	repoSlug, err := validateRepo(owner, repo)
 	if err != nil {
@@ -466,27 +429,60 @@ func (s *Store) PutManifest(ctx context.Context, owner, repo, key string, m Mani
 	if err != nil {
 		return Manifest{}, err
 	}
-	blobSHA, err := validateDigest(m.BlobSHA256)
-	if err != nil {
-		return Manifest{}, err
-	}
-	size, ok, err := s.HeadBlob(ctx, owner, repo, blobSHA)
-	if err != nil {
-		return Manifest{}, err
-	}
-	if !ok {
-		return Manifest{}, fmt.Errorf("%w: referenced blob %s not found in repository %s", errNotFound, blobSHA, repoSlug)
-	}
+
 	now := s.now().UTC()
 	if m.CreatedAt.IsZero() {
 		m.CreatedAt = now
 	}
-	m.SchemaVersion = 1
 	m.Key = validKey
 	m.Repository = repoSlug
-	m.BlobSHA256 = blobSHA
-	m.SizeBytes = size
 	m.UpdatedAt = now
+
+	isDelta := m.SchemaVersion == ManifestSchemaDelta || len(m.Entries) > 0 || len(m.Objects) > 0 || len(m.Packages) > 0
+	if isDelta {
+		digests, totalBytes, err := validateDeltaManifestEntries(&m)
+		if err != nil {
+			return Manifest{}, err
+		}
+		for _, d := range digests {
+			_, ok, err := s.HeadBlob(ctx, owner, repo, d)
+			if err != nil {
+				return Manifest{}, err
+			}
+			if !ok {
+				return Manifest{}, fmt.Errorf("%w: referenced delta blob %s not found in repository %s", errNotFound, d, repoSlug)
+			}
+		}
+		m.SchemaVersion = ManifestSchemaDelta
+		if m.Format == "" {
+			m.Format = DeltaFormatZstdV1
+		}
+		if m.SizeBytes <= 0 {
+			m.SizeBytes = totalBytes
+		}
+		if m.BlobSHA256 != "" {
+			norm, err := validateDigest(m.BlobSHA256)
+			if err != nil {
+				return Manifest{}, err
+			}
+			m.BlobSHA256 = norm
+		}
+	} else {
+		blobSHA, err := validateDigest(m.BlobSHA256)
+		if err != nil {
+			return Manifest{}, err
+		}
+		size, ok, err := s.HeadBlob(ctx, owner, repo, blobSHA)
+		if err != nil {
+			return Manifest{}, err
+		}
+		if !ok {
+			return Manifest{}, fmt.Errorf("%w: referenced blob %s not found in repository %s", errNotFound, blobSHA, repoSlug)
+		}
+		m.SchemaVersion = ManifestSchemaV1
+		m.BlobSHA256 = blobSHA
+		m.SizeBytes = size
+	}
 
 	raw, err := json.Marshal(m)
 	if err != nil {
@@ -499,7 +495,7 @@ func (s *Store) PutManifest(ctx context.Context, owner, repo, key string, m Mani
 	return m, nil
 }
 
-// GetManifest retrieves a repository-scoped logical cache manifest.
+// GetManifest retrieves a repository-scoped logical cache manifest (v1 or v2).
 func (s *Store) GetManifest(ctx context.Context, owner, repo, key string) (Manifest, error) {
 	repoSlug, err := validateRepo(owner, repo)
 	if err != nil {
@@ -520,7 +516,7 @@ func (s *Store) GetManifest(ctx context.Context, owner, repo, key string) (Manif
 	}
 	defer rc.Close()
 
-	raw, err := io.ReadAll(io.LimitReader(rc, 1<<20))
+	raw, err := io.ReadAll(io.LimitReader(rc, 8<<20))
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -529,7 +525,18 @@ func (s *Store) GetManifest(ctx context.Context, owner, repo, key string) (Manif
 		s.recordManifestMiss(repoSlug)
 		return Manifest{}, errCorruptObject
 	}
-	if m.Repository != repoSlug || !sha256HexPattern.MatchString(m.BlobSHA256) {
+	if m.Repository != repoSlug {
+		s.recordManifestMiss(repoSlug)
+		return Manifest{}, errCorruptObject
+	}
+	if m.SchemaVersion == ManifestSchemaDelta {
+		if _, _, err := validateDeltaManifestEntries(&m); err != nil {
+			s.recordManifestMiss(repoSlug)
+			return Manifest{}, errCorruptObject
+		}
+		return m, nil
+	}
+	if !sha256HexPattern.MatchString(m.BlobSHA256) {
 		s.recordManifestMiss(repoSlug)
 		return Manifest{}, errCorruptObject
 	}
@@ -546,34 +553,6 @@ func (s *Store) DeleteManifest(ctx context.Context, owner, repo, key string) err
 		return err
 	}
 	return s.backend.Delete(ctx, manifestBackendKey(owner, repo, validKey))
-}
-
-func (s *Store) recordHit(repoSlug, id, bKey string, size int64, now time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.hits++
-	s.bytesDownloaded += uint64(size)
-	rs := s.repoStatsLocked(repoSlug)
-	rs.hits++
-	rs.bytesDownloaded += uint64(size)
-	if e := s.entries[id]; e != nil {
-		e.lastAccessed = now
-		s.lru.MoveToFront(e.elem)
-	} else {
-		e := &blobEntry{
-			id:           id,
-			repo:         repoSlug,
-			sha256:       filepath.Base(bKey),
-			backendKey:   bKey,
-			sizeBytes:    size,
-			lastAccessed: now,
-		}
-		e.elem = s.lru.PushFront(e)
-		s.entries[id] = e
-		s.totalBytes += size
-		rs.storedBytes += size
-		rs.objectCount++
-	}
 }
 
 func (s *Store) recordMiss(repoSlug, id string) {
@@ -628,30 +607,42 @@ func (s *Store) removeEntryLocked(e *blobEntry, countEviction bool) {
 	}
 }
 
-func (s *Store) planEvictionsLocked(targetRepo, protectedID string) []*blobEntry {
+func (s *Store) planEvictionsLocked(repoSlug, protectID string) []*blobEntry {
 	var victims []*blobEntry
-	if s.cfg.MaxRepoBytes > 0 && targetRepo != "" {
-		rs := s.repoStatsLocked(targetRepo)
-		for el := s.lru.Back(); el != nil && rs.storedBytes > s.cfg.MaxRepoBytes; {
-			prev := el.Prev()
-			e := el.Value.(*blobEntry)
-			if e.repo == targetRepo && e.id != protectedID {
-				s.removeEntryLocked(e, true)
-				victims = append(victims, e)
+	if s.cfg.MaxRepoBytes > 0 && repoSlug != "" {
+		rs := s.repoStatsLocked(repoSlug)
+		for rs.storedBytes > s.cfg.MaxRepoBytes {
+			victim := s.oldestEntryLocked(repoSlug, protectID)
+			if victim == nil {
+				break
 			}
-			el = prev
+			s.removeEntryLocked(victim, true)
+			victims = append(victims, victim)
 		}
 	}
-	for el := s.lru.Back(); el != nil && s.totalBytes > s.cfg.MaxTotalBytes; {
-		prev := el.Prev()
-		e := el.Value.(*blobEntry)
-		if e.id != protectedID {
-			s.removeEntryLocked(e, true)
-			victims = append(victims, e)
+	for s.totalBytes > s.cfg.MaxTotalBytes {
+		victim := s.oldestEntryLocked("", protectID)
+		if victim == nil {
+			break
 		}
-		el = prev
+		s.removeEntryLocked(victim, true)
+		victims = append(victims, victim)
 	}
 	return victims
+}
+
+func (s *Store) oldestEntryLocked(onlyRepo, protectID string) *blobEntry {
+	for el := s.lru.Back(); el != nil; el = el.Prev() {
+		e := el.Value.(*blobEntry)
+		if e.id == protectID {
+			continue
+		}
+		if onlyRepo != "" && e.repo != onlyRepo {
+			continue
+		}
+		return e
+	}
+	return nil
 }
 
 func (s *Store) executeEvictions(ctx context.Context, victims []*blobEntry) (int, int64) {
@@ -663,17 +654,39 @@ func (s *Store) executeEvictions(ctx context.Context, victims []*blobEntry) (int
 	evictedByRepo := make(map[string]map[string]bool)
 	for _, v := range victims {
 		_ = s.backend.Delete(ctx, v.backendKey)
+		if v.metaKey != "" {
+			_ = s.backend.Delete(ctx, v.metaKey)
+		}
 		count++
 		bytesRemoved += v.sizeBytes
-		set := evictedByRepo[v.repo]
-		if set == nil {
-			set = make(map[string]bool)
-			evictedByRepo[v.repo] = set
+		if v.repo != sharedPkgRepoKey {
+			set := evictedByRepo[v.repo]
+			if set == nil {
+				set = make(map[string]bool)
+				evictedByRepo[v.repo] = set
+			}
+			set[v.sha256] = true
 		}
-		set[v.sha256] = true
 	}
 	s.pruneDanglingManifests(ctx, evictedByRepo)
 	return count, bytesRemoved
+}
+
+func manifestReferencesEvicted(m Manifest, evicted map[string]bool) bool {
+	if m.SchemaVersion == ManifestSchemaDelta {
+		for digest := range m.Objects {
+			if evicted[digest] {
+				return true
+			}
+		}
+		for _, e := range m.Entries {
+			if evicted[e.BlobSHA256] {
+				return true
+			}
+		}
+		return false
+	}
+	return evicted[m.BlobSHA256]
 }
 
 func (s *Store) pruneDanglingManifests(ctx context.Context, evictedByRepo map[string]map[string]bool) int {
@@ -689,13 +702,13 @@ func (s *Store) pruneDanglingManifests(ctx context.Context, evictedByRepo map[st
 			if getErr != nil {
 				continue
 			}
-			raw, readErr := io.ReadAll(io.LimitReader(rc, 1<<20))
+			raw, readErr := io.ReadAll(io.LimitReader(rc, 8<<20))
 			_ = rc.Close()
 			if readErr != nil {
 				continue
 			}
 			var m Manifest
-			if json.Unmarshal(raw, &m) == nil && shas[m.BlobSHA256] {
+			if json.Unmarshal(raw, &m) == nil && manifestReferencesEvicted(m, shas) {
 				if s.backend.Delete(ctx, item.Key) == nil {
 					removed++
 				}

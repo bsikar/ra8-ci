@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Brighton Sikarskie
 
-// Package cache implements a content-addressed remote Zig build and artifact
-// cache service with per-repository isolation, HMAC bearer authentication,
-// SHA-256 verification, bounded LRU eviction, and fail-open client sync.
+// Package cache implements a tier-local, 3-layer content-addressed remote Zig
+// build and artifact cache service with per-repository isolation, HMAC bearer
+// authentication, SHA-256 verification, bounded LRU eviction, zstd level-3
+// compression, and fail-open client delta sync.
 package cache
 
 import (
@@ -20,16 +21,27 @@ const (
 	defaultTTL = 14 * 24 * time.Hour
 	// MinKeyBytes is the minimum HMAC-SHA256 signing key size.
 	MinKeyBytes = 32
+	// ManifestSchemaV1 represents legacy single-tarball manifests.
+	ManifestSchemaV1 = 1
+	// ManifestSchemaDelta represents Layer-3 fine-grained CAS delta manifests.
+	ManifestSchemaDelta = 2
+	// DeltaFormatZstdV1 identifies zstd-compressed CAS delta manifests.
+	DeltaFormatZstdV1 = "cas-delta-zstd-v1"
+	// MaxMissingBatchDigests caps a single POST /blobs/missing request.
+	MaxMissingBatchDigests = 10000
+
+	sharedPkgRepoKey = "shared/zig-pkg"
 )
 
 var (
-	errInvalid        = errors.New("cache: invalid argument")
-	errNotFound       = errors.New("cache: object not found")
-	errTooLarge       = errors.New("cache: object exceeds maximum size")
-	errDigestMismatch = errors.New("cache: SHA-256 digest mismatch")
-	errCorruptObject  = errors.New("cache: stored object failed integrity check")
-	errInvalidToken   = errors.New("cache: invalid or expired token")
-	errForbidden      = errors.New("cache: token lacks repository or scope permission")
+	errInvalid           = errors.New("cache: invalid argument")
+	errNotFound          = errors.New("cache: object not found")
+	errTooLarge          = errors.New("cache: object exceeds maximum size")
+	errDigestMismatch    = errors.New("cache: SHA-256 digest mismatch")
+	errCorruptObject     = errors.New("cache: stored object failed integrity check")
+	errInvalidToken      = errors.New("cache: invalid or expired token")
+	errForbidden         = errors.New("cache: token lacks repository or scope permission")
+	errImmutableConflict = errors.New("cache: immutable object already exists with different digest")
 )
 
 // Config configures the content-addressed cache store and backing storage.
@@ -69,19 +81,55 @@ type AzureBlobConfig struct {
 	CAFile      string
 }
 
-// Manifest maps a logical build/cache key to a verified content-addressed blob.
+// DeltaObjectEntry maps a single relative Zig cache path (e.g. o/<id>/foo.o or
+// h/<id>.txt) to its zstd-compressed CAS blob digest and uncompressed integrity metadata.
+type DeltaObjectEntry struct {
+	Path            string `json:"path"`
+	BlobSHA256      string `json:"blob_sha256"`
+	RawSHA256       string `json:"raw_sha256"`
+	SizeBytes       int64  `json:"size_bytes"`
+	CompressedBytes int64  `json:"compressed_bytes"`
+	Mode            uint32 `json:"mode,omitempty"`
+}
+
+// Manifest maps a logical build/cache key either to a verified single tarball
+// (SchemaVersion == 1) or to a 3-layer delta set of immutable Zig packages and
+// fine-grained zstd CAS objects (SchemaVersion == 2).
 type Manifest struct {
-	SchemaVersion int               `json:"schema_version"`
-	Key           string            `json:"key"`
-	Repository    string            `json:"repository"`
-	BlobSHA256    string            `json:"blob_sha256"`
-	SizeBytes     int64             `json:"size_bytes"`
-	OS            string            `json:"os,omitempty"`
-	Arch          string            `json:"arch,omitempty"`
-	ZigVersion    string            `json:"zig_version,omitempty"`
-	CreatedAt     time.Time         `json:"created_at"`
-	UpdatedAt     time.Time         `json:"updated_at"`
-	Metadata      map[string]string `json:"metadata,omitempty"`
+	SchemaVersion  int                `json:"schema_version"`
+	Format         string             `json:"format,omitempty"`
+	Key            string             `json:"key"`
+	Repository     string             `json:"repository"`
+	JobFamily      string             `json:"job_family,omitempty"`
+	BlobSHA256     string             `json:"blob_sha256,omitempty"`
+	SizeBytes      int64              `json:"size_bytes"`
+	OS             string             `json:"os,omitempty"`
+	Arch           string             `json:"arch,omitempty"`
+	ZigVersion     string             `json:"zig_version,omitempty"`
+	Packages       []string           `json:"packages,omitempty"`
+	PackageDigests map[string]string  `json:"package_digests,omitempty"`
+	Objects        map[string]int64   `json:"objects,omitempty"`
+	Entries        []DeltaObjectEntry `json:"entries,omitempty"`
+	CreatedAt      time.Time          `json:"created_at"`
+	UpdatedAt      time.Time          `json:"updated_at"`
+	Metadata       map[string]string  `json:"metadata,omitempty"`
+}
+
+// MissingBlobsRequest lists candidate SHA-256 blob digests to probe in batch.
+type MissingBlobsRequest struct {
+	Digests []string `json:"digests"`
+}
+
+// MissingBlobsResponse partitions candidate digests into missing vs present.
+type MissingBlobsResponse struct {
+	Missing []string `json:"missing"`
+	Present []string `json:"present"`
+}
+
+type objectMeta struct {
+	SHA256    string    `json:"sha256"`
+	SizeBytes int64     `json:"size_bytes"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // PutResult reports the committed blob digest and size.
