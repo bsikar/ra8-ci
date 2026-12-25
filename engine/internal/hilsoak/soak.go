@@ -86,7 +86,9 @@ func (l *ClientBoardLeaser) Take(ctx context.Context, boardID, why string, durat
 	}
 	token, err := l.Client.WaitForGrant(ctx, ticket)
 	if err != nil {
-		_ = l.Client.Cancel(context.WithoutCancel(ctx), ticket)
+		cancelCtx, cancelFn := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancelFn()
+		_ = l.Client.Cancel(cancelCtx, ticket)
 		return boardclient.LeaseToken{}, err
 	}
 	return token, nil
@@ -94,22 +96,34 @@ func (l *ClientBoardLeaser) Take(ctx context.Context, boardID, why string, durat
 
 // Heartbeat sends a lease heartbeat to the board server.
 func (l *ClientBoardLeaser) Heartbeat(ctx context.Context, token boardclient.LeaseToken) (board.Snapshot, error) {
+	if l == nil || l.Client == nil {
+		return board.Snapshot{}, errors.New("board client is nil")
+	}
 	snap, _, err := l.Client.Heartbeat(ctx, token)
 	return snap, err
 }
 
 // Extend requests a lease expiration extension.
 func (l *ClientBoardLeaser) Extend(ctx context.Context, token boardclient.LeaseToken, expiry time.Time, why string) (board.Snapshot, error) {
+	if l == nil || l.Client == nil {
+		return board.Snapshot{}, errors.New("board client is nil")
+	}
 	return l.Client.Extend(ctx, token, expiry, why)
 }
 
 // Checkpoint records progress against an active lease.
 func (l *ClientBoardLeaser) Checkpoint(ctx context.Context, token boardclient.LeaseToken) (board.Snapshot, error) {
+	if l == nil || l.Client == nil {
+		return board.Snapshot{}, errors.New("board client is nil")
+	}
 	return l.Client.Checkpoint(ctx, token)
 }
 
 // Free neutralizes and releases the leased board.
 func (l *ClientBoardLeaser) Free(ctx context.Context, token boardclient.LeaseToken) (board.Snapshot, error) {
+	if l == nil || l.Client == nil {
+		return board.Snapshot{}, errors.New("board client is nil")
+	}
 	return l.Client.Free(ctx, token, l.Producer)
 }
 
@@ -170,6 +184,9 @@ type Orchestrator struct {
 func (o *Orchestrator) Run(ctx context.Context, cfg Config) (SoakSummary, error) {
 	if o == nil || o.Leaser == nil || o.Runner == nil {
 		return SoakSummary{}, errors.New("hilsoak orchestrator requires Leaser and Runner")
+	}
+	if ctx == nil {
+		return SoakSummary{}, errors.New("hilsoak context is required")
 	}
 	boards := cfg.Boards
 	if len(boards) == 0 {

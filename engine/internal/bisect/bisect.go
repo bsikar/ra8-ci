@@ -52,15 +52,31 @@ type ExecGitNavigator struct {
 	RepoDir string
 }
 
+func validGitRevArg(rev string) bool {
+	trimmed := strings.TrimSpace(rev)
+	if trimmed == "" || trimmed != rev || strings.HasPrefix(trimmed, "-") {
+		return false
+	}
+	for _, r := range trimmed {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 // Resolve converts rev into a full commit SHA.
 func (g ExecGitNavigator) Resolve(ctx context.Context, rev string) (string, error) {
+	if ctx == nil {
+		return "", errors.New("context is required")
+	}
 	if strings.TrimSpace(g.RepoDir) == "" {
 		return "", errors.New("git repo directory is required")
 	}
-	if strings.TrimSpace(rev) == "" {
-		return "", errors.New("git revision is required")
+	if !validGitRevArg(rev) {
+		return "", fmt.Errorf("invalid git revision %q", rev)
 	}
-	out, err := g.runGit(ctx, "rev-parse", "--verify", rev+"^{commit}")
+	out, err := g.runGit(ctx, "rev-parse", "--verify", "--end-of-options", rev+"^{commit}")
 	if err != nil {
 		return "", fmt.Errorf("resolve git rev %q: %w", rev, err)
 	}
@@ -69,7 +85,16 @@ func (g ExecGitNavigator) Resolve(ctx context.Context, rev string) (string, erro
 
 // VerifyAncestor ensures ancestorSHA is reachable from descendantSHA.
 func (g ExecGitNavigator) VerifyAncestor(ctx context.Context, ancestorSHA, descendantSHA string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", g.RepoDir, "merge-base", "--is-ancestor", ancestorSHA, descendantSHA)
+	if ctx == nil {
+		return errors.New("context is required")
+	}
+	if strings.TrimSpace(g.RepoDir) == "" {
+		return errors.New("git repo directory is required")
+	}
+	if !validGitRevArg(ancestorSHA) || !validGitRevArg(descendantSHA) {
+		return errors.New("invalid git commit SHA for ancestry check")
+	}
+	cmd := exec.CommandContext(ctx, "git", "-C", g.RepoDir, "merge-base", "--is-ancestor", "--", ancestorSHA, descendantSHA)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -84,7 +109,16 @@ func (g ExecGitNavigator) VerifyAncestor(ctx context.Context, ancestorSHA, desce
 
 // ListCommits returns commits in (goodSHA..badSHA] ordered oldest to newest.
 func (g ExecGitNavigator) ListCommits(ctx context.Context, goodSHA, badSHA string) ([]CommitInfo, error) {
-	out, err := g.runGit(ctx, "rev-list", "--reverse", "--ancestry-path", "--format=%H%x09%s", goodSHA+".."+badSHA)
+	if ctx == nil {
+		return nil, errors.New("context is required")
+	}
+	if strings.TrimSpace(g.RepoDir) == "" {
+		return nil, errors.New("git repo directory is required")
+	}
+	if !validGitRevArg(goodSHA) || !validGitRevArg(badSHA) {
+		return nil, errors.New("invalid git commit SHA range")
+	}
+	out, err := g.runGit(ctx, "rev-list", "--reverse", "--ancestry-path", "--format=%H%x09%s", "--end-of-options", goodSHA+".."+badSHA)
 	if err != nil {
 		return nil, fmt.Errorf("list commits %s..%s: %w", goodSHA, badSHA, err)
 	}

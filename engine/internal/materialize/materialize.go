@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -38,6 +39,10 @@ const (
 	defaultGitHubBaseURL    = "https://github.com"
 	maxCandidateArchiveSize = 256 << 20 // 256 MiB
 	maxExtractedBytes       = 1 << 30   // 1 GiB
+	maxExtractedFiles       = 50000
+	maxExtractedEntries     = 100000
+	maxZstdDecoderWindow    = 128 << 20
+	maxArchiveRedirects     = 3
 )
 
 var (
@@ -219,7 +224,7 @@ func Materialize(ctx context.Context, opts Options) (Receipt, error) {
 
 	httpClient := opts.HTTPClient
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 2 * time.Minute}
+		httpClient = newArchiveHTTPClient()
 	}
 	zigBin := strings.TrimSpace(opts.ZigBinary)
 	if zigBin == "" {
@@ -369,6 +374,29 @@ func materializeOne(
 	}, nil
 }
 
+func newArchiveHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 2 * time.Minute,
+		Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ResponseHeaderTimeout: 30 * time.Second,
+			IdleConnTimeout:       60 * time.Second,
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= maxArchiveRedirects {
+				return errors.New("materialize: too many archive redirects")
+			}
+			if len(via) > 0 && via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+				return errors.New("materialize: refused HTTPS-to-HTTP redirect downgrade")
+			}
+			req.Header.Del("Authorization")
+			return nil
+		},
+	}
+}
+
 func downloadArchive(ctx context.Context, client *http.Client, rawURL, dstPath string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -437,7 +465,7 @@ func extractArchiveStripSingleRoot(archivePath, destDir string) (int, error) {
 	var closeStream func()
 	switch {
 	case len(peek) >= 4 && bytes.Equal(peek[:4], []byte{0x28, 0xB5, 0x2F, 0xFD}):
-		zr, zErr := zstd.NewReader(br, zstd.WithDecoderConcurrency(1))
+		zr, zErr := zstd.NewReader(br, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(maxZstdDecoderWindow))
 		if zErr != nil {
 			return 0, fmt.Errorf("%w: zstd decode: %v", ErrUnsafeArchive, zErr)
 		}
@@ -464,6 +492,7 @@ func extractArchiveStripSingleRoot(archivePath, destDir string) (int, error) {
 	tr := tar.NewReader(stream)
 	var totalBytes int64
 	fileCount := 0
+	entryCount := 0
 	topEntries := make(map[string]bool)
 
 	for {
@@ -473,6 +502,10 @@ func extractArchiveStripSingleRoot(archivePath, destDir string) (int, error) {
 		}
 		if err != nil {
 			return 0, fmt.Errorf("%w: tar read: %v", ErrUnsafeArchive, err)
+		}
+		entryCount++
+		if entryCount > maxExtractedEntries {
+			return 0, fmt.Errorf("%w: archive exceeds max tar entries (%d)", ErrUnsafeArchive, maxExtractedEntries)
 		}
 		if hdr.Typeflag == tar.TypeXGlobalHeader || hdr.Typeflag == tar.TypeXHeader {
 			continue
@@ -491,7 +524,10 @@ func extractArchiveStripSingleRoot(archivePath, destDir string) (int, error) {
 				return 0, err
 			}
 		case tar.TypeReg:
-			if hdr.Size < 0 || totalBytes+hdr.Size > maxExtractedBytes {
+			if fileCount >= maxExtractedFiles {
+				return 0, fmt.Errorf("%w: archive exceeds max extracted files (%d)", ErrUnsafeArchive, maxExtractedFiles)
+			}
+			if hdr.Size < 0 || hdr.Size > maxExtractedBytes-totalBytes {
 				return 0, fmt.Errorf("%w: archive exceeds max extracted bytes", ErrUnsafeArchive)
 			}
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {

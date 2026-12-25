@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -247,16 +248,28 @@ func collectDirDigests(dir string, maxBytes int64) (map[string]bool, error) {
 }
 
 func readSeedFile(path string, maxBytes int64) ([]byte, string, bool, error) {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, "", false, fmt.Errorf("stat seed %s: %w", path, err)
 	}
-	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > maxBytes {
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() == 0 || info.Size() > maxBytes {
 		return nil, "", false, nil
 	}
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("open seed %s: %w", path, err)
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) || !opened.Mode().IsRegular() {
+		return nil, "", false, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
 	if err != nil {
 		return nil, "", false, fmt.Errorf("read seed %s: %w", path, err)
+	}
+	if len(data) == 0 || int64(len(data)) > maxBytes {
+		return nil, "", false, nil
 	}
 	sum := sha256.Sum256(data)
 	return data, hex.EncodeToString(sum[:]), true, nil
