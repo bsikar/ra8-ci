@@ -4,10 +4,12 @@
 package cache
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -23,11 +25,16 @@ type ServerConfig struct {
 	Now              func() time.Time
 }
 
+type staticTokenEntry struct {
+	token  []byte
+	claims TokenClaims
+}
+
 // Handler serves authenticated HTTP GET/HEAD/PUT/POST cache routes and metrics.
 type Handler struct {
 	store            *Store
 	authKey          []byte
-	staticTokens     map[string]TokenClaims
+	staticTokens     []staticTokenEntry
 	allowUnauthLocal bool
 	metricsFile      string
 	now              func() time.Time
@@ -46,10 +53,28 @@ func NewHandler(cfg ServerConfig) (*Handler, error) {
 	if nowFn == nil {
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
+	var staticEntries []staticTokenEntry
+	if len(cfg.StaticTokens) > 0 {
+		keys := make([]string, 0, len(cfg.StaticTokens))
+		for k := range cfg.StaticTokens {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		staticEntries = make([]staticTokenEntry, 0, len(keys))
+		for _, k := range keys {
+			if k == "" {
+				continue
+			}
+			staticEntries = append(staticEntries, staticTokenEntry{
+				token:  []byte(k),
+				claims: cfg.StaticTokens[k],
+			})
+		}
+	}
 	h := &Handler{
 		store:            cfg.Store,
 		authKey:          append([]byte(nil), cfg.AuthKey...),
-		staticTokens:     cfg.StaticTokens,
+		staticTokens:     staticEntries,
 		allowUnauthLocal: cfg.AllowUnauthLocal,
 		metricsFile:      strings.TrimSpace(cfg.MetricsFile),
 		now:              nowFn,
@@ -82,6 +107,7 @@ func NewHandler(cfg ServerConfig) (*Handler, error) {
 
 // ServeHTTP dispatches cache HTTP requests.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	h.mux.ServeHTTP(w, r)
 }
 
@@ -94,9 +120,18 @@ func (h *Handler) authenticate(r *http.Request) (TokenClaims, error) {
 	if !ok {
 		return TokenClaims{}, errInvalidToken
 	}
-	if h.staticTokens != nil {
-		if claims, exists := h.staticTokens[tok]; exists {
-			return claims, nil
+	if len(h.staticTokens) > 0 {
+		tokBytes := []byte(tok)
+		var matched TokenClaims
+		found := false
+		for _, entry := range h.staticTokens {
+			if subtle.ConstantTimeCompare(tokBytes, entry.token) == 1 {
+				matched = entry.claims
+				found = true
+			}
+		}
+		if found {
+			return matched, nil
 		}
 	}
 	if len(h.authKey) >= MinKeyBytes {

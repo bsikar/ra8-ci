@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"time"
@@ -36,12 +37,23 @@ func syncLocalRuns(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("sync client identity: %w", err)
 	}
-	transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{
-		MinVersion: tls.VersionTLS13, RootCAs: roots,
-		Certificates: []tls.Certificate{identity},
-	}}
+	transport := &http.Transport{
+		Proxy:                 nil,
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 20 * time.Second,
+		IdleConnTimeout:       60 * time.Second,
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS13, RootCAs: roots,
+			Certificates: []tls.Certificate{identity},
+		},
+	}
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: 30 * time.Second}
+	client := &http.Client{
+		Transport:     transport,
+		Timeout:       30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	directory, err := spool.DefaultDirectory()
 	if err != nil {
 		return err

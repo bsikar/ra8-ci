@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -155,9 +156,17 @@ func New(config Config) (*Agent, error) {
 	if wait < 0 || wait > 25*time.Second {
 		return nil, fmt.Errorf("%w: invalid poll wait", errServerProtocol)
 	}
-	transport := &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSClientConfig: &tls.Config{
-		MinVersion: tls.VersionTLS13, RootCAs: roots, GetClientCertificate: present,
-	}}
+	transport := &http.Transport{
+		Proxy:                 nil,
+		ForceAttemptHTTP2:     true,
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: wait + 35*time.Second,
+		IdleConnTimeout:       60 * time.Second,
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS13, RootCAs: roots, GetClientCertificate: present,
+		},
+	}
 	return &Agent{base: strings.TrimSuffix(config.ServerURL, "/"), root: root, pollWait: wait, isolateReservation: config.IsolateReservation, toolchainDirectory: config.ToolchainDirectory,
 		client: &http.Client{Transport: transport, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse

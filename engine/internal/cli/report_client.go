@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -56,10 +57,17 @@ func fetchSlowReport(ctx context.Context, repository string, window time.Duratio
 	query.Set("window_seconds", fmt.Sprint(int64(window.Seconds())))
 	query.Set("limit", fmt.Sprint(limit))
 	base.RawQuery = query.Encode()
-	transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{
-		MinVersion: tls.VersionTLS13, RootCAs: roots,
-		Certificates: []tls.Certificate{identity},
-	}}
+	transport := &http.Transport{
+		Proxy:                 nil,
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 20 * time.Second,
+		IdleConnTimeout:       60 * time.Second,
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS13, RootCAs: roots,
+			Certificates: []tls.Certificate{identity},
+		},
+	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 30 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

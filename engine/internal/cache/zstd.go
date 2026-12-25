@@ -27,6 +27,7 @@ const (
 	// DefaultZstdLevel matches RFC 0002 section 5.2 (zstd level 3).
 	defaultZstdEncoderLevel = zstd.SpeedDefault
 	maxSingleDecompressSize = 1 << 30 // 1 GiB safety bound per single decompressed file
+	maxZstdDecoderWindow    = 128 << 20
 )
 
 var (
@@ -129,7 +130,7 @@ func decompressFileZstdVerified(srcPath, dstPath, expectedRawSHA string, mode os
 	}
 	defer src.Close()
 
-	dec, err := zstd.NewReader(src, zstd.WithDecoderConcurrency(1))
+	dec, err := zstd.NewReader(src, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(maxZstdDecoderWindow))
 	if err != nil {
 		return 0, fmt.Errorf("%w: invalid zstd stream: %v", errCorruptObject, err)
 	}
@@ -310,7 +311,7 @@ func openArchiveDecompressor(r io.Reader) (io.Reader, func() error, error) {
 		return nil, nil, fmt.Errorf("%w: peek archive header: %v", errCorruptObject, err)
 	}
 	if isZstdCompressed(peek) {
-		zr, err := zstd.NewReader(br, zstd.WithDecoderConcurrency(1))
+		zr, err := zstd.NewReader(br, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(maxZstdDecoderWindow))
 		if err != nil {
 			return nil, nil, fmt.Errorf("%w: invalid zstd archive: %v", errCorruptObject, err)
 		}

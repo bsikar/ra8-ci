@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -66,13 +67,29 @@ type armBudgetClient struct {
 	baseURL    string
 }
 
+func newHardenedBudgetHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 20 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+		Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ResponseHeaderTimeout: 15 * time.Second,
+			IdleConnTimeout:       60 * time.Second,
+		},
+	}
+}
+
 func newARMBudgetClient(cred azcore.TokenCredential) BudgetAPI {
 	if cred == nil {
 		return nil
 	}
 	return &armBudgetClient{
 		cred:       cred,
-		httpClient: &http.Client{Timeout: 20 * time.Second},
+		httpClient: newHardenedBudgetHTTPClient(),
 		baseURL:    defaultARMBaseURL,
 	}
 }
@@ -102,7 +119,7 @@ func (c *armBudgetClient) GetBudget(ctx context.Context, subscriptionID, budgetN
 
 	client := c.httpClient
 	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
+		client = newHardenedBudgetHTTPClient()
 	}
 	resp, err := client.Do(req)
 	if err != nil {

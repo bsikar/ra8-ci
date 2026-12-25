@@ -163,7 +163,12 @@ func (h *Handler) fetchCacheMetricsURL(ctx context.Context) (cache.MetricsSnapsh
 	}
 	httpClient := h.cacheHTTPClient
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 2 * time.Second}
+		httpClient = &http.Client{
+			Timeout: 2 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {

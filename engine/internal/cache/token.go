@@ -153,6 +153,10 @@ func VerifyToken(key []byte, token string, now time.Time) (TokenClaims, error) {
 	if err := dec.Decode(&claims); err != nil {
 		return TokenClaims{}, errInvalidToken
 	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return TokenClaims{}, errInvalidToken
+	}
 	norm, err := validateClaims(claims)
 	if err != nil {
 		return TokenClaims{}, errInvalidToken

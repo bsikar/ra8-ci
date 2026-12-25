@@ -27,8 +27,8 @@ func TestSetMaxActiveRunnerVMsValidation(t *testing.T) {
 		if err := s.SetMaxActiveRunnerVMs(good); err != nil {
 			t.Fatalf("SetMaxActiveRunnerVMs(%d) unexpected error: %v", good, err)
 		}
-		if s.maxActiveRunnerVMs != good {
-			t.Fatalf("maxActiveRunnerVMs = %d, want %d", s.maxActiveRunnerVMs, good)
+		if got := s.maxActiveRunnerVMsLimit(); got != good {
+			t.Fatalf("maxActiveRunnerVMs = %d, want %d", got, good)
 		}
 	}
 }

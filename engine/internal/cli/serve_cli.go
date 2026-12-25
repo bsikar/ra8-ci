@@ -141,7 +141,7 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	defer listener.Close()
-	httpServer := &http.Server{Handler: api.Handler(), TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second}
+	httpServer := &http.Server{Handler: api.Handler(), TLSConfig: tlsConfig, MaxHeaderBytes: 64 << 10, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second}
 	var uploadListener net.Listener
 	var uploadServer *http.Server
 	if hilUploadListenAddr != "" {
@@ -151,7 +151,7 @@ func serve(ctx context.Context) error {
 		}
 		defer uploadListener.Close()
 		uploadTLSConfig := &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.NoClientCert, GetCertificate: present}
-		uploadServer = &http.Server{Handler: api.HILUploadHandler(), TLSConfig: uploadTLSConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second}
+		uploadServer = &http.Server{Handler: api.HILUploadHandler(), TLSConfig: uploadTLSConfig, MaxHeaderBytes: 64 << 10, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second}
 	}
 	serverCtx, serverCancel := context.WithCancel(ctx)
 	defer serverCancel()

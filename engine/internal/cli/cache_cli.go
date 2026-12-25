@@ -156,6 +156,7 @@ func serveCacheHTTP(ctx context.Context, listenAddr, tlsCert, tlsKey, metricsFil
 	srv := &http.Server{
 		Handler:           handler,
 		TLSConfig:         tlsConfig,
+		MaxHeaderBytes:    64 << 10,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       5 * time.Minute,
 		WriteTimeout:      5 * time.Minute,
