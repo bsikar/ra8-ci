@@ -52,6 +52,7 @@ import argparse
 import json
 import re
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -80,6 +81,7 @@ ONE_MACHINE = 1
 
 # An assignment line is "<actor> <app>"; anything shorter is not one.
 ASSIGNMENT_FIELDS = 2
+VALID_PHASES = frozenset({"exclusion", "negative-control", "death", "fairness"})
 
 
 class Verdict:
@@ -132,18 +134,24 @@ class Verdict:
 
 
 def read_ndjson(path: Path) -> list[dict]:
-    """Every parsable object in an NDJSON file; [] when it is absent."""
+    """Every parsable JSON object in an NDJSON file; [] when it is absent."""
     if not path.is_file():
         return []
-    out = []
-    for raw in path.read_text(errors="replace").splitlines():
+    try:
+        lines = path.read_text(errors="replace").splitlines()
+    except OSError:
+        return []
+    out: list[dict] = []
+    for raw in lines:
         line = raw.strip()
         if not line:
             continue
         try:
-            out.append(json.loads(line))
+            parsed = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if isinstance(parsed, dict):
+            out.append(parsed)
     return out
 
 
@@ -756,6 +764,22 @@ def _selftest_journal() -> list[str]:
     return failures
 
 
+def _selftest_ndjson_and_phases() -> list[str]:
+    """Verify non-object NDJSON lines are ignored and unknown --phases fail closed."""
+    failures: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="ra8-verdict-st-") as tmp:
+        root = Path(tmp)
+        nd = root / "sample.ndjson"
+        nd.write_text('123\n"str"\n[1,2]\n{"ev":"ok"}\n{bad\n', encoding="utf-8")
+        rows = read_ndjson(nd)
+        if rows != [{"ev": "ok"}]:
+            failures.append(f"read_ndjson did not filter non-object lines: {rows!r}")
+        (root / "roster.txt").write_text("actor1\n", encoding="utf-8")
+        if main(["--dir", str(root), "--phases", "exclusion,bogus"]) != EXIT_UNKNOWN:
+            failures.append("unknown phase name was not rejected with EXIT_UNKNOWN")
+    return failures
+
+
 def selftest() -> int:
     """Prove the analyser calls a collision a collision, and a clean run clean.
 
@@ -763,7 +787,12 @@ def selftest() -> int:
     kind of green in this repository. Both directions are asserted on synthetic
     witness data, so the check does not depend on a bench being present.
     """
-    failures = _selftest_overlap() + _selftest_console() + _selftest_journal()
+    failures = (
+        _selftest_overlap()
+        + _selftest_console()
+        + _selftest_journal()
+        + _selftest_ndjson_and_phases()
+    )
     for text in failures:
         print(f"bench_contention_verdict: SELFTEST FAIL -- {text}", file=sys.stderr)
     if failures:
@@ -797,6 +826,10 @@ def main(argv: list[str]) -> int:
 
     v = Verdict()
     phases = [p.strip() for p in args.phases.split(",") if p.strip()]
+    unknown = [p for p in phases if p not in VALID_PHASES]
+    if unknown:
+        print(f"bench_contention_verdict: unknown phase(s): {', '.join(unknown)}", file=sys.stderr)
+        return EXIT_UNKNOWN
     if "exclusion" in phases:
         claim_exclusion(v, args.dir, roster)
     if "negative-control" in phases:

@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -25,6 +26,7 @@ REQUIRED_SYSTEMD_DIRECTIVES = (
 
 PERSONAL_HOME_RE = re.compile(r"/home/[A-Za-z0-9_.-]+/\.config/")
 PREDICTABLE_TMP_DEST_RE = re.compile(r"dest:\s*['\"]?/t" + r"mp/")
+DISABLED_DIRECTIVE_VALUES = frozenset({"", "no", "false", "off", "0"})
 
 
 class DeployAuditError(RuntimeError):
@@ -36,17 +38,36 @@ def _expect(*, cond: bool, msg: str) -> None:
         raise DeployAuditError(msg)
 
 
+def _active_systemd_directives(text: str) -> dict[str, str]:
+    """Parse active non-comment Key=Value lines from a systemd unit file."""
+    active: dict[str, str] = {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(("#", ";")) or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        active[key.strip()] = val.strip()
+    return active
+
+
+def _display_path(path: Path) -> Path:
+    """Return repo-relative path when inside REPO_ROOT, else basename."""
+    return path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else Path(path.name)
+
+
 def check_systemd_units(root: Path = INFRA_DIR) -> int:
     """Verify every .service and .service.j2 file under root enforces core sandboxing."""
     units = sorted(p for p in root.rglob("*.service*") if p.is_file())
     _expect(cond=len(units) > 0, msg="no systemd service units found")
     for unit in units:
         text = unit.read_text(encoding="utf-8")
-        rel = unit.relative_to(REPO_ROOT)
+        rel = _display_path(unit)
+        directives = _active_systemd_directives(text)
         for directive in REQUIRED_SYSTEMD_DIRECTIVES:
+            val = directives.get(directive, "").lower()
             _expect(
-                cond=f"{directive}=" in text,
-                msg=f"{rel}: missing required systemd hardening directive {directive}=",
+                cond=val not in DISABLED_DIRECTIVE_VALUES,
+                msg=f"{rel}: missing or disabled systemd hardening directive {directive}=",
             )
         _expect(
             cond=PERSONAL_HOME_RE.search(text) is None,
@@ -63,7 +84,7 @@ def check_yaml_files(root: Path = INFRA_DIR) -> int:
         try:
             list(yaml.safe_load_all(path.read_text(encoding="utf-8")))
         except yaml.YAMLError as exc:
-            msg = f"{path.relative_to(REPO_ROOT)}: invalid YAML: {exc}"
+            msg = f"{_display_path(path)}: invalid YAML: {exc}"
             raise DeployAuditError(msg) from exc
     return len(files)
 
@@ -128,8 +149,55 @@ def check_specific_hardening(repo_root: Path = REPO_ROOT) -> None:
     )
 
 
+def _expect_audit_error(func: object, arg: Path, label: str) -> None:
+    """Verify a negative fixture raises DeployAuditError."""
+    try:
+        func(arg)  # type: ignore[operator]
+    except DeployAuditError:
+        return
+    msg = f"negative fixture was not rejected: {label}"
+    raise DeployAuditError(msg)
+
+
+def _check_negative_fixtures() -> None:
+    """Prove systemd/YAML detectors fire on commented, disabled, and malformed fixtures."""
+    with tempfile.TemporaryDirectory(prefix="ra8-deploy-hardening-") as tmp:
+        root = Path(tmp)
+        commented_dir = root / "commented"
+        commented_dir.mkdir()
+        (commented_dir / "bad.service").write_text(
+            "[Service]\n"
+            "# NoNewPrivileges=yes\n"
+            "ProtectSystem=strict\n"
+            "PrivateTmp=yes\n"
+            "RestrictSUIDSGID=yes\n"
+            "LockPersonality=yes\n",
+            encoding="utf-8",
+        )
+        _expect_audit_error(check_systemd_units, commented_dir, "commented directive")
+
+        disabled_dir = root / "disabled"
+        disabled_dir.mkdir()
+        (disabled_dir / "bad.service").write_text(
+            "[Service]\n"
+            "NoNewPrivileges=no\n"
+            "ProtectSystem=strict\n"
+            "PrivateTmp=yes\n"
+            "RestrictSUIDSGID=yes\n"
+            "LockPersonality=yes\n",
+            encoding="utf-8",
+        )
+        _expect_audit_error(check_systemd_units, disabled_dir, "disabled directive")
+
+        bad_yaml_dir = root / "badyaml"
+        bad_yaml_dir.mkdir()
+        (bad_yaml_dir / "broken.yml").write_text("key: [unclosed\n", encoding="utf-8")
+        _expect_audit_error(check_yaml_files, bad_yaml_dir, "malformed YAML")
+
+
 def run_all() -> tuple[int, int]:
     """Run all deployment hardening checks and return (systemd_count, yaml_count)."""
+    _check_negative_fixtures()
     unit_count = check_systemd_units()
     yaml_count = check_yaml_files()
     check_specific_hardening()

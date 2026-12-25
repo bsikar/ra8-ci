@@ -22,6 +22,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from unittest.mock import patch
 
 DENIED = 11
 FAILED = 13
@@ -179,6 +180,9 @@ def _record(fields: dict[str, str], host_pid: int, host_ticks: int) -> dict[str,
     except (OSError, ValueError) as exc:
         msg = "cannot construct the live holder record"
         raise BrokerError(msg) from exc
+    if budget <= 0:
+        msg = "max_hold_s must be positive"
+        raise BrokerError(msg)
     return {
         "resource": "bench",
         "lock_id": fields["lock_id"],
@@ -208,14 +212,22 @@ def _publish(path: Path, record: dict[str, object]) -> os.stat_result:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | getattr(os, "O_NOFOLLOW", 0)
     descriptor = os.open(temp, flags, 0o666)
     try:
-        os.fchmod(descriptor, 0o666)
-        remaining = memoryview(payload)
-        while remaining:
-            remaining = remaining[os.write(descriptor, remaining) :]
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-    temp.replace(path)
+        try:
+            os.fchmod(descriptor, 0o666)
+            remaining = memoryview(payload)
+            while remaining:
+                written = os.write(descriptor, remaining)
+                if written <= 0:
+                    msg = "holder record write made no progress"
+                    raise OSError(msg)
+                remaining = remaining[written:]
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        temp.replace(path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
     directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
         os.fsync(directory)
@@ -846,6 +858,29 @@ def _broker_failure_selftest(root: Path) -> list[str]:
     return failures
 
 
+def _publish_and_budget_selftest(root: Path) -> list[str]:
+    """Verify _publish unlinks temp files on write error and _record rejects budget <= 0."""
+    failures: list[str] = []
+    rec_path = root / "publish-fail.json"
+    with patch.object(os, "write", return_value=0):
+        try:
+            _publish(rec_path, {"ok": True})
+            failures.append("_publish accepted zero-byte write")
+        except OSError:
+            pass
+    leftovers = list(root.glob(".publish-fail.json.tmp.*"))
+    if leftovers:
+        failures.append(f"_publish leaked temporary file(s): {leftovers}")
+    bad_fields = _fields(_selftest_fields())
+    bad_fields["max_hold_s"] = "0"
+    try:
+        _record(bad_fields, os.getpid(), _start_ticks(os.getpid()))
+        failures.append("_record accepted max_hold_s=0")
+    except BrokerError:
+        pass
+    return failures
+
+
 def run_selftest() -> list[str]:
     """Exercise the real Linux broker process without a bench or network."""
     if not Path("/proc/locks").is_file():
@@ -858,6 +893,7 @@ def run_selftest() -> list[str]:
             + _finalizer_cleanup_selftest(root)
             + _broker_lifecycle_selftest(root)
             + _broker_failure_selftest(root)
+            + _publish_and_budget_selftest(root)
         )
 
 

@@ -98,6 +98,15 @@ def _scan_string(src: str, start: int) -> int:
     raise err
 
 
+def _decode_zon_string(raw: str) -> str:
+    try:
+        decoded = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        err = _raise_parse_error("invalid string escape", str(exc))
+        raise err from exc
+    return str(decoded)
+
+
 def _lex_dot(src: str, pos: int) -> tuple[_Tok | None, int]:
     n = len(src)
     if pos + 1 >= n:
@@ -107,7 +116,7 @@ def _lex_dot(src: str, pos: int) -> tuple[_Tok | None, int]:
         return _Tok("OPEN", ".{"), pos + 2
     if nxt == "@" and pos + 2 < n and src[pos + 2] == '"':
         end = _scan_string(src, pos + 2)
-        return _Tok("DOTIDENT", str(json.loads(src[pos + 2 : end]))), end
+        return _Tok("DOTIDENT", _decode_zon_string(src[pos + 2 : end])), end
     if nxt.isalpha() or nxt == "_":
         j = pos + 1
         while j < n and (src[j].isalnum() or src[j] == "_"):
@@ -136,7 +145,7 @@ def _lex_zon(src: str) -> list[_Tok]:
             continue
         if ch == '"':
             end = _scan_string(src, i)
-            toks.append(_Tok("STR", str(json.loads(src[i:end]))))
+            toks.append(_Tok("STR", _decode_zon_string(src[i:end])))
             i = end
             continue
         if ch == ".":
@@ -226,6 +235,9 @@ class _ZonParser:
                 err = _raise_parse_error("expected '='", key)
                 raise err
             self._pos += 1
+            if key in mapping:
+                err = _raise_parse_error("duplicate field", key)
+                raise err
             mapping[key] = self._parse_value()
             if self._pos < len(self._toks) and self._toks[self._pos].kind == ",":
                 self._pos += 1
@@ -589,6 +601,20 @@ def selftest() -> int:
         )
         rc = main(["--firmware-zon", str(fw_path), "--emulator-zon", str(emu_path)])
         cases.append(("CLI exits 0 on clean files", rc == 0))
+
+        dup_ok = False
+        try:
+            parse_zon('.{ .name = .a, .name = .b }')
+        except ZonParseError:
+            dup_ok = True
+        cases.append(("duplicate ZON field raises ZonParseError", dup_ok))
+
+        esc_ok = False
+        try:
+            parse_zon('.{ .url = "\\x41" }')
+        except ZonParseError:
+            esc_ok = True
+        cases.append(("invalid string escape raises ZonParseError", esc_ok))
 
     failed = [name for name, ok in cases if not ok]
     for name, ok in cases:
