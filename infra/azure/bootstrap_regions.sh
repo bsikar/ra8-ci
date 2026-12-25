@@ -244,30 +244,30 @@ ensure_sp_and_rbac() {
   fi
 
   if [[ ! -s "$SP_FILE" ]]; then
-    local tenant_id tmp_file
+    local tenant_id
     tenant_id="$(az account show --query tenantId -o tsv)"
-    tmp_file="$(mktemp "${sp_dir}/.azure-sp.XXXXXX")"
     (
       umask 077
-      local secret
+      tmp_file="$(mktemp "${sp_dir}/.azure-sp.XXXXXX")"
+      trap 'rm -f -- "$tmp_file"' EXIT
       secret="$(az ad app credential reset --id "$app_id" --display-name "ra8-ci-controller" --years 2 --query password -o tsv)"
-      python3 - "$tenant_id" "$sub" "$app_id" "$secret" >"$tmp_file" <<'PY'
+      printf '%s' "$secret" | python3 -B -I -c '
 import json
 import sys
 
-tenant_id, sub_id, client_id, client_secret = sys.argv[1:5]
+tenant_id, sub_id, client_id = sys.argv[1:4]
 print(
     json.dumps(
         {
             "tenant_id": tenant_id,
             "subscription_id": sub_id,
             "client_id": client_id,
-            "client_secret": client_secret,
+            "client_secret": sys.stdin.read(),
         },
         indent=2,
     )
 )
-PY
+' "$tenant_id" "$sub" "$app_id" >"$tmp_file"
       chmod 600 "$tmp_file"
       mv -f "$tmp_file" "$SP_FILE"
     )

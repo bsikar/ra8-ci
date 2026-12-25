@@ -208,7 +208,7 @@ if [[ "${1:-}" == "--write-proxmox-token" ]]; then
   # private CA through BAO_CACERT in the OpenBao env file or the environment.
   case "$bao_address" in
     https://*)
-      curl_transport=(--proto '=https' --tlsv1.2)
+      curl_transport=(--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 0 --connect-timeout 10 --max-time 30)
       bao_cacert=""
       if [[ -r "$bao_env_file" ]]; then
         bao_cacert="$(awk -F= '$1 == "BAO_CACERT" {sub(/^[^=]*=/, ""); print; exit}' "$bao_env_file")"
@@ -223,7 +223,7 @@ if [[ "${1:-}" == "--write-proxmox-token" ]]; then
       fi
       ;;
     http://*)
-      curl_transport=(--proto '=http')
+      curl_transport=(--proto '=http' --proto-redir '=http' --max-redirs 0 --connect-timeout 10 --max-time 30)
       ;;
   esac
   login_payload="$(printf '%s\n%s' "$terraform_role_id" "$terraform_secret_id" |
