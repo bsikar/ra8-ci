@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+#
+# Reusable 2-wave lockstep pin propagation & silicon parity dispatch workflow
+# for the RA8 3-level Zig 0.17.0 DAG (RFC 0002 Rev 2 §1.3).
+---
+name: RA8 Pin Bot Propagate
+
+on:
+  workflow_call:
+    inputs:
+      wave:
+        description: "Propagation wave: wave1 | wave2 | silicon-parity"
+        required: true
+        type: string
+      leaf_repo:
+        description: "Wave 1 Level-0 leaf repository (e.g. bsikar/fw-rpc)"
+        required: false
+        type: string
+        default: ""
+      tag:
+        description: "Wave 1 release semver tag (e.g. v0.2.0)"
+        required: false
+        type: string
+        default: ""
+      emulator_sha:
+        description: "Wave 2 40-hex bsikar/ra8-emulator commit SHA"
+        required: false
+        type: string
+        default: ""
+      target_model_sha:
+        description: "Silicon parity 40-hex bsikar/ra8-target-model commit SHA"
+        required: false
+        type: string
+        default: ""
+      target_model_zig_hash:
+        description: "Silicon parity expected Zig multihash for ra8_target_model"
+        required: false
+        type: string
+        default: ""
+      pr_number:
+        description: "Optional source PR number for silicon parity dispatch"
+        required: false
+        type: string
+        default: "0"
+      dry_run:
+        description: "Plan and validate without mutating git or opening PRs"
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      RA8_PIN_BOT_APP_ID:
+        required: true
+      RA8_PIN_BOT_PRIVATE_KEY:
+        required: true
+      RA8_PIN_BOT_INSTALLATION_ID:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  propagate:
+    runs-on: ubuntu-latest
+    env:
+      RA8_PIN_BOT_APP_ID: ${{ secrets.RA8_PIN_BOT_APP_ID }}
+      RA8_PIN_BOT_PRIVATE_KEY: ${{ secrets.RA8_PIN_BOT_PRIVATE_KEY }}
+      RA8_PIN_BOT_INSTALLATION_ID: ${{ secrets.RA8_PIN_BOT_INSTALLATION_ID }}
+    steps:
+      - name: Checkout ra8-ci tooling
+        uses: actions/checkout@v4
+        with:
+          repository: bsikar/ra8-ci
+          ref: main
+          path: ra8-ci
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ra8-ci/engine/go.mod
+
+      - name: Build ra8-ci binary
+        run: |
+          cd ra8-ci/engine
+          GOWORK=off CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/ra8-ci" .
+
+      - name: Mint scoped GitHub App token
+        id: app_token
+        run: |
+          set -euo pipefail
+          case "${{ inputs.wave }}" in
+            wave1)
+              repos="ra8-emulator"
+              perms="contents=write,pull_requests=write"
+              ;;
+            wave2)
+              repos="ra8-emulator,ra8-firmware"
+              perms="contents=write,pull_requests=write"
+              ;;
+            silicon-parity)
+              repos="ra8-firmware"
+              perms="actions=write,contents=read"
+              ;;
+            *)
+              echo "Unsupported wave: ${{ inputs.wave }}" >&2
+              exit 2
+              ;;
+          esac
+          tok="$("$RUNNER_TEMP/ra8-ci" pin-bot mint-token \
+            --repos "$repos" --permissions "$perms")"
+          echo "::add-mask::$tok"
+          echo "token=$tok" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout target repository (Wave 1)
+        if: inputs.wave == 'wave1'
+        uses: actions/checkout@v4
+        with:
+          repository: bsikar/ra8-emulator
+          ref: dev
+          token: ${{ steps.app_token.outputs.token }}
+          path: target
+
+      - name: Checkout target repository (Wave 2)
+        if: inputs.wave == 'wave2'
+        uses: actions/checkout@v4
+        with:
+          repository: bsikar/ra8-firmware
+          ref: dev
+          token: ${{ steps.app_token.outputs.token }}
+          path: target
+
+      - name: Configure bot git identity
+        if: inputs.wave == 'wave1' || inputs.wave == 'wave2'
+        run: |
+          git -C target config user.name "ra8-pin-bot"
+          git -C target config user.email "ra8-pin-bot@users.noreply.github.com"
+
+      - name: Execute Wave 1 (leaf tag -> ra8-emulator)
+        if: inputs.wave == 'wave1'
+        env:
+          RA8_PIN_BOT_TOKEN: ${{ steps.app_token.outputs.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(
+            pin-bot wave1
+            --leaf-repo "${{ inputs.leaf_repo }}"
+            --tag "${{ inputs.tag }}"
+            --emulator-dir "$PWD/target"
+            --json
+          )
+          if [[ "$DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          "$RUNNER_TEMP/ra8-ci" "${args[@]}"
+
+      - name: Execute Wave 2 (ra8-emulator -> atomic ra8-firmware lockstep)
+        if: inputs.wave == 'wave2'
+        env:
+          RA8_PIN_BOT_TOKEN: ${{ steps.app_token.outputs.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(
+            pin-bot wave2
+            --emulator-sha "${{ inputs.emulator_sha }}"
+            --firmware-dir "$PWD/target"
+            --json
+          )
+          if [[ "$DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          "$RUNNER_TEMP/ra8-ci" "${args[@]}"
+
+      - name: Dispatch silicon parity check (ra8-target-model PR -> ra8-firmware)
+        if: inputs.wave == 'silicon-parity'
+        env:
+          RA8_PIN_BOT_TOKEN: ${{ steps.app_token.outputs.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(
+            pin-bot parity-dispatch
+            --sha "${{ inputs.target_model_sha }}"
+            --zig-hash "${{ inputs.target_model_zig_hash }}"
+            --pr "${{ inputs.pr_number }}"
+            --json
+          )
+          if [[ "$DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          "$RUNNER_TEMP/ra8-ci" "${args[@]}"

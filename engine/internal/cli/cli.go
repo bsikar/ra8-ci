@@ -211,6 +211,9 @@ func topLevelCommands() []topLevelCommand {
 		{Name: "nightly", Usage: nightlyUsage(), Run: func(ctx context.Context, args []string) int {
 			return reportError(nightlyCommand(ctx, args, os.Stdout))
 		}},
+		{Name: "pin-bot", Usage: "pin-bot <check-diamond|wave1|wave2|mint-token|parity-dispatch>", Run: func(ctx context.Context, args []string) int {
+			return reportError(pinBotCommand(ctx, args))
+		}},
 	}
 }
 
