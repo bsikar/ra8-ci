@@ -192,8 +192,12 @@ if [[ "$-" == *p* ]]; then
   # SWD speed: RA8D2 boots from the internal ~4 MHz oscillator after SYSRESETREQ.
   # J-Link's RAMCode runs at this low clock and requires speed <= 1000 kHz to
   # communicate reliably.  Using 4000 kHz causes RAMCode timeout.
+  LOCAL_TMP="$(umask 077 && mktemp -d)"
+  # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap
+  cleanup_recover_tmp() { rm -rf -- "${LOCAL_TMP:-}"; }
+  _ra8_bench_add_exit_trap cleanup_recover_tmp
   OBJCOPY_BIN="$(ra8_hil_find_binutil arm-none-eabi-objcopy llvm-objcopy objcopy || true)"
-  STRIPPED_HEX="/tmp/hil_recover_${APP}_mram.$$.hex"
+  STRIPPED_HEX="${LOCAL_TMP}/mram.hex"
   OFS_SECTIONS=('--remove-section=.option_setting*')
   if [[ -f "$ELF" && -n "$OBJCOPY_BIN" ]]; then
     "$OBJCOPY_BIN" "${OFS_SECTIONS[@]}" -O ihex "$ELF" "$STRIPPED_HEX" 2>/dev/null ||
@@ -211,19 +215,30 @@ if [[ "$-" == *p* ]]; then
 
   # ---- flash attempt function --------------------------------------------------
   internal_try_flash() {
-    local remote_hex="/tmp/hil_recover_${APP}_mram.$$.hex"
-    local log="/tmp/hil_recover_jlink_${APP}.$$.log"
+    local remote_dir remote_hex
+    local log="${LOCAL_TMP}/jlink.log"
 
-    scp -q "$STRIPPED_HEX" "${PI_HOST}:${remote_hex}" 2>/dev/null || {
+    remote_dir="$(ssh "$PI_HOST" 'umask 077 && mktemp -d /tmp/hil-recover.XXXXXXXX' 2>/dev/null)" || {
       printf '(cannot reach Pi %s)\n' "${PI_HOST}"
       return 1
     }
+    [[ "$remote_dir" =~ ^/tmp/hil-recover\.[A-Za-z0-9]+$ ]] || {
+      printf '(invalid remote staging directory on %s)\n' "${PI_HOST}"
+      return 1
+    }
+    remote_hex="${remote_dir}/mram.hex"
+    if ! scp -q "$STRIPPED_HEX" "${PI_HOST}:${remote_hex}" 2>/dev/null; then
+      # shellcheck disable=SC2029  # $remote_dir is validated above before cleanup.
+      ssh "$PI_HOST" "rm -rf -- '${remote_dir}'" >/dev/null 2>&1 || true
+      printf '(cannot reach Pi %s)\n' "${PI_HOST}"
+      return 1
+    fi
 
-    # shellcheck disable=SC2087  # client-side substitution of JLINK_DEVICE/JLINK_SN/remote_hex is intentional
+    # shellcheck disable=SC2087  # client-side substitution of JLINK_DEVICE/JLINK_SN/remote_dir/remote_hex is intentional
     ssh "$PI_HOST" /bin/bash -p <<REMOTE >"$log" 2>&1 || true
 set -uo pipefail
-TMP=\$(mktemp)
-trap 'rm -f "\$TMP"' EXIT
+TMP="${remote_dir}/jlink.cmd"
+trap 'rm -rf -- "${remote_dir}"' EXIT
 cat > "\$TMP" <<JLINK
 device ${JLINK_DEVICE}
 si SWD
@@ -329,7 +344,8 @@ REMOTE
       ok "flashed $APP on attempt $attempt"
     else
       printf "\n"
-      err "all $MAX_ATTEMPTS attempts failed -- see /tmp/hil_recover_jlink_${APP}.$$.log on Pi"
+      err "all $MAX_ATTEMPTS attempts failed -- last J-Link log tail:"
+      tail -20 "${LOCAL_TMP}/jlink.log" >&2 || true
       exit 1
     fi
   fi

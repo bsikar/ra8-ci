@@ -139,7 +139,18 @@ if [[ "$-" == *p* ]]; then
   ra8_hil_privileged_verify_remote "$PI_HOST" || exit $?
 
   echo -e "${YELLOW}[hil_flash_retry]${NC} uploading hex to Pi..."
-  REMOTE_HEX="/tmp/hil_retry_${APP}_mram.$$.hex"
+  REMOTE_DIR="$(ssh "$PI_HOST" 'umask 077 && mktemp -d /tmp/hil-retry.XXXXXXXX')"
+  [[ "$REMOTE_DIR" =~ ^/tmp/hil-retry\.[A-Za-z0-9]+$ ]] || {
+    echo -e "${RED}[ERROR]${NC} invalid remote staging directory on ${PI_HOST}" >&2
+    exit 2
+  }
+  # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap
+  cleanup_remote_stage() {
+    # shellcheck disable=SC2029  # $REMOTE_DIR is validated above before cleanup.
+    ssh -o ConnectTimeout=5 -o BatchMode=yes "$PI_HOST" "rm -rf -- '${REMOTE_DIR}'" >/dev/null 2>&1 || true
+  }
+  _ra8_bench_add_exit_trap cleanup_remote_stage
+  REMOTE_HEX="${REMOTE_DIR}/mram.hex"
   scp -q "$STRIPPED_HEX" "${PI_HOST}:${REMOTE_HEX}"
 
   echo -e "${YELLOW}[hil_flash_retry]${NC} power-cycling the J-Link/target USB path..."
@@ -150,6 +161,7 @@ set -uo pipefail
 
 JLINK_SN="${JLINK_SN}"
 JLINK_DEVICE="${JLINK_DEVICE}"
+REMOTE_DIR="${REMOTE_DIR}"
 REMOTE_HEX="${REMOTE_HEX}"
 APP="${APP}"
 MAX_ATTEMPTS=30
@@ -160,7 +172,7 @@ YELLOW='\033[1;33m'
 NC='\033[0m'
 
 cleanup_remote() {
-    rm -f "\$REMOTE_HEX"
+    rm -rf -- "\$REMOTE_DIR"
 }
 trap cleanup_remote EXIT INT TERM HUP
 
@@ -192,7 +204,7 @@ fi
 sudo -n -- /usr/local/libexec/ra8-hil-privileged usb-root-cycle >/dev/null 2>&1
 
 for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
-      LOG="/tmp/hil_retry_\${APP}.\$\$.log"
+      LOG="\${REMOTE_DIR}/attempt.log"
 
       TMP=\$(mktemp)
       cat > "\$TMP" <<JLINK
