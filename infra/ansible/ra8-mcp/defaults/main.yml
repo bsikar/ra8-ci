@@ -2,36 +2,49 @@
 # Copyright (c) 2026 Brighton Sikarskie
 ---
 ra8_mcp_binary: "/usr/local/bin/ra8_emulator"
-ra8_mcp_listen_addr: "127.0.0.1:8788"
-ra8_mcp_ws_listen_addr: "127.0.0.1:8787"
+
+# Loopback-only default. Override ra8_mcp_bind_host to a private mesh IP only
+# when K8s Traefik runs on a separate host (non-loopback bind requires auth).
+ra8_mcp_bind_host: "127.0.0.1"
+ra8_mcp_port: 8788
 ra8_mcp_public_host: "mcp.example.com"
+ra8_mcp_public_url: "https://{{ ra8_mcp_public_host }}/mcp"
+ra8_mcp_extra_allowed_hosts: []
 ra8_mcp_allowed_origins:
-  - "https://mcp.example.com"
+  - "https://{{ ra8_mcp_public_host }}"
 
 ra8_mcp_config_dir: "/etc/ra8-mcp"
-ra8_mcp_elf_root: "/var/lib/ra8-mcp/elfs"
-ra8_mcp_bundle_root: "/var/lib/ra8-mcp/bundles"
-ra8_mcp_audit_log: "/var/log/ra8-mcp/audit.jsonl"
+ra8_mcp_auth_policy_file: "{{ ra8_mcp_config_dir }}/auth-policy.json"
 
-# Authentication: hybrid supports both ra8t1.* capability tokens and Authentik OIDC/JWKS JWTs.
-# Provide signing key material only via private inventory / OpenBao; never commit secrets.
-ra8_mcp_default_role: "mcp_analyst"
-ra8_mcp_signing_key_enabled: false
-ra8_mcp_signing_key_file: "/etc/ra8-mcp/signing.key"
-ra8_mcp_signing_key_src: ""
-ra8_mcp_signing_key_b64: ""
+# Optional read-only paths mounted into the hardened sandbox when non-empty.
+ra8_mcp_prompts_dir: ""
+ra8_mcp_initial_elf: ""
+ra8_mcp_read_only: false
+# Keep MemoryDenyWriteExecute=yes by default (interpreter fallback); set true
+# only when opting into W^X JIT mprotect(PROT_EXEC) on the host.
+ra8_mcp_allow_jit: false
 
+# Authentik OAuth 2.1 / JWKS authentication (PR #2358 / RA8EMU-1509).
 ra8_mcp_authentik_enabled: true
 ra8_mcp_authentik_issuer: "https://auth.example.com/application/o/ra8-mcp/"
 ra8_mcp_authentik_jwks_url: "https://auth.example.com/application/o/ra8-mcp/jwks/"
-ra8_mcp_authentik_audience: "https://mcp.example.com/mcp"
+ra8_mcp_authentik_jwks_file: ""
+ra8_mcp_authentik_audience: "{{ ra8_mcp_public_url }}"
 ra8_mcp_oauth_scopes:
-  - "ra8:emu.read"
-  - "ra8:emu.speculative"
-  - "ra8:emu.debug.lease"
-  - "ra8:emu.fault"
+  - "ra8:mcp:read"
+  - "ra8:mcp:analyst"
+  - "ra8:mcp:debug"
 
-ra8_mcp_max_shadows_per_principal: 2
-ra8_mcp_max_shadows_global: 4
-ra8_mcp_max_shadow_ram_mib: 64
-ra8_mcp_audit_rotate_days: 30
+# Optional static SHA-256 hashed bearer tokens delivered via systemd LoadCredential
+# (--auth-policy %d/ra8_mcp_auth_policy). Supply only from private inventory/OpenBao:
+#   - principal: "ci-analyst"
+#     sha256: "<64-lowercase-hex-sha256-of-bearer-token>"
+#     role: "mcp_analyst"   # mcp_observer | mcp_analyst | mcp_sandbox
+ra8_mcp_static_tokens: []
+
+# Cloudflare orange-cloud SSE hygiene (20s keepalive < 100s idle timeout) & limits.
+ra8_mcp_sse_keepalive_ms: 20000
+ra8_mcp_max_sessions: 32
+ra8_mcp_session_ttl_ms: 900000
+ra8_mcp_rate_limit_per_min: 120
+ra8_mcp_ram_budget: "64MiB"

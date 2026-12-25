@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
-"""Verify hosted MCP (RFC 0001 Mode 3) Ansible and Kubernetes security invariants.
+"""Verify hosted MCP (RFC 0001 Mode 3 / RA8EMU-1509) Ansible and K8s invariants.
 
 Checks:
 1. Traefik IngressRoute for /mcp and /.well-known/oauth-protected-resource
    NEVER attaches Authentik HTML ForwardAuth middleware, disables SSE buffering
-   (flushInterval: "-1"), and passes through /.well-known/oauth-protected-resource.
+   (flushInterval: "-1"), sets Cache-Control/X-Accel-Buffering headers, and
+   matches the Ansible backend port.
 2. Systemd unit template enforces DynamicUser=yes, ProtectSystem=strict,
-   NoNewPrivileges=yes, loopback --mcp-http 127.0.0.1:, and BindReadOnlyPaths
-   covering both --elf-root and .ra8bundle mounts.
-3. Zero secrets, PII, or RFC1918 lab IPs appear in tracked MCP hosting files.
+   NoNewPrivileges=yes, loopback --bind 127.0.0.1, Cloudflare-safe
+   --sse-keepalive-ms <= 30000, valid RA8EMU-1509 CLI flags, and rejects stale
+   unsupported flags (--listen, --elf-root, --auth-key-file, --audit-log).
+3. auth-policy.json.j2 and defaults/main.yml match PR #2358 http_auth.zig
+   schema (tokens[{principal, sha256, role}]) and OAuth 2.1 scopes.
+4. Zero secrets, PII, or RFC1918/CGNAT lab IPs appear in tracked MCP files.
 """
 
 from __future__ import annotations
@@ -25,6 +29,9 @@ from typing import Any
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+MIN_SSE_KEEPALIVE_MS = 1000
+MAX_SSE_KEEPALIVE_MS = 30000
 
 FORBIDDEN_INGRESS_TOKENS = (
     "forward-auth",
@@ -50,8 +57,39 @@ REQUIRED_SYSTEMD_LINES = (
     "ProtectHome=yes",
     "CapabilityBoundingSet=",
     "AmbientCapabilities=",
-    "BindReadOnlyPaths=",
+    "UMask=0027",
 )
+
+REQUIRED_EXEC_FLAGS = (
+    "--mcp-http",
+    "--bind",
+    "--port",
+    "--public-url",
+    "--allow-host",
+    "--jwks-url",
+    "--issuer",
+    "--audience",
+    "--auth-policy",
+    "--sse-keepalive-ms",
+    "--max-sessions",
+    "--session-ttl-ms",
+    "--rate-limit-per-min",
+    "--ram-budget",
+)
+
+FORBIDDEN_EXEC_FLAGS = (
+    "--listen",
+    "--elf-root",
+    "--auth-key-file",
+    "--audit-log",
+)
+
+VALID_OAUTH_SCOPES = frozenset({
+    "ra8:mcp:read",
+    "ra8:mcp:analyst",
+    "ra8:mcp:debug",
+    "ra8:mcp:sandbox",
+})
 
 
 def _check_doc_annotations(ingress_path: Path, doc: dict[str, Any]) -> list[str]:
@@ -66,7 +104,11 @@ def _check_doc_annotations(ingress_path: Path, doc: dict[str, Any]) -> list[str]
     ]
 
 
-def _check_route(ingress_path: Path, route: dict[str, Any]) -> tuple[list[str], bool, bool]:
+def _check_route(
+    ingress_path: Path,
+    route: dict[str, Any],
+    expected_port: int | None = None,
+) -> tuple[list[str], bool, bool]:
     """Validate one Traefik IngressRoute rule and return (errors, saw_mcp, saw_well_known)."""
     match_expr = str(route.get("match") or "")
     mws = route.get("middlewares") or []
@@ -93,10 +135,17 @@ def _check_route(ingress_path: Path, route: dict[str, Any]) -> tuple[list[str], 
         for svc in services
         if str(((svc or {}).get("responseForwarding") or {}).get("flushInterval")) != "-1"
     )
+    if expected_port is not None:
+        errors.extend(
+            f"{ingress_path}: route {match_expr!r} port "
+            f"{(svc or {}).get('port')!r} != {expected_port}"
+            for svc in services
+            if int((svc or {}).get("port") or 0) != expected_port
+        )
     return errors, is_mcp, is_well_known
 
 
-def check_ingress(ingress_path: Path) -> list[str]:
+def check_ingress(ingress_path: Path, expected_port: int | None = None) -> list[str]:
     """Validate Traefik IngressRoute manifests for MCP Streamable HTTP safety."""
     if not ingress_path.is_file():
         return [f"{ingress_path}: missing file"]
@@ -106,36 +155,35 @@ def check_ingress(ingress_path: Path) -> list[str]:
     errors: list[str] = []
     saw_mcp = False
     saw_well_known = False
+    saw_sse_headers = False
 
     for doc in docs:
         errors.extend(_check_doc_annotations(ingress_path, doc))
-        if doc.get("kind") != "IngressRoute":
+        kind = doc.get("kind")
+        if kind == "Middleware":
+            hdrs = ((doc.get("spec") or {}).get("headers") or {}).get("customResponseHeaders") or {}
+            cc_ok = hdrs.get("Cache-Control") == "no-cache"
+            buf_ok = str(hdrs.get("X-Accel-Buffering")) == "no"
+            if cc_ok and buf_ok:
+                saw_sse_headers = True
+            continue
+        if kind != "IngressRoute":
             continue
         for route in (doc.get("spec") or {}).get("routes") or []:
             if not isinstance(route, dict):
                 continue
-            r_errs, hit_mcp, hit_wk = _check_route(ingress_path, route)
+            r_errs, is_mcp, is_wk = _check_route(ingress_path, route, expected_port)
             errors.extend(r_errs)
-            saw_mcp = saw_mcp or hit_mcp
-            saw_well_known = saw_well_known or hit_wk
+            saw_mcp = saw_mcp or is_mcp
+            saw_well_known = saw_well_known or is_wk
 
-    has_sse_headers = any(
-        doc.get("kind") == "Middleware"
-        and (((doc.get("spec") or {}).get("headers") or {}).get("customResponseHeaders") or {})
-        .get("Cache-Control")
-        == "no-cache"
-        and str(
-            (((doc.get("spec") or {}).get("headers") or {}).get("customResponseHeaders") or {})
-            .get("X-Accel-Buffering")
-        ).lower()
-        == "no"
-        for doc in docs
-    )
     if not saw_mcp:
-        errors.append(f"{ingress_path}: missing /mcp route")
+        errors.append(f"{ingress_path}: missing IngressRoute rule for /mcp")
     if not saw_well_known:
-        errors.append(f"{ingress_path}: missing /.well-known/oauth-protected-resource route")
-    if not has_sse_headers:
+        errors.append(
+            f"{ingress_path}: missing IngressRoute rule for /.well-known/oauth-protected-resource"
+        )
+    if not saw_sse_headers:
         errors.append(
             f"{ingress_path}: missing SSE headers Middleware "
             "(Cache-Control: no-cache, X-Accel-Buffering: no)"
@@ -143,8 +191,16 @@ def check_ingress(ingress_path: Path) -> list[str]:
     return errors
 
 
+def _extract_exec_start(unit_text: str) -> str:
+    """Return the ExecStart= line from a systemd unit template, or empty string."""
+    for line in unit_text.splitlines():
+        if line.startswith("ExecStart="):
+            return line
+    return ""
+
+
 def check_systemd_template(unit_path: Path, defaults_path: Path) -> list[str]:
-    """Validate hardened systemd unit and loopback defaults."""
+    """Validate systemd unit hardening and RA8EMU-1509 CLI contract."""
     if not unit_path.is_file():
         return [f"{unit_path}: missing file"]
     text = unit_path.read_text(encoding="utf-8")
@@ -153,26 +209,69 @@ def check_systemd_template(unit_path: Path, defaults_path: Path) -> list[str]:
         for req in REQUIRED_SYSTEMD_LINES
         if req not in text
     ]
-    if "--mcp-http" not in text or "--elf-root" not in text or "--audit-log" not in text:
-        errors.append(f"{unit_path}: ExecStart must pass --mcp-http, --elf-root, and --audit-log")
-    if "ra8_mcp_bundle_root" not in text:
-        errors.append(f"{unit_path}: BindReadOnlyPaths must include ra8_mcp_bundle_root")
+
+    exec_line = _extract_exec_start(text)
+    if not exec_line:
+        errors.append(f"{unit_path}: missing ExecStart= line")
+    else:
+        errors.extend(
+            f"{unit_path}: ExecStart missing required RA8EMU-1509 flag {flag!r}"
+            for flag in REQUIRED_EXEC_FLAGS
+            if flag not in exec_line
+        )
+        errors.extend(
+            f"{unit_path}: ExecStart must not pass unsupported flag {flag!r}"
+            for flag in FORBIDDEN_EXEC_FLAGS
+            if flag in exec_line
+        )
+        if re.search(r"--mcp-http\s+(?!-)", exec_line):
+            errors.append(f"{unit_path}: --mcp-http is a boolean flag; use --bind and --port")
 
     if not defaults_path.is_file():
         errors.append(f"{defaults_path}: missing file")
         return errors
 
     defaults = yaml.safe_load(defaults_path.read_text(encoding="utf-8")) or {}
-    listen = str(defaults.get("ra8_mcp_listen_addr") or "")
-    if not listen.startswith("127.0.0.1:"):
+    bind_host = str(defaults.get("ra8_mcp_bind_host") or "")
+    if bind_host != "127.0.0.1":
         errors.append(
-            f"{defaults_path}: ra8_mcp_listen_addr must default to 127.0.0.1:PORT (got {listen!r})"
+            f"{defaults_path}: ra8_mcp_bind_host must default to '127.0.0.1' (got {bind_host!r})"
         )
+    keepalive = int(defaults.get("ra8_mcp_sse_keepalive_ms") or 0)
+    if not (MIN_SSE_KEEPALIVE_MS <= keepalive <= MAX_SSE_KEEPALIVE_MS):
+        errors.append(
+            f"{defaults_path}: ra8_mcp_sse_keepalive_ms must be "
+            f"{MIN_SSE_KEEPALIVE_MS}..{MAX_SSE_KEEPALIVE_MS} (got {keepalive})"
+        )
+    scopes = defaults.get("ra8_mcp_oauth_scopes") or []
+    errors.extend(
+        f"{defaults_path}: unknown OAuth scope {scope!r} (expected PR #2358 scopes)"
+        for scope in scopes
+        if str(scope) not in VALID_OAUTH_SCOPES
+    )
+    return errors
+
+
+def check_auth_policy_template(policy_path: Path) -> list[str]:
+    """Ensure auth-policy.json.j2 matches RA8EMU-1509 http_auth.zig schema."""
+    if not policy_path.is_file():
+        return [f"{policy_path}: missing file"]
+    text = policy_path.read_text(encoding="utf-8")
+    errors = [
+        f"{policy_path}: missing required RA8EMU-1509 schema key {key}"
+        for key in ('"tokens"', '"principal"', '"sha256"', '"role"')
+        if key not in text
+    ]
+    errors.extend(
+        f"{policy_path}: contains unsupported legacy key {legacy}"
+        for legacy in ('"oidc_jwks"', '"token_sha256"', '"schema_version"')
+        if legacy in text
+    )
     return errors
 
 
 def check_privacy(paths: list[Path]) -> list[str]:
-    """Ensure zero PII, secrets, or RFC1918 lab IPs appear in hosted MCP files."""
+    """Ensure zero PII, secrets, or RFC1918/CGNAT lab IPs appear in hosted MCP files."""
     errors: list[str] = []
     for path in paths:
         if not path.is_file():
@@ -187,12 +286,23 @@ def check_privacy(paths: list[Path]) -> list[str]:
 
 
 def check_repo(root: Path = REPO_ROOT) -> list[str]:
-    """Run all hosted MCP policy checks against a repository root."""
+    """Run all hosted MCP contract and security checks against a repository root."""
     ingress = root / "infra" / "k8s" / "mcp" / "ingress.example.yaml"
     unit = root / "infra" / "ansible" / "ra8-mcp" / "templates" / "ra8-mcp.service.j2"
+    policy = root / "infra" / "ansible" / "ra8-mcp" / "templates" / "auth-policy.json.j2"
     defaults = root / "infra" / "ansible" / "ra8-mcp" / "defaults" / "main.yml"
 
-    errors = check_ingress(ingress) + check_systemd_template(unit, defaults)
+    expected_port: int | None = None
+    if defaults.is_file():
+        loaded = yaml.safe_load(defaults.read_text(encoding="utf-8")) or {}
+        if loaded.get("ra8_mcp_port"):
+            expected_port = int(loaded["ra8_mcp_port"])
+
+    errors = (
+        check_ingress(ingress, expected_port=expected_port)
+        + check_systemd_template(unit, defaults)
+        + check_auth_policy_template(policy)
+    )
     scan_files = [
         f
         for base in (root / "infra" / "k8s" / "mcp", root / "infra" / "ansible" / "ra8-mcp")
@@ -208,7 +318,7 @@ def check_repo(root: Path = REPO_ROOT) -> list[str]:
 
 
 def run_selftest() -> int:
-    """Prove every policy check fires on broken fixtures and passes on clean fixtures."""
+    """Prove every policy and contract check fires on broken fixtures and passes live."""
     with tempfile.TemporaryDirectory(prefix="ra8-mcp-verify-") as tmp:
         td = Path(tmp)
 
@@ -230,7 +340,7 @@ def run_selftest() -> int:
             "          port: 8788\n",
             encoding="utf-8",
         )
-        ing_errs = check_ingress(bad_ing)
+        ing_errs = check_ingress(bad_ing, expected_port=8788)
         has_fa = any("ForwardAuth" in e for e in ing_errs)
         has_fi = any("flushInterval" in e for e in ing_errs)
         has_sse = any("SSE headers Middleware" in e for e in ing_errs)
@@ -240,16 +350,41 @@ def run_selftest() -> int:
 
         bad_unit = td / "bad.service.j2"
         bad_unit.write_text(
-            "[Service]\nExecStart=/usr/local/bin/ra8_emulator serve\n",
+            "[Service]\n"
+            "ExecStart=/usr/local/bin/ra8_emulator serve --listen 127.0.0.1:8787 "
+            "--mcp-http 127.0.0.1:8788 --elf-root /var/lib/ra8-mcp/elfs "
+            "--audit-log /tmp/a.jsonl\n",
             encoding="utf-8",
         )
         bad_def = td / "bad-defaults.yml"
-        bad_def.write_text("---\nra8_mcp_listen_addr: '0.0.0.0:8788'\n", encoding="utf-8")
+        bad_def.write_text(
+            "---\n"
+            "ra8_mcp_bind_host: '0.0.0.0'\n"
+            "ra8_mcp_sse_keepalive_ms: 95000\n"
+            "ra8_mcp_oauth_scopes: ['ra8:emu.read']\n",
+            encoding="utf-8",
+        )
         unit_errs = check_systemd_template(bad_unit, bad_def)
-        has_du = any("DynamicUser=yes" in e for e in unit_errs)
-        has_lb = any("127.0.0.1:PORT" in e for e in unit_errs)
-        if not (has_du and has_lb):
+        checks = (
+            any("DynamicUser=yes" in e for e in unit_errs),
+            any("--listen" in e for e in unit_errs),
+            any("--elf-root" in e for e in unit_errs),
+            any("boolean flag" in e for e in unit_errs),
+            any("127.0.0.1" in e for e in unit_errs),
+            any("ra8_mcp_sse_keepalive_ms" in e for e in unit_errs),
+            any("unknown OAuth scope" in e for e in unit_errs),
+        )
+        if not all(checks):
             print(f"selftest FAIL: bad unit missed errors: {unit_errs}", file=sys.stderr)
+            return 1
+
+        bad_pol = td / "bad-policy.json.j2"
+        bad_pol.write_text('{"schema_version": 1, "oidc_jwks": {}}\n', encoding="utf-8")
+        pol_errs = check_auth_policy_template(bad_pol)
+        has_tok = any('"tokens"' in e for e in pol_errs)
+        has_leg = any('"oidc_jwks"' in e for e in pol_errs)
+        if not (has_tok and has_leg):
+            print(f"selftest FAIL: bad policy missed errors: {pol_errs}", file=sys.stderr)
             return 1
 
         live_errs = check_repo(REPO_ROOT)
