@@ -4,6 +4,10 @@
 
 from __future__ import annotations
 
+import argparse
+import sys
+import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 HIL_RUNNER_TASKS = "infra/ansible/roles/dev_box/tasks/hil_runner_transaction.yml"
@@ -100,4 +104,43 @@ Environment="RA8_CCACHE_DIR={{ dev_box_hil_ccache_dir }}"
         for name, texts in mutations.items()
         if not check_texts(*texts)
     )
+    with tempfile.TemporaryDirectory(prefix="ra8-hil-cache-st-") as raw:
+        tmp = Path(raw)
+        if not check(tmp):
+            failures.append("  check() accepted a repo missing cache files")
+        for rel, body in (
+            (HIL_RUNNER_TASKS, hil_tasks),
+            (HIL_RUNNER_SERVICE, hil_service),
+            (SHARED_CACHE_TASKS, shared_tasks),
+        ):
+            target = tmp / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(body, encoding="ascii")
+        if check(tmp):
+            failures.append("  check() rejected a clean temp repo cache split")
+        (tmp / SHARED_CACHE_TASKS).write_text(
+            shared_tasks + f"\n{HIL_CACHE_ROOT}\n", encoding="ascii"
+        )
+        if not check(tmp):
+            failures.append("  check() missed HIL cache crossing in temp repo")
     return failures
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run hil_cache_isolation_rules self-tests when invoked directly."""
+    parser = argparse.ArgumentParser(description="HIL/shared compiler-cache isolation rules.")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in self-tests.")
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("--selftest is required when invoking hil_cache_isolation_rules.py directly")
+    failures = selftest()
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("hil_cache_isolation_rules.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

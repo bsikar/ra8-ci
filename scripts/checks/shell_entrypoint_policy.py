@@ -15,8 +15,12 @@ because it uses the protected header.
 
 from __future__ import annotations
 
+import argparse
+import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import PurePosixPath
 
 from shell_entrypoint_policy_ci import CI_POLICY_ROWS
 from shell_entrypoint_policy_hil import HIL_POLICY_ROWS, ShellPolicyRow
@@ -57,6 +61,7 @@ class ShellPolicy:
     dialect: ShellDialect
     executable: bool
     source_requires_privileged_parent: bool
+
 
 
 PRIVILEGED_SHEBANG = "#!/bin/bash -p"
@@ -278,15 +283,33 @@ def _policy_from_row(row: ShellPolicyRow) -> tuple[str, ShellPolicy]:
     )
 
 
+def _validate_policy_entry(path: str, policy: ShellPolicy) -> None:
+    """Reject unsafe paths or invalid cross-axis shell policy combinations."""
+    pure = PurePosixPath(path)
+    if not path or pure.is_absolute() or ".." in pure.parts:
+        msg = f"unsafe shell policy path: {path!r}"
+        raise ValueError(msg)
+    if policy.usage is ShellUsage.SOURCED_ONLY and policy.executable:
+        msg = f"sourced-only shell helper must not be executable: {path}"
+        raise ValueError(msg)
+    if policy.security is ShellSecurity.PRIVILEGED and policy.dialect is not ShellDialect.BASH:
+        msg = f"privileged shell file requires Bash (-p): {path}"
+        raise ValueError(msg)
+
+
 def merge_policy_tables(
     base: dict[str, ShellPolicy],
     *domains: tuple[ShellPolicyRow, ...],
 ) -> dict[str, ShellPolicy]:
-    """Merge independently reviewable domains, rejecting duplicate authority."""
-    merged = dict(base)
+    """Merge independently reviewable domains, rejecting duplicate or invalid authority."""
+    merged: dict[str, ShellPolicy] = {}
+    for path, policy in base.items():
+        _validate_policy_entry(path, policy)
+        merged[path] = policy
     for domain in domains:
         for row in domain:
             path, policy = _policy_from_row(row)
+            _validate_policy_entry(path, policy)
             if path in merged:
                 raise DuplicateShellPolicyError(path)
             merged[path] = policy
@@ -301,3 +324,62 @@ PRIVILEGED_PATHS = frozenset(
 SOURCED_ONLY_PATHS = frozenset(
     path for path, policy in SHELL_POLICIES.items() if policy.usage is ShellUsage.SOURCED_ONLY
 )
+
+
+def run_selftest() -> int:
+    """Verify policy table invariants, duplicate rejection, and cross-axis checks."""
+    failures: list[str] = []
+    if not SHELL_POLICIES or not PRIVILEGED_PATHS or not SOURCED_ONLY_PATHS:
+        failures.append("SHELL_POLICIES table or derived sets are empty")
+
+    for path in SHELL_POLICIES:
+        pure = PurePosixPath(path)
+        if pure.is_absolute() or ".." in pure.parts:
+            failures.append(f"unsafe shell policy path: {path!r}")
+
+    sample_row: ShellPolicyRow = ("scripts/example.sh", "portable", "entry", "bash", True, False)
+    merged = merge_policy_tables({}, (sample_row,))
+    if "scripts/example.sh" not in merged:
+        failures.append("merge_policy_tables dropped valid row")
+    try:
+        merge_policy_tables(merged, (sample_row,))
+    except DuplicateShellPolicyError:
+        pass
+    else:
+        failures.append("merge_policy_tables allowed duplicate policy path")
+
+    bad_rows: tuple[tuple[str, ShellPolicyRow], ...] = (
+        (
+            "executable sourced-only",
+            ("scripts/bad.sh", "portable", "sourced-only", "bash", True, False),
+        ),
+        ("privileged posix-sh", ("scripts/bad.sh", "privileged", "entry", "posix-sh", True, False)),
+        ("traversal path", ("../escape.sh", "portable", "entry", "bash", True, False)),
+    )
+    for label, bad_row in bad_rows:
+        try:
+            merge_policy_tables({}, (bad_row,))
+        except ValueError:
+            continue
+        failures.append(f"merge_policy_tables accepted invalid {label}")
+
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("shell_entrypoint_policy.py --selftest: ALL PASS")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run shell_entrypoint_policy self-tests when invoked directly."""
+    parser = argparse.ArgumentParser(description="Typed shell entrypoint policy authority.")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in self-tests.")
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("--selftest is required when invoking shell_entrypoint_policy.py directly")
+    return run_selftest()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

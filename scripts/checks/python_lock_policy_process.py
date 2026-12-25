@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+import argparse
 import ast
 import re
-from collections.abc import Mapping
+import sys
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 
@@ -190,10 +192,11 @@ def literal_command_words(
     node: ast.AST,
     aliases: ProcessAliases,
     bindings: Mapping[str, ast.AST],
+    seen: frozenset[str] = frozenset(),
 ) -> list[str] | None:
     """Return literal argv words, representing aliased sys.executable as Python."""
-    if isinstance(node, ast.Name) and node.id in bindings:
-        return literal_command_words(bindings[node.id], aliases, bindings)
+    if isinstance(node, ast.Name) and node.id in bindings and node.id not in seen:
+        return literal_command_words(bindings[node.id], aliases, bindings, seen | {node.id})
     if not isinstance(node, (ast.List, ast.Tuple)):
         return None
     words: list[str] = []
@@ -265,3 +268,94 @@ def shell_installer_label(text: str) -> str | None:
     if re.search(rf"\b(?:{interpreter}\s+-m\s+)?{pip}\s+install\b", text):
         return "raw pip install"
     return None
+
+
+def _selftest_cycles_and_aliases() -> list[str]:
+    """Verify cyclic bindings terminate safely and aliases resolve conservatively."""
+    failures: list[str] = []
+    cyclic_src = (
+        "import subprocess as sp, sys as s\n"
+        "runner = sp.run\n"
+        "py = s.executable\n"
+        "a = b\n"
+        "b = a\n"
+        "cmd = [py, '-m', 'pip', 'install', 'pkg']\n"
+        "runner(cmd)\n"
+        "runner(a)\n"
+    )
+    tree = ast.parse(cyclic_src)
+    aliases = process_aliases(tree)
+    bindings = literal_bindings(tree)
+    if "runner" not in aliases.functions or "py" not in aliases.sys_executables:
+        failures.append("process_aliases failed to propagate runner/sys.executable")
+
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    if not calls or not all(is_process_call(call.func, aliases) for call in calls):
+        failures.append("is_process_call missed aliased subprocess.run")
+
+    arg0 = process_command_argument(calls[0])
+    arg1 = process_command_argument(calls[1])
+    if arg0 is None or arg1 is None:
+        return [*failures, "process_command_argument missed positional argv"]
+
+    words = literal_command_words(arg0, aliases, bindings)
+    if words != ["python", "-m", "pip", "install", "pkg"]:
+        failures.append(f"unexpected literal_command_words: {words}")
+    if literal_command_words(arg1, aliases, bindings) is not None:
+        failures.append("cyclic binding in literal_command_words did not terminate with None")
+    if literal_string(arg1, bindings) is not None:
+        failures.append("cyclic binding in literal_string did not terminate with None")
+    return failures
+
+
+def run_selftest() -> int:
+    """Run offline AST alias, cycle-termination, and installer classification tests."""
+    failures = _selftest_cycles_and_aliases()
+
+    fstr_tree = ast.parse('x = f"u{v}x"\n')
+    fstr_val = literal_string(fstr_tree.body[0].value, {})  # type: ignore[attr-defined]
+    if fstr_val != "u x":
+        failures.append(f"JoinedStr dynamic hole collapsed fragments: {fstr_val!r}")
+
+    argv_cases = (
+        (["/usr/bin/uvx", "ruff"], "uvx"),
+        (["uv.exe", "pip", "install", "x"], "uv pip install"),
+        (["pip3.11", "install", "x"], "raw pip install"),
+        (["python3", "-m", "pip", "install", "x"], "raw pip install"),
+        (["uv", "sync", "--frozen"], None),
+        ([], None),
+    )
+    for argv, expected in argv_cases:
+        if forbidden_argv(argv) != expected:
+            failures.append(f"forbidden_argv({argv!r}) != {expected!r}")
+
+    shell_cases = (
+        ("uvx ruff check", "uvx"),
+        ("uv pip install foo", "uv pip install"),
+        ("python3 -m pip install foo", "raw pip install"),
+        ("uv run --frozen pytest", None),
+    )
+    for text, expected in shell_cases:
+        if shell_installer_label(text) != expected:
+            failures.append(f"shell_installer_label({text!r}) != {expected!r}")
+
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("python_lock_policy_process.py --selftest: ALL PASS")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run python_lock_policy_process self-tests when invoked directly."""
+    parser = argparse.ArgumentParser(description="Python lock-policy AST process parser.")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in self-tests.")
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("--selftest is required when invoking python_lock_policy_process.py directly")
+    return run_selftest()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

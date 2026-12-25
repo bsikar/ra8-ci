@@ -24,8 +24,10 @@ keeps its own source-population policy.
 
 from __future__ import annotations
 
+import argparse
 import re
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -184,7 +186,7 @@ def _reason_end(text: str, start: int) -> int:
             if depth == 0:
                 return p
         p += 1
-    return p
+    return min(p, n)
 
 
 def find_mcdc_reason_spans(text: str) -> list[tuple[int, int]]:
@@ -274,3 +276,67 @@ def is_exempt(matched: str, line: str, column: int) -> bool:
         moved.start() <= column and citation_end <= moved.end()
         for moved in MOVED_FROM_RE.finditer(line)
     )
+
+
+def run_selftest() -> int:
+    """Verify comment scanning, MC/DC reason bounds, and exemption cascade."""
+    failures: list[str] = []
+    src = (
+        'const char *u = "http://x.c:10 /* not comment */";\n'
+        "// real comment foo.c:42\n"
+        "/* block bar.h:99 */\n"
+    )
+    spans = find_comment_spans(src)
+    extracted = [src[a:b] for a, b in spans]
+    expected_comments = 2
+    if (
+        len(extracted) != expected_comments
+        or "foo.c:42" not in extracted[0]
+        or "bar.h:99" not in extracted[1]
+    ):
+        failures.append(f"unexpected comment spans: {extracted}")
+
+    mcdc = 'NOT_RA8_MCDC_DEACTIVATED("skip") RA8_MCDC_DEACTIVATED("see ) x.c:7")'
+    mcdc_spans = find_mcdc_reason_spans(mcdc)
+    if len(mcdc_spans) != 1 or "x.c:7" not in mcdc[mcdc_spans[0][0] : mcdc_spans[0][1]]:
+        failures.append(f"unexpected MCDC spans: {mcdc_spans}")
+
+    # Unterminated escape at EOF must stay within len(text).
+    unterm = 'RA8_MCDC_DEACTIVATED("unterminated\\'
+    u_spans = find_mcdc_reason_spans(unterm)
+    if len(u_spans) != 1 or u_spans[0][1] > len(unterm):
+        failures.append(f"unterminated MCDC span exceeded text length: {u_spans}")
+
+    third_line_offset, expected_line = 4, 3
+    if line_of_offset("a\nb\nc", third_line_offset) != expected_line:
+        failures.append("line_of_offset miscounted line number")
+
+    if not is_exempt("foo.c:10", "// foo.c:10 CITES-OK: documented exception", 3):
+        failures.append("valid CITES-OK waiver was rejected")
+    if is_exempt("foo.c:10", "// foo.c:10 CITES-OK:   ", 3):
+        failures.append("empty CITES-OK waiver was accepted")
+    if not is_exempt("foo.c:10", "// moved from foo.c:10 to bar.c", 14):
+        failures.append("moved-from history exemption was rejected")
+    if is_exempt("foo.c:10", "// moved from bar.c:1 to baz.c; see foo.c:10", 36):
+        failures.append("citation outside moved-from span was wrongly exempted")
+
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("line_citation_lex.py --selftest: ALL PASS")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run line_citation_lex self-tests when invoked directly."""
+    parser = argparse.ArgumentParser(description="Shared C/C++ line-citation lexer.")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in self-tests.")
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("--selftest is required when invoking line_citation_lex.py directly")
+    return run_selftest()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
