@@ -107,7 +107,9 @@ if [[ "$name" == "$expected_name" && "$description" == *"RA8_LAB_TEMPLATE=linux-
 fi
 REMOTE
 fi
-ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n rm -f -- "/tmp/$IMAGE_NAME" >/dev/null 2>&1 || true
+if [[ -n "${remote_dir:-}" ]]; then
+  ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" rm -rf -- "$remote_dir" >/dev/null 2>&1 || true
+fi
 [[ -z "$run_dir" ]] || rm -rf -- "$run_dir"
   exit "$rc"
 }
@@ -131,17 +133,18 @@ main() {
     --connect-timeout 15 --max-time 600 --retry 3 --retry-delay 2 \
     -fsSL "$IMAGE_URL" -o "$run_dir/$IMAGE_NAME"
   printf '%s  %s\n' "$expected_sha" "$run_dir/$IMAGE_NAME" | sha512sum -c -
-  scp -q "$run_dir/$IMAGE_NAME" "$SSH_ALIAS:/tmp/$IMAGE_NAME"
+  remote_dir="$(ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" 'mktemp -d "${TMPDIR:-/tmp}/ra8-lab-img.XXXXXXXX"')"
+  [[ "$remote_dir" =~ ^/tmp/ra8-lab-img\.[A-Za-z0-9]+$ ]] || die "invalid remote staging directory"
+  scp -q "$run_dir/$IMAGE_NAME" "$SSH_ALIAS:$remote_dir/$IMAGE_NAME"
   created=1
 
-  remote_root "$TEMPLATE_ID" "$TEMPLATE_NAME" "$POOL_ID" "$STORAGE_ID" "$IMAGE_NAME" <<'REMOTE'
+  remote_root "$TEMPLATE_ID" "$TEMPLATE_NAME" "$POOL_ID" "$STORAGE_ID" "$remote_dir/$IMAGE_NAME" <<'REMOTE'
 set -euo pipefail
 template_id="$1"
 template_name="$2"
 pool_id="$3"
 storage_id="$4"
-image_name="$5"
-image_path="/tmp/$image_name"
+image_path="$5"
 
 [[ ! -e "/etc/pve/qemu-server/${template_id}.conf" ]] || {
   printf 'refusing to replace existing VM/template %s\n' "$template_id" >&2
@@ -189,6 +192,7 @@ qm set "$template_id" --protection 1 >/dev/null
 rm -f -- "$image_path"
 REMOTE
   trap - EXIT
+  ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" rm -rf -- "$remote_dir" >/dev/null 2>&1 || true
   rm -rf -- "$run_dir"
   printf '%s\n' 'created protected Debian 12 amd64 lab template 9001 on ra8-tf-lab'
 }

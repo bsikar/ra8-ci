@@ -781,17 +781,18 @@ echo "$(ts) Guest management endpoint is online."
 # is provisioned by the repository's Ansible playbook from the PVE controller.
 if [[ "$PROFILE" == "linux" ]]; then
   echo "$(ts) Uploading repository archive to Linux guest..."
-  scp "${SSH_OPTS[@]}" "$ARCHIVE_PATH" "$GUEST_USER@$GUEST_IP:/tmp/source.tar"
-fi
-
-if [[ "$PROFILE" == "linux" ]]; then
+  remote_src_dir="$(ssh "${SSH_OPTS[@]}" "$GUEST_USER@$GUEST_IP" 'mktemp -d')"
+  [[ "$remote_src_dir" =~ ^/tmp/[A-Za-z0-9._/-]+$ ]] || { echo "$(ts) Invalid guest staging dir" >&2; exit 1; }
+  scp "${SSH_OPTS[@]}" "$ARCHIVE_PATH" "$GUEST_USER@$GUEST_IP:$remote_src_dir/source.tar"
   echo "$(ts) Preparing Linux guest CI substrate and dependencies..."
-  ssh "${SSH_OPTS[@]}" "$GUEST_USER@$GUEST_IP" bash -s -- "$GATEWAY" <<'GUEST_SETUP'
+  ssh "${SSH_OPTS[@]}" "$GUEST_USER@$GUEST_IP" bash -s -- "$GATEWAY" "$remote_src_dir" <<'GUEST_SETUP'
 set -euo pipefail
 gateway="${1:-10.250.19.1}"
+remote_src_dir="$2"
+trap 'rm -rf -- "${remote_src_dir:-}"' EXIT
 
 # Auto-detect local lab apt cache proxy on host gateway
-if curl -s --connect-timeout 1 "http://$gateway:3142" >/dev/null 2>&1; then
+if curl -s --connect-timeout 1 --max-time 3 "http://$gateway:3142" >/dev/null 2>&1; then
   echo "Acquire::http::Proxy \"http://$gateway:3142\";" | sudo tee /etc/apt/apt.conf.d/01proxy >/dev/null
 fi
 
@@ -842,8 +843,8 @@ EOF
 # Unpack checkout
 rm -rf ~/ra8-lab-ci
 mkdir -p ~/ra8-lab-ci
-tar -xf /tmp/source.tar -C ~/ra8-lab-ci
-rm -f /tmp/source.tar
+tar -xf "$remote_src_dir/source.tar" -C ~/ra8-lab-ci
+rm -rf -- "$remote_src_dir"
 cd ~/ra8-lab-ci
 git init -q --initial-branch=main
 git config user.name "ra8-lab-ci"

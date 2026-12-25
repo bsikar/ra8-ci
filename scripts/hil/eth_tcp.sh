@@ -314,9 +314,10 @@ if [[ "$-" == *p* ]]; then
   echo -e "${YELLOW}[HIL]${NC} app=${APP_NAME}  proto=${PROTO}  board=${BOARD_IP}:${PORT}"
 
   # ---- 1. Strip OFS sections ---------------------------------------------------
+  RUN_TMP="$(mktemp -d)"
   ELF="$(ra8_hil_resolve_elf_for_input "${ROOT:-}" "$HEX" "$APP_NAME")"
   OBJCOPY_BIN="$(ra8_hil_find_binutil arm-none-eabi-objcopy llvm-objcopy objcopy || true)"
-  STRIPPED_HEX="/tmp/hil_${APP_NAME}_mram.hex"
+  STRIPPED_HEX="${RUN_TMP}/mram.hex"
   OFS_ARGS=('--remove-section=.option_setting*')
   if [[ -f "$ELF" && -n "$OBJCOPY_BIN" ]]; then
     "$OBJCOPY_BIN" "${OFS_ARGS[@]}" -O ihex "$ELF" "$STRIPPED_HEX" 2>/dev/null ||
@@ -349,9 +350,9 @@ if [[ "$-" == *p* ]]; then
     # authenticated by its root-owned state record.
     sudo -n -- "$RA8_HIL_PRIVILEGED_HELPER" net-cleanup 2>/dev/null || true
   }
-  # shellcheck disable=SC2329  # invoked by `trap cleanup EXIT` below.
+  # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap or EXIT trap.
   cleanup() {
-    rm -f "$STRIPPED_HEX" "/tmp/hil_eth_jlink_${APP_NAME}.cmd"
+    rm -rf -- "${RUN_TMP:-}"
     # Guarded: UART is still empty until the console is resolved further down,
     # and a pkill pattern of a bare "cat " would match unrelated processes.
     # The `|| true` is load-bearing: pkill exits 1 when it matches nothing, and
@@ -363,7 +364,11 @@ if [[ "$-" == *p* ]]; then
     fi
     restore_iface
   }
-  trap cleanup EXIT
+  if declare -F _ra8_bench_add_exit_trap >/dev/null 2>&1; then
+    _ra8_bench_add_exit_trap cleanup
+  else
+    trap cleanup EXIT
+  fi
 
   # Assign the policy test address to the iface (idempotent).
   #
@@ -393,7 +398,7 @@ if [[ "$-" == *p* ]]; then
   fi
 
   # ---- 3. Pre-flash LPSCR clear + flash ---------------------------------------
-  TMP_SCRIPT="/tmp/hil_eth_jlink_${APP_NAME}.cmd"
+  TMP_SCRIPT="${RUN_TMP}/jlink.cmd"
   cat >"$TMP_SCRIPT" <<JLINK
 device ${JLINK_DEVICE}
 si SWD
@@ -416,7 +421,7 @@ JLINK
   fi
   stty -F "${UART}" "${BAUD}" raw -echo
 
-  UART_LOG="/tmp/hil_eth_uart_${APP_NAME}.log"
+  UART_LOG="${RUN_TMP}/uart.log"
   : >"${UART_LOG}"
   pkill -f "cat ${UART}" 2>/dev/null || true
   dd if="${UART}" iflag=nonblock of=/dev/null count=4 bs=1024 2>/dev/null || true
@@ -424,18 +429,18 @@ JLINK
   READER_PID=$!
   sleep 0.2
 
-  JLINK_LOG="/tmp/hil_eth_jlink_${APP_NAME}.log"
+  JLINK_LOG="${RUN_TMP}/jlink.log"
   echo -e "${YELLOW}[HIL]${NC} flashing ${HEX}..."
   JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$TMP_SCRIPT" \
     >"${JLINK_LOG}" 2>&1
   if grep -qE "\*\*\*\*\*\* Error|Cannot connect to the probe|could not be halted|RAMCode did not respond" "${JLINK_LOG}"; then
-    kill "${READER_PID}" 2>/dev/null
+    kill "${READER_PID}" 2>/dev/null || true
     echo -e "${RED}[HIL]${NC} J-Link error -- log tail:" >&2
     tail -20 "${JLINK_LOG}" >&2
     exit 1
   fi
   if ! grep -qE "Programming flash.*Done\.|Skipped\. Contents already match" "${JLINK_LOG}"; then
-    kill "${READER_PID}" 2>/dev/null
+    kill "${READER_PID}" 2>/dev/null || true
     echo -e "${RED}[HIL]${NC} flash phase missing -- log tail:" >&2
     tail -20 "${JLINK_LOG}" >&2
     exit 1
