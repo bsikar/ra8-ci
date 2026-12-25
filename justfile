@@ -156,6 +156,8 @@ check-scripts:
     python3 -B infra/azure/reap_orphans.py --selftest
     python3 -B infra/ansible/roles/dev_box/files/ra8-hil-runner-idle-stop.py --selftest
     python3 -B infra/terraform/lab-guest-policy.py --selftest
+    python3 -B infra/k8s/mcp/verify_mcp_hosting.py --selftest
+    python3 -B infra/k8s/mcp/verify_mcp_hosting.py
 
 # Store integration tests against a throwaway loopback Postgres in podman (Linux)
 check-integration:

@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+[Unit]
+Description=ra8-emulator hosted MCP Streamable HTTP service (RFC 0001 Mode 3)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+StateDirectory=ra8-mcp
+LogsDirectory=ra8-mcp
+RuntimeDirectory=ra8-mcp
+EnvironmentFile={{ ra8_mcp_config_dir }}/ra8-mcp.env
+{% if ra8_mcp_signing_key_enabled | bool %}
+LoadCredential=ra8_mcp_signing_key:{{ ra8_mcp_signing_key_file }}
+{% endif %}
+ExecStart={{ ra8_mcp_binary }} serve --listen {{ ra8_mcp_ws_listen_addr }} --mcp-http {{ ra8_mcp_listen_addr }} --elf-root {{ ra8_mcp_elf_root }} --allow-host {{ ra8_mcp_public_host }} --auth-policy {{ ra8_mcp_config_dir }}/auth-policy.json{% if ra8_mcp_signing_key_enabled | bool %} --auth-key-file %d/ra8_mcp_signing_key{% endif %} --audit-log {{ ra8_mcp_audit_log }}
+Restart=on-failure
+RestartSec=5s
+
+# Hardened sandbox: zero host execution, read-only ELF & .ra8bundle mounts.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+BindReadOnlyPaths={{ ra8_mcp_elf_root }} {{ ra8_mcp_bundle_root }}
+
+[Install]
+WantedBy=multi-user.target

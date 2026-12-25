@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+{{ ra8_mcp_audit_log }} {
+    daily
+    rotate {{ ra8_mcp_audit_rotate_days | int }}
+    maxsize 64M
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+}
