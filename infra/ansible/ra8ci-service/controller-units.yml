@@ -125,6 +125,7 @@
           RA8_CI_GITHUB_MAX_RUNNERS={{ item.github_max_runners | default(1) }}
           RA8_CI_ALLOW_MULTI_RUNNER={{ item.allow_multi_runner | default(1 if (item.github_max_runners | default(1) | int) > 1 else 0) }}
           RA8_CI_MAX_CONCURRENT_VMS={{ item.max_concurrent_vms | default(ra8_ci_max_concurrent_vms | default(14)) }}
+      no_log: true
       loop: "{{ ra8_ci_controller_instances }}"
       loop_control:
         label: "{{ item.name }}"

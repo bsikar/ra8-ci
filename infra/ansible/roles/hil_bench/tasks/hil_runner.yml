@@ -77,18 +77,28 @@
     - not hil_bench_runner_reg_stat.stat.exists
     - hil_bench_runner_sha256 | length > 0
   block:
+    - name: HIL Runner -- create private temporary download directory
+      become: true
+      become_user: "{{ hil_bench_runner_user }}"
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: ra8-hil-runner-dl.
+      register: hil_bench_runner_dl_tmp
+
     - name: HIL Runner -- download sha256-verified actions-runner tarball
+      become: true
+      become_user: "{{ hil_bench_runner_user }}"
       ansible.builtin.get_url:
         url: "https://github.com/actions/runner/releases/download/v{{ hil_bench_runner_version }}/actions-runner-linux-arm64-{{ hil_bench_runner_version }}.tar.gz"
-        dest: "/tmp/actions-runner-linux-arm64-{{ hil_bench_runner_version }}.tar.gz"
+        dest: "{{ hil_bench_runner_dl_tmp.path }}/actions-runner-linux-arm64-{{ hil_bench_runner_version }}.tar.gz"
         checksum: "sha256:{{ hil_bench_runner_sha256 }}"
-        mode: "0644"
+        mode: "0600"
 
     - name: HIL Runner -- extract actions-runner into runner root
       become: true
       become_user: "{{ hil_bench_runner_user }}"
       ansible.builtin.unarchive:
-        src: "/tmp/actions-runner-linux-arm64-{{ hil_bench_runner_version }}.tar.gz"
+        src: "{{ hil_bench_runner_dl_tmp.path }}/actions-runner-linux-arm64-{{ hil_bench_runner_version }}.tar.gz"
         dest: "{{ hil_bench_runner_root }}"
         remote_src: true
 
@@ -116,6 +126,16 @@
           - --replace
       no_log: true
       changed_when: true
+  always:
+    - name: HIL Runner -- remove temporary download directory
+      when:
+        - hil_bench_runner_dl_tmp is defined
+        - hil_bench_runner_dl_tmp.path is defined
+        - hil_bench_runner_dl_tmp.path | length > 0
+      become: true
+      ansible.builtin.file:
+        path: "{{ hil_bench_runner_dl_tmp.path }}"
+        state: absent
 
 - name: HIL Runner -- install systemd unit
   become: true

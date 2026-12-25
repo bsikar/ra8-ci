@@ -7,8 +7,23 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=bsikar
-Group=bsikar
-ExecStart=/usr/bin/python3 -I /usr/local/sbin/ra8ci-azure-reap.py --sp-file /home/bsikar/.config/ra8-ci/azure-sp.json --apply
+User=ra8ci_service
+Group=ra8ci_service
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/ra8ci-azure-reap.py --sp-file /etc/ra8-ci/azure-sp.json --apply
+TimeoutStartSec=10min
+UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+CapabilityBoundingSet=
+AmbientCapabilities=

@@ -18,11 +18,17 @@ ExecStartPre=/usr/bin/python3 -I /usr/local/libexec/ra8-ci-custodian-preflight.p
 ExecStart=/usr/local/bin/ra8-ci board-agent
 Restart=on-failure
 RestartSec=5s
+TimeoutStopSec=30s
 UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
 ReadWritePaths={{ state_dir }}
 
 [Install]
