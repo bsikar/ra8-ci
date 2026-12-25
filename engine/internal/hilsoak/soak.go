@@ -39,7 +39,7 @@ func DefaultNightlyBoards() []BoardSpec {
 			BoardID:      "ek-ra8d2",
 			BoardModel:   "EK-RA8D2",
 			TaskName:     "hil-ek-ra8d2",
-			ManifestPath: "examples/ek_ra8d2/hw_validated/hil/blink/hil.conf",
+			ManifestPath: "examples/ek_ra8d2/blink/hil.conf",
 			SoakDuration: defaultBoardSoakTime,
 		},
 		{

@@ -98,7 +98,7 @@ if [[ "$-" == *p* ]]; then
     esac
   done
 
-  UART_DIR="examples/ek_ra8d2/hw_validated/hil"
+  UART_DIR="examples/ek_ra8d2"
 
   # The app list comes from the filesystem, via the SAME discovery the suite and
   # the EIL runner use. It used to be a hand-written array of 21 names here and a

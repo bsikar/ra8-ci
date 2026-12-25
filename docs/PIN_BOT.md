@@ -73,7 +73,7 @@ jobs:
 
 Dispatches `bsikar/ra8-firmware`'s `target-model-parity.yml` workflow, which
 materializes the PR commit with cryptographic Zig hash verification and runs
-`tests/zig_build_graph/target_model_parity_test.zig` via `--fork`:
+`tests/zig_build_graph/target_model_parity.zig` via `--fork`:
 
 ```yaml
 on:

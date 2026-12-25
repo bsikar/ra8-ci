@@ -64,7 +64,7 @@ run apps="" wait="":
     /bin/bash -p scripts/hil/dev.sh "${args[@]}"
 
 # Run the HIL suite from the current checkout (normally on the bench host).
-suite app="" directory="examples/ek_ra8d2/hw_validated/hil" skip_build="0" wait="":
+suite app="" directory="examples/ek_ra8d2" skip_build="0" wait="":
     #!/bin/bash -p
     set -euo pipefail
     [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
@@ -78,7 +78,7 @@ c6 app="" wait="":
     #!/bin/bash -p
     set -euo pipefail
     [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    args=(--dir examples/ek_ra8d2/hw_validated/c6)
+    args=(--dir examples/ek_ra8d2)
     [ -n "{{ app }}" ] && args+=(--only "{{ app }}")
     /bin/bash -p scripts/hil/all.sh "${args[@]}"
 
