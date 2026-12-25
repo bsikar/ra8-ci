@@ -31,8 +31,12 @@ environment intact for fallback.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -65,7 +69,14 @@ def _fetch_from_openbao() -> dict | None:
         return None
     secret_path = cfg.get("BAO_SECRET_PATH", "ra8d2/tapo")
     data = client.kv_get(secret_path)
-    return {env: data[key] for key, env in _KEY_TO_ENV.items() if key in data}
+    if not isinstance(data, dict):
+        return None
+    out: dict[str, str] = {}
+    for key, env in _KEY_TO_ENV.items():
+        val = data.get(key)
+        if isinstance(val, str) and val:
+            out[env] = val
+    return out
 
 
 def populate_env(env_file: Path, fallback_env: Path) -> str:
@@ -93,3 +104,114 @@ def populate_env(env_file: Path, fallback_env: Path) -> str:
             os.environ[env] = value
         source = "openbao"
     return source
+
+
+
+def _make_hil_selftest_handler(mode: dict[str, str]) -> type[BaseHTTPRequestHandler]:
+    """Build a mock OpenBao HTTP handler driven by mutable mode state."""
+
+    class _Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            del format, args
+
+        def _send(self, code: int, body: bytes) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self) -> None:
+            _ = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            self._send(200, b'{"auth":{"client_token":"tok-hil"}}')
+
+        def do_GET(self) -> None:
+            if mode["kind"] == "complete":
+                payload = {
+                    "data": {
+                        "data": {
+                            "user": "vault-user",
+                            "pass": "vault-pass",
+                            "board_ip": "192.0.2.10",
+                            "board_mac": "02:00:00:00:00:01",
+                            "pi_ip": "192.0.2.11",
+                            "pi_mac": "02:00:00:00:00:02",
+                        }
+                    }
+                }
+                self._send(200, json.dumps(payload).encode("utf-8"))
+            elif mode["kind"] == "partial":
+                self._send(200, b'{"data":{"data":{"user":"partial-only"}}}')
+            else:
+                self._send(200, b"<html>proxy-error</html>")
+
+    return _Handler
+
+
+def _check_hil_case(
+    mode: dict[str, str],
+    kind: str,
+    files: tuple[Path, Path],
+    want_source: str,
+    want_user: str | None = None,
+) -> None:
+    """Clear TAPO_* vars, run populate_env under one mock mode, and verify."""
+    for env_k in _KEY_TO_ENV.values():
+        os.environ.pop(env_k, None)
+    mode["kind"] = kind
+    got = populate_env(files[0], files[1])
+    if got != want_source or (want_user is not None and os.environ.get("TAPO_USER") != want_user):
+        msg = f"hil_secrets selftest {kind}: got source={got!r}"
+        raise RuntimeError(msg)
+
+
+def _selftest() -> int:
+    """Run deterministic local-HTTP and .env fallback selftests for hil_secrets."""
+    mode = {"kind": "complete"}
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _make_hil_selftest_handler(mode))
+    port = srv.server_address[1]
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+
+    saved_env = {k: os.environ.get(k) for k in ("HIL_OPENBAO_ENV", *_KEY_TO_ENV.values())}
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bao_env = root / "openbao.env"
+            bao_env.write_text(
+                f"BAO_ADDR=http://127.0.0.1:{port}\nROLE_ID=r\nSECRET_ID=s\n",
+                encoding="utf-8",
+            )
+            dotenv_file = root / ".env"
+            dotenv_file.write_text(
+                "TAPO_USER=dot-user\nTAPO_PASS=dot-pass\n"
+                "TAPO_BOARD_IP=192.0.2.1\nTAPO_BOARD_MAC=02:00:00:00:00:10\n"
+                "TAPO_PI_IP=192.0.2.2\nTAPO_PI_MAC=02:00:00:00:00:11\n",
+                encoding="utf-8",
+            )
+            missing = root / "missing.env"
+            os.environ["HIL_OPENBAO_ENV"] = str(bao_env)
+
+            _check_hil_case(mode, "complete", (dotenv_file, missing), "openbao", "vault-user")
+            _check_hil_case(mode, "partial", (dotenv_file, missing), "dotenv", "dot-user")
+            _check_hil_case(mode, "html", (dotenv_file, missing), "dotenv")
+
+            os.environ["HIL_OPENBAO_ENV"] = str(missing)
+            _check_hil_case(mode, "complete", (missing, missing), "none")
+    finally:
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        srv.shutdown()
+        srv.server_close()
+        thread.join(timeout=2)
+    print("hil_secrets selftest: PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--selftest"]:
+        raise SystemExit(_selftest())
+    raise SystemExit(1)

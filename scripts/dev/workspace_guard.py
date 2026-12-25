@@ -11,6 +11,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import NoReturn
 
@@ -176,15 +177,32 @@ def run_locked(root: str, upstream: str, script: str, argv: list[str]) -> int:
         os.close(descriptor)
 
 
+_MAX_METADATA_BYTES = 16 * 1024
+
+
 def _metadata_fields(path: Path) -> dict[str, str]:
-    """Read one private, regular schema-2 metadata record."""
-    info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
-        fail("metadata is not a regular file")
-    if info.st_uid != os.geteuid() or info.st_nlink != 1 or info.st_mode & SAFE_FILE_MODE_MASK:
-        fail("metadata ownership, links, or mode are unsafe")
+    """Read one private, regular schema-2 metadata record without TOCTOU."""
+    flags = os.O_RDONLY | os.O_CLOEXEC | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        fail(f"metadata could not be opened safely: {exc}", exc)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            fail("metadata is not a regular file")
+        if info.st_uid != os.geteuid() or info.st_nlink != 1 or info.st_mode & SAFE_FILE_MODE_MASK:
+            fail("metadata ownership, links, or mode are unsafe")
+        if info.st_size > _MAX_METADATA_BYTES:
+            fail("metadata exceeds maximum allowed size")
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            raw = handle.read(_MAX_METADATA_BYTES + 1)
+    finally:
+        os.close(fd)
+    if len(raw) > _MAX_METADATA_BYTES:
+        fail("metadata exceeds maximum allowed size")
     fields: dict[str, str] = {}
-    for line in path.read_text(encoding="ascii").splitlines():
+    for line in raw.decode("ascii").splitlines():
         key, separator, value = line.partition("=")
         if not separator or key in fields or not value or not value.isprintable():
             fail("metadata contains an invalid or duplicate field")
@@ -218,9 +236,74 @@ def validate_metadata(raw_path: str, raw_root: str, name: str, owner: str) -> in
     return 0
 
 
+def _selftest() -> int:
+    """Run deterministic tempfile selftests for workspace_guard."""
+    with tempfile.TemporaryDirectory() as td:
+        base = Path(td).resolve()
+        ws_root = base / "ws"
+        upstream = base / "upstream"
+        upstream.mkdir(mode=0o700)
+
+        v_root, v_up = validate_root(str(ws_root), str(upstream))
+        if v_root != ws_root or v_up != upstream:
+            fail("validate_root returned unexpected paths")
+
+        fd = open_lock(v_root)
+        os.close(fd)
+
+        meta_dir = v_root / ".meta"
+        meta_dir.mkdir(mode=0o700)
+        agent_meta = meta_dir / "agent-1"
+        def _write_meta(target: Path, owner: str, name: str, branch: str) -> None:
+            target.write_text(
+                f"schema=2\nname={name}\ncreated=2026-12-25T00:00:00Z\nby=tester\n"
+                f"ref=origin/main\nbase_commit={'a' * 40}\npath={v_root / name}\n"
+                f"branch={branch}\nowner={owner}\n",
+                encoding="ascii",
+            )
+            target.chmod(0o600)
+
+        _write_meta(agent_meta, "agent", "agent-1", "feat/x")
+        if validate_metadata(str(agent_meta), str(v_root), "agent-1", "agent") != 0:
+            fail("valid agent metadata failed")
+
+        work_meta = meta_dir / "work-abc"
+        _write_meta(work_meta, "work", "work-abc", "work/abc")
+        if validate_metadata(str(work_meta), str(v_root), "work-abc", "work") != 0:
+            fail("valid work metadata failed")
+
+        sym = meta_dir / "sym-1"
+        sym.symlink_to(agent_meta)
+        big = meta_dir / "big-1"
+        big.write_bytes(b"a=1\n" * (_MAX_METADATA_BYTES // 2))
+        big.chmod(0o600)
+        bad_work = meta_dir / "work-hijack"
+        _write_meta(bad_work, "agent", "work-hijack", "x")
+        bad_work.chmod(0o600)
+
+        bad_cases = [
+            ("wrong-owner", (str(agent_meta), str(v_root), "agent-1", "work")),
+            ("outside-slot", (str(v_root / "agent-1"), str(v_root), "agent-1", "agent")),
+            ("symlink-meta", (str(sym), str(v_root), "sym-1", "agent")),
+            ("oversized-meta", (str(big), str(v_root), "big-1", "agent")),
+            ("reserved-name", (str(bad_work), str(v_root), "work-hijack", "any")),
+        ]
+        for label, args in bad_cases:
+            try:
+                validate_metadata(*args)
+            except GuardError:
+                continue
+            fail(f"expected GuardError for {label}")
+
+    print("workspace_guard selftest: PASS")
+    return 0
+
+
 def main(argv: list[str]) -> int:
-    """Dispatch the private lock wrapper or metadata validator."""
+    """Dispatch the private lock wrapper, metadata validator, or selftest."""
     try:
+        if argv == ["--selftest"]:
+            return _selftest()
         if len(argv) >= LOCK_ARGC_MIN and argv[0] == "lock" and argv[4] == "--":
             return run_locked(argv[1], argv[2], argv[3], argv[5:])
         if len(argv) == METADATA_ARGC and argv[0] == "metadata":
