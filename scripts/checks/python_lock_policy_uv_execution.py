@@ -4,8 +4,11 @@
 
 from __future__ import annotations
 
+import argparse
 import ast
 import hashlib
+import sys
+import tempfile
 from pathlib import Path
 
 DEPLOYMENT_CLOSURE_PATHS = (
@@ -13,7 +16,7 @@ DEPLOYMENT_CLOSURE_PATHS = (
     Path("infra/ansible/roles/hil_bench/tasks/transaction.yml"),
 )
 EXEC_MODULE_SHA256 = "bd54ee9be90ca047c535349b2ab3855b4afcefd53c077a56215f5440d76e2ae4"
-RUNNER_MODULE_SHA256 = "4242262cf1649cf5935dd8e12f42b737bbc2592b3d633615acf6593179502f40"
+RUNNER_MODULE_SHA256 = "dca20f08c506707e823fe91cb76795ed44152d3883f3b06301c7e7cda9533d89"
 EXEC_EXACT_BODIES = {
     "_open_parent_fd": """
 def _open_parent_fd(path, *, create=False):
@@ -629,24 +632,43 @@ def runner_module_findings(source: str) -> list[str]:
     return findings
 
 
+def _read_policy_source(path: Path, label: str) -> tuple[str | None, list[str]]:
+    """Read one UTF-8 policy target, converting I/O errors into findings."""
+    try:
+        return path.read_text(encoding="utf-8"), []
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, [f"{label} is unreadable: {exc}"]
+
+
 def uv_execution_policy_findings(root: Path) -> list[str]:
     """Return immutable-execution findings for both production modules."""
-    exec_source = (root / "scripts/dev/bootstrap_uv_exec.py").read_text(encoding="utf-8")
-    runner_source = (root / "scripts/checks/python_lock_policy_uv_runner.py").read_text(
-        encoding="utf-8"
+    findings: list[str] = []
+    exec_source, exec_errors = _read_policy_source(
+        root / "scripts/dev/bootstrap_uv_exec.py",
+        "scripts/dev/bootstrap_uv_exec.py",
     )
-    return [
-        *exec_module_findings(exec_source),
-        *runner_module_findings(runner_source),
-        *deployment_closure_findings(root),
-    ]
+    findings.extend(exec_errors)
+    if exec_source is not None:
+        findings.extend(exec_module_findings(exec_source))
+    runner_source, runner_errors = _read_policy_source(
+        root / "scripts/checks/python_lock_policy_uv_runner.py",
+        "scripts/checks/python_lock_policy_uv_runner.py",
+    )
+    findings.extend(runner_errors)
+    if runner_source is not None:
+        findings.extend(runner_module_findings(runner_source))
+    findings.extend(deployment_closure_findings(root))
+    return findings
 
 
 def deployment_closure_findings(root: Path) -> list[str]:
     """Require every staged bootstrap deployment to carry its exec helper."""
     findings: list[str] = []
     for relative in DEPLOYMENT_CLOSURE_PATHS:
-        source = (root / relative).read_text(encoding="utf-8")
+        source, read_errors = _read_policy_source(root / relative, str(relative))
+        if source is None:
+            findings.extend(read_errors)
+            continue
         has_bootstrap = "bootstrap_uv.py" in source
         has_helper = "bootstrap_uv_exec.py" in source
         if has_bootstrap != has_helper:
@@ -700,3 +722,53 @@ def _deployment_fixture_findings(documents: dict[Path, str]) -> list[str]:
         for relative, source in documents.items()
         if ("bootstrap_uv.py" in source) != ("bootstrap_uv_exec.py" in source)
     ]
+
+
+def _cli_selftest() -> list[str]:
+    """Run live execution-policy checks plus offline syntax and I/O edge tests."""
+    repo_root = Path(__file__).resolve().parents[2]
+    failures = list(uv_execution_policy_selftest(repo_root))
+    if not any("invalid Python" in item for item in exec_module_findings("def broken(:\n")):
+        failures.append("exec_module_findings did not flag invalid Python syntax")
+    if not any("invalid Python" in item for item in runner_module_findings("def broken(:\n")):
+        failures.append("runner_module_findings did not flag invalid Python syntax")
+    for source, old, label in (("abc", "missing", "missing"), ("aa", "a", "duplicate")):
+        try:
+            _mutate_once(source, old, "x")
+        except ValueError:
+            pass
+        else:
+            failures.append(f"_mutate_once accepted {label} anchor")
+    with tempfile.TemporaryDirectory(prefix="ra8-uv-exec-policy-") as tmp:
+        empty_root = Path(tmp)
+        missing_findings = uv_execution_policy_findings(empty_root)
+        expected_missing = 2 + len(DEPLOYMENT_CLOSURE_PATHS)
+        if len(missing_findings) != expected_missing or not all(
+            "is unreadable:" in item for item in missing_findings
+        ):
+            failures.append(f"unexpected missing-file findings: {missing_findings!r}")
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting deterministic offline --selftest execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="run immutable uv execution policy self-tests",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("use --selftest (or import this helper module)")
+    failures = _cli_selftest()
+    if failures:
+        for failure in failures:
+            print(f"python_lock_policy_uv_execution: {failure}", file=sys.stderr)
+        return 1
+    print("python_lock_policy_uv_execution.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -5,10 +5,13 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
 import shutil
+import stat
+import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -50,13 +53,16 @@ def rewrite_receipt(
     """Replace a selftest receipt while preserving its required final mode."""
     receipt = environment / receipt_name
     payload = json.loads(receipt.read_text(encoding="ascii"))
+    if not isinstance(payload, dict):
+        message = "managed-environment receipt must be a JSON object"
+        raise TypeError(message)
     payload.update(update)
+    encoded = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=True) + "\n"
     receipt.chmod(0o600)
-    receipt.write_text(
-        json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=True) + "\n",
-        encoding="ascii",
-    )
-    receipt.chmod(receipt_mode)
+    try:
+        receipt.write_text(encoded, encoding="ascii")
+    finally:
+        receipt.chmod(receipt_mode)
 
 
 def _contracts() -> tuple[tuple[str, str], ...]:
@@ -75,7 +81,10 @@ def consumer_findings(root: Path) -> list[str]:
     setup_path = root / "scripts/dev/setup_python.sh"  # PATHREF-OK: cross-repo
     if not setup_path.is_file():
         return []
-    content = setup_path.read_text(encoding="ascii")
+    try:
+        content = setup_path.read_text(encoding="ascii")
+    except (OSError, UnicodeDecodeError) as exc:
+        return [f"setup_python.sh could not be read as ASCII: {exc}"]
     flattened = " ".join(content.replace("\\\n", " ").split())
     findings = [
         f"{label} is missing the exact authenticated managed-environment invocation"
@@ -85,6 +94,7 @@ def consumer_findings(root: Path) -> list[str]:
     weak_patterns = (
         r"RA8_TOOL_VENV[^\n]{0,160}bin/python3[^\n]{0,40}-x",
         r"\[\[?\s+-x\s+[^\n]*RA8_TOOL_VENV",
+        r"\btest\s+-x\s+[^\n]*RA8_TOOL_VENV",
     )
     findings.extend(
         "setup_python.sh still accepts an executable-only managed environment"
@@ -150,7 +160,9 @@ def consumer_contract_selftest() -> list[str]:
 
 def nested_tree_selftest(environment: Path, harness: FilesystemHarness) -> None:
     """Reject writable or changed package and command bytes below trusted roots."""
-    site_packages = next(environment.glob("lib/python*/site-packages"))
+    site_packages = next(environment.glob("lib/python*/site-packages"), None)
+    if site_packages is None:
+        harness.fail("selftest environment is missing lib/python*/site-packages")
     package_file = site_packages / "ra8_managed_env_selftest.py"
     command_file = environment / "bin/ra8-managed-env-selftest"
     package_file.write_text("VALUE = 1\n", encoding="ascii")
@@ -224,3 +236,147 @@ def cache_key_selftest(
     receipt.chmod(0o600)
     receipt.write_bytes(receipt_bytes)
     receipt.chmod(harness.receipt_mode)
+
+
+@dataclass(frozen=True)
+class _StubResult:
+    """Minimal CommandResultLike implementation for offline selftests."""
+
+    returncode: int
+
+
+def _receipt_selftest(root: Path) -> list[str]:
+    """Verify rewrite_receipt() mode preservation, validation, and error safety."""
+    failures: list[str] = []
+    env = root / "env"
+    env.mkdir()
+    receipt = env / "receipt.json"
+    readonly_mode = 0o444
+    receipt.write_text('{"version": 1}\n', encoding="ascii")
+    receipt.chmod(readonly_mode)
+    rewrite_receipt(env, {"group": "ci"}, "receipt.json", readonly_mode)
+    if stat.S_IMODE(receipt.stat().st_mode) != readonly_mode:
+        failures.append("rewrite_receipt did not restore readonly receipt mode")
+    parsed = json.loads(receipt.read_text(encoding="ascii"))
+    if parsed != {"group": "ci", "version": 1}:
+        failures.append(f"rewrite_receipt corrupted receipt payload: {parsed!r}")
+
+    try:
+        rewrite_receipt(env, {"bad": object()}, "receipt.json", readonly_mode)
+    except TypeError:
+        pass
+    else:
+        failures.append("rewrite_receipt accepted non-JSON-serializable value")
+    if stat.S_IMODE(receipt.stat().st_mode) != readonly_mode:
+        failures.append("rewrite_receipt left receipt writable after serialization failure")
+
+    receipt.chmod(0o600)
+    receipt.write_text("[1, 2, 3]\n", encoding="ascii")
+    receipt.chmod(readonly_mode)
+    try:
+        rewrite_receipt(env, {"a": 1}, "receipt.json", readonly_mode)
+    except TypeError:
+        pass
+    else:
+        failures.append("rewrite_receipt accepted non-object JSON receipt")
+    return failures
+
+
+def _edge_selftest() -> list[str]:
+    """Verify consumer contract checks, receipt hardening, and runtime audit logic."""
+    failures = list(consumer_contract_selftest())
+    with tempfile.TemporaryDirectory(prefix="ra8-managed-checks-") as tmp:
+        root = Path(tmp)
+        failures.extend(_receipt_selftest(root))
+
+        # Missing setup_python.sh returns no findings; non-ASCII and `test -x` fire.
+        if consumer_findings(root):
+            failures.append("consumer_findings reported findings when setup_python.sh is absent")
+        setup_path = root / "scripts/dev/setup_python.sh"
+        setup_path.parent.mkdir(parents=True, exist_ok=True)
+        setup_path.write_bytes(b"# non-ascii \xff\n")
+        if not any("could not be read as ASCII" in f for f in consumer_findings(root)):
+            failures.append("consumer_findings did not handle non-ASCII setup_python.sh cleanly")
+
+        valid_cmd = _contracts()[0][1]
+        setup_path.write_text(
+            f'{valid_cmd}\ntest -x "$RA8_TOOL_VENV/bin/python3"\n',
+            encoding="ascii",
+        )
+        if not any("executable-only" in f for f in consumer_findings(root)):
+            failures.append("consumer_findings missed `test -x $RA8_TOOL_VENV/bin/python3`")
+
+        setup_path.write_text(f"{valid_cmd}\n{valid_cmd}\n", encoding="ascii")
+        if not any("missing the exact" in f for f in consumer_findings(root)):
+            failures.append("consumer_findings accepted duplicate authority invocations")
+
+        # nested_tree_selftest must fail closed via harness.fail when site-packages is absent.
+        empty_env = root / "empty-env"
+        empty_env.mkdir()
+
+        def _fail_marker(message: str) -> NoReturn:
+            raise RuntimeError(message)
+
+        stub_harness = FilesystemHarness(
+            refresh=lambda: None,
+            reject_environment=lambda _why, _env, _grp: None,
+            make_environment=lambda _name: empty_env,
+            cache_key=lambda _grp: "k",
+            fail=_fail_marker,
+            receipt_name="receipt.json",
+            receipt_mode=0o444,
+        )
+        try:
+            nested_tree_selftest(empty_env, stub_harness)
+        except RuntimeError as exc:
+            if "site-packages" not in str(exc):
+                failures.append(f"nested_tree_selftest raised unexpected error: {exc}")
+        else:
+            failures.append("nested_tree_selftest did not fail when site-packages was missing")
+
+        # consumer_runtime_findings with stubbed runner: clean path passes, permissive fails.
+        def _clean_runner(
+            _args: list[str], environment: dict[str, str], _timeout: int
+        ) -> CommandResultLike:
+            return _StubResult(returncode=0 if not environment.get("RA8_TOOL_VENV") else 1)
+
+        def _broken_runner(
+            _args: list[str], _environment: dict[str, str], _timeout: int
+        ) -> CommandResultLike:
+            return _StubResult(returncode=0)
+
+        clean_findings = [
+            f
+            for f in consumer_runtime_findings(root, _clean_runner)
+            if "just is missing" not in f
+        ]
+        if clean_findings:
+            failures.append(f"consumer_runtime_findings flagged clean stub: {clean_findings}")
+        broken_findings = consumer_runtime_findings(root, _broken_runner)
+        if not any("arbitrary executable managed environment" in f for f in broken_findings):
+            failures.append("consumer_runtime_findings missed forged environment acceptance")
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting deterministic offline --selftest execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="run managed-Python consumer and receipt helper self-tests",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("use --selftest (or import this helper module)")
+    failures = _edge_selftest()
+    if failures:
+        for failure in failures:
+            print(f"managed_python_env_checks: {failure}", file=sys.stderr)
+        return 1
+    print("managed_python_env_checks.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
