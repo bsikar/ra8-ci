@@ -4,8 +4,47 @@
 
 from __future__ import annotations
 
-from ansible.plugins.action import ActionBase
-from ansible.utils.vars import merge_hash
+import sys
+from collections.abc import Mapping
+
+try:
+    from ansible.plugins.action import ActionBase
+    from ansible.utils.vars import merge_hash
+except ImportError:
+    if __name__ != "__main__":
+        raise
+
+    class ActionBase:  # type: ignore[no-redef]
+        """Minimal standalone stub used only for offline ``--selftest``."""
+
+        def run(
+            self,
+            tmp: str | None = None,
+            task_vars: dict[str, object] | None = None,
+        ) -> dict[str, object]:
+            """Return an empty result mapping."""
+            _ = (tmp, task_vars)
+            return {}
+
+    def merge_hash(  # type: ignore[no-redef]
+        base: dict[str, object],
+        override: dict[str, object],
+    ) -> dict[str, object]:
+        """Return a shallow merged dictionary for standalone ``--selftest``."""
+        merged = dict(base)
+        merged.update(override)
+        return merged
+
+
+def _extract_stdout(result: object) -> str | None:
+    """Return stripped stdout text from a low-level command result or ``None``."""
+    if not isinstance(result, Mapping):
+        return None
+    raw = result.get("stdout")
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip()
+    return cleaned or None
 
 
 class ActionModule(ActionBase):
@@ -58,8 +97,7 @@ class ActionModule(ActionBase):
             '" 2>/dev/null'
         )
         res = self._low_level_execute_command(cmd, sudo=False)
-        out = res.get("stdout", "").strip()
-        return out or None
+        return _extract_stdout(res)
 
     def _collect_windows_metrics(self) -> str | None:
         cmd = (
@@ -82,8 +120,7 @@ class ActionModule(ActionBase):
             '"'
         )
         res = self._low_level_execute_command(cmd, sudo=False)
-        out = res.get("stdout", "").strip()
-        return out or None
+        return _extract_stdout(res)
 
     def run(
         self,
@@ -100,9 +137,12 @@ class ActionModule(ActionBase):
             },
         )
 
-        results["started"] = results["finished"] = False
-        results["stdout"] = results["stderr"] = ""
-        results["stdout_lines"] = results["stderr_lines"] = []
+        results["started"] = False
+        results["finished"] = False
+        results["stdout"] = ""
+        results["stderr"] = ""
+        results["stdout_lines"] = []
+        results["stderr_lines"] = []
 
         jid = new_module_args["jid"]
         mode = new_module_args["mode"]
@@ -128,7 +168,7 @@ class ActionModule(ActionBase):
         )
 
         for convert in ("started", "finished"):
-            results[convert] = bool(results[convert])
+            results[convert] = bool(results.get(convert, False))
 
         # If the job is active, sample live guest system metrics
         if results.get("started") and not results.get("finished"):
@@ -147,3 +187,158 @@ class ActionModule(ActionBase):
                 self._display.vvv(f"async_status: guest metrics unavailable: {exc}")
 
         return results
+
+
+def _expect(condition: bool, message: str) -> None:
+    """Raise ``AssertionError`` when a selftest expectation fails."""
+    if not condition:
+        raise AssertionError(message)
+
+
+class _StubShell:
+    """Minimal shell facade for offline ``ActionModule`` selftests."""
+
+    def __init__(self, family: str) -> None:
+        self.SHELL_FAMILY = family
+
+    def join_path(self, *parts: str) -> str:
+        return "/".join(part.rstrip("/") for part in parts)
+
+
+class _StubConnection:
+    """Minimal connection facade exposing ``_shell``."""
+
+    def __init__(self, family: str) -> None:
+        self._shell = _StubShell(family)
+
+
+class _StubDisplay:
+    """Capture verbose diagnostics emitted during best-effort metric probes."""
+
+    def __init__(self) -> None:
+        self.messages: list[str] = []
+
+    def vvv(self, message: str) -> None:
+        self.messages.append(message)
+
+
+class _TestableActionModule(ActionModule):
+    """Offline test harness for ``ActionModule``."""
+
+    def __init__(
+        self,
+        *,
+        family: str,
+        module_args: dict[str, object],
+        module_result: dict[str, object],
+        cmd_result: object = None,
+        cmd_error: Exception | None = None,
+    ) -> None:
+        self._connection = _StubConnection(family)
+        self._display = _StubDisplay()
+        self._module_args = module_args
+        self._module_result = module_result
+        self._cmd_result = cmd_result
+        self._cmd_error = cmd_error
+        self.executed_cmds: list[str] = []
+
+    def get_shell_option(self, _option: str, default: str = "") -> str:
+        return default
+
+    def _remote_expand_user(self, path: str) -> str:
+        return path.replace("~", "/home/ci")
+
+    def validate_argument_spec(
+        self,
+        argument_spec: dict[str, object],
+    ) -> tuple[None, dict[str, object]]:
+        _ = argument_spec
+        return None, dict(self._module_args)
+
+    def _execute_module(
+        self,
+        *,
+        module_name: str,
+        task_vars: dict[str, object] | None,
+        module_args: dict[str, object],
+    ) -> dict[str, object]:
+        _ = (module_name, task_vars, module_args)
+        return dict(self._module_result)
+
+    def _low_level_execute_command(self, cmd: str, *, sudo: bool = False) -> object:
+        _ = sudo
+        self.executed_cmds.append(cmd)
+        if self._cmd_error is not None:
+            raise self._cmd_error
+        return self._cmd_result
+
+
+def _run_selftest() -> int:
+    """Verify list isolation, stdout parsing, and Linux/Windows/cleanup polling."""
+    _expect(_extract_stdout(None) is None, "None result must yield None")
+    _expect(_extract_stdout({"stdout": None}) is None, "None stdout must yield None")
+    _expect(_extract_stdout({"stdout": "  \n "}) is None, "blank stdout must yield None")
+    _expect(_extract_stdout({"stdout": " ok \n"}) == "ok", "stdout must strip whitespace")
+
+    linux = _TestableActionModule(
+        family="sh",
+        module_args={"jid": "j1", "mode": "status"},
+        module_result={"started": 1, "finished": 0},
+        cmd_result={"stdout": "load: [0.10] | cpu: 5%\n"},
+    )
+    res_linux = linux.run()
+    _expect(
+        res_linux["stdout_lines"] is not res_linux["stderr_lines"],
+        "stdout_lines and stderr_lines must not share one list",
+    )
+    _expect(res_linux["started"] is True and res_linux["finished"] is False, "bool flags")
+    _expect(res_linux.get("system_metrics") == "load: [0.10] | cpu: 5%", "linux metrics")
+    _expect(len(linux.executed_cmds) == 1 and "python3" in linux.executed_cmds[0], "linux cmd")
+
+    win = _TestableActionModule(
+        family="powershell",
+        module_args={"jid": "j2", "mode": "status"},
+        module_result={"started": 1, "finished": 0},
+        cmd_result={"stdout": "load: [0.20] | cpu: 10%"},
+    )
+    res_win = win.run()
+    _expect(res_win.get("system_metrics") == "load: [0.20] | cpu: 10%", "windows metrics")
+    _expect("powershell.exe" in win.executed_cmds[0], "windows cmd")
+
+    done = _TestableActionModule(
+        family="sh",
+        module_args={"jid": "j3", "mode": "status"},
+        module_result={"started": 1, "finished": 1},
+        cmd_result={"stdout": "unused"},
+    )
+    res_done = done.run()
+    _expect("system_metrics" not in res_done and not done.executed_cmds, "finished skips probe")
+
+    cleanup = _TestableActionModule(
+        family="sh",
+        module_args={"jid": "j4", "mode": "cleanup"},
+        module_result={"erased": "/home/ci/.ansible_async/j4"},
+    )
+    res_clean = cleanup.run()
+    _expect(res_clean["erased"] == "/home/ci/.ansible_async/j4", "cleanup sets erased")
+    _expect(res_clean["started"] is False and not cleanup.executed_cmds, "cleanup skips probe")
+
+    broken = _TestableActionModule(
+        family="sh",
+        module_args={"jid": "j5", "mode": "status"},
+        module_result={"started": 1, "finished": 0},
+        cmd_error=RuntimeError("probe failed"),
+    )
+    res_broken = broken.run()
+    _expect("system_metrics" not in res_broken, "probe failure must be non-fatal")
+    _expect(len(broken._display.messages) == 1, "probe failure should log vvv diagnostic")
+
+    print("async_status selftest: PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--selftest"]:
+        raise SystemExit(_run_selftest())
+    print("usage: async_status.py --selftest", file=sys.stderr)
+    raise SystemExit(2)

@@ -13,13 +13,40 @@ any further charges.
 from __future__ import annotations
 
 import base64
+import binascii
 import json
+import math
 import os
-from typing import Protocol
+import sys
+from collections.abc import Callable
+from typing import Protocol, TypeVar
 
-import functions_framework
-from googleapiclient import discovery
-from googleapiclient.errors import HttpError
+try:
+    import functions_framework
+    from googleapiclient import discovery
+    from googleapiclient.errors import HttpError
+except ImportError:
+    if __name__ != "__main__":
+        raise
+
+    _FnT = TypeVar("_FnT", bound=Callable[..., object])
+
+    class _FallbackFramework:
+        @staticmethod
+        def cloud_event(func: _FnT) -> _FnT:
+            return func
+
+    class _FallbackDiscovery:
+        @staticmethod
+        def build(*_args: object, **_kwargs: object) -> object:
+            msg = "googleapiclient is unavailable in standalone selftest mode"
+            raise RuntimeError(msg)
+
+    class HttpError(Exception):  # type: ignore[no-redef]
+        """Fallback exception class used only for standalone ``--selftest``."""
+
+    functions_framework = _FallbackFramework()  # type: ignore[assignment]
+    discovery = _FallbackDiscovery()  # type: ignore[assignment]
 
 
 class _RequestProto(Protocol):
@@ -112,6 +139,19 @@ def disable_project_billing(
     )
 
 
+def _parse_finite_amount(raw: object) -> float:
+    """Parse a finite numeric budget amount, failing safe to ``0.0`` on bad values."""
+    if isinstance(raw, bool) or not isinstance(raw, int | float | str):
+        return 0.0
+    try:
+        amount = float(raw)
+    except ValueError:
+        return 0.0
+    if not math.isfinite(amount):
+        return 0.0
+    return amount
+
+
 def process_budget_payload(
     payload: dict[str, object],
     project_id: str,
@@ -127,12 +167,8 @@ def process_budget_payload(
         )
         return "dry_run"
 
-    raw_cost = payload.get("costAmount", 0)
-    raw_budget = payload.get("budgetAmount", 0)
-    cost_amount = float(raw_cost) if isinstance(raw_cost, int | float | str) else 0.0
-    budget_amount = (
-        float(raw_budget) if isinstance(raw_budget, int | float | str) else 0.0
-    )
+    cost_amount = _parse_finite_amount(payload.get("costAmount", 0))
+    budget_amount = _parse_finite_amount(payload.get("budgetAmount", 0))
 
     if cost_amount <= 0.0:
         print(
@@ -167,7 +203,8 @@ def process_budget_payload(
 @functions_framework.cloud_event
 def handle_budget_alert(cloud_event: _CloudEventProto) -> str:
     """Pub/Sub CloudEvent entry point for Cloud Billing budget alerts."""
-    raw_msg = cloud_event.data.get("message")
+    event_data = cloud_event.data
+    raw_msg = event_data.get("message") if isinstance(event_data, dict) else None
     if not isinstance(raw_msg, dict):
         print("Received malformed Pub/Sub message; ignoring.")
         return "empty"
@@ -176,8 +213,13 @@ def handle_budget_alert(cloud_event: _CloudEventProto) -> str:
         print("Received empty Pub/Sub message; ignoring.")
         return "empty"
 
-    payload_str = base64.b64decode(encoded).decode("utf-8")
-    payload = json.loads(payload_str)
+    try:
+        payload_str = base64.b64decode(encoded, validate=True).decode("utf-8")
+        payload = json.loads(payload_str)
+    except (binascii.Error, UnicodeDecodeError, ValueError):
+        print("Received undecodable Pub/Sub payload; ignoring.")
+        return "empty"
+
     if not isinstance(payload, dict):
         print("Received non-object budget payload; ignoring.")
         return "empty"
@@ -188,3 +230,169 @@ def handle_budget_alert(cloud_event: _CloudEventProto) -> str:
         raise MissingProjectIdError
 
     return process_budget_payload(payload, project_id)
+
+
+def _expect(condition: bool, message: str) -> None:
+    """Raise ``AssertionError`` when a selftest expectation fails."""
+    if not condition:
+        raise AssertionError(message)
+
+
+class _FakeExec:
+    def __init__(self, result: dict[str, object], error: Exception | None = None) -> None:
+        self._result = result
+        self._error = error
+
+    def execute(self) -> dict[str, object]:
+        if self._error is not None:
+            raise self._error
+        return self._result
+
+
+class _FakeInstances:
+    def __init__(self, *, fail_first: bool = False) -> None:
+        self.deleted: list[tuple[str, str, str]] = []
+        self._fail_first = fail_first
+
+    def aggregatedList(self, *, project: str) -> _FakeExec:  # noqa: N802
+        _ = project
+        return _FakeExec(
+            {
+                "items": {
+                    "zones/us-central1-a": {
+                        "instances": [{"name": "runner-1"}, {"name": "runner-2"}]
+                    }
+                }
+            }
+        )
+
+    def aggregatedList_next(  # noqa: N802
+        self,
+        *,
+        previous_request: _RequestProto,
+        previous_response: dict[str, object],
+    ) -> None:
+        _ = (previous_request, previous_response)
+
+    def delete(self, *, project: str, zone: str, instance: str) -> _FakeExec:
+        if self._fail_first and instance == "runner-1":
+            return _FakeExec({}, error=HttpError("simulated failure"))
+        self.deleted.append((project, zone, instance))
+        return _FakeExec({"status": "DONE"})
+
+
+class _FakeCompute:
+    def __init__(self, *, fail_first: bool = False) -> None:
+        self.instances_api = _FakeInstances(fail_first=fail_first)
+
+    def instances(self) -> _FakeInstances:
+        return self.instances_api
+
+
+class _FakeBillingProjects:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def updateBillingInfo(self, *, name: str, body: dict[str, object]) -> _FakeExec:  # noqa: N802
+        self.calls.append((name, body))
+        return _FakeExec({"billingAccountName": "", "billingEnabled": False})
+
+
+class _FakeBilling:
+    def __init__(self) -> None:
+        self.projects_api = _FakeBillingProjects()
+
+    def projects(self) -> _FakeBillingProjects:
+        return self.projects_api
+
+
+class _FakeCloudEvent:
+    def __init__(self, data: dict[str, object]) -> None:
+        self._data = data
+
+    @property
+    def data(self) -> dict[str, object]:
+        return self._data
+
+
+def _test_amounts_and_payloads() -> None:
+    """Verify safe finite amount parsing and fail-safe kill-switch thresholds."""
+    for bad in (True, False, None, "nan", "NaN", "inf", "-inf", "not-a-num", [1]):
+        _expect(_parse_finite_amount(bad) == 0.0, f"expected 0.0 for {bad!r}")
+    expected_amount = 0.25
+    _expect(_parse_finite_amount("0.25") == expected_amount, "numeric string should parse")
+
+    compute = _FakeCompute()
+    billing = _FakeBilling()
+    for bad_cost in (True, "nan", "inf", "corrupt"):
+        res = process_budget_payload(
+            {"costAmount": bad_cost, "budgetAmount": 1.0},
+            "ra8-ci-example",
+            compute_client=compute,
+            billing_client=billing,
+        )
+        _expect(res == "credits_active", f"bad cost {bad_cost!r} must not trigger kill-switch")
+    _expect(not compute.instances_api.deleted and not billing.projects_api.calls, "no side effects")
+
+    partial_compute = _FakeCompute(fail_first=True)
+    res_kill = process_budget_payload(
+        {"costAmount": "0.05", "budgetAmount": 1.0},
+        "ra8-ci-example",
+        compute_client=partial_compute,
+        billing_client=billing,
+    )
+    _expect(res_kill == "killed", "positive spend must trigger kill-switch")
+    _expect(
+        partial_compute.instances_api.deleted == [("ra8-ci-example", "us-central1-a", "runner-2")],
+        "HttpError on one VM must not block deleting remaining VMs",
+    )
+    _expect(
+        billing.projects_api.calls == [("projects/ra8-ci-example", {"billingAccountName": ""})],
+        "billing must be unlinked",
+    )
+
+
+def _test_cloud_events() -> None:
+    """Verify malformed Pub/Sub events return empty and valid dry-run succeeds."""
+    for bad_data in ("!!!not-base64!!!", base64.b64encode(b"\xff\xfe").decode("ascii")):
+        event = _FakeCloudEvent({"message": {"data": bad_data}})
+        _expect(handle_budget_alert(event) == "empty", "corrupt message must return empty")
+    bad_json = base64.b64encode(b"{invalid").decode("ascii")
+    res_json = handle_budget_alert(_FakeCloudEvent({"message": {"data": bad_json}}))
+    _expect(res_json == "empty", "bad json must return empty")
+    non_dict = base64.b64encode(b"[1, 2]").decode("ascii")
+    res_list = handle_budget_alert(_FakeCloudEvent({"message": {"data": non_dict}}))
+    _expect(res_list == "empty", "non-object json must return empty")
+
+    dry_payload = base64.b64encode(b'{"dryRun": true, "costAmount": 10}').decode("ascii")
+    prev = os.environ.pop("TARGET_PROJECT_ID", None)
+    try:
+        try:
+            handle_budget_alert(_FakeCloudEvent({"message": {"data": dry_payload}}))
+        except MissingProjectIdError:
+            pass
+        else:
+            _expect(condition=False, message="missing TARGET_PROJECT_ID must fail")
+        os.environ["TARGET_PROJECT_ID"] = "ra8-ci-example"
+        result = handle_budget_alert(_FakeCloudEvent({"message": {"data": dry_payload}}))
+        _expect(result == "dry_run", f"expected dry_run, got {result}")
+    finally:
+        if prev is None:
+            os.environ.pop("TARGET_PROJECT_ID", None)
+        else:
+            os.environ["TARGET_PROJECT_ID"] = prev
+
+
+def _run_selftest() -> int:
+    """Run offline kill-switch validation."""
+    _test_amounts_and_payloads()
+    _test_cloud_events()
+    print("killswitch main selftest: PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--selftest"]:
+        raise SystemExit(_run_selftest())
+    print("usage: main.py --selftest", file=sys.stderr)
+    raise SystemExit(2)
