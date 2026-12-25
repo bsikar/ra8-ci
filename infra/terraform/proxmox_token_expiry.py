@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from datetime import UTC, datetime
+from unittest.mock import patch
 
 PROXMOX_USER = "terraform-lab@pve"
 TOKEN_ID = "lab"  # noqa: S105 -- public Proxmox token identifier, not a secret
@@ -23,6 +24,8 @@ SSH_TIMEOUT_SECONDS = 5
 SUBPROCESS_TIMEOUT_SECONDS = 15
 REMAINING_OK_DAYS = 90
 REMAINING_WARN_DAYS = 10
+PRINTABLE_ASCII_MIN = 32
+ASCII_DEL = 127
 
 
 def _require_int(entry: dict[str, object], field: str) -> int:
@@ -103,8 +106,24 @@ def evaluate_token_acls(acls: object, node: str = DEFAULT_NODE) -> None:
         raise ValueError(msg)
 
 
+def _validate_ssh_alias(ssh_alias: str) -> str:
+    """Reject empty, leading-dash, whitespace, or control-char SSH host aliases."""
+    if (
+        not ssh_alias
+        or ssh_alias.startswith("-")
+        or any(
+            ch.isspace() or ord(ch) < PRINTABLE_ASCII_MIN or ord(ch) == ASCII_DEL
+            for ch in ssh_alias
+        )
+    ):
+        msg = f"invalid SSH alias: {ssh_alias!r}"
+        raise ValueError(msg)
+    return ssh_alias
+
+
 def _ssh_pveum_json(ssh_alias: str, *pveum_args: str) -> object:
     """Run one read-only `pveum` JSON query over SSH without a remote shell."""
+    safe_alias = _validate_ssh_alias(ssh_alias)
     argv = [
         "ssh",
         "-o",
@@ -113,7 +132,8 @@ def _ssh_pveum_json(ssh_alias: str, *pveum_args: str) -> object:
         "RequestTTY=no",
         "-o",
         f"ConnectTimeout={SSH_TIMEOUT_SECONDS}",
-        ssh_alias,
+        "--",
+        safe_alias,
         "sudo",
         "-n",
         "pveum",
@@ -121,14 +141,18 @@ def _ssh_pveum_json(ssh_alias: str, *pveum_args: str) -> object:
         "--output-format",
         "json",
     ]
-    proc = subprocess.run(  # noqa: S603 -- fixed ssh and pveum argv
-        argv,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=SUBPROCESS_TIMEOUT_SECONDS,
-    )
+    try:
+        proc = subprocess.run(  # noqa: S603 -- fixed ssh and pveum argv
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=SUBPROCESS_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        msg = f"Proxmox metadata query failed ({' '.join(pveum_args)}): {exc}"
+        raise RuntimeError(msg) from exc
     if proc.returncode != 0:
         detail = proc.stderr.strip() or f"ssh exit {proc.returncode}"
         msg = f"Proxmox metadata query failed ({' '.join(pveum_args)}): {detail}"
@@ -208,6 +232,33 @@ def _selftest_acls() -> None:
         raise AssertionError(msg)
 
 
+def _selftest_ssh_guards() -> None:
+    """Verify SSH option-injection refusal and TimeoutExpired wrapping."""
+    for bad_alias in ("", "-oProxyCommand=id", "pve host", "pve\n"):
+        try:
+            _validate_ssh_alias(bad_alias)
+        except ValueError:
+            continue
+        msg = f"expected ValueError for unsafe SSH alias {bad_alias!r}"
+        raise AssertionError(msg)
+    _validate_ssh_alias("pve")
+
+    seen_argv: list[str] = []
+
+    def _timeout_run(argv: list[str], **_kwargs: object) -> object:
+        seen_argv.extend(argv)
+        raise subprocess.TimeoutExpired(argv, SUBPROCESS_TIMEOUT_SECONDS)
+
+    with patch.object(subprocess, "run", side_effect=_timeout_run):
+        rc = check_live("pve")
+    if rc != 1:
+        msg = f"check_live must return 1 on SSH timeout, got {rc}"
+        raise AssertionError(msg)
+    if "--" not in seen_argv or seen_argv[seen_argv.index("--") + 1] != "pve":
+        msg = f"expected '--' immediately before ssh_alias, got {seen_argv!r}"
+        raise AssertionError(msg)
+
+
 def selftest() -> int:
     """Verify bounded expiry, 14-day warning, privsep, and ACL boundary checks."""
     now = 1_800_000_000
@@ -240,6 +291,7 @@ def selftest() -> int:
         "missing token",
     )
     _selftest_acls()
+    _selftest_ssh_guards()
     print("proxmox_token_expiry.py --selftest: PASS")
     return 0
 

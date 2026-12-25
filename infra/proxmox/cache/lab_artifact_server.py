@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import http.client
 import http.server
+import io
 import json
 import os
 import posixpath
@@ -39,6 +40,7 @@ SIDECAR_PAIR_TOKENS = 2
 SELFTEST_PAYLOAD_BYTES = 4096
 SELFTEST_SLEEP_SECONDS = 0.02
 HTTP_TIMEOUT_SECONDS = 5
+MAX_CHUNK_TRAILERS = 64
 
 
 class RequestError(Exception):
@@ -132,15 +134,19 @@ def sha256_file(path: Path) -> str:
 
 
 def touch_stamp(stamp_dir: Path, stamp_name: str) -> None:
-    """Atomically update or create LRU mtime stamp file."""
+    """Atomically update or create LRU mtime stamp file without following symlinks."""
     stamp_dir.mkdir(parents=True, exist_ok=True)
     stamp_path = stamp_dir / stamp_name
+    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
     try:
-        os.utime(stamp_path, None)
-    except FileNotFoundError:
-        fd = os.open(stamp_path, os.O_WRONLY | os.O_CREAT, 0o644)
+        fd = os.open(stamp_path, flags, 0o644)
+    except OSError as exc:
+        msg = f"cannot update LRU stamp {stamp_name}"
+        raise RequestError(HTTPStatus.INTERNAL_SERVER_ERROR, msg) from exc
+    try:
+        os.utime(fd, None)
+    finally:
         os.close(fd)
-        os.utime(stamp_path, None)
 
 
 def _copy_exact(stream: BinaryIO, out: BinaryIO, remaining: int) -> None:
@@ -167,19 +173,22 @@ def _copy_chunked(stream: BinaryIO, out: BinaryIO, max_bytes: int) -> None:
         if chunk_len < 0 or total + chunk_len > max_bytes:
             _raise_req(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload exceeds configured size limit")
         if chunk_len == 0:
-            while stream.readline(1024) not in (b"\r\n", b"\n", b""):
-                pass
-            return
+            for _ in range(MAX_CHUNK_TRAILERS + 1):
+                if stream.readline(1024) in (b"\r\n", b"\n", b""):
+                    return
+            _raise_req(HTTPStatus.BAD_REQUEST, "too many chunked trailer lines")
         _copy_exact(stream, out, chunk_len)
         total += chunk_len
-        if stream.read(2) not in (b"\r\n", b"\n"):
+        if stream.readline(4) not in (b"\r\n", b"\n"):
             _raise_req(HTTPStatus.BAD_REQUEST, "malformed chunk terminator")
 
 
 def stage_stream(staging_dir: Path, stream: BinaryIO, length: int | None, max_bytes: int) -> Path:
     """Stream request payload into a private staging file within `max_bytes`."""
     staging_dir.mkdir(parents=True, exist_ok=True)
-    if length is not None and (length < 0 or length > max_bytes):
+    if length is not None and length < 0:
+        _raise_req(HTTPStatus.BAD_REQUEST, "negative content length")
+    if length is not None and length > max_bytes:
         _raise_req(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "payload exceeds configured size limit")
     fd, tmp_name = tempfile.mkstemp(prefix="stage-", dir=staging_dir)
     tmp_path = Path(tmp_name)
@@ -595,11 +604,51 @@ def _selftest_emu(port: int, emu_dir: Path) -> None:
     _check((emu_dir / ".lru" / f"{key_a}.stamp").stat().st_mtime_ns > before_hit, "stamp unchanged")
 
 
-def _selftest_security(port: int) -> None:
+def _selftest_security(port: int, emu_dir: Path) -> None:
     st, _, _ = _req(port, "GET", "/emu-cache/../secret")
     _check(st == HTTPStatus.BAD_REQUEST, f"expected 400 on traversal, got {st}")
     st, _, _ = _req(port, "GET", "/hil-artifacts/12345/abcdef1/ek-ra8d2/blink.elf")
     _check(st == HTTPStatus.NOT_FOUND, f"expected 404 on removed hil-artifacts route, got {st}")
+
+    # LF-only multi-chunk body must not consume the next chunk size byte.
+    out_buf = io.BytesIO()
+    _copy_chunked(io.BytesIO(b"2\nab\n3\ncde\n0\n\n"), out_buf, 64)
+    _check(out_buf.getvalue() == b"abcde", "LF-terminated chunk framing corrupted payload")
+
+    # Excessive trailer lines must fail with 400 instead of looping unboundedly.
+    trailers = b"0\r\n" + (b"X-T: 1\r\n" * (MAX_CHUNK_TRAILERS + 2)) + b"\r\n"
+    try:
+        _copy_chunked(io.BytesIO(trailers), io.BytesIO(), 64)
+    except RequestError as exc:
+        _check(exc.status == HTTPStatus.BAD_REQUEST, "trailer cap must raise 400")
+    else:
+        msg = "expected RequestError on unbounded chunked trailers"
+        raise AssertionError(msg)
+
+    # Negative Content-Length must raise 400, not 413.
+    try:
+        stage_stream(emu_dir / ".staging", io.BytesIO(b""), -1, 64)
+    except RequestError as exc:
+        _check(exc.status == HTTPStatus.BAD_REQUEST, "negative length must raise 400")
+    else:
+        msg = "expected RequestError on negative content length"
+        raise AssertionError(msg)
+
+    # touch_stamp must refuse symlinks instead of following them.
+    target = emu_dir / ".lru" / "real.target"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"keep")
+    link = emu_dir / ".lru" / "symlink.stamp"
+    link.symlink_to(target)
+    try:
+        touch_stamp(link.parent, link.name)
+    except RequestError:
+        pass
+    else:
+        msg = "touch_stamp must refuse symlinked stamp files"
+        raise AssertionError(msg)
+    link.unlink()
+    target.unlink()
     _check(uuid.UUID(int=0).int == 0, "sanity check")
 
 
@@ -621,7 +670,7 @@ def selftest() -> int:
             st, _, body = _req(port, "GET", "/health")
             _check(st == HTTPStatus.OK and b"ok" in body, "health check failed")
             _selftest_emu(port, emu_dir)
-            _selftest_security(port)
+            _selftest_security(port, emu_dir)
         finally:
             srv.shutdown()
             srv.server_close()

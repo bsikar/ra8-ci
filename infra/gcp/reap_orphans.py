@@ -28,6 +28,7 @@ import urllib.parse
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
+from unittest.mock import patch
 
 DEFAULT_PROJECT_ID = "ra8-ci-burst-example"
 DEFAULT_CREDENTIALS_FILE = Path("/etc/ra8-ci/gcp-sa.json")
@@ -43,6 +44,8 @@ CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 KIND_ORDER = ("instance", "disk")
 HTTP_OK_MIN = 200
 HTTP_OK_MAX = 299
+OPENSSL_SIGN_TIMEOUT_SECONDS = 30
+PRIVATE_KEY_MODE = 0o600
 HTTP_NOT_FOUND = 404
 JWT_TTL_SECONDS = 3600
 
@@ -286,14 +289,21 @@ def _sign_jwt_rs256(signing_input: bytes, private_key_pem: str) -> str:
         tmp_dir = Path(tmp)
         tmp_dir.chmod(0o700)
         key_path = tmp_dir / "sa.key"
-        key_path.write_text(private_key_pem, encoding="utf-8")
-        key_path.chmod(0o600)
-        proc = subprocess.run(  # noqa: S603
-            [openssl, "dgst", "-sha256", "-sign", str(key_path)],
-            input=signing_input,
-            capture_output=True,
-            check=False,
-        )
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+        fd = os.open(key_path, flags, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(private_key_pem)
+        try:
+            proc = subprocess.run(  # noqa: S603 -- fixed openssl binary and temp key path
+                [openssl, "dgst", "-sha256", "-sign", str(key_path)],
+                input=signing_input,
+                capture_output=True,
+                check=False,
+                timeout=OPENSSL_SIGN_TIMEOUT_SECONDS,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            msg = f"openssl JWT sign failed: {exc}"
+            raise ReaperError(msg) from exc
     if proc.returncode != 0:
         err_text = proc.stderr.decode("utf-8", errors="replace").strip()
         msg = f"openssl JWT sign failed (rc={proc.returncode}): {err_text}"
@@ -637,11 +647,33 @@ def run_selftest() -> int:
         print(f"selftest: unexpected deleted order {fake.deleted}", file=sys.stderr)
         return 1
 
-    if not _check_credentials_selftest():
+    if not _check_credentials_selftest() or not _check_sign_jwt_selftest():
         return 1
 
     print("reap_orphans.py --selftest: PASS")
     return 0
+
+
+def _check_sign_jwt_selftest() -> bool:
+    """Verify atomic mode-0600 temp key creation and openssl timeout handling."""
+
+    def _timeout_openssl(argv: list[str], **kwargs: object) -> object:
+        if kwargs.get("timeout") != OPENSSL_SIGN_TIMEOUT_SECONDS:
+            msg = "openssl subprocess call missing expected timeout"
+            raise AssertionError(msg)
+        key_file = Path(argv[-1])
+        if stat.S_IMODE(key_file.lstat().st_mode) != PRIVATE_KEY_MODE:
+            msg = "temporary SA key file must be created mode 0600"
+            raise AssertionError(msg)
+        raise subprocess.TimeoutExpired(argv, OPENSSL_SIGN_TIMEOUT_SECONDS)
+
+    with patch.object(subprocess, "run", side_effect=_timeout_openssl):
+        try:
+            _sign_jwt_rs256(b"payload", "dummy-pem")
+        except ReaperError:
+            return True
+        print("FAIL: openssl timeout must raise ReaperError", file=sys.stderr)
+        return False
 
 
 def build_parser() -> argparse.ArgumentParser:
