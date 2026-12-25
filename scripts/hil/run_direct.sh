@@ -291,7 +291,8 @@ if [[ "$-" == *p* ]]; then
   # Per-invocation, not fixed: /tmp/hil_jlink_<app>.log and /tmp/hil_uart_<app>.log
   # were shared by every actor running the same app, so two runs interleaved into
   # one log and each read the other's bytes.
-  LOG_FILE="/tmp/hil_jlink_${APP_NAME}.$$.log"
+  LOCAL_RUN_TMP=""
+  LOG_FILE=""
 
   # Detect whether we're already on the Pi (matches the pattern used by
   # hil_usb_test.sh: hostname OR aarch64 with a CDC device attached).
@@ -499,7 +500,9 @@ if [[ "$-" == *p* ]]; then
   ELF="$(ra8_hil_resolve_elf_for_input "${ROOT:-}" "$HEX" "$APP_NAME")"
   OBJCOPY_BIN="$(ra8_hil_find_binutil arm-none-eabi-objcopy llvm-objcopy objcopy || true)"
   OBJDUMP_BIN="$(ra8_hil_find_binutil arm-none-eabi-objdump llvm-objdump objdump || true)"
-  STRIPPED_HEX="/tmp/hil_${APP_NAME}_mram.$$.hex"
+  LOCAL_RUN_TMP="$(mktemp -d)"
+  LOG_FILE="${LOCAL_RUN_TMP}/jlink.log"
+  STRIPPED_HEX="${LOCAL_RUN_TMP}/mram.hex"
   OFS_ARGS=('--remove-section=.option_setting*')
   if [[ -f "$ELF" && -n "$OBJCOPY_BIN" ]]; then
     "$OBJCOPY_BIN" "${OFS_ARGS[@]}" -O ihex "$ELF" "$STRIPPED_HEX" 2>/dev/null ||
@@ -536,7 +539,7 @@ if [[ "$-" == *p* ]]; then
   # no wake source -- "RAMCode did not respond" timeout cascades.  Clearing
   # LPSCR via DAP (PRCR-unlock + write 0 + relock) makes RAMCode's WFI a plain
   # Sleep that any interrupt can wake.
-  TMP_SCRIPT="$(mktemp)"
+  TMP_SCRIPT="${LOCAL_RUN_TMP}/jlink.cmd"
   # Clean up only what THIS run started. The old form was
   # `pkill -f "cat $UART"`, which killed every console reader on the box --
   # including a colleague's `cat` on the same tty, mid-session, with no warning.
@@ -553,7 +556,7 @@ if [[ "$-" == *p* ]]; then
   # unconditional.
   # shellcheck disable=SC2329  # registered with the shared EXIT dispatcher below.
   cleanup_local_stage() {
-    rm -f "$TMP_SCRIPT" "$STRIPPED_HEX"
+    rm -rf -- "${LOCAL_RUN_TMP:-}"
     if [[ -n "${READY_RELAY_PID:-}" ]]; then
       kill "$READY_RELAY_PID" 2>/dev/null || true
       wait "$READY_RELAY_PID" 2>/dev/null || true
@@ -620,7 +623,7 @@ JLINK
     fi
   fi
   stty -F "${UART}" "${BAUD}" raw -echo
-  UART_LOG="/tmp/hil_uart_${APP_NAME}.$$.log"
+  UART_LOG="${LOCAL_RUN_TMP}/uart.log"
   : >"${UART_LOG}"
   # Drain any stale bytes from the previous test that are still queued in
   # the kernel-side tty receive buffer (`stty` doesn't tcflush). Without
@@ -649,13 +652,13 @@ JLINK
     >"${LOG_FILE}" 2>&1
 
   if grep -qE "\*\*\*\*\*\* Error|Cannot connect to the probe|could not be halted|RAMCode did not respond|Writing target memory failed" "${LOG_FILE}"; then
-    kill "${READER_PID}" 2>/dev/null
+    kill "${READER_PID}" 2>/dev/null || true
     echo -e "${RED}[HIL]${NC} J-Link error -- log tail:" >&2
     tail -20 "${LOG_FILE}" >&2
     exit 1
   fi
   if ! grep -qE "Programming flash.*Done\.|Skipped\. Contents already match" "${LOG_FILE}"; then
-    kill "${READER_PID}" 2>/dev/null
+    kill "${READER_PID}" 2>/dev/null || true
     echo -e "${RED}[HIL]${NC} flash phase missing -- log tail:" >&2
     tail -20 "${LOG_FILE}" >&2
     exit 1

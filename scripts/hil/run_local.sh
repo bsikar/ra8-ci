@@ -227,7 +227,16 @@ if [[ "$-" == *p* ]]; then
   # macOS has no `stdbuf`/`setsid`; a small python3 reader writes every chunk
   # to the log immediately so one-shot boot banners are never lost in a stdio
   # buffer. /dev/cu.* is the call-out device -- open() does not block on DCD.
-  READER_PY="/tmp/hil_local_reader.py"
+  RUN_LOCAL_TMP="$(mktemp -d)"
+  # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap
+  cleanup_run_local_tmp() {
+    if declare -F stop_reader >/dev/null 2>&1; then
+      stop_reader
+    fi
+    rm -rf -- "${RUN_LOCAL_TMP:-}"
+  }
+  _ra8_bench_add_exit_trap cleanup_run_local_tmp
+  READER_PY="${RUN_LOCAL_TMP}/reader.py"
   cat >"$READER_PY" <<'PY'
 import os, sys, time, select, termios
 port, dur, out = sys.argv[1], float(sys.argv[2]), sys.argv[3]
@@ -264,7 +273,7 @@ PY
   READER_PID=""
   start_reader() { # start_reader <log> <seconds>
     : >"$1"
-    python3 "$READER_PY" "$UART" "$2" "$1" &
+    python3 -B -I "$READER_PY" "$UART" "$2" "$1" &
     READER_PID=$!
     sleep 0.3 # let it open the port before the board boots
   }
@@ -281,8 +290,8 @@ PY
   # the MRAM bank. PRCR-unlock + LPSCR clear (w2/w1/w2) defends against an app
   # that parked the chip in software standby before WFI (harmless otherwise).
   flash_local() {
-    local stripped="/tmp/hil_local_${APP}_mram.hex"
-    local log="/tmp/hil_local_${APP}_flash.log"
+    local stripped="${RUN_LOCAL_TMP}/${APP}_mram.hex"
+    local log="${RUN_LOCAL_TMP}/${APP}_flash.log"
     # Two-project TrustZone apps (a sibling <app>_ns.elf exists) merge their
     # Secure + Non-Secure images into <app>.hex at build time; flash that
     # directly. Otherwise objcopy the single ELF, stripping option-setting
@@ -293,7 +302,7 @@ PY
       "$OBJCOPY_BIN" --remove-section='.option_setting*' -O ihex "$ELF" "$stripped" 2>/dev/null ||
         cp "$HEX" "$stripped"
     fi
-    local jl="/tmp/hil_local_${APP}_flash.jlink"
+    local jl="${RUN_LOCAL_TMP}/${APP}_flash.jlink"
     cat >"$jl" <<EOF
 device ${JLINK_DEVICE}
 si SWD
@@ -326,7 +335,7 @@ EOF
 
   # ---- Run a J-Link commander script, capture log -----------------------------
   jlink_run() { # jlink_run <script-text> <logfile>
-    local jl="/tmp/hil_local_${APP}_probe.jlink"
+    local jl="${RUN_LOCAL_TMP}/${APP}_probe.jlink"
     printf '%s\n' "$1" >"$jl"
     JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$jl" >"$2" 2>&1 || true
   }
@@ -364,7 +373,7 @@ EOF
   run_uart_scrape() {
     need_uart
     local timeout_s="${HIL_TIMEOUT_S:-30}"
-    local log="/tmp/hil_local_${APP}.uart"
+    local log="${RUN_LOCAL_TMP}/${APP}.uart"
     echo -e "${YELLOW}[local]${NC} uart_scrape on ${UART}  expect='${HIL_EXPECT}'  timeout=${timeout_s}s"
     start_reader "$log" "$((timeout_s + 25))"
     if ! flash_local; then
@@ -427,7 +436,7 @@ EOF
       return 2
     fi
     local timeout_s="${HIL_TIMEOUT_S:-30}"
-    local log="/tmp/hil_local_${APP}.uart"
+    local log="${RUN_LOCAL_TMP}/${APP}.uart"
     echo -e "${YELLOW}[local]${NC} uart_sleep_scrape on ${UART}" \
       " enter='${HIL_SLEEP_ENTER}' wake='${HIL_SLEEP_WAKE:-(none)}' timeout=${timeout_s}s"
     start_reader "$log" "$((timeout_s + 25))"
@@ -553,7 +562,7 @@ mem32 0x${saddr} 1"
     [[ -n "$fsym" ]] && faddr="$(sym_addr "$fsym")"
     echo -e "${YELLOW}[local]${NC} memprobe symbol=${sym}@0x${saddr} min_advance=${min} window=${win}s boot_dwell=${boot}s${fsym:+ fail=${fsym}@0x${faddr}}"
     if ! flash_local; then return 1; fi
-    local log="/tmp/hil_local_${APP}_memprobe.log"
+    local log="${RUN_LOCAL_TMP}/${APP}_memprobe.log"
     jlink_run "$(_memprobe_script "$saddr" "$faddr" "$boot" "$win")" "$log"
 
     # Declared here, filled by _memprobe_pair through a nameref. They were
@@ -691,11 +700,11 @@ q"
     local boot_s="${HIL_BOOT_S:-2}"
     echo -e "${YELLOW}[local]${NC} alive  boot_dwell=${boot_s}s"
     if ! flash_local; then return 1; fi
-    local uart="/tmp/hil_local_${APP}.uart"
+    local uart="${RUN_LOCAL_TMP}/${APP}.uart"
     start_reader "$uart" "$((boot_s + 3))" # outlive the dwell so stop_reader owns the kill
     sleep "$boot_s"
     stop_reader
-    local log="/tmp/hil_local_${APP}_alive.log"
+    local log="${RUN_LOCAL_TMP}/${APP}_alive.log"
     jlink_run "$(_alive_jlink_script)" "$log"
     local txt
     txt="$(cat "$log")"

@@ -82,7 +82,7 @@ if [[ "$-" == *p* ]]; then
   rig_require PI_HOST JLINK_SN
 
   PI="$PI_HOST"
-  REMOTE_DIR="/tmp/hil-dev-$$"
+  REMOTE_DIR=""
   ONLY=""
 
   while [[ $# -gt 0 ]]; do
@@ -135,17 +135,24 @@ if [[ "$-" == *p* ]]; then
   source "$_hil_dir/lib/bench_lock.sh"
   ra8_bench_require "HIL suite from this workstation${ONLY:+ (only $ONLY)}" 2h || exit $?
 
-  echo "[hil-dev] Creating workspace on bench host: $REMOTE_DIR"
-  # shellcheck disable=SC2029  # $REMOTE_DIR is chosen locally; the Pi cannot know it.
-  ssh "$PI" "mkdir -p $REMOTE_DIR/scripts"
-
-  # shellcheck disable=SC2329  # invoked by the EXIT trap installed below
-  cleanup_remote() {
-    echo "[hil-dev] Cleaning up remote workspace..."
-    # shellcheck disable=SC2029  # $REMOTE_DIR is chosen locally; the Pi cannot know it.
-    ssh "$PI" "rm -rf $REMOTE_DIR" >/dev/null 2>&1 || true
+  REMOTE_DIR="$(ssh "$PI" 'mktemp -d "${TMPDIR:-/tmp}/hil-dev.XXXXXXXX"')"
+  [[ "$REMOTE_DIR" =~ ^/tmp/hil-dev\.[A-Za-z0-9]+$ ]] || {
+    echo "[hil-dev] invalid remote staging directory" >&2
+    exit 2
   }
-  trap cleanup_remote EXIT
+  echo "[hil-dev] Creating workspace on bench host: $REMOTE_DIR"
+  # shellcheck disable=SC2029  # $REMOTE_DIR is validated above before remote mkdir.
+  ssh "$PI" "mkdir -p '$REMOTE_DIR/scripts'"
+
+  # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap
+  cleanup_remote() {
+    if [[ -n "${REMOTE_DIR:-}" ]]; then
+      echo "[hil-dev] Cleaning up remote workspace..."
+      # shellcheck disable=SC2029  # $REMOTE_DIR is validated above before remote rm.
+      ssh "$PI" "rm -rf -- '$REMOTE_DIR'" >/dev/null 2>&1 || true
+    fi
+  }
+  _ra8_bench_add_exit_trap cleanup_remote
 
   echo "[hil-dev] Uploading scripts..."
   # The whole scripts/hil tree, at its real path: all.sh invokes
