@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pwd
@@ -20,6 +21,10 @@ import fleet_model as fm
 import fleet_path_authority as fpa
 
 PRIVATE_DIRECTORY_MODE = 0o700
+PREFLIGHT_TIMEOUT_SECONDS = 7200
+IDLE_STOP_TIMEOUT_SECONDS = 60
+EXIT_ERROR = 2
+EXIT_TIMEOUT = 124
 
 
 class MaintenanceError(ValueError):
@@ -120,7 +125,11 @@ def _private_runtime_directory(environment: Mapping[str, str], key: str) -> str 
         message = f"{key} is not an absolute path"
         raise MaintenanceError(message)
     resolved = _require_real_directory(path, f"{key} directory")
-    metadata = resolved.stat()
+    try:
+        metadata = resolved.stat()
+    except OSError as exc:
+        message = f"{key} directory metadata is unavailable: {exc}"
+        raise MaintenanceError(message) from exc
     if metadata.st_uid != os.getuid() or stat.S_IMODE(metadata.st_mode) != PRIVATE_DIRECTORY_MODE:
         message = f"{key} is not owned by this account with mode 0700"
         raise MaintenanceError(message)
@@ -143,8 +152,13 @@ def ansible_environment(environment: Mapping[str, str], ansible_cwd: Path) -> di
     link_errors = fpa.confined_link_errors(collections)
     if link_errors:
         raise MaintenanceError("; ".join(link_errors))
+    try:
+        home_dir = pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError as exc:
+        message = f"current UID {os.getuid()} is not present in passwd database"
+        raise MaintenanceError(message) from exc
     clean = {
-        "HOME": pwd.getpwuid(os.getuid()).pw_dir,
+        "HOME": home_dir,
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
         "PATH": "/usr/bin:/bin",
@@ -171,6 +185,9 @@ def callback_environment(environment: Mapping[str, str], ansible_cwd: Path) -> d
 
 def changed(stdout: str, host: str) -> bool:
     """Return the exact host changed verdict from one successful preflight."""
+    if not host or not host.strip():
+        message = "native-runner preflight host name is empty"
+        raise MaintenanceError(message)
     try:
         document = json.loads(stdout)
     except json.JSONDecodeError as exc:
@@ -193,18 +210,56 @@ def changed(stdout: str, host: str) -> bool:
     return result["changed"] > 0
 
 
+def _run_preflight(
+    request: MaintenanceRequest,
+) -> tuple[subprocess.CompletedProcess[str] | None, int]:
+    """Run the read-only preflight subprocess, failing closed on timeout or OS error."""
+    try:
+        completed = subprocess.run(  # noqa: S603 -- fleet model supplies exact Ansible argv
+            list(request.preflight_argv),
+            cwd=request.ansible_cwd,
+            env=callback_environment(request.environment, request.ansible_cwd),
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=PREFLIGHT_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        print("fleet: error: native-runner preflight timed out", file=sys.stderr)
+        return None, EXIT_TIMEOUT
+    except OSError as exc:
+        print(f"fleet: error: native-runner preflight failed to start: {exc}", file=sys.stderr)
+        return None, EXIT_ERROR
+    return completed, completed.returncode
+
+
+def _run_idle_stop(request: MaintenanceRequest) -> MaintenanceDecision:
+    """Run the fixed idle-stop helper subprocess, failing closed on timeout or OS error."""
+    try:
+        stop = subprocess.run(  # noqa: S603 -- fleet model supplies exact SSH helper argv
+            list(request.idle_stop_argv),
+            input=request.helper_source,
+            text=True,
+            check=False,
+            timeout=IDLE_STOP_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        print("fleet: error: native-runner idle-stop helper timed out", file=sys.stderr)
+        return MaintenanceDecision(proceed=False, status=EXIT_TIMEOUT)
+    except OSError as exc:
+        print(
+            f"fleet: error: native-runner idle-stop helper failed to start: {exc}",
+            file=sys.stderr,
+        )
+        return MaintenanceDecision(proceed=False, status=EXIT_ERROR)
+    return MaintenanceDecision(proceed=stop.returncode == 0, status=stop.returncode)
+
+
 def prepare(request: MaintenanceRequest) -> MaintenanceDecision:
     """Run the read-only preflight, then idle-stop only for real drift."""
-    # Exact Ansible argv is derived from the fleet declaration.
-    preflight = subprocess.run(  # noqa: S603 -- fleet model supplies exact Ansible argv
-        list(request.preflight_argv),
-        cwd=request.ansible_cwd,
-        env=callback_environment(request.environment, request.ansible_cwd),
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=7200,
-    )
+    preflight, preflight_rc = _run_preflight(request)
+    if preflight is None:
+        return MaintenanceDecision(proceed=False, status=preflight_rc)
     sys.stdout.write(preflight.stdout)
     sys.stderr.write(preflight.stderr)
     if preflight.returncode:
@@ -213,22 +268,11 @@ def prepare(request: MaintenanceRequest) -> MaintenanceDecision:
         has_changes = changed(preflight.stdout, request.host)
     except MaintenanceError as exc:
         print(f"fleet: error: {exc}", file=sys.stderr)
-        return MaintenanceDecision(proceed=False, status=2)
+        return MaintenanceDecision(proceed=False, status=EXIT_ERROR)
     if not has_changes:
         print("fleet: native HIL listener is already converged; leaving it running")
         return MaintenanceDecision(proceed=False, status=0)
-    # The ssh transport and root-helper argv are fixed, with no shell-derived input.
-    stop = subprocess.run(  # noqa: S603 -- fleet model supplies exact SSH helper argv
-        list(request.idle_stop_argv),
-        input=request.helper_source,
-        text=True,
-        check=False,
-        timeout=60,
-    )
-    return MaintenanceDecision(
-        proceed=stop.returncode == 0,
-        status=stop.returncode,
-    )
+    return _run_idle_stop(request)
 
 
 def _environment_fixture(root: Path) -> tuple[Path, Path, dict[str, str]]:
@@ -440,3 +484,122 @@ def run_selftest() -> list[str]:
             continue
         failures.append("ambiguous preflight result was accepted")
     return failures
+
+
+def _basic_edge_selftest() -> list[str]:
+    """Prove applies(), playbook_prefix(), and changed() edge rejections."""
+    failures: list[str] = []
+    if not applies("dev_box", ["dev-box"], "apply"):
+        failures.append("applies() missed mutating dev-box play")
+    if applies("dev_box", ["dev-box"], "check") or applies("host", ["dev-box"], "apply"):
+        failures.append("applies() matched non-mutating or non-dev_box play")
+    clean = {"changed": 0, "failures": 0, "ignored": 0, "rescued": 0, "unreachable": 0}
+    for bad_host in ("", "   "):
+        try:
+            changed(json.dumps({"stats": {bad_host: clean}}), bad_host)
+        except MaintenanceError:
+            pass
+        else:
+            failures.append(f"changed() accepted blank host {bad_host!r}")
+    try:
+        changed(json.dumps({"stats": {"dev": {**clean, "changed": True}}}), "dev")
+    except MaintenanceError:
+        pass
+    else:
+        failures.append("changed() accepted boolean changed count")
+    with tempfile.TemporaryDirectory(prefix="ra8-maint-prefix-") as scratch:
+        root = Path(scratch)
+        non_exec = root / "not-exec"
+        non_exec.write_text("#!/bin/sh\n", encoding="ascii")
+        non_exec.chmod(0o644)
+        for bad_py, label in (
+            (str(root / "missing"), "missing file"),
+            (str(root), "directory"),
+            (str(non_exec), "non-executable file"),
+        ):
+            try:
+                playbook_prefix(bad_py)
+            except MaintenanceError:
+                pass
+            else:
+                failures.append(f"playbook_prefix() accepted {label}")
+    return failures
+
+
+def _prepare_selftest() -> list[str]:
+    """Prove prepare() quiet, drift-and-stop, and missing-binary decisions."""
+    failures: list[str] = []
+    clean = {"changed": 0, "failures": 0, "ignored": 0, "rescued": 0, "unreachable": 0}
+    with tempfile.TemporaryDirectory(prefix="ra8-maint-edge-") as scratch:
+        root = Path(scratch)
+        ansible_cwd, _collections, hostile = _environment_fixture(root)
+        quiet_json = json.dumps({"stats": {"dev": clean}})
+        dirty_json = json.dumps({"stats": {"dev": {**clean, "changed": 1}}})
+        marker = root / "stop-seen.txt"
+
+        quiet_req = MaintenanceRequest(
+            preflight_argv=[sys.executable, "-c", f"print({quiet_json!r})"],
+            ansible_cwd=ansible_cwd,
+            environment=hostile,
+            host="dev",
+            idle_stop_argv=[sys.executable, "-c", "raise SystemExit(9)"],
+            helper_source="echo hi\n",
+        )
+        quiet_dec = prepare(quiet_req)
+        if quiet_dec != MaintenanceDecision(proceed=False, status=0):
+            failures.append(f"quiet prepare() returned unexpected decision: {quiet_dec}")
+
+        stop_script = (
+            "import pathlib, sys; "
+            f"pathlib.Path({str(marker)!r}).write_text(sys.stdin.read())"
+        )
+        drift_req = MaintenanceRequest(
+            preflight_argv=[sys.executable, "-c", f"print({dirty_json!r})"],
+            ansible_cwd=ansible_cwd,
+            environment=hostile,
+            host="dev",
+            idle_stop_argv=[sys.executable, "-c", stop_script],
+            helper_source="stop-payload\n",
+        )
+        drift_dec = prepare(drift_req)
+        if drift_dec != MaintenanceDecision(proceed=True, status=0):
+            failures.append(f"drift prepare() returned unexpected decision: {drift_dec}")
+        elif not marker.is_file() or marker.read_text(encoding="utf-8") != "stop-payload\n":
+            failures.append("drift prepare() did not forward helper_source to idle_stop_argv")
+
+        missing_req = MaintenanceRequest(
+            preflight_argv=[str(root / "no-such-binary")],
+            ansible_cwd=ansible_cwd,
+            environment=hostile,
+            host="dev",
+            idle_stop_argv=[sys.executable, "-c", "raise SystemExit(0)"],
+            helper_source="",
+        )
+        missing_dec = prepare(missing_req)
+        if missing_dec != MaintenanceDecision(proceed=False, status=EXIT_ERROR):
+            failures.append(f"missing-binary prepare() did not fail closed: {missing_dec}")
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting deterministic offline --selftest execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="run native-runner maintenance preflight and isolation self-tests",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("use --selftest (or import this helper module)")
+    failures = run_selftest() + _basic_edge_selftest() + _prepare_selftest()
+    if failures:
+        for failure in failures:
+            print(f"fleet_runner_maintenance: {failure}", file=sys.stderr)
+        return 1
+    print("fleet_runner_maintenance.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

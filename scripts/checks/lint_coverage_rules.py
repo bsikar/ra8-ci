@@ -33,6 +33,8 @@ is a gap, and gaps are enumerated in KNOWN_GAPS rather than quietly dropped.
 
 from __future__ import annotations
 
+import argparse
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -59,6 +61,7 @@ CODE = "code"
 DATA = "data"
 DOC = "doc"
 CONF = "conf"
+VALID_KINDS: frozenset[str] = frozenset({CODE, DATA, DOC, CONF})
 
 
 @dataclass(frozen=True)
@@ -322,7 +325,7 @@ NAME_CLASS: dict[str, str] = {
 SHEBANG_CLASS: tuple[tuple[str, str], ...] = (
     ("python", "python"),
     ("bash", "shell"),
-    ("zsh", "shell"),
+    ("zsh", "zsh"),
     ("/sh", "shell"),
     ("env sh", "shell"),
 )
@@ -424,14 +427,16 @@ def exemption_reason(rel: str) -> str | None:
     return None
 
 
-def validate_tables() -> list[str]:
-    """Assert the tables are internally consistent. Returns a list of problems.
-
-    A class named by PATH_CLASS/EXT_CLASS/NAME_CLASS but absent from CLASSES would make
-    the gate crash on a file it was supposed to classify, and an exemption with
-    an empty reason is the rot this list exists to prevent.
-    """
+def _validate_classes_and_tables() -> list[str]:
+    """Validate CLASSES entries and all class-name lookup tables."""
     problems: list[str] = []
+    for key, spec in CLASSES.items():
+        if spec.name != key:
+            problems.append(f"CLASSES[{key!r}] has mismatched spec.name {spec.name!r}")
+        if spec.kind not in VALID_KINDS:
+            problems.append(f"CLASSES[{key!r}] has unknown kind {spec.kind!r}")
+        if not spec.why.strip():
+            problems.append(f"CLASSES[{key!r}] carries no rationale")
     for table_name, table in (
         ("PATH_CLASS", PATH_CLASS),
         ("EXT_CLASS", EXT_CLASS),
@@ -440,10 +445,129 @@ def validate_tables() -> list[str]:
         for key, cls in table.items():
             if cls not in CLASSES:
                 problems.append(f"{table_name}[{key!r}] names unknown class {cls!r}")
-    for _, cls in SHEBANG_CLASS:
+    for token, cls in SHEBANG_CLASS:
+        if not token.strip():
+            problems.append("SHEBANG_CLASS contains an empty interpreter token")
         if cls not in CLASSES:
             problems.append(f"SHEBANG_CLASS names unknown class {cls!r}")
+    problems.extend(
+        f"FORMAT_ONLY_CLASSES names unknown class {cls!r}"
+        for cls in sorted(FORMAT_ONLY_CLASSES)
+        if cls not in CLASSES
+    )
+    return problems
+
+
+def _validate_exemptions_and_gaps() -> list[str]:
+    """Validate EXEMPT_PREFIXES and KNOWN_GAPS invariants."""
+    problems: list[str] = []
+    seen_prefixes: set[str] = set()
     for prefix, reason in EXEMPT_PREFIXES:
+        if not prefix.strip():
+            problems.append("EXEMPT_PREFIXES contains an empty prefix")
+        elif prefix in seen_prefixes:
+            problems.append(f"EXEMPT_PREFIXES duplicates prefix {prefix!r}")
+        seen_prefixes.add(prefix)
         if not reason.strip():
             problems.append(f"exemption {prefix!r} carries no reason")
+    seen_gaps: set[str] = set()
+    for gap in KNOWN_GAPS:
+        if not gap.name.strip():
+            problems.append("KNOWN_GAPS contains a gap with an empty name")
+        elif gap.name in seen_gaps:
+            problems.append(f"KNOWN_GAPS duplicates gap name {gap.name!r}")
+        seen_gaps.add(gap.name)
+        if gap.count < 0:
+            problems.append(f"KNOWN_GAPS[{gap.name!r}] has negative count {gap.count}")
+        if not gap.issue.strip():
+            problems.append(f"KNOWN_GAPS[{gap.name!r}] carries no tracking issue")
+        if not gap.reason.strip():
+            problems.append(f"KNOWN_GAPS[{gap.name!r}] carries no reason")
     return problems
+
+
+def validate_tables() -> list[str]:
+    """Assert the tables are internally consistent. Returns a list of problems.
+
+    A class named by PATH_CLASS/EXT_CLASS/NAME_CLASS/SHEBANG_CLASS/FORMAT_ONLY_CLASSES
+    but absent from CLASSES would make the gate crash or silently ignore a file class,
+    and an exemption or gap with an empty reason is the rot these tables prevent.
+    """
+    return _validate_classes_and_tables() + _validate_exemptions_and_gaps()
+
+
+def _selftest() -> list[str]:
+    """Verify table invariants, zsh shebang consistency, and negative detection."""
+    global EXEMPT_PREFIXES, FORMAT_ONLY_CLASSES, KNOWN_GAPS  # noqa: PLW0603
+    failures: list[str] = []
+    live_problems = validate_tables()
+    if live_problems:
+        failures.append(f"live tables failed validation: {live_problems}")
+    if ("zsh", "zsh") not in SHEBANG_CLASS:
+        failures.append("SHEBANG_CLASS does not map zsh shebangs to class 'zsh'")
+    if not CLASSES["zsh"].needs_checking or CLASSES["markdown"].needs_checking:
+        failures.append("ClassSpec.needs_checking drifted for code vs doc classes")
+    if exemption_reason("content/book.epub") is None:
+        failures.append("exemption_reason missed exempt path under content/")
+    if exemption_reason("scripts/checks/check_ruff.py") is not None:
+        failures.append("exemption_reason falsely matched non-exempt script path")
+
+    saved_path_class = PATH_CLASS.copy()
+    saved_format_only = FORMAT_ONLY_CLASSES
+    saved_exempt = EXEMPT_PREFIXES
+    saved_gaps = KNOWN_GAPS
+    try:
+        PATH_CLASS["selftest/bogus.x"] = "no-such-class"
+        if not any("no-such-class" in p for p in validate_tables()):
+            failures.append("validate_tables missed unknown PATH_CLASS target")
+        PATH_CLASS.pop("selftest/bogus.x")
+
+        FORMAT_ONLY_CLASSES = saved_format_only | {"missing-format-only"}
+        if not any("missing-format-only" in p for p in validate_tables()):
+            failures.append("validate_tables missed unknown FORMAT_ONLY_CLASSES entry")
+        FORMAT_ONLY_CLASSES = saved_format_only
+
+        EXEMPT_PREFIXES = (*saved_exempt, ("content/", "duplicate"))
+        if not any("duplicates prefix" in p for p in validate_tables()):
+            failures.append("validate_tables missed duplicate EXEMPT_PREFIXES entry")
+        EXEMPT_PREFIXES = saved_exempt
+
+        KNOWN_GAPS = (*saved_gaps, Gap("bad-gap", -1, "", " ", lambda _c: False))
+        gap_problems = validate_tables()
+        if not (
+            any("negative count" in p for p in gap_problems)
+            and any("no tracking issue" in p for p in gap_problems)
+            and any("no reason" in p for p in gap_problems)
+        ):
+            failures.append(f"validate_tables missed malformed KNOWN_GAPS entry: {gap_problems}")
+    finally:
+        PATH_CLASS.clear()
+        PATH_CLASS.update(saved_path_class)
+        FORMAT_ONLY_CLASSES = saved_format_only
+        EXEMPT_PREFIXES = saved_exempt
+        KNOWN_GAPS = saved_gaps
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting deterministic offline --selftest execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="run lint-coverage table consistency self-tests",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("use --selftest (or import this helper module)")
+    failures = _selftest()
+    if failures:
+        for failure in failures:
+            print(f"lint_coverage_rules: {failure}", file=sys.stderr)
+        return 1
+    print("lint_coverage_rules.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
