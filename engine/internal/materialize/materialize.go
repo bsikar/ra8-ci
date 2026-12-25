@@ -286,21 +286,20 @@ func materializeOne(
 	cacheClient *cache.Client,
 	hashFn func(context.Context, string) (string, error),
 ) (MaterializedCandidate, error) {
-	tmpFile, err := os.CreateTemp("", "ra8-materialize-"+cand.Name+"-*.tar.gz")
+	tmpDir, err := os.MkdirTemp("", "ra8-materialize-"+cand.Name+"-*")
 	if err != nil {
 		return MaterializedCandidate{}, err
 	}
-	tmpPath := tmpFile.Name()
-	_ = tmpFile.Close()
-	defer func() { _ = os.Remove(tmpPath) }()
+	defer func() { _ = os.RemoveAll(tmpDir) }()
 
+	rawPath := filepath.Join(tmpDir, cand.Name+".download")
 	var source string
 	var archiveSHA string
 	var fetched bool
 
 	// Try Layer-1 shared immutable package cache first when configured.
 	if cacheClient != nil {
-		if _, shaHex, dlErr := cacheClient.GetSharedPkgToFile(ctx, cand.ExpectedZigHash, "", tmpPath); dlErr == nil {
+		if _, shaHex, dlErr := cacheClient.GetSharedPkgToFile(ctx, cand.ExpectedZigHash, "", rawPath); dlErr == nil {
 			source = "layer1-cache:" + cand.ExpectedZigHash
 			archiveSHA = shaHex
 			fetched = true
@@ -311,12 +310,23 @@ func materializeOne(
 		if urlErr != nil {
 			return MaterializedCandidate{}, urlErr
 		}
-		shaHex, dlErr := downloadArchive(ctx, httpClient, rawURL, tmpPath)
+		shaHex, dlErr := downloadArchive(ctx, httpClient, rawURL, rawPath)
 		if dlErr != nil {
 			return MaterializedCandidate{}, fmt.Errorf("fetch %s: %w", rawURL, dlErr)
 		}
 		source = rawURL
 		archiveSHA = shaHex
+	}
+
+	// Zig 0.17.0 `zig fetch <path>` selects gzip vs zstd strictly from the
+	// filename extension; match the archive magic bytes before invoking hashFn.
+	ext, err := detectArchiveExtension(rawPath)
+	if err != nil {
+		return MaterializedCandidate{}, err
+	}
+	tmpPath := filepath.Join(tmpDir, cand.Name+ext)
+	if err := os.Rename(rawPath, tmpPath); err != nil {
+		return MaterializedCandidate{}, err
 	}
 
 	// Stage-1 cryptographic gate: hard-fail BEFORE extracting if Zig hash disagrees.
@@ -576,4 +586,24 @@ func writeReceiptAtomic(path string, r Receipt) error {
 		return err
 	}
 	return os.Rename(tmpPath, path)
+}
+
+func detectArchiveExtension(archivePath string) (string, error) {
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	var hdr [4]byte
+	n, err := io.ReadFull(f, hdr[:])
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	if n >= 4 && bytes.Equal(hdr[:4], []byte{0x28, 0xB5, 0x2F, 0xFD}) {
+		return ".tar.zst", nil
+	}
+	if n >= 2 && hdr[0] == 0x1F && hdr[1] == 0x8B {
+		return ".tar.gz", nil
+	}
+	return "", fmt.Errorf("%w: unrecognized archive compression header", ErrUnsafeArchive)
 }

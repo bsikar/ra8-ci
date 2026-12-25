@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/cache"
+	"github.com/klauspost/compress/zstd"
 )
 
 func buildTestTarGz(t *testing.T, files map[string]string) []byte {
@@ -48,6 +49,37 @@ func buildTestTarGz(t *testing.T, files map[string]string) []byte {
 		t.Fatal(err)
 	}
 	if err := gw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func buildTestTarZst(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw, err := zstd.NewWriter(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw := tar.NewWriter(zw)
+	for name, body := range files {
+		hdr := &tar.Header{
+			Name:    name,
+			Mode:    0o644,
+			Size:    int64(len(body)),
+			ModTime: time.Unix(0, 0).UTC(),
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
@@ -96,6 +128,9 @@ func TestMaterializeValidCandidatesAndReceipt(t *testing.T) {
 		EmuOptimize:  "ReleaseSafe",
 		HTTPBaseURL:  srv.URL,
 		ComputeZigHash: func(_ context.Context, arcPath string) (string, error) {
+			if !strings.HasSuffix(arcPath, ".tar.gz") {
+				t.Errorf("expected .tar.gz path for GitHub archive, got %q", arcPath)
+			}
 			raw, _ := os.ReadFile(arcPath)
 			if bytes.Equal(raw, emuTar) {
 				return emuExpected, nil
@@ -236,10 +271,10 @@ func TestMaterializeLayer1CacheFastPathAndConcurrency(t *testing.T) {
 	})
 	cacheClient, _ := cache.NewClient(cache.ClientConfig{BaseURL: cacheSrv.URL, Token: tok})
 
-	// Seed Layer-1 cache with a valid tar.gz/tar.zst package.
+	// Seed Layer-1 cache with a real zstd-compressed .tar.zst package.
 	pkgHash := "ra8-0.1.0-CachedLayer1Hash"
 	emuSHA := strings.Repeat("e", 40)
-	tarBytes := buildTestTarGz(t, map[string]string{
+	tarBytes := buildTestTarZst(t, map[string]string{
 		"ra8-emulator-" + emuSHA + "/build.zig.zon": ".{ .name = .ra8 }\n",
 	})
 	tmpArc := filepath.Join(t.TempDir(), "pkg.tar.zst")
@@ -267,7 +302,10 @@ func TestMaterializeLayer1CacheFastPathAndConcurrency(t *testing.T) {
 				CandidateDir: filepath.Join(t.TempDir(), "cands"),
 				CacheClient:  cacheClient,
 				HTTPBaseURL:  deadURL,
-				ComputeZigHash: func(_ context.Context, _ string) (string, error) {
+				ComputeZigHash: func(_ context.Context, arcPath string) (string, error) {
+					if !strings.HasSuffix(arcPath, ".tar.zst") {
+						t.Errorf("expected .tar.zst path for Layer-1 zstd archive, got %q", arcPath)
+					}
 					return pkgHash, nil
 				},
 			})
