@@ -189,10 +189,11 @@ if [[ "$-" == *p* ]]; then
   fi
   ra8_hil_privileged_verify_local || exit $?
 
-  log="/tmp/hil_exit_low_power_${APP//[^A-Za-z0-9_.-]/_}.$$.log"
-  tmp_script="$(mktemp)"
+  low_power_dir="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/hil-exit-lp.XXXXXXXX")"
+  log="${low_power_dir}/${APP//[^A-Za-z0-9_.-]/_}.log"
+  tmp_script="${low_power_dir}/flash.jlink"
   # shellcheck disable=SC2329  # registered with the shared EXIT dispatcher.
-  cleanup_low_power_script() { rm -f "$tmp_script"; }
+  cleanup_low_power_script() { rm -f -- "$tmp_script"; }
   _ra8_bench_add_exit_trap cleanup_low_power_script
   cat >"$tmp_script" <<JLINK
 device ${JLINK_DEVICE}

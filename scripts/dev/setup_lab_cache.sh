@@ -213,21 +213,23 @@ fetch_pinned() {
     return 0
   fi
   echo "  [DOWNLOADING] $filename..."
-  rm -f "$filename.tmp"
-  if curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 -fsSL --retry 5 --retry-delay 2 "$url" -o "$filename.tmp"; then
-    if echo "$sha  $filename.tmp" | sha256sum -c --status 2>/dev/null; then
-      mv -f "$filename.tmp" "$filename"
-      chmod 0644 "$filename"
-      echo "  [VERIFIED] $filename cached successfully."
+  (
+    tmp_file="$(mktemp "${filename}.tmp.XXXXXX")"
+    trap 'rm -f -- "${tmp_file:-}"' EXIT
+    if curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 -fsSL --retry 5 --retry-delay 2 "$url" -o "$tmp_file"; then
+      if echo "$sha  $tmp_file" | sha256sum -c --status 2>/dev/null; then
+        chmod 0644 "$tmp_file"
+        mv -f "$tmp_file" "$filename"
+        echo "  [VERIFIED] $filename cached successfully."
+      else
+        echo "  [ERROR] Checksum mismatch for $filename" >&2
+        exit 1
+      fi
     else
-      echo "  [ERROR] Checksum mismatch for $filename" >&2
-      rm -f "$filename.tmp"
-      return 1
+      echo "  [WARN] Failed to download $url" >&2
+      exit 1
     fi
-  else
-    echo "  [WARN] Failed to download $url" >&2
-    rm -f "$filename.tmp"
-  fi
+  )
 }
 
 echo "Pre-seeding pinned build dependencies into $CACHE_DIR..."
