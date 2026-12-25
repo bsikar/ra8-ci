@@ -4,8 +4,12 @@
 
 from __future__ import annotations
 
+import argparse
+import ipaddress
 import os
+import re
 import shlex
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -28,6 +32,7 @@ EDIT_TOKEN_COUNT = 2
 CONFIG_MIN_TOKEN_COUNT = 2
 SET_MIN_TOKEN_COUNT = 3
 COMMAND_TOKEN_COUNT = 1
+MAC_ADDRESS_RE = re.compile(r"^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$")
 AP_RESERVED_IP = "192.0.2.10"
 AP_RESERVED_MAC = "02:00:00:00:00:10"
 STAR_RESERVED_IP = "192.0.2.101"
@@ -230,6 +235,12 @@ def _reservation_inventory_errors(reservations: list[dict[str, str]]) -> list[st
         if not ip or not mac:
             errors.append(f"reserved-address edit {edit!r} must set both ip and mac")
             continue
+        try:
+            ipaddress.IPv4Address(ip)
+        except ValueError:
+            errors.append(f"reserved-address edit {edit!r} has invalid IPv4 {ip!r}")
+        if not MAC_ADDRESS_RE.fullmatch(mac):
+            errors.append(f"reserved-address edit {edit!r} has invalid MAC {mac!r}")
         if ip in seen_ips:
             errors.append(
                 f"reserved address {ip} is duplicated by edits {seen_ips[ip]!r} and {edit!r}"
@@ -319,3 +330,64 @@ def read_valid_config(path: Path, lan: str = "internal") -> list[str]:
     lines = render_config_lines(load_config_lines(path), lan)
     require_valid_config(lines, path)
     return lines
+
+
+def _selftest() -> list[str]:
+    """Verify example config validation, rendering, and IP/MAC/structure guards."""
+    failures: list[str] = []
+    lines = read_valid_config(EXAMPLE_CONF)
+    failures.extend(example_reservation_errors(lines))
+    rendered = render_config_lines(lines, "lan1")
+    if not any('"lan1"' in line for line in rendered):
+        failures.append("render_config_lines did not substitute primary LAN name")
+    for bad_lan in ("", "bad/name", "a" * (MAX_LAN_NAME_LENGTH + 1)):
+        try:
+            render_config_lines(lines, bad_lan)
+        except ValueError:
+            pass
+        else:
+            failures.append(f"render_config_lines accepted invalid interface {bad_lan!r}")
+
+    bad_res = _reservation_inventory_errors(
+        [
+            {"edit": "1", "ip": "192.0.2.999", "mac": "02:00:00:00:00:gg"},
+            {"edit": "2", "ip": "192.0.2.10", "mac": "02:00:00:00:00:10"},
+            {"edit": "3", "ip": "192.0.2.10", "mac": "02:00:00:00:00:10"},
+        ]
+    )
+    failures.extend(
+        f"_reservation_inventory_errors missed {needle!r}: {bad_res}"
+        for needle in ("invalid IPv4", "invalid MAC", "is duplicated by edits", "reserved MAC")
+        if not any(needle in err for err in bad_res)
+    )
+
+    bad_struct = _lint_structure(['config system global', 'set host "unclosed', 'edit 1']).errors
+    if not any("cannot parse" in err for err in bad_struct) or not any(
+        "unclosed config block" in err for err in bad_struct
+    ):
+        failures.append(f"_lint_structure missed quote/unclosed errors: {bad_struct}")
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting deterministic offline --selftest execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="run FortiGate declaration linting and validation self-tests",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("use --selftest (or import this helper module)")
+    failures = _selftest()
+    if failures:
+        for failure in failures:
+            print(f"fortigate_config: {failure}", file=sys.stderr)
+        return 1
+    print("fortigate_config.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import binascii
 import ipaddress
@@ -12,6 +13,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -71,7 +73,9 @@ def _validate_target(endpoint: str, bucket: str, region: str) -> str:
         "invalid endpoint URL",
     )
     _require(
-        re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket) is not None, "invalid bucket name"
+        re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket) is not None
+        and ".." not in bucket,
+        "invalid bucket name",
     )
     _require(re.fullmatch(r"[a-z0-9-]+", region) is not None, "invalid S3 region")
     return endpoint.rstrip("/")
@@ -110,7 +114,10 @@ def _run_curl_sigv4(
         return runner(args, access_key, secret_key, ca_cert)
     with tempfile.TemporaryDirectory() as tmpdir:
         cfg = Path(tmpdir) / "curl.cfg"
-        fd = os.open(cfg, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        open_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        for flag_name in ("O_CLOEXEC", "O_NOFOLLOW"):
+            open_flags |= getattr(os, flag_name, 0)
+        fd = os.open(cfg, open_flags, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(f'user = "{access_key}:{secret_key}"\n')
         cmd = [
@@ -421,7 +428,8 @@ def _stop_holder(holder: subprocess.Popen[str]) -> None:
         holder.communicate(timeout=5)
     except subprocess.TimeoutExpired:
         if os.name == "posix":
-            os.killpg(holder.pid, signal.SIGKILL)
+            with suppress(ProcessLookupError):
+                os.killpg(holder.pid, signal.SIGKILL)
         else:
             holder.kill()
         holder.communicate(timeout=5)
@@ -605,10 +613,7 @@ def run_tofu_probe(
         env = _probe_environment(creds, ca_cert)
         version = _tofu_command(root, tofu_bin, env, exec_runner, ["version", "-json"])
         _require(version.returncode == 0, "OpenTofu version command failed")
-        _require(
-            json.loads(version.stdout).get("terraform_version") == PINNED_TOFU_VERSION,
-            "OpenTofu version is not the pinned release",
-        )
+        _verify_tofu_version(version.stdout)
         try:
             _run_tofu_concurrency_probe(root, tofu_bin, env, exec_runner)
             status, body = _s3_request([f"{target}/{creds.bucket}/{key_id}"], creds, ca_cert)
@@ -632,3 +637,136 @@ def run_tofu_probe(
         "raw S3 encrypted envelope verified; probe state versions deleted",
         "OpenTofu-owned lock history may remain; no lock objects manually deleted",
     ]
+
+
+def _verify_tofu_version(stdout: str) -> None:
+    """Require valid JSON naming the exact pinned OpenTofu release."""
+    try:
+        parsed = json.loads(stdout)
+    except json.JSONDecodeError:
+        message = "OpenTofu version output is not valid JSON"
+        raise ProbeAssertionError(message) from None
+    _require(
+        isinstance(parsed, dict) and parsed.get("terraform_version") == PINNED_TOFU_VERSION,
+        "OpenTofu version is not the pinned release",
+    )
+
+
+class _StubS3Responder:
+    """Deterministic offline curl responder for S3 probe selftests."""
+
+    def __init__(self) -> None:
+        self.put_count = 0
+        self.deleted = False
+
+    def _version_list_response(self, url: str) -> tuple[int, str]:
+        if self.deleted:
+            body = "<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>"
+            return 0, f"{body}\n200"
+        key = url.split("prefix=", 1)[1].split("&", 1)[0]
+        body = (
+            "<ListVersionsResult><IsTruncated>false</IsTruncated>"
+            f"<Version><Key>{key}</Key><VersionId>v1</VersionId></Version>"
+            "</ListVersionsResult>"
+        )
+        return 0, f"{body}\n200"
+
+    def __call__(
+        self, args: list[str], _ak: str, _sk: str, _ca: Path | None
+    ) -> tuple[int, str]:
+        url = args[-1]
+        if "?versioning=" in url:
+            body = (
+                ""
+                if "-X" in args
+                else "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>"
+            )
+            return 0, f"{body}\n200"
+        if "list-type=2" in url:
+            return 0, "\n200" if "/ra8-state?" in url else "\n403"
+        if "If-None-Match: *" in args:
+            self.put_count += 1
+            return 0, "\n200" if self.put_count == 1 else "\n412"
+        if "&versions=" in url:
+            return self._version_list_response(url)
+        if "-X" in args and "DELETE" in args:
+            self.deleted = True
+            return 0, "\n204"
+        return 1, ""
+
+
+def _selftest() -> list[str]:
+    """Verify target/version/envelope validation and offline S3 probe flows."""
+    failures: list[str] = []
+    if _validate_target("https://s3.example.test/", "ra8-state", "us-east-1") != (
+        "https://s3.example.test"
+    ):
+        failures.append("_validate_target rejected valid HTTPS endpoint")
+    for bad_ep, bad_bkt, label in (
+        ("http://s3.example.test", "ra8-state", "non-loopback HTTP"),
+        ("https://s3.example.test", "bad..bucket", "consecutive-dot bucket"),
+        ("https://user:pw@s3.example.test", "ra8-state", "URL credentials"),
+    ):
+        try:
+            _validate_target(bad_ep, bad_bkt, "us-east-1")
+        except ProbeAssertionError:
+            pass
+        else:
+            failures.append(f"_validate_target accepted {label}")
+
+    _verify_tofu_version(json.dumps({"terraform_version": PINNED_TOFU_VERSION}))
+    for bad_ver in ("not json", "[]", json.dumps({"terraform_version": "0.0.0"})):
+        try:
+            _verify_tofu_version(bad_ver)
+        except ProbeAssertionError:
+            pass
+        else:
+            failures.append(f"_verify_tofu_version accepted {bad_ver!r}")
+
+    stub_tok = uuid.uuid4().hex
+    creds = Credentials(
+        admin_access_key="adminkey1",
+        admin_secret_key=stub_tok,
+        access_key="writerkey1",
+        secret_key=stub_tok,
+        bucket="ra8-state",
+        region="us-east-1",
+        endpoint="http://127.0.0.1:9000",
+    )
+    try:
+        _cleanup_versions("http://127.0.0.1:9000", creds, "prod/terraform.tfstate", None)
+    except ProbeAssertionError:
+        pass
+    else:
+        failures.append("_cleanup_versions allowed non-probe key")
+
+    responder = _StubS3Responder()
+    expected_steps = 3
+    probe_lines = run_s3_probe(creds, runner=responder)
+    if len(probe_lines) != expected_steps or not responder.deleted:
+        failures.append(f"offline run_s3_probe did not complete cleanly: {probe_lines!r}")
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting deterministic offline --selftest execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="run S3/OpenTofu plane probe validation self-tests",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("use --selftest (or import this helper module)")
+    failures = _selftest()
+    if failures:
+        for failure in failures:
+            print(f"ra8ci_plane_probes: {failure}", file=sys.stderr)
+        return 1
+    print("ra8ci_plane_probes.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
