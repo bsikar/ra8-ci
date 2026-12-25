@@ -117,7 +117,15 @@ def _read_regular(
         if not stat.S_ISREG(before.st_mode):
             msg = f"{path} is not a regular file"
             raise LockProofError(msg)
-        raw = os.read(descriptor, limit + 1)
+        chunks: list[bytes] = []
+        total = 0
+        while total <= limit:
+            piece = os.read(descriptor, limit + 1 - total)
+            if not piece:
+                break
+            chunks.append(piece)
+            total += len(piece)
+        raw = b"".join(chunks)
         if post_read is not None:
             post_read()
         after = os.fstat(descriptor)
@@ -832,6 +840,23 @@ def _live_descriptor_selftest() -> list[str]:
     return failures
 
 
+def _short_read_selftest(root: Path) -> list[str]:
+    """Verify _read_regular reassembles POSIX short reads without truncation."""
+    sample = root / "short-read.bin"
+    expected = b"0123456789abcdef" * 4
+    sample.write_bytes(expected)
+    real_read = os.read
+
+    def _chunked_read(fd: int, size: int) -> bytes:
+        return real_read(fd, min(size, 7))
+
+    with mock.patch.object(os, "read", side_effect=_chunked_read):
+        got, _identity = _read_regular(sample, len(expected))
+    if got != expected:
+        return ["_read_regular truncated payload under POSIX short reads"]
+    return []
+
+
 def run_selftest() -> list[str]:
     """Run deterministic offline attacks against every lock proof boundary."""
     previous = os.environ.get("RA8_LOCK_VERIFY_SELFTEST")
@@ -845,6 +870,7 @@ def run_selftest() -> list[str]:
                 + _race_selftest(fixture)
                 + _pipe_descriptor_selftest()
                 + _live_descriptor_selftest()
+                + _short_read_selftest(Path(raw))
             )
     finally:
         if previous is None:
