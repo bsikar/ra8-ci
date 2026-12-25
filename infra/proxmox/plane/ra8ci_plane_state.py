@@ -80,10 +80,13 @@ def validate_endpoint(endpoint: str) -> None:
         msg = "endpoint must be a plain HTTPS origin or loopback HTTP origin"
         raise ConfigError(msg)
     try:
-        _ = parsed.port
+        port = parsed.port
     except ValueError:
         msg = "invalid endpoint port"
         raise ConfigError(msg) from None
+    if port is not None and port == 0:
+        msg = "invalid endpoint port"
+        raise ConfigError(msg)
 
 
 @dataclasses.dataclass(frozen=True, repr=False)
@@ -109,8 +112,10 @@ class Credentials:
             if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_+/=.-]{1,256}", value):
                 msg = "credential fields must contain supported nonempty printable tokens"
                 raise ConfigError(msg)
-        if not isinstance(self.bucket, str) or not re.fullmatch(
-            r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", self.bucket
+        if (
+            not isinstance(self.bucket, str)
+            or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", self.bucket)
+            or ".." in self.bucket
         ):
             msg = "invalid bucket name"
             raise ConfigError(msg)
@@ -223,17 +228,21 @@ def install_binary(
         msg = "supply the official pinned linux_amd64.tar.gz archive"
         raise ConfigError(msg)
     verify_file_sha256(archive_path, SEAWEED_ARCHIVE_SHA256)
-    with tarfile.open(archive_path, "r:gz") as archive:
-        member = archive.getmember("weed")
-        if not member.isfile():
-            msg = "release executable is not a regular archive member"
-            raise ConfigError(msg)
-        source = archive.extractfile(member)
-        if source is None:
-            msg = "release executable missing"
-            raise ConfigError(msg)
-        with source:
-            content = source.read()
+    try:
+        with tarfile.open(archive_path, "r:gz") as archive:
+            member = archive.getmember("weed")
+            if not member.isfile():
+                msg = "release executable is not a regular archive member"
+                raise ConfigError(msg)
+            source = archive.extractfile(member)
+            if source is None:
+                msg = "release executable missing"
+                raise ConfigError(msg)
+            with source:
+                content = source.read()
+    except (tarfile.TarError, KeyError, OSError):
+        msg = "invalid release archive"
+        raise ConfigError(msg) from None
     if hashlib.sha256(content).hexdigest() != SEAWEED_BINARY_SHA256:
         msg = "SHA-256 mismatch for release executable"
         raise ChecksumMismatchError(msg)
@@ -587,7 +596,7 @@ def wait_for_readiness(
         msg = "readiness timeout and interval must be positive"
         raise ConfigError(msg)
     deadline = time.monotonic() + timeout
-    opener = urllib.request.build_opener(NoReadinessRedirect())
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoReadinessRedirect())
     while (remaining := deadline - time.monotonic()) > 0:
         if http_getter is not None:
             code = http_getter(endpoint + "/")
@@ -653,8 +662,103 @@ def converge(
     return {"config_changed": config_changed, "unit_changed": unit_changed, "restarted": restarted}
 
 
+def _expect_state_error(
+    exc_type: type[Exception],
+    func: Callable[..., object],
+    *args: object,
+    **kwargs: object,
+) -> None:
+    """Assert that calling ``func`` raises ``exc_type``."""
+    try:
+        func(*args, **kwargs)
+    except exc_type:
+        return
+    msg = f"expected {exc_type.__name__}"
+    raise AssertionError(msg)
+
+
+def _run_selftest() -> int:
+    """Exercise endpoint, bucket, path, atomic write, and readiness guards offline."""
+    validate_endpoint("http://127.0.0.1:8333")
+    validate_endpoint("https://s3.example.test:8443")
+    for bad in (
+        "http://s3.example.test:8333",
+        "http://127.0.0.1:0",
+        "https://s3.example.test:0",
+        "https://s3.example.test:70000",
+        "https://user:pass@s3.example.test",
+    ):
+        _expect_state_error(ConfigError, validate_endpoint, bad)
+
+    sample_adm = f"adm-{os.getpid()}"
+    sample_usr = f"usr-{os.getpid()}"
+    creds = Credentials(
+        admin_access_key="adm-key",
+        admin_secret_key=sample_adm,
+        access_key="usr-key",
+        secret_key=sample_usr,
+        bucket="ra8-state",
+        region="us-east-1",
+        endpoint="http://127.0.0.1:8333",
+    )
+    if sample_adm in repr(creds) or sample_usr in repr(creds):
+        msg = "Credentials repr must not expose secret fields"
+        raise AssertionError(msg)
+    _expect_state_error(
+        ConfigError,
+        Credentials,
+        admin_access_key="adm-key",
+        admin_secret_key=sample_adm,
+        access_key="usr-key",
+        secret_key=sample_usr,
+        bucket="ra8..bad",
+    )
+    _expect_state_error(ConfigError, install_binary)
+
+    with tempfile.TemporaryDirectory(prefix="ra8-plane-state-selftest-") as tmp:
+        root = Path(tmp)
+        target = root / "s3.json"
+        payload = render_s3_json(creds).encode("utf-8")
+        if not atomic_write_file(target, payload, 0o600):
+            msg = "initial atomic_write_file must report changed=True"
+            raise AssertionError(msg)
+        if atomic_write_file(target, payload, 0o600):
+            msg = "idempotent atomic_write_file must report changed=False"
+            raise AssertionError(msg)
+        link = root / "link.json"
+        link.symlink_to(target)
+        _expect_state_error(ConfigError, safe_path, link)
+
+    wait_for_readiness(
+        "http://127.0.0.1:8333",
+        timeout=0.05,
+        interval=0.01,
+        http_getter=lambda _url: 200,
+    )
+    _expect_state_error(
+        ReadinessTimeoutError,
+        wait_for_readiness,
+        "http://127.0.0.1:8333",
+        timeout=0.02,
+        interval=0.01,
+        http_getter=lambda _url: 503,
+    )
+    _expect_state_error(
+        ConfigError,
+        wait_for_readiness,
+        "http://127.0.0.1:8333",
+        timeout=0.0,
+        interval=0.01,
+        http_getter=lambda _url: 200,
+    )
+    print("ra8ci_plane_state selftest: PASS")
+    return 0
+
+
 def main() -> int:
     """Reject unsupported operations and print only sanitized operational errors."""
+    if sys.argv[1:] == ["--selftest"]:
+        return _run_selftest()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["install-binary", "converge", "check"])
     parser.add_argument("--credentials-file", type=Path)

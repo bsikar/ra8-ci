@@ -17,7 +17,7 @@ import tempfile
 from contextlib import suppress
 from http import HTTPStatus
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
@@ -152,7 +152,8 @@ def validate_config(config: dict, root: Path) -> None:
     https_origin(config["openbao_address"])
     https_origin(config["s3_endpoint"])
     require(
-        re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", config["s3_bucket"]) is not None,
+        re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", config["s3_bucket"]) is not None
+        and ".." not in config["s3_bucket"],
         "invalid bucket",
     )
     require(re.fullmatch(r"[a-z0-9-]+", config["s3_region"]) is not None, "invalid region")
@@ -252,11 +253,19 @@ def credential_json(config: dict, path: str, body: dict | None = None, token: st
         with opener.open(request, timeout=20) as response:
             require(response.status == HTTPStatus.OK, "credential request rejected")
             content = response.read(MAX_CONFIG_BYTES + 1)
-    except HTTPError:
+    except (HTTPError, URLError, TimeoutError):
         message = "credential request rejected"
         raise ValueError(message) from None
     require(len(content) <= MAX_CONFIG_BYTES, "credential response exceeds limit")
-    return json.loads(content, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    try:
+        decoded = json.loads(
+            content, object_pairs_hook=unique_object, parse_constant=invalid_constant
+        )
+    except (UnicodeDecodeError, ValueError):
+        message = "credential response invalid"
+        raise ValueError(message) from None
+    require(isinstance(decoded, dict), "credential response invalid")
+    return decoded
 
 
 def proxmox_token(config: dict) -> str:
@@ -266,10 +275,15 @@ def proxmox_token(config: dict) -> str:
         "auth/approle/login",
         {"role_id": config["role_id"], "secret_id": config["secret_id"]},
     )
-    bao = login["auth"]["client_token"]
+    auth = login.get("auth")
+    require(isinstance(auth, dict), "login rejected")
+    bao = auth.get("client_token")
     require(isinstance(bao, str) and bao and not any(c.isspace() for c in bao), "login rejected")
     secret = credential_json(config, "kv/data/" + PROXMOX_KV_PATH, token=bao)
-    value = secret["data"]["data"]["api_token"]
+    outer = secret.get("data")
+    inner = outer.get("data") if isinstance(outer, dict) else None
+    require(isinstance(inner, dict), "provider secret rejected")
+    value = inner.get("api_token")
     require(
         isinstance(value, str)
         and value.partition("=")[0] == PROXMOX_IDENTITY
@@ -319,21 +333,29 @@ def prepare_root(config: dict, root: Path, scratch: Path) -> None:
 
 def verify_version(binary: Path, scratch: Path) -> None:
     """Check the tool version without giving the process any credentials."""
-    result = subprocess.run(  # noqa: S603 -- operator-reviewed protected binary
-        [str(binary), "version", "-json"],
-        cwd=scratch,
-        env={
-            "PATH": "/usr/bin:/bin",
-            "HOME": str(scratch),
-            "TF_CLI_CONFIG_FILE": str(scratch / "tofurc"),
-        },
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=15,
-        check=False,
-    )
+    try:
+        result = subprocess.run(  # noqa: S603 -- operator-reviewed protected binary
+            [str(binary), "version", "-json"],
+            cwd=scratch,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "HOME": str(scratch),
+                "TF_CLI_CONFIG_FILE": str(scratch / "tofurc"),
+            },
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        message = "version check failed"
+        raise ValueError(message) from None
     require(result.returncode == 0, "version check failed")
-    value = json.loads(result.stdout)
+    try:
+        value = json.loads(result.stdout)
+    except (UnicodeDecodeError, ValueError):
+        message = "version check failed"
+        raise ValueError(message) from None
     require(
         isinstance(value, dict) and value.get("terraform_version") == "1.13.0",
         "OpenTofu 1.13.0 required",
@@ -386,8 +408,71 @@ def interrupted(_signum: int, _frame: object) -> None:
     raise KeyboardInterrupt
 
 
+def _expect_value_error(func: object, *args: object) -> None:
+    """Verify that calling ``func(*args)`` raises ``ValueError``."""
+    try:
+        func(*args)  # type: ignore[operator]
+    except ValueError:
+        return
+    msg = "expected ValueError"
+    raise AssertionError(msg)
+
+
+def _run_selftest() -> int:
+    """Exercise URL, JSON, bucket, version, and protected-path guards offline."""
+    https_origin("https://bao.example.test:8200")
+    for bad_origin in (
+        "http://bao.example.test",
+        "https://user:pass@bao.example.test",
+        "https://bao.example.test/v1",
+        "https://bao.example.test:0",
+    ):
+        _expect_value_error(https_origin, bad_origin)
+
+    _expect_value_error(unique_object, [("k", 1), ("k", 2)])
+    _expect_value_error(invalid_constant, "NaN")
+
+    with tempfile.TemporaryDirectory(prefix="ra8-rt-selftest-") as tmp:
+        root = Path(tmp)
+        (root / "variables.tf").write_text('variable "node_name" {}\n', encoding="utf-8")
+        cfg = {
+            "openbao_address": "https://bao.example.test",
+            "role_id": "role-id",
+            "secret_id": "secret-id",
+            "state_passphrase": "a" * MIN_KEY_LENGTH,
+            "s3_endpoint": "https://s3.example.test",
+            "s3_bucket": "ra8..bad",
+            "s3_region": "us-east-1",
+            "s3_access_key": "access",
+            "s3_secret_key": "secret",
+            "ca_file": str(root / "ca.pem"),
+            "tofu_binary": str(root / "tofu"),
+            "runtime_directory": str(root),
+            "variables": {"node_name": "pve1"},
+        }
+        _expect_value_error(validate_config, cfg, root)
+        cfg["s3_bucket"] = "ra8-valid-bucket"
+        validate_config(cfg, root)
+
+        stub = root / "tofu-stub.sh"
+        ver_json = json.dumps({"terraform_version": "1.13.0"})
+        stub.write_text(f"#!/bin/sh\nprintf '%s' '{ver_json}'\n", encoding="utf-8")
+        stub.chmod(0o700)
+        verify_version(stub, root)
+
+        bad_stub = root / "tofu-bad.sh"
+        bad_stub.write_text("#!/bin/sh\nprintf 'not-json'\n", encoding="utf-8")
+        bad_stub.chmod(0o700)
+        _expect_value_error(verify_version, bad_stub, root)
+
+    print("service_runtime selftest: PASS")
+    return 0
+
+
 def main() -> int:
     """Load only the explicit service input and emit no runtime values or diagnostics."""
+    if sys.argv[1:] == ["--selftest"]:
+        return _run_selftest()
     try:
         require(sys.platform == "linux", "service runtime requires Linux")
         require(sys.argv[1:] in [["plan"], ["validate"]], "only validate or plan is supported")

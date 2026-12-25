@@ -21,7 +21,13 @@ from http import HTTPStatus
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote, unquote, urlsplit
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+from urllib.request import (
+    HTTPRedirectHandler,
+    HTTPSHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 
 import service_runtime as runtime
 
@@ -60,7 +66,11 @@ def root_digest(root: Path) -> str:
 
 def validate_topology(v: dict) -> None:
     """Import cannot rely on apply-time lifecycle preconditions for these gates."""
-    require(re.fullmatch(r"ra8ci-[a-z0-9-]+", v["vm_name"]) is not None, "service name rejected")
+    require(
+        isinstance(v["vm_name"], str)
+        and re.fullmatch(r"ra8ci-[a-z0-9-]+", v["vm_name"]) is not None,
+        "service name rejected",
+    )
     for name in ("pool_id", "boot_datastore_id", "data_datastore_id"):
         require(
             isinstance(v[name], str)
@@ -77,7 +87,8 @@ def validate_topology(v: dict) -> None:
     ipaddress.IPv4Interface(v["ipv4_address"])
     ipaddress.IPv4Address(v["ipv4_gateway"])
     require(
-        re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", v["admin_user"]) is not None,
+        isinstance(v["admin_user"], str)
+        and re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", v["admin_user"]) is not None,
         "admin identity rejected",
     )
     for name in ("dns_servers", "ssh_public_keys"):
@@ -177,7 +188,8 @@ def check_witness(w: dict, config: dict, root: Path, now: float) -> None:
         "inventory evidence required",
     )
     require(
-        re.fullmatch("[0-9a-f]{64}", w["escrow_recovery_sha256"]) is not None,
+        isinstance(w["escrow_recovery_sha256"], str)
+        and re.fullmatch("[0-9a-f]{64}", w["escrow_recovery_sha256"]) is not None,
         "escrow recovery evidence required",
     )
     require(
@@ -220,7 +232,11 @@ def check_witness(w: dict, config: dict, root: Path, now: float) -> None:
         v.get("network_approved") is True,
         "network approval required",
     )
-    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", v["node_name"]) is not None, "node rejected")
+    require(
+        isinstance(v["node_name"], str)
+        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", v["node_name"]) is not None,
+        "node rejected",
+    )
     identity = w["identity"]
     require(
         isinstance(identity, dict)
@@ -357,7 +373,7 @@ def request(
     """Use verified TLS, bounded responses and no redirects for fixed requests."""
     require(urlsplit(url).scheme == "https", "HTTPS request required")
     context = ssl.create_default_context(cafile=config["ca_file"])
-    opener = build_opener(HTTPSHandler(context=context), NoRedirect())
+    opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context), NoRedirect())
     try:
         with opener.open(
             Request(url, data=body, headers=headers, method=method),  # noqa: S310 -- HTTPS only
@@ -378,9 +394,17 @@ def json_request(
         config, url, method, headers, None if body is None else json.dumps(body).encode()
     )
     require(code == HTTPStatus.OK, "identity read failed")
-    return json.loads(
-        content, object_pairs_hook=runtime.unique_object, parse_constant=runtime.invalid_constant
-    )
+    try:
+        decoded = json.loads(
+            content,
+            object_pairs_hook=runtime.unique_object,
+            parse_constant=runtime.invalid_constant,
+        )
+    except (UnicodeDecodeError, ValueError):
+        message = "identity read invalid"
+        raise ValueError(message) from None
+    require(isinstance(decoded, dict), "identity read invalid")
+    return decoded
 
 
 def audit_read(config: dict, w: dict) -> str:
@@ -462,7 +486,8 @@ def execute(config: dict, root: Path, w: dict) -> None:
     require(not directory.is_relative_to(root.parents[3]), "runtime must be outside checkout")
     check_witness(w, config, root, time.time())
     lockpath = directory / "state-import.lock"
-    fd = os.open(lockpath, os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
+    open_flags = os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(lockpath, open_flags, 0o600)
     with os.fdopen(fd, "w") as guard:
         runtime.protected_path(str(lockpath))
         fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -506,8 +531,54 @@ def execute(config: dict, root: Path, w: dict) -> None:
             )
 
 
+def _expect_rejected(func: object, *args: object) -> None:
+    """Verify that calling ``func(*args)`` raises ``ValueError``."""
+    try:
+        func(*args)  # type: ignore[operator]
+    except ValueError:
+        return
+    msg = "expected ValueError"
+    raise AssertionError(msg)
+
+
+def _run_selftest() -> int:
+    """Exercise topology validation, HTTPS enforcement, and JSON guards offline."""
+    valid = {
+        "vm_name": "ra8ci-control",
+        "pool_id": "ra8-prod",
+        "boot_datastore_id": "nvme-prod",
+        "data_datastore_id": "zfs-prod",
+        "management_bridge": "vmbr99",
+        "ipv4_address": "192.0.2.10/24",
+        "ipv4_gateway": "192.0.2.1",
+        "admin_user": "ra8admin",
+        "dns_servers": ["192.0.2.53"],
+        "ssh_public_keys": ["ssh-ed25519 AAAAexample"],
+    }
+    validate_topology(valid)
+    for field, bad_val in (
+        ("vm_name", 1234),
+        ("admin_user", None),
+        ("pool_id", "ra8-tf-lab"),
+        ("management_bridge", "vmbr0"),
+        ("data_disk_gb", 64),
+    ):
+        broken = dict(valid)
+        broken[field] = bad_val
+        _expect_rejected(validate_topology, broken)
+
+    require(NoRedirect().redirect_request() is None, "redirect must be refused")
+    _expect_rejected(request, {"ca_file": "/nonexistent"}, "http://192.0.2.1/api", "GET", {})
+    require(digest({"b": 1, "a": 2}) == digest({"a": 2, "b": 1}), "digest must be canonical")
+
+    print("service_import selftest: PASS")
+    return 0
+
+
 def main() -> int:
     """Accept exactly one explicit operation and redact every runtime failure."""
+    if sys.argv[1:] == ["--selftest"]:
+        return _run_selftest()
     try:
         require(
             sys.platform == "linux" and sys.argv[1:] == ["import"], "only explicit import supported"
