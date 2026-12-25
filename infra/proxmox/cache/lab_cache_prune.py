@@ -44,13 +44,13 @@ def _check(cond: bool, message: str) -> None:
 def _cleanup_stale_dir(
     directory: Path, max_age_seconds: int, now_s: float, *, dry_run: bool
 ) -> int:
-    if not directory.is_dir():
+    if directory.is_symlink() or not directory.is_dir():
         return 0
     removed = 0
     cutoff = now_s - max_age_seconds
     for item in directory.iterdir():
         try:
-            if item.stat().st_mtime < cutoff:
+            if item.lstat().st_mtime < cutoff:
                 if not dry_run:
                     if item.is_dir() and not item.is_symlink():
                         shutil.rmtree(item)
@@ -66,7 +66,7 @@ def _collect_emu_entries(emu_dir: Path) -> tuple[list[CacheEntry], int]:
     """Group `<key>.bin`, `<key>.sha256`, and `.lru/<key>.stamp` into LRU units."""
     by_key: dict[str, list[Path]] = {}
     for item in emu_dir.iterdir():
-        if item.name.startswith(".") or not item.is_file():
+        if item.name.startswith(".") or item.is_symlink() or not item.is_file():
             continue
         if item.name.endswith(".bin"):
             key = item.name[:-4]
@@ -83,7 +83,7 @@ def _collect_emu_entries(emu_dir: Path) -> tuple[list[CacheEntry], int]:
         stamp = lru_dir / f"{key}.stamp"
         tracked = list(files)
         mtimes = [f.stat().st_mtime_ns for f in files]
-        if stamp.is_file():
+        if not stamp.is_symlink() and stamp.is_file():
             tracked.append(stamp)
             mtimes.append(stamp.stat().st_mtime_ns)
         size = sum(f.stat().st_size for f in files)
@@ -101,7 +101,7 @@ def _collect_emu_entries(emu_dir: Path) -> tuple[list[CacheEntry], int]:
 
 def _prune_orphan_emu_stamps(emu_dir: Path, active_keys: set[str], *, dry_run: bool) -> int:
     lru_dir = emu_dir / ".lru"
-    if not lru_dir.is_dir():
+    if lru_dir.is_symlink() or not lru_dir.is_dir():
         return 0
     removed = 0
     for stamp in lru_dir.iterdir():
@@ -124,7 +124,7 @@ def prune_emu_cache(
     dry_run: bool = False,
 ) -> dict[str, object]:
     """Enforce bounded LRU quota on `/emu-cache/`, deleting whole key bundles."""
-    if not emu_dir.is_dir():
+    if emu_dir.is_symlink() or not emu_dir.is_dir():
         return {"evicted": [], "remaining_bytes": 0, "stale_removed": 0, "orphans_removed": 0}
     now = time.time() if now_s is None else now_s
     stale_removed = _cleanup_stale_dir(
@@ -254,9 +254,35 @@ def _selftest_http_lru_roundtrip() -> None:
             srv.server_close()
 
 
+def _selftest_symlink_safety() -> None:
+    """Verify dangling symlinks in .staging are pruned and symlinked dirs/files skipped."""
+    with tempfile.TemporaryDirectory(prefix="ra8-lru-symlink-") as tmp:
+        root = Path(tmp)
+        emu_dir = root / "emu-cache"
+        staging = emu_dir / ".staging"
+        staging.mkdir(parents=True)
+        dangling = staging / "dangling.part"
+        dangling.symlink_to(root / "does-not-exist")
+        outside = root / "outside.bin"
+        outside.write_bytes(b"keep-outside")
+        (emu_dir / "linked.bin").symlink_to(outside)
+
+        res = prune_emu_cache(
+            emu_dir,
+            quota_bytes=0,
+            staging_max_age_seconds=0,
+            now_s=time.time() + 10.0,
+        )
+        _check(not dangling.is_symlink(), "stale dangling symlink must be removed")
+        _check(res["stale_removed"] == 1, f"expected 1 stale symlink removed, got {res}")
+        _check(outside.read_bytes() == b"keep-outside", "external symlink target must remain")
+        _check((emu_dir / "linked.bin").is_symlink(), "symlinked cache file must be skipped")
+
+
 def selftest() -> int:
     """Verify hit-time LRU order, quota enforcement, and staging cleanup."""
     _selftest_emu_lru()
+    _selftest_symlink_safety()
     _selftest_http_lru_roundtrip()
     print("lab_cache_prune.py --selftest: PASS")
     return 0

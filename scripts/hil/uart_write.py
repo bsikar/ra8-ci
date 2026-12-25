@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import stat
 import sys
+import tempfile
 import termios
 from pathlib import Path
 
@@ -60,8 +62,12 @@ def write_packet(port: Path, packet: bytes, baud: int) -> None:
     """Configure the requested baud at 8N1 raw mode and write the packet."""
     validate_packet(packet)
     baud_flag = termios_baud(baud)
-    fd = os.open(port, os.O_WRONLY | os.O_NOCTTY)
+    open_flags = os.O_WRONLY | os.O_NOCTTY | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(port, open_flags)
     try:
+        if not stat.S_ISCHR(os.fstat(fd).st_mode):
+            message = f"serial port is not a character device: {port}"
+            raise OSError(message)
         attrs = termios.tcgetattr(fd)
         attrs[0] = 0
         attrs[1] = 0
@@ -123,6 +129,16 @@ def run_selftest() -> int:
         except argparse.ArgumentTypeError:
             continue
         failures.append(f"invalid or unsupported baud was accepted: {invalid_baud}")
+    fd_dir = Path("/proc/self/fd")
+    with tempfile.NamedTemporaryFile() as regular_file:
+        before_fds = len(list(fd_dir.iterdir())) if fd_dir.is_dir() else None
+        try:
+            write_packet(Path(regular_file.name), valid[0], DEFAULT_BAUD)
+            failures.append("write_packet accepted non-character regular file")
+        except OSError:
+            pass
+        if before_fds is not None and len(list(fd_dir.iterdir())) != before_fds:
+            failures.append("write_packet leaked file descriptor on non-character device")
     if failures:
         for failure in failures:
             print(f"uart_write.py --selftest: FAIL: {failure}", file=sys.stderr)
@@ -147,7 +163,7 @@ def main() -> int:
     packet = sys.stdin.buffer.read(MAX_PACKET_BYTES + 1)
     try:
         write_packet(args.port, packet, args.baud)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, termios.error) as exc:
         print(f"uart_write.py: {exc}", file=sys.stderr)
         return 2
     return 0

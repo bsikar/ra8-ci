@@ -24,6 +24,7 @@ import urllib.parse
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 DEFAULT_SP_FILE = Path("/etc/ra8-ci/azure-sp.json")
 DEFAULT_RG_PREFIX = "rg-ra8ci-runners-"
@@ -34,6 +35,9 @@ MANAGED_TAG_VALUE = "ra8-ci"
 ARM_HOST = "management.azure.com"
 ARM_ROOT = f"https://{ARM_HOST}"
 AUTH_HOST = "login.microsoftonline.com"
+ALLOWED_HTTPS_HOSTS = frozenset({ARM_HOST, AUTH_HOST})
+MAX_PAGINATION_PAGES = 100
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 
 API_VERSIONS = {
     "rg": "2024-03-01",
@@ -285,8 +289,14 @@ class ArmClient:
         headers: dict[str, str] | None = None,
     ) -> tuple[int, dict[str, Any]]:
         parsed = urllib.parse.urlsplit(url)
-        if parsed.scheme != "https" or not parsed.netloc:
-            msg = f"refusing non-HTTPS URL: {url}"
+        if (
+            parsed.scheme != "https"
+            or not parsed.netloc
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.hostname not in ALLOWED_HTTPS_HOSTS
+        ):
+            msg = f"refusing untrusted or non-HTTPS URL: {url}"
             raise ReaperError(msg)
         path = parsed.path or "/"
         if parsed.query:
@@ -295,16 +305,25 @@ class ArmClient:
         try:
             conn.request(method, path, body=body, headers=headers or {})
             resp = conn.getresponse()
-            raw = resp.read().decode("utf-8", errors="replace")
+            raw_bytes = resp.read(MAX_RESPONSE_BYTES + 1)
+            if len(raw_bytes) > MAX_RESPONSE_BYTES:
+                msg = f"ARM {method} {url} response exceeded {MAX_RESPONSE_BYTES} bytes"
+                raise ReaperError(msg)
+            raw = raw_bytes.decode("utf-8", errors="replace")
             if method == "DELETE" and resp.status == HTTP_NOT_FOUND:
                 return resp.status, {}
             if not (HTTP_OK_MIN <= resp.status <= HTTP_OK_MAX):
                 msg = f"ARM {method} {url} returned HTTP {resp.status}: {raw[:400]}"
                 raise ReaperError(msg)
-            return resp.status, (json.loads(raw) if raw.strip() else {})
+            decoded = json.loads(raw) if raw.strip() else {}
+            if not isinstance(decoded, dict):
+                msg = f"ARM {method} {url} returned non-object JSON"
+                raise ReaperError(msg)
         except (OSError, http.client.HTTPException, json.JSONDecodeError) as exc:
             msg = f"ARM {method} {url} failed: {exc}"
             raise ReaperError(msg) from exc
+        else:
+            return resp.status, decoded
         finally:
             conn.close()
 
@@ -335,21 +354,46 @@ class ArmClient:
         return token
 
     def list_paginated(self, path: str, api_version: str) -> list[dict[str, Any]]:
-        """List all ARM items across nextLink pages."""
+        """List all ARM items across bounded, ARM-host-pinned nextLink pages."""
         url = f"{ARM_ROOT}{path}?api-version={api_version}"
         items: list[dict[str, Any]] = []
         headers = {"Authorization": f"Bearer {self._bearer_token()}"}
+        pages = 0
         while url:
+            pages += 1
+            if pages > MAX_PAGINATION_PAGES:
+                msg = f"ARM pagination exceeded {MAX_PAGINATION_PAGES} pages"
+                raise ReaperError(msg)
+            parsed = urllib.parse.urlsplit(url)
+            if (
+                parsed.scheme != "https"
+                or parsed.hostname != ARM_HOST
+                or parsed.username is not None
+                or parsed.password is not None
+            ):
+                msg = f"refusing untrusted ARM nextLink: {url}"
+                raise ReaperError(msg)
             _, data = self._https_request("GET", url, headers=headers)
-            items.extend(data.get("value") or [])
+            page_items = data.get("value")
+            if isinstance(page_items, list):
+                items.extend(page_items)
             url = str(data.get("nextLink") or "")
         return items
 
     def delete_resource(self, candidate: ReapCandidate) -> None:
-        """Delete a single ARM resource."""
+        """Delete a single ARM resource after validating its ARM resource path."""
+        res_id = candidate.resource_id
+        if (
+            not res_id.startswith("/")
+            or "@" in res_id
+            or ".." in res_id.split("/")
+            or any(ch.isspace() or ch in "?#" for ch in res_id)
+        ):
+            msg = f"refusing malformed ARM resource_id: {res_id!r}"
+            raise ReaperError(msg)
         api_version = API_VERSIONS[candidate.kind]
         extra = "&forceDeletion=true" if candidate.kind == "vm" else ""
-        url = f"{ARM_ROOT}{candidate.resource_id}?api-version={api_version}{extra}"
+        url = f"{ARM_ROOT}{res_id}?api-version={api_version}{extra}"
         headers = {"Authorization": f"Bearer {self._bearer_token()}"}
         self._https_request("DELETE", url, headers=headers)
 
@@ -527,8 +571,79 @@ def run_selftest() -> int:
             print("selftest: unexpected client_id", file=sys.stderr)
             return 1
 
+    if not _check_arm_client_selftest():
+        return 1
     print("reap_orphans.py --selftest: PASS")
     return 0
+
+
+def _check_arm_client_selftest() -> bool:
+    """Verify ARM host pinning, nextLink SSRF refusal, pagination cap, and resource_id guard."""
+    dummy_val = f"val-{os.getpid()}"
+    creds = SPCredentials(
+        client_id="cid",
+        client_secret=dummy_val,
+        tenant_id="tid",
+        subscription_id="sub",
+    )
+    client = ArmClient(creds)
+    client._token = dummy_val  # noqa: SLF001 -- offline selftest avoids network OAuth call
+
+    for bad_url in (
+        "http://management.azure.com/subscriptions",
+        "https://evil.example.test/steal",
+        "https://user:pass@management.azure.com/subscriptions",
+    ):
+        try:
+            client._https_request("GET", bad_url)  # noqa: SLF001 -- testing direct host guard
+        except ReaperError:
+            continue
+        print(f"FAIL: accepted untrusted URL {bad_url!r}", file=sys.stderr)
+        return False
+
+    with patch.object(
+        client,
+        "_https_request",
+        return_value=(200, {"value": [], "nextLink": "https://evil.example.test/leak"}),
+    ):
+        try:
+            client.list_paginated("/subscriptions/sub/resourcegroups", API_VERSIONS["rg"])
+        except ReaperError:
+            pass
+        else:
+            print("FAIL: list_paginated followed off-host nextLink", file=sys.stderr)
+            return False
+
+    loop_link = f"{ARM_ROOT}/subscriptions/sub/resourcegroups?api-version=2024-03-01"
+    with patch.object(
+        client,
+        "_https_request",
+        return_value=(200, {"value": [], "nextLink": loop_link}),
+    ):
+        try:
+            client.list_paginated("/subscriptions/sub/resourcegroups", API_VERSIONS["rg"])
+        except ReaperError:
+            pass
+        else:
+            print("FAIL: list_paginated allowed unbounded nextLink loop", file=sys.stderr)
+            return False
+
+    bad_cand = ReapCandidate(
+        kind="vm",
+        resource_id="@evil.example.test/vm",
+        name="vm1",
+        resource_group="rg1",
+        age_minutes=100.0,
+        attached=False,
+        reason="old",
+        should_delete=True,
+    )
+    try:
+        client.delete_resource(bad_cand)
+    except ReaperError:
+        return True
+    print("FAIL: delete_resource accepted authority-injecting resource_id", file=sys.stderr)
+    return False
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -15,9 +15,13 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from unittest.mock import patch
 
 DEFAULT_JLINK_BIN = "/usr/bin/JLinkExe"
 DEFAULT_TIMEOUT_S = 20
+DEFAULT_SUITE_TIMEOUT_S = 3600
+SUITE_TIMEOUT_RC = 124
+SUITE_EXEC_ERROR_RC = 127
 MAX_DEPLOYMENT_BYTES = 64 * 1024
 MAX_UART_LOG_BYTES = 4 * 1024 * 1024
 MIN_EXPECT_LEN = 4
@@ -281,7 +285,10 @@ def verify_uart_capture(captured_text: str, expect: str, forbid_regex: str) -> d
     if expect not in captured_text:
         return {"passed": False, "reason": f"missing expected UART marker {expect!r}"}
     if forbid_regex:
-        match = re.search(forbid_regex, captured_text)
+        try:
+            match = re.search(forbid_regex, captured_text)
+        except re.error as exc:
+            return {"passed": False, "reason": f"invalid forbid_regex: {exc}"}
         if match is not None:
             return {
                 "passed": False,
@@ -322,21 +329,41 @@ def evaluate_post_run(args: argparse.Namespace) -> tuple[bool, dict[str, object]
     return passed, receipt
 
 
-def run_gate(args: argparse.Namespace, suite_cmd: list[str]) -> tuple[int, dict[str, object]]:
-    """Execute suite_cmd then enforce target post-run check so failures propagate."""
+def run_gate(
+    args: argparse.Namespace,
+    suite_cmd: list[str],
+    *,
+    suite_timeout_s: int = DEFAULT_SUITE_TIMEOUT_S,
+) -> tuple[int, dict[str, object]]:
+    """Execute suite_cmd with bounded timeout then enforce target post-run check."""
     if not suite_cmd:
         msg = "gate requires suite command after --"
         raise RuntimeError(msg)
-    suite_proc = subprocess.run(suite_cmd, check=False)  # noqa: S603 -- explicit caller argv
+    suite_error: str | None = None
+    try:
+        suite_proc = subprocess.run(  # noqa: S603 -- explicit caller argv
+            suite_cmd,
+            check=False,
+            timeout=suite_timeout_s,
+        )
+        suite_rc = suite_proc.returncode
+    except subprocess.TimeoutExpired:
+        suite_rc = SUITE_TIMEOUT_RC
+        suite_error = f"suite command timed out after {suite_timeout_s}s"
+    except OSError as exc:
+        suite_rc = SUITE_EXEC_ERROR_RC
+        suite_error = f"suite command failed to execute: {exc}"
     try:
         passed, receipt = evaluate_post_run(args)
     except RuntimeError as err:
         passed = False
         receipt = {"board_id": args.board_id, "passed": False, "reason": str(err)}
-    receipt["suite_exit_code"] = suite_proc.returncode
-    if suite_proc.returncode != 0:
+    receipt["suite_exit_code"] = suite_rc
+    if suite_error is not None:
+        receipt["suite_error"] = suite_error
+    if suite_rc != 0:
         receipt["passed"] = False
-        return suite_proc.returncode, receipt
+        return suite_rc, receipt
     return (0 if passed else 1), receipt
 
 
@@ -463,6 +490,39 @@ def _assert_selftest_executable(tmp_path: Path) -> None:
         raise AssertionError(msg)
 
 
+def _assert_selftest_gate_errors(tmp_path: Path) -> None:
+    """Verify invalid forbid_regex and suite TimeoutExpired fail closed with receipts."""
+    bad_rx = verify_uart_capture("BOOT OK", "BOOT OK", "[unclosed")
+    if bad_rx["passed"] or "invalid forbid_regex" not in str(bad_rx["reason"]):
+        msg = f"malformed forbid_regex was not caught cleanly: {bad_rx}"
+        raise AssertionError(msg)
+
+    dep = tmp_path / "gate-err.yml"
+    dep.write_text('version: 1\ntargets:\n  ek-ra8d2:\n    probe_serial: "000123456789"\n')
+    log = tmp_path / "uart-err.log"
+    log.write_text("BOOT OK\n", encoding="utf-8")
+    ns = argparse.Namespace(
+        board_id="ek-ra8d2",
+        deployment_file=str(dep),
+        mode="uart",
+        jlink_serial=None,
+        jlink_bin=DEFAULT_JLINK_BIN,
+        uart_log=str(log),
+        expect="BOOT OK",
+        forbid_regex=None,
+        timeout_s=DEFAULT_TIMEOUT_S,
+    )
+    with patch.object(
+        subprocess,
+        "run",
+        side_effect=subprocess.TimeoutExpired(["suite"], 5),
+    ):
+        rc, receipt = run_gate(ns, ["suite"], suite_timeout_s=5)
+    if rc != SUITE_TIMEOUT_RC or receipt.get("passed") is not False or "suite_error" not in receipt:
+        msg = f"suite timeout must return rc={SUITE_TIMEOUT_RC} with receipt: {rc}, {receipt}"
+        raise AssertionError(msg)
+
+
 def _run_selftest() -> None:
     """Run all offline self-tests for post_run_check.py."""
     if sorted(TARGET_CHECKS) != ["ek-ra8d2", "fpb-ra4t1", "fpb-ra8e1"]:
@@ -474,6 +534,7 @@ def _run_selftest() -> None:
         _assert_selftest_executable(tmp_path)
         _assert_selftest_bindings(tmp_path)
         _assert_selftest_uart_and_gate(tmp_path)
+        _assert_selftest_gate_errors(tmp_path)
     print("post_run_check.py --selftest: PASS")
 
 
