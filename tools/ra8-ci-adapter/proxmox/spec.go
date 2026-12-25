@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/labsupply"
@@ -160,11 +161,14 @@ func startProxmoxAPIProxy(ctx context.Context, sshHost, repositoryRoot, runtimeD
 	if err := cmd.Start(); err != nil {
 		return "", "", nil, fmt.Errorf("start Proxmox API loopback proxy: %w", err)
 	}
+	var cleanupOnce sync.Once
 	cleanup := func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-		}
+		cleanupOnce.Do(func() {
+			if cmd.Process != nil {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+			}
+		})
 	}
 	if err := verifyLoopbackProxyTLS(readCtx, port, roots); err != nil {
 		cleanup()

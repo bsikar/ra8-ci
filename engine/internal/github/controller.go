@@ -239,6 +239,9 @@ func (c *Controller) activeAcquireBatch(assigned, toAcquire []Job) []Job {
 // continuous message traffic. A failure stops this listener so the supervisor
 // can restart it without silently losing work.
 func (c *Controller) Run(ctx context.Context) error {
+	if c == nil || c.client == nil || ctx == nil {
+		return errors.New("github controller requires non-nil controller, client, and context")
+	}
 	session := c.client.Session()
 	if session.Statistics == nil {
 		return errors.New("github session lacks statistics")
@@ -260,10 +263,11 @@ func (c *Controller) Run(ctx context.Context) error {
 			return err
 		}
 		if time.Since(lastReconcile) >= reconcileInterval {
-			current := session.Statistics
-			if current == nil {
+			sessNow := c.client.Session()
+			if sessNow.Statistics == nil {
 				return errors.New("github session lost statistics")
 			}
+			current := sessNow.Statistics
 			if err := c.reconcile(ctx, stats(current)); err != nil {
 				return err
 			}

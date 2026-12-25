@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -167,7 +168,12 @@ func (t *budgetTracker) loadLedgerLocked(now time.Time) error {
 				return fmt.Errorf("%w: budget ledger file policy: %v", ErrDenied, err)
 			}
 		} else {
-			raw, readErr := os.ReadFile(path)
+			f, openErr := os.Open(path)
+			if openErr != nil {
+				return fmt.Errorf("%w: read gcp budget ledger %s: %v", ErrUnavailable, path, openErr)
+			}
+			raw, readErr := io.ReadAll(io.LimitReader(f, maxBudgetLedgerBytes+1))
+			_ = f.Close()
 			if readErr != nil {
 				return fmt.Errorf("%w: read gcp budget ledger %s: %v", ErrUnavailable, path, readErr)
 			}
@@ -235,6 +241,9 @@ func (t *budgetTracker) saveLedgerLocked(updatedAt time.Time) error {
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("%w: close temp gcp budget ledger: %v", ErrUnavailable, err)
+	}
+	if info, lstatErr := os.Lstat(path); lstatErr == nil && !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: gcp budget ledger target %s is not a regular file", ErrDenied, path)
 	}
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("%w: commit gcp budget ledger file: %v", ErrUnavailable, err)
@@ -407,6 +416,9 @@ func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapsh
 func (t *budgetTracker) CheckBillingAndBudget(ctx context.Context, forceBillingCheck bool) (labsupply.BudgetSnapshot, error) {
 	if t == nil {
 		return labsupply.BudgetSnapshot{Provider: providerName, CheckedAt: time.Now().UTC()}, nil
+	}
+	if ctx == nil {
+		return labsupply.BudgetSnapshot{}, fmt.Errorf("%w: nil context", ErrInvalid)
 	}
 	now := t.now().UTC()
 
