@@ -32,6 +32,9 @@ one definition of how a machine is reached.
 
 from __future__ import annotations
 
+import argparse
+import sys
+from collections.abc import Sequence
 from typing import Any
 
 # The generated SSH config fragment, and the one line that pulls it in.
@@ -228,6 +231,11 @@ def check_connect(name: str, host: dict[str, Any], hosts: dict[str, Any]) -> lis
         for key in ("address", "user", "jump")
         if connect.get(key) and str(connect[key]).split() != [str(connect[key])]
     ]
+    bad += [
+        f"{name}: connect.{key} '{connect[key]}' must not start with '-'"
+        for key in ("address", "user", "jump")
+        if connect.get(key) and str(connect[key]).startswith("-")
+    ]
     return bad + _check_jump(name, connect.get("jump"), hosts)
 
 
@@ -271,3 +279,86 @@ def _check_jump(name: str, jump: object, hosts: dict[str, Any]) -> list[str]:
         seen.add(cursor)
         cursor = str((hosts[cursor].get("connect") or {}).get("jump") or "")
     return [f"{name}: connect.jump chain does not terminate"]
+
+
+def _selftest_fleet() -> dict[str, Any]:
+    """Build a deterministic in-memory fleet declaration using TEST-NET-1 addresses."""
+    return {
+        "hosts": {
+            "bastion": {
+                "summary": "edge jump",
+                "connect": {"address": "bastion.example.test", "user": "ops"},
+            },
+            "relay": {
+                "summary": "mid hop",
+                "connect": {"address": "relay.example.test", "user": "ci", "jump": "bastion"},
+            },
+            "target": {
+                "summary": "leaf host",
+                "connect": {"address": "leaf.example.test", "jump": "relay"},
+            },
+        }
+    }
+
+
+def run_selftest() -> int:
+    """Verify destination formatting, jump chains, ssh config rendering, and connect rules."""
+    failures: list[str] = []
+    fleet = _selftest_fleet()
+    hosts = fleet["hosts"]
+
+    if jump_chain(fleet, "target") != ["ops@bastion.example.test", "ci@relay.example.test"]:
+        failures.append("jump_chain did not order multi-hop chain outermost-first")
+    argv = ssh_target(fleet, "target")
+    if "-J" not in argv or argv[-1] != "leaf.example.test":
+        failures.append(f"unexpected ssh_target argv: {argv}")
+    rendered = render_ssh_config(fleet)
+    if "ProxyJump relay" not in rendered or "HostName bastion.example.test" not in rendered:
+        failures.append("render_ssh_config missing expected Host/ProxyJump lines")
+
+    for name, host in hosts.items():
+        if check_connect(name, host, hosts):
+            failures.append(f"valid host {name} failed check_connect")
+
+    bad_cases = (
+        ("empty", {"connect": {}}, hosts),
+        ("at_user", {"connect": {"address": "ops@leaf.example.test"}}, hosts),
+        ("bare_alias", {"connect": {"address": "barelabel"}}, hosts),
+        ("ws_addr", {"connect": {"address": "leaf.example.test extra"}}, hosts),
+        ("dash_addr", {"connect": {"address": "-oProxyCommand=evil.test"}}, hosts),
+        ("dash_user", {"connect": {"address": "leaf.example.test", "user": "-oBad"}}, hosts),
+        ("unknown_jump", {"connect": {"address": "leaf.example.test", "jump": "ghost"}}, hosts),
+    )
+    for label, host, all_hosts in bad_cases:
+        if not check_connect(label, host, all_hosts):
+            failures.append(f"check_connect accepted invalid {label}")
+
+    cyclic_hosts = {
+        "a": {"connect": {"address": "a.example.test", "jump": "b"}},
+        "b": {"connect": {"address": "b.example.test", "jump": "a"}},
+    }
+    if not check_connect("a", cyclic_hosts["a"], cyclic_hosts):
+        failures.append("check_connect missed 2-node jump cycle")
+    if len(jump_chain({"hosts": cyclic_hosts}, "a")) > len(cyclic_hosts):
+        failures.append("jump_chain did not bound cyclic graph")
+
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("fleet_reach.py --selftest: ALL PASS")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run fleet_reach self-tests when invoked directly."""
+    parser = argparse.ArgumentParser(description="Fleet SSH reachability helper.")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in self-tests.")
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("--selftest is required when invoking fleet_reach.py directly")
+    return run_selftest()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

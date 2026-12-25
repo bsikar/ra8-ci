@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import stat
+import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -120,7 +122,10 @@ def read_typed_vars_file(raw_path: str, operation: str) -> TypedVars:
         candidate = Path.cwd() / candidate
     content = _read_owned_vars_content(candidate, operation)
     _validate_mapping(content, operation, candidate)
-    resolved = candidate.resolve(strict=True)
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError as exc:
+        _raise_fleet_error(f"{operation} vars file cannot be resolved: {candidate}: {exc}", exc)
     if resolved.is_relative_to(fm.REPO_ROOT):
         _raise_fleet_error(f"{operation} vars file must live outside the checkout: {resolved}")
     return TypedVars(resolved, content)
@@ -223,4 +228,32 @@ def run_selftest() -> list[str]:
                 failures.append("valid typed file was not captured canonically")
             if not _expect_refusal(good, "arbitrary operation"):
                 failures.append("unlisted typed operation was accepted")
+            in_repo = _fixture(checkout, "in_repo.yml", good.read_bytes())
+            if not _expect_refusal(in_repo, HIL_REGISTRATION):
+                failures.append("in-checkout typed vars file was accepted")
+            blank_tok = _fixture(
+                root, "blank_token.yml", b'dev_box_hil_runner_registration_token: "   "\n'
+            )
+            if not _expect_refusal(blank_tok, HIL_REGISTRATION):
+                failures.append("blank token value was accepted")
             return failures + _snapshot_cleanup_selftest(typed)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run fleet_typed_vars self-tests when invoked directly."""
+    parser = argparse.ArgumentParser(description="Typed Ansible vars validator helper.")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in self-tests.")
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("--selftest is required when invoking fleet_typed_vars.py directly")
+    failures = run_selftest()
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("fleet_typed_vars.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
