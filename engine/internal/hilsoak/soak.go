@@ -244,7 +244,10 @@ func (o *Orchestrator) soakBoard(
 	stopOnFailure bool,
 	whyPrefix string,
 	nowFn func() time.Time,
-) (BoardSoakReport, error) {
+) (report BoardSoakReport, retErr error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if strings.TrimSpace(spec.BoardID) == "" {
 		return BoardSoakReport{}, errors.New("board_id is required")
 	}
@@ -260,12 +263,11 @@ func (o *Orchestrator) soakBoard(
 			fmt.Errorf("take lease for %s: %w", spec.BoardID, err)
 	}
 
-	var releaseErr error
 	defer func() {
 		relCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
-		if _, fErr := o.Leaser.Free(relCtx, token); fErr != nil && releaseErr == nil {
-			releaseErr = fmt.Errorf("free lease for %s: %w", spec.BoardID, fErr)
+		if _, fErr := o.Leaser.Free(relCtx, token); fErr != nil && retErr == nil {
+			retErr = fmt.Errorf("free lease for %s: %w", spec.BoardID, fErr)
 		}
 	}()
 
@@ -273,7 +275,7 @@ func (o *Orchestrator) soakBoard(
 	deadline := startedAt.Add(soakDuration)
 	leaseExpiry := startedAt.Add(leaseWindow)
 
-	report := BoardSoakReport{
+	report = BoardSoakReport{
 		BoardID:    spec.BoardID,
 		BoardModel: spec.BoardModel,
 		TaskName:   spec.TaskName,
@@ -344,5 +346,5 @@ func (o *Orchestrator) soakBoard(
 	}
 
 	report.TotalElapsed = nowFn().Sub(startedAt)
-	return report, releaseErr
+	return report, nil
 }

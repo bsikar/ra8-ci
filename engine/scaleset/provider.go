@@ -229,6 +229,9 @@ type DestroyProof struct {
 }
 
 func (e *UnknownOutcomeError) Error() string {
+	if e == nil {
+		return ""
+	}
 	return fmt.Sprintf("%s (operation %s, task %s): %v", ErrUnknownOutcome, e.OperationID, e.ProviderTaskID, e.Cause)
 }
 

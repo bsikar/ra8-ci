@@ -156,6 +156,9 @@ func (s *Store) sidecarPath(k Key) string {
 // Put streams r into the store, verifying optional expectedSHA256 and enforcing
 // write-once immutability.
 func (s *Store) Put(k Key, r io.Reader, expectedSHA256 string, now time.Time) (PutResult, error) {
+	if s == nil {
+		return PutResult{}, fmt.Errorf("%w: nil artifact store", ErrInvalid)
+	}
 	norm, err := ValidateKey(k)
 	if err != nil {
 		return PutResult{}, err
@@ -227,7 +230,7 @@ func (s *Store) Put(k Key, r io.Reader, expectedSHA256 string, now time.Time) (P
 		if !existingInfo.Mode().IsRegular() {
 			return PutResult{}, fmt.Errorf("%w: existing destination is not a regular file", ErrConflict)
 		}
-		existingSHA, err := readOrHashDigest(dstPath, sidecarPath)
+		existingSHA, err := readOrHashDigest(dstPath, sidecarPath, s.cfg.MaxFileBytes)
 		if err != nil {
 			return PutResult{}, fmt.Errorf("verify existing artifact digest: %w", err)
 		}
@@ -262,6 +265,9 @@ func (s *Store) Put(k Key, r io.Reader, expectedSHA256 string, now time.Time) (P
 // Get opens an immutable stored artifact and returns its opened regular file,
 // byte size, lowercase SHA-256 hex digest, and modification timestamp.
 func (s *Store) Get(k Key) (*os.File, int64, string, time.Time, error) {
+	if s == nil {
+		return nil, 0, "", time.Time{}, fmt.Errorf("%w: nil artifact store", ErrInvalid)
+	}
 	norm, err := ValidateKey(k)
 	if err != nil {
 		return nil, 0, "", time.Time{}, err
@@ -294,7 +300,7 @@ func (s *Store) Get(k Key) (*os.File, int64, string, time.Time, error) {
 		_ = f.Close()
 		return nil, 0, "", time.Time{}, ErrNotFound
 	}
-	digest, derr := readOrHashDigest(dstPath, sidecarPath)
+	digest, derr := readOrHashDigest(dstPath, sidecarPath, s.cfg.MaxFileBytes)
 	if derr != nil {
 		_ = f.Close()
 		return nil, 0, "", time.Time{}, fmt.Errorf("read artifact digest: %w", derr)
@@ -510,21 +516,67 @@ func writeSidecar(bundleDir, sidecarPath, digest string, now time.Time) error {
 	return nil
 }
 
-func readOrHashDigest(dstPath, sidecarPath string) (string, error) {
-	if raw, err := os.ReadFile(sidecarPath); err == nil {
-		trimmed := strings.TrimSpace(string(raw))
-		if sha256HexRe.MatchString(trimmed) {
-			return strings.ToLower(trimmed), nil
-		}
+const maxSidecarBytes = 256
+
+func readBoundedSidecar(sidecarPath string) (string, bool) {
+	info, err := os.Lstat(sidecarPath)
+	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxSidecarBytes {
+		return "", false
+	}
+	f, err := os.Open(sidecarPath)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return "", false
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxSidecarBytes+1))
+	if err != nil || len(raw) > maxSidecarBytes {
+		return "", false
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if !sha256HexRe.MatchString(trimmed) {
+		return "", false
+	}
+	return strings.ToLower(trimmed), true
+}
+
+func readOrHashDigest(dstPath, sidecarPath string, maxFileBytes int64) (string, error) {
+	if digest, ok := readBoundedSidecar(sidecarPath); ok {
+		return digest, nil
+	}
+	info, err := os.Lstat(dstPath)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%w: artifact is not a regular file", ErrInvalid)
+	}
+	if maxFileBytes > 0 && info.Size() > maxFileBytes {
+		return "", ErrTooLarge
 	}
 	f, err := os.Open(dstPath)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return "", fmt.Errorf("%w: artifact changed or is not a regular file", ErrInvalid)
+	}
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	var src io.Reader = f
+	if maxFileBytes > 0 {
+		src = io.LimitReader(f, maxFileBytes+1)
+	}
+	n, err := io.Copy(h, src)
+	if err != nil {
 		return "", err
+	}
+	if maxFileBytes > 0 && n > maxFileBytes {
+		return "", ErrTooLarge
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
