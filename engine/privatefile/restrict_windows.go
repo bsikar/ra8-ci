@@ -52,11 +52,32 @@ func applyPrivateACL(path, inherit string) error {
 	return nil
 }
 
+func applyPrivateHandleACL(file *os.File) error {
+	owner, dacl, err := buildPrivateDACL("")
+	if err != nil {
+		return err
+	}
+	if err := windows.SetSecurityInfo(windows.Handle(file.Fd()), windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|
+			windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		owner, nil, dacl, nil); err != nil {
+		return fmt.Errorf("apply private handle ACL: %w", err)
+	}
+	return nil
+}
+
 func restrictFile(file *os.File) error {
 	if file == nil {
 		return os.ErrInvalid
 	}
-	if err := applyPrivateACL(file.Name(), ""); err != nil {
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return os.ErrInvalid
+	}
+	if err := applyPrivateHandleACL(file); err != nil {
 		return err
 	}
 	return checkFile(file)

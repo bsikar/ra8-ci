@@ -5,15 +5,16 @@ package mtls
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/bsikar/ra8-ci/engine/privatefile"
 )
 
-// checkPrivateKeyFileAccess refuses a key whose underlying file is not
-// restricted to its owner on the current platform. Following symlinks checks
-// the same file that TLS will read.
-func checkPrivateKeyFileAccess(keyFile string) error {
-	if err := privatefile.Check(keyFile); err != nil {
+// checkPrivateKeyFileAccess refuses a key whose open file handle is not
+// restricted to its owner on the current platform, avoiding path-swap TOCTOU
+// between permission verification and reading the key PEM bytes.
+func checkPrivateKeyFileAccess(keyHandle *os.File, keyFile string) error {
+	if err := privatefile.CheckFile(keyHandle); err != nil {
 		return fmt.Errorf("%w: private key file %s is not owner-only: %v", ErrIdentity, keyFile, err)
 	}
 	return nil
