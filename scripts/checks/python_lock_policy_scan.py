@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import argparse
 import ast
 import copy
 import os
@@ -11,6 +12,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -149,6 +151,8 @@ def _exact_argv(actual: tuple[str, ...], expected: object) -> bool:
 
 def _has_sequence(words: tuple[str, ...], sequence: tuple[str, ...]) -> bool:
     """Return whether one exact contiguous argv sequence occurs."""
+    if not sequence:
+        return False
     return any(words[index : index + len(sequence)] == sequence for index in range(len(words)))
 
 
@@ -295,10 +299,22 @@ class BenchTransactionError(RuntimeError):
     """The HIL bench role entry does not own exactly one transaction file."""
 
 
+def _load_yaml_authority(path: Path, label: str) -> object:
+    """Read and parse one non-symlinked YAML authority or raise BenchTransactionError."""
+    if path.is_symlink() or not path.is_file():
+        message = f"{label} is unavailable or linked"
+        raise BenchTransactionError(message)
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        message = f"{label} could not be parsed: {exc}"
+        raise BenchTransactionError(message) from exc
+
+
 def load_hil_tasks(root: Path) -> object:
     """Follow the exact public role entry to its authoritative transaction."""
     entry_path = root / BENCH_ENTRY
-    entry = yaml.safe_load(entry_path.read_text(encoding="utf-8"))
+    entry = _load_yaml_authority(entry_path, "HIL bench role entry")
     if not isinstance(entry, list) or len(entry) != 1 or not isinstance(entry[0], dict):
         message = "HIL bench role entry is not one dynamic transaction"
         raise BenchTransactionError(message)
@@ -311,10 +327,7 @@ def load_hil_tasks(root: Path) -> object:
         message = "HIL bench role transaction authority drifted"
         raise BenchTransactionError(message)
     transaction = entry_path.with_name(relative)
-    if transaction.is_symlink() or not transaction.is_file():
-        message = "HIL bench role transaction is unavailable or linked"
-        raise BenchTransactionError(message)
-    return yaml.safe_load(transaction.read_text(encoding="utf-8"))
+    return _load_yaml_authority(transaction, "HIL bench role transaction")
 
 
 def _runner_removal_findings(document: object) -> list[str]:
@@ -707,8 +720,12 @@ def python_cli_consumers(path: Path) -> tuple[set[str], list[str]]:
             and function.value.id in shutil_modules
             and function.attr == "which"
         )
-        if is_which and node.args:
-            command = literal_string(node.args[0], bindings)
+        if is_which:
+            cmd_arg = node.args[0] if node.args else next(
+                (kw.value for kw in node.keywords if kw.arg == "cmd"),
+                None,
+            )
+            command = literal_string(cmd_arg, bindings) if cmd_arg is not None else None
             if command is not None:
                 package = command_distribution(command)
                 if package is not None:
@@ -814,3 +831,93 @@ def cli_consumer_findings(root: Path, pins: Mapping[str, str]) -> list[str]:
         for package in sorted(discovered - set(pins))
     )
     return findings
+
+
+def _cli_edge_selftest(scratch: Path) -> list[str]:
+    """Verify load_hil_tasks(), which(cmd=...), sequence, and authority edge cases."""
+    failures: list[str] = []
+    if _has_sequence(("a", "b"), ()) or not _has_sequence(("a", "b", "c"), ("b", "c")):
+        failures.append("_has_sequence() edge behavior drifted")
+    if command_distribution("/usr/bin/ruff;") != "ruff" or command_distribution("echo") is not None:
+        failures.append("command_distribution() failed path/punctuation normalization")
+
+    # load_hil_tasks must raise BenchTransactionError on missing, symlinked, or malformed YAML.
+    missing_root = scratch / "missing-hil"
+    missing_root.mkdir()
+    try:
+        load_hil_tasks(missing_root)
+    except BenchTransactionError:
+        pass
+    else:
+        failures.append("load_hil_tasks() accepted missing entry file")
+
+    bad_entry = missing_root / BENCH_ENTRY
+    bad_entry.parent.mkdir(parents=True)
+    bad_entry.write_text(": [unclosed\n", encoding="utf-8")
+    try:
+        load_hil_tasks(missing_root)
+    except BenchTransactionError:
+        pass
+    else:
+        failures.append("load_hil_tasks() accepted malformed YAML entry")
+
+    link_root = scratch / "linked-hil"
+    link_entry = link_root / BENCH_ENTRY
+    link_entry.parent.mkdir(parents=True)
+    link_entry.symlink_to(bad_entry)
+    try:
+        load_hil_tasks(link_root)
+    except BenchTransactionError:
+        pass
+    else:
+        failures.append("load_hil_tasks() accepted symlinked role entry")
+
+    # python_cli_consumers must catch both positional and keyword cmd= shutil.which calls.
+    py_probe = scratch / "probe.py"
+    py_probe.write_text(
+        'import shutil\nshutil.which("ruff")\nshutil.which(cmd="yamllint")\n',
+        encoding="utf-8",
+    )
+    found_cli, cli_errors = python_cli_consumers(py_probe)
+    if cli_errors or found_cli != {"ruff", "yamllint"}:
+        failures.append(f"python_cli_consumers() missed keyword cmd=: {found_cli!r}, {cli_errors}")
+
+    # requirement_findings flags stale requirements.txt while allowing pyproject.toml/uv.lock.
+    req_root = scratch / "req-fixture"
+    req_root.mkdir()
+    (req_root / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+    (req_root / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    (req_root / "requirements.txt").write_text("ruff==0.1.0\n", encoding="utf-8")
+    req_errs = requirement_findings(req_root)
+    if req_errs != ["stale first-party dependency authority: requirements.txt"]:
+        failures.append(f"requirement_findings() drifted: {req_errs!r}")
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting deterministic offline --selftest execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="run lock-policy scanner, HIL preflight, and authority self-tests",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("use --selftest (or import this helper module)")
+    repo_root = Path(__file__).resolve().parents[2]
+    failures = list(hil_preflight_selftest(repo_root))
+    with tempfile.TemporaryDirectory(prefix="ra8-lock-scan-") as tmp:
+        scratch = Path(tmp)
+        failures.extend(scanner_selection_selftest(scratch / "git-fixture"))
+        failures.extend(_cli_edge_selftest(scratch))
+    if failures:
+        for failure in failures:
+            print(f"python_lock_policy_scan: {failure}", file=sys.stderr)
+        return 1
+    print("python_lock_policy_scan.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
