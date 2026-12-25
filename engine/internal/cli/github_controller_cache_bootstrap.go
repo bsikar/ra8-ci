@@ -100,10 +100,6 @@ type cacheVMSpec struct {
 
 func buildCacheSpecForVM(cfg *controllerCacheCfg, provider string, vm store.RunnerVM, now time.Time) (cacheVMSpec, bool, error) {
 	if cfg == nil || strings.TrimSpace(cfg.ServerURL) == "" {
-		seedDir := strings.TrimSpace(cfg.SeedDir)
-		if seedDir == "" {
-			seedDir = cache.DefaultZigSeedDir
-		}
 		return cacheVMSpec{}, false, nil
 	}
 	repo := strings.TrimSpace(vm.Repository)

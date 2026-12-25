@@ -5,10 +5,13 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
+	"github.com/bsikar/ra8-ci/engine/internal/cache"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/provision"
 	"github.com/bsikar/ra8-ci/engine/internal/store"
@@ -105,5 +108,123 @@ func TestCacheBootstrapQuotingHelpers(t *testing.T) {
 	}
 	if got := psSingleQuote("a'b\n'@\n$(id)"); got != "'a''b\n''@\n$(id)'" {
 		t.Fatalf("psSingleQuote unexpected: %s", got)
+	}
+}
+
+func TestBuildCacheSpecForVMHandlesNilAndEmptyConfig(t *testing.T) {
+	now := time.Date(2026, 12, 25, 5, 0, 0, 0, time.UTC)
+	vm := store.RunnerVM{
+		ID:         "res-nil-1",
+		InstanceID: "vm-nil-1",
+		Repository: "bsikar/ra8-firmware",
+	}
+
+	// Regression test for P0 production SIGSEGV when live controller JSON has no cache block.
+	if spec, ok, err := buildCacheSpecForVM(nil, "azure", vm, now); err != nil || ok || spec.serverURL != "" {
+		t.Fatalf("buildCacheSpecForVM(nil) = (%+v, %v, %v), want empty/false/nil", spec, ok, err)
+	}
+
+	if spec, ok, err := buildCacheSpecForVM(&controllerCacheCfg{}, "proxmox", vm, now); err != nil || ok || spec.serverURL != "" {
+		t.Fatalf("buildCacheSpecForVM(empty) = (%+v, %v, %v), want empty/false/nil", spec, ok, err)
+	}
+
+	if spec, ok, err := buildCacheSpecForVM(&controllerCacheCfg{ServerURL: "   ", SeedDir: "/opt/ra8/custom"}, "azure", vm, now); err != nil || ok || spec.serverURL != "" {
+		t.Fatalf("buildCacheSpecForVM(blank url) = (%+v, %v, %v), want empty/false/nil", spec, ok, err)
+	}
+}
+
+func TestConfigureCacheHooksNoPanicWhenCacheUnconfigured(t *testing.T) {
+	vm := store.RunnerVM{
+		ID:         "res-hook-1",
+		InstanceID: "vm-hook-1",
+		Repository: "bsikar/ra8-emulator",
+	}
+
+	for _, tc := range []struct {
+		name string
+		cfg  *controllerCacheCfg
+	}{
+		{name: "nil_cache_config", cfg: nil},
+		{name: "empty_cache_config", cfg: &controllerCacheCfg{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &sshGuestBootstrapper{
+				cfg: controllerConfig{
+					Provider: "azure",
+					Cache:    tc.cfg,
+				},
+			}
+			if got := b.configureLinuxCacheHook(context.Background(), vm, "runner", "runner@127.0.0.1", 22, "/nonexistent", "/nonexistent"); got != "" {
+				t.Fatalf("configureLinuxCacheHook = %q, want empty", got)
+			}
+			b.configureWindowsCacheHook(context.Background(), vm, "runner", "runner@127.0.0.1", 22, "/nonexistent", "/nonexistent")
+		})
+	}
+}
+
+func TestBuildCacheSpecForVMDefaultAndCustomSeedDir(t *testing.T) {
+	now := time.Date(2026, 12, 25, 5, 0, 0, 0, time.UTC)
+	vm := store.RunnerVM{
+		ID:          "res-valid-1",
+		InstanceID:  "vm-valid-1",
+		Repository:  "bsikar/ra8-firmware",
+		WorkflowRef: "refs/heads/dev",
+	}
+
+	key := make([]byte, cache.MinKeyBytes)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+
+	specDef, ok, err := buildCacheSpecForVM(&controllerCacheCfg{
+		ServerURL: "http://127.0.0.1:8082/",
+		authKey:   key,
+	}, "proxmox", vm, now)
+	if err != nil || !ok {
+		t.Fatalf("buildCacheSpecForVM(default seed) = (%+v, %v, %v)", specDef, ok, err)
+	}
+	if specDef.seedDir != cache.DefaultZigSeedDir {
+		t.Fatalf("seedDir = %q, want %q", specDef.seedDir, cache.DefaultZigSeedDir)
+	}
+
+	specCustom, ok, err := buildCacheSpecForVM(&controllerCacheCfg{
+		ServerURL: "http://127.0.0.1:8082",
+		SeedDir:   "/opt/ra8/custom-seed",
+		authKey:   key,
+	}, "azure", vm, now)
+	if err != nil || !ok {
+		t.Fatalf("buildCacheSpecForVM(custom seed) = (%+v, %v, %v)", specCustom, ok, err)
+	}
+	if specCustom.seedDir != "/opt/ra8/custom-seed" || !specCustom.reverseTunnel {
+		t.Fatalf("unexpected custom spec: %+v", specCustom)
+	}
+}
+
+func TestExampleControllerConfigsCacheSpecNoPanic(t *testing.T) {
+	matches, err := filepath.Glob(filepath.Join("..", "..", "..", "infra", "azure", "configs", "controller-*.example.json"))
+	if err != nil {
+		t.Fatalf("glob example configs: %v", err)
+	}
+	if len(matches) == 0 {
+		t.Fatal("expected at least one infra/azure/configs/controller-*.example.json file")
+	}
+	now := time.Date(2026, 12, 25, 5, 0, 0, 0, time.UTC)
+	vm := store.RunnerVM{
+		ID:         "res-example-1",
+		InstanceID: "vm-example-1",
+		Repository: "bsikar/ra8-firmware",
+	}
+	for _, path := range matches {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		var cfg controllerConfig
+		if err := json.Unmarshal(raw, &cfg); err != nil {
+			t.Fatalf("unmarshal %s: %v", path, err)
+		}
+		if _, _, err := buildCacheSpecForVM(cfg.Cache, cfg.Provider, vm, now); err != nil {
+			t.Fatalf("buildCacheSpecForVM(%s) returned error: %v", path, err)
+		}
 	}
 }
