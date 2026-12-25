@@ -79,6 +79,8 @@ type Overview struct {
 	GeneratedAt    time.Time               `json:"generated_at"`
 	Summary        FleetSummary            `json:"summary"`
 	Cache          *CacheOverview          `json:"cache,omitempty"`
+	CacheSavings   *CacheSavingsOverview   `json:"cache_savings,omitempty"`
+	SpotRecovery   *SpotRecoveryOverview   `json:"spot_recovery,omitempty"`
 	MCP            *MCPHealthOverview      `json:"mcp,omitempty"`
 	PipelineHealth *PipelineHealthOverview `json:"pipeline_health,omitempty"`
 	Alerts         []AlertItem             `json:"alerts"`

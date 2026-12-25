@@ -113,6 +113,8 @@ func NewHandler(st StoreReader, cfg Config) (*Handler, error) {
 	h.mux.HandleFunc("/api/telemetry/trends", h.handleTelemetryTrends)
 	h.mux.HandleFunc("/api/telemetry/costs", h.handleTelemetryCosts)
 	h.mux.HandleFunc("/api/pipeline-health", h.handlePipelineHealth)
+	h.mux.HandleFunc("/api/cache-savings", h.handleCacheSavings)
+	h.mux.HandleFunc("/api/spot-recovery", h.handleSpotRecovery)
 	h.mux.Handle("/app.css", fileServer)
 	h.mux.Handle("/app.js", fileServer)
 	h.mux.Handle("/telemetry.css", fileServer)
@@ -511,6 +513,9 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 	summary.ConfiguredRepositories = len(repoViews)
 	cacheOverview, cacheAlerts := h.collectCacheOverview(ctx, now)
 	alerts = append(alerts, cacheAlerts...)
+	cacheSavings := computeCacheSavings(cacheOverview, now)
+	spotRecovery, spotAlerts := computeSpotRecovery(activeRows, recentRows, now)
+	alerts = append(alerts, spotAlerts...)
 	mcpOverview, mcpAlerts := h.collectMCPHealth(ctx, now)
 	alerts = append(alerts, mcpAlerts...)
 	pipelineHealth, pipelineAlerts := h.collectPipelineHealth(ctx, now, cacheOverview, mcpOverview)
@@ -533,6 +538,8 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 		GeneratedAt:    now,
 		Summary:        summary,
 		Cache:          cacheOverview,
+		CacheSavings:   &cacheSavings,
+		SpotRecovery:   &spotRecovery,
 		MCP:            mcpOverview,
 		PipelineHealth: &pipelineHealth,
 		Alerts:         alerts,
