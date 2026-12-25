@@ -226,21 +226,24 @@ REMOTE
   success "Baker VM is online."
 
   info "Packaging repository context for template bake..."
-  temp_tar="/tmp/ra8_bake_src.tar"
-  python3 -c '
-import os, sys, subprocess, shutil
-repo_root = sys.argv[1]
-tar_out = sys.argv[2]
-subprocess.run(["git", "-C", repo_root, "archive", "--format=tar", "-o", tar_out, "HEAD"], check=True)
+  temp_tar="$(mktemp "${TMPDIR:-/tmp}/ra8_bake_src.XXXXXX.tar")"
+  python3 -B -I -c '
+import subprocess, sys
+subprocess.run(["git", "-C", sys.argv[1], "archive", "--format=tar", "-o", sys.argv[2], "HEAD"], check=True)
 ' "$REPO_ROOT" "$temp_tar"
 
-  scp "${SSH_OPTS[@]}" -P "$proxy_port" "$temp_tar" "$GUEST_USER@127.0.0.1:/tmp/source.tar"
-  rm -f "$temp_tar"
+  if ! scp "${SSH_OPTS[@]}" -P "$proxy_port" "$temp_tar" "$GUEST_USER@127.0.0.1:/tmp/source.tar"; then
+    rm -f -- "$temp_tar"
+    exit 1
+  fi
+  rm -f -- "$temp_tar"
 
   info "Baking pinned CI toolchains inside baker VM (using local apt and artifact caches)..."
   ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" bash -s -- "$GATEWAY" <<'GUEST_BAKE'
 set -euo pipefail
 gateway="${1:-10.250.19.1}"
+BAKE_STAGE="$(mktemp -d)"
+trap 'rm -rf -- "${BAKE_STAGE:-}"' EXIT
 
 # Use local apt-cacher-ng proxy
 if curl -s --connect-timeout 2 "http://$gateway:3142" >/dev/null 2>&1; then
@@ -301,10 +304,10 @@ sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq \
 # LLVM 22 toolchain (matches host C23 + clang-format-22 gate expectations)
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
   --connect-timeout 15 --max-time 60 -fsSL \
-  https://apt.llvm.org/llvm-snapshot.gpg.key -o /tmp/llvm-snapshot.gpg.key
+  https://apt.llvm.org/llvm-snapshot.gpg.key -o "${BAKE_STAGE}/llvm-snapshot.gpg.key"
 sudo rm -f /usr/share/keyrings/llvm-snapshot.gpg
-sudo gpg --batch --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg /tmp/llvm-snapshot.gpg.key
-rm -f /tmp/llvm-snapshot.gpg.key
+sudo gpg --batch --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg "${BAKE_STAGE}/llvm-snapshot.gpg.key"
+rm -f "${BAKE_STAGE}/llvm-snapshot.gpg.key"
 echo "deb [signed-by=/usr/share/keyrings/llvm-snapshot.gpg] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-22 main" |
   sudo tee /etc/apt/sources.list.d/llvm-toolchain-bookworm-22.list >/dev/null
 sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
@@ -340,7 +343,7 @@ rm -f /tmp/source.tar
 # Install pinned native host & cross toolchains (single source of truth: infra/images/manifest.json)
 manifest_pin() {
   local path="$1"
-  python3 -c '
+  python3 -B -I -c '
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as fh:
     cur = json.load(fh)
@@ -357,33 +360,33 @@ arm_release="$(manifest_pin toolchains.arm_gnu_toolchain.version)"
 arm_sha="$(manifest_pin toolchains.arm_gnu_toolchain.sha256.linux_x86_64)"
 [[ -n "$zig_version" && -n "$zig_sha" && -n "$just_version" && -n "$just_sha" && -n "$arm_release" && -n "$arm_sha" ]]
 
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 -fsSL -o /tmp/zig.tar.xz \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 -fsSL -o "${BAKE_STAGE}/zig.tar.xz" \
   "https://ziglang.org/download/${zig_version}/zig-x86_64-linux-${zig_version}.tar.xz"
-printf '%s  %s\n' "$zig_sha" /tmp/zig.tar.xz | sha256sum -c -
+printf '%s  %s\n' "$zig_sha" "${BAKE_STAGE}/zig.tar.xz" | sha256sum -c -
 sudo rm -rf /usr/local/zig
 sudo mkdir -p /usr/local/zig
-sudo tar -xf /tmp/zig.tar.xz --strip-components=1 -C /usr/local/zig
-rm -f /tmp/zig.tar.xz
+sudo tar -xf "${BAKE_STAGE}/zig.tar.xz" --strip-components=1 -C /usr/local/zig
+rm -f "${BAKE_STAGE}/zig.tar.xz"
 sudo ln -sfn /usr/local/zig/zig /usr/local/bin/zig
 [ "$(/usr/local/bin/zig version)" = "$zig_version" ]
 
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 180 -fsSL -o /tmp/just.tar.gz \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 180 -fsSL -o "${BAKE_STAGE}/just.tar.gz" \
   "https://github.com/casey/just/releases/download/${just_version}/just-${just_version}-x86_64-unknown-linux-musl.tar.gz"
-printf '%s  %s\n' "$just_sha" /tmp/just.tar.gz | sha256sum -c -
-rm -rf /tmp/just
-mkdir -p /tmp/just
-tar -xzf /tmp/just.tar.gz -C /tmp/just just
-sudo install -m 0755 /tmp/just/just /usr/local/bin/just
-rm -rf /tmp/just /tmp/just.tar.gz
+printf '%s  %s\n' "$just_sha" "${BAKE_STAGE}/just.tar.gz" | sha256sum -c -
+rm -rf "${BAKE_STAGE}/just"
+mkdir -p "${BAKE_STAGE}/just"
+tar -xzf "${BAKE_STAGE}/just.tar.gz" -C "${BAKE_STAGE}/just" just
+sudo install -m 0755 "${BAKE_STAGE}/just/just" /usr/local/bin/just
+rm -rf "${BAKE_STAGE}/just" "${BAKE_STAGE}/just.tar.gz"
 /usr/local/bin/just --version
 
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 600 -fsSL --retry 5 --retry-delay 2 -o /tmp/armgcc.tar.xz \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 600 -fsSL --retry 5 --retry-delay 2 -o "${BAKE_STAGE}/armgcc.tar.xz" \
   "https://developer.arm.com/-/media/Files/downloads/gnu/${arm_release}/binrel/arm-gnu-toolchain-${arm_release}-x86_64-arm-none-eabi.tar.xz"
-printf '%s  %s\n' "$arm_sha" /tmp/armgcc.tar.xz | sha256sum -c -
+printf '%s  %s\n' "$arm_sha" "${BAKE_STAGE}/armgcc.tar.xz" | sha256sum -c -
 sudo rm -rf /opt/arm-gnu-toolchain-15.2
 sudo mkdir -p /opt/arm-gnu-toolchain-15.2
-sudo tar -xf /tmp/armgcc.tar.xz --strip-components=1 -C /opt/arm-gnu-toolchain-15.2
-rm -f /tmp/armgcc.tar.xz
+sudo tar -xf "${BAKE_STAGE}/armgcc.tar.xz" --strip-components=1 -C /opt/arm-gnu-toolchain-15.2
+rm -f "${BAKE_STAGE}/armgcc.tar.xz"
 # Compatibility path from infra/images/manifest.json (same as the Azure/GCP/Hyper-V builders).
 sudo rm -rf /opt/arm-gnu-toolchain-13.3
 sudo ln -sfn /opt/arm-gnu-toolchain-15.2 /opt/arm-gnu-toolchain-13.3
@@ -397,16 +400,16 @@ clang-22 --version | head -n 1
 sccache_version="0.21.0"
 sccache_sha="178e37c0b0d48f8f95f72b6ea9e1f2c1327be93822dc98de36d25c851dc65c80"
 sccache_tar="sccache-v${sccache_version}-x86_64-unknown-linux-musl.tar.gz"
-if ! curl --connect-timeout 2 --max-time 120 -fsSL -o /tmp/sccache.tar.gz "http://${gateway}:8080/${sccache_tar}"; then
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 -fsSL -o /tmp/sccache.tar.gz \
+if ! curl --connect-timeout 2 --max-time 120 -fsSL -o "${BAKE_STAGE}/sccache.tar.gz" "http://${gateway}:8080/${sccache_tar}"; then
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 -fsSL -o "${BAKE_STAGE}/sccache.tar.gz" \
     "https://github.com/mozilla/sccache/releases/download/v${sccache_version}/${sccache_tar}"
 fi
-printf '%s  %s\n' "$sccache_sha" /tmp/sccache.tar.gz | sha256sum -c -
-rm -rf /tmp/sccache
-mkdir -p /tmp/sccache
-tar -xzf /tmp/sccache.tar.gz --strip-components=1 -C /tmp/sccache
-sudo install -m 0755 /tmp/sccache/sccache /usr/local/bin/sccache
-rm -rf /tmp/sccache /tmp/sccache.tar.gz
+printf '%s  %s\n' "$sccache_sha" "${BAKE_STAGE}/sccache.tar.gz" | sha256sum -c -
+rm -rf "${BAKE_STAGE}/sccache"
+mkdir -p "${BAKE_STAGE}/sccache"
+tar -xzf "${BAKE_STAGE}/sccache.tar.gz" --strip-components=1 -C "${BAKE_STAGE}/sccache"
+sudo install -m 0755 "${BAKE_STAGE}/sccache/sccache" /usr/local/bin/sccache
+rm -rf "${BAKE_STAGE}/sccache" "${BAKE_STAGE}/sccache.tar.gz"
 /usr/local/bin/sccache --version
 
 sudo mkdir -p /etc/sccache /etc/skel/.config/sccache

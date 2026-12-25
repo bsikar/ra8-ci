@@ -190,8 +190,13 @@ REMOTE
   # SWD speed: RA8D2 boots from the internal ~4 MHz oscillator after SYSRESETREQ.
   # J-Link's RAMCode runs at this low clock and requires speed <= 1000 kHz to
   # communicate reliably.  Using 4000 kHz causes RAMCode timeout.
+  LOCAL_TMP="$(mktemp -d)"
+  # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap
+  cleanup_local_tmp() { rm -rf -- "${LOCAL_TMP:-}"; }
+  _ra8_bench_add_exit_trap cleanup_local_tmp
+
   ELF="${HEX%.hex}.elf"
-  STRIPPED_FW="/tmp/hil_${APP_NAME}_mram.${FIRMWARE_EXT}"
+  STRIPPED_FW="${LOCAL_TMP}/mram.${FIRMWARE_EXT}"
   if [[ "${RA8_HIL_PROGRAM_OPTION_BYTES:-0}" == "1" ]]; then
     OFS_ARGS=()
     echo -e "${YELLOW}[HIL]${NC} RA8_HIL_PROGRAM_OPTION_BYTES=1 -- flashing option bytes (NOT stripped)"
@@ -199,9 +204,9 @@ REMOTE
     OFS_ARGS=('--remove-section=.option_setting*')
   fi
   if [[ "$FIRMWARE_EXT" == "elf" ]]; then
-    arm-none-eabi-objcopy "${OFS_ARGS[@]}" -O ihex "$HEX" "/tmp/hil_${APP_NAME}_mram.hex" 2>/dev/null ||
-      arm-none-eabi-objcopy -O ihex "$HEX" "/tmp/hil_${APP_NAME}_mram.hex"
-    STRIPPED_FW="/tmp/hil_${APP_NAME}_mram.hex"
+    STRIPPED_FW="${LOCAL_TMP}/mram.hex"
+    arm-none-eabi-objcopy "${OFS_ARGS[@]}" -O ihex "$HEX" "$STRIPPED_FW" 2>/dev/null ||
+      arm-none-eabi-objcopy -O ihex "$HEX" "$STRIPPED_FW"
   elif [[ -f "$ELF" ]]; then
     arm-none-eabi-objcopy "${OFS_ARGS[@]}" -O ihex "$ELF" "$STRIPPED_FW" 2>/dev/null ||
       cp "$HEX" "$STRIPPED_FW"
@@ -211,9 +216,17 @@ REMOTE
   fi
 
   # ---- 2. Copy firmware to Pi --------------------------------------------------
-  REMOTE_FW="/tmp/hil_${APP_NAME}_mram.hex"
+  REMOTE_STAGE="$(ssh "$PI_HOST" 'mktemp -d')"
+  [[ "$REMOTE_STAGE" =~ ^/tmp/[A-Za-z0-9._/-]+$ ]] || {
+    echo -e "${RED}[HIL]${NC} invalid remote staging directory" >&2
+    exit 2
+  }
+  REMOTE_FW="${REMOTE_STAGE}/mram.hex"
   echo -e "${YELLOW}[HIL]${NC} uploading hex..."
-  scp -q "$STRIPPED_FW" "${PI_HOST}:${REMOTE_FW}"
+  if ! scp -q "$STRIPPED_FW" "${PI_HOST}:${REMOTE_FW}"; then
+    ssh "$PI_HOST" rm -rf -- "$REMOTE_STAGE" 2>/dev/null || true
+    exit 1
+  fi
 
   # ---- 3. Flash, then read UART for the expected string ------------------------
   # ORDERING: the UART reader MUST be live BEFORE the core is
@@ -232,10 +245,10 @@ REMOTE
     # shellcheck disable=SC2087  # client-side substitution of JLINK_DEVICE/JLINK_SN/REMOTE_FW/APP_NAME/UART/BAUD/EXPECT/TIMEOUT_S is intentional
     ssh "$PI_HOST" /bin/bash -p <<REMOTE
 set -euo pipefail
-LOG=/tmp/hil_jlink_${APP_NAME}.log
-UART_LOG=/tmp/hil_uart_${APP_NAME}.log
-TMP_SCRIPT=\$(mktemp)
-trap 'rm -f "\$TMP_SCRIPT"' EXIT
+LOG="${REMOTE_STAGE}/jlink.log"
+UART_LOG="${REMOTE_STAGE}/uart.log"
+TMP_SCRIPT="${REMOTE_STAGE}/jlink.cmd"
+trap 'rm -rf -- "${REMOTE_STAGE}"' EXIT
 cat > "\$TMP_SCRIPT" <<JLINK
 device ${JLINK_DEVICE}
 si SWD

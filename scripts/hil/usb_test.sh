@@ -183,9 +183,17 @@ if [[ "$-" == *p* ]]; then
       }
   fi
 
-  # Make sure the Pi has the latest copy of the benchmark scripts.
-  pi_cp scripts/hil/usb/benchmark.py /tmp/usb_benchmark.py
-  pi_cp scripts/hil/usb/stream_bench.py /tmp/usb_stream_bench.py
+  # Stage benchmark scripts in a private per-run directory on the Pi.
+  BENCH_TMP="$(pi_run 'mktemp -d')"
+  [[ "$BENCH_TMP" =~ ^/tmp/[A-Za-z0-9._/-]+$ ]] || {
+    echo -e "${RED}[ERROR]${NC} invalid Pi staging directory" >&2
+    exit 2
+  }
+  # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap
+  cleanup_bench_tmp() { pi_run "rm -rf -- '${BENCH_TMP}'" >/dev/null 2>&1 || true; }
+  _ra8_bench_add_exit_trap cleanup_bench_tmp
+  pi_cp scripts/hil/usb/benchmark.py "${BENCH_TMP}/usb_benchmark.py"
+  pi_cp scripts/hil/usb/stream_bench.py "${BENCH_TMP}/usb_stream_bench.py"
 
   # Helper: chmod /dev/ttyACM* udev sometimes leaves at root-only because
   # the device's deferred descriptor parse races the rule that adds the
@@ -244,7 +252,7 @@ if [[ "$-" == *p* ]]; then
     local name="$1" dev="$2" mps_chunk="$3"
 
     echo -e "${YELLOW}[USB-${name}]${NC} step 4a -- correctness (usb_benchmark.py chunk=${mps_chunk}B)"
-    if pi_run "python3 /tmp/usb_benchmark.py ${dev} ${QUICK} --throughput-chunk ${mps_chunk}"; then
+    if pi_run "python3 -B -I '${BENCH_TMP}/usb_benchmark.py' ${dev} ${QUICK} --throughput-chunk ${mps_chunk}"; then
       echo -e "${GREEN}[USB-${name}]${NC} correctness PASS"
       return 0
     fi
@@ -258,7 +266,7 @@ if [[ "$-" == *p* ]]; then
     local bench_out
 
     echo -e "${YELLOW}[USB-${name}]${NC} step 4b -- streaming throughput (${stream_bytes}B, floor ${stream_min_kbs} KB/s)"
-    if ! bench_out=$(pi_run "python3 /tmp/usb_stream_bench.py ${dev} --bytes ${stream_bytes}" 2>&1); then
+    if ! bench_out=$(pi_run "python3 -B -I '${BENCH_TMP}/usb_stream_bench.py' ${dev} --bytes ${stream_bytes}" 2>&1); then
       echo "$bench_out"
       echo -e "${RED}[USB-${name}]${NC} streaming bench errored"
       return 1
