@@ -79,6 +79,26 @@ jobs:
         with:
           go-version-file: ra8-ci/engine/go.mod
 
+      - name: Install pinned Zig toolchain
+        if: inputs.wave == 'wave1' || inputs.wave == 'wave2'
+        run: |
+          set -euo pipefail
+          read -r zig_ver zig_sha < <(python3 -c '
+          import json
+          z = json.load(open("ra8-ci/infra/images/manifest.json"))["toolchains"]["zig"]
+          print(z["version"], z["sha256"]["linux_x86_64"])
+          ')
+          arc="$RUNNER_TEMP/zig-${zig_ver}.tar.xz"
+          url="https://ziglang.org/download/${zig_ver}/zig-x86_64-linux-${zig_ver}.tar.xz"
+          curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            -fsSL --retry 5 --retry-delay 2 "$url" -o "$arc"
+          printf '%s  %s\n' "$zig_sha" "$arc" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/zig"
+          tar -xf "$arc" --strip-components=1 -C "$RUNNER_TEMP/zig"
+          rm -f "$arc"
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/zig/zig" version
+
       - name: Build ra8-ci binary
         run: |
           cd ra8-ci/engine
@@ -86,9 +106,11 @@ jobs:
 
       - name: Mint scoped GitHub App token
         id: app_token
+        env:
+          WAVE: ${{ inputs.wave }}
         run: |
           set -euo pipefail
-          case "${{ inputs.wave }}" in
+          case "$WAVE" in
             wave1)
               repos="ra8-emulator"
               perms="contents=write,pull_requests=write"
@@ -102,7 +124,7 @@ jobs:
               perms="actions=write,contents=read"
               ;;
             *)
-              echo "Unsupported wave: ${{ inputs.wave }}" >&2
+              echo "Unsupported wave: $WAVE" >&2
               exit 2
               ;;
           esac
@@ -139,13 +161,15 @@ jobs:
         if: inputs.wave == 'wave1'
         env:
           RA8_PIN_BOT_TOKEN: ${{ steps.app_token.outputs.token }}
+          LEAF_REPO: ${{ inputs.leaf_repo }}
+          TAG: ${{ inputs.tag }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           args=(
             pin-bot wave1
-            --leaf-repo "${{ inputs.leaf_repo }}"
-            --tag "${{ inputs.tag }}"
+            --leaf-repo "$LEAF_REPO"
+            --tag "$TAG"
             --emulator-dir "$PWD/target"
             --json
           )
@@ -158,12 +182,13 @@ jobs:
         if: inputs.wave == 'wave2'
         env:
           RA8_PIN_BOT_TOKEN: ${{ steps.app_token.outputs.token }}
+          EMULATOR_SHA: ${{ inputs.emulator_sha }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           args=(
             pin-bot wave2
-            --emulator-sha "${{ inputs.emulator_sha }}"
+            --emulator-sha "$EMULATOR_SHA"
             --firmware-dir "$PWD/target"
             --json
           )
@@ -176,14 +201,17 @@ jobs:
         if: inputs.wave == 'silicon-parity'
         env:
           RA8_PIN_BOT_TOKEN: ${{ steps.app_token.outputs.token }}
+          TARGET_MODEL_SHA: ${{ inputs.target_model_sha }}
+          TARGET_MODEL_ZIG_HASH: ${{ inputs.target_model_zig_hash }}
+          PR_NUMBER: ${{ inputs.pr_number }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           args=(
             pin-bot parity-dispatch
-            --sha "${{ inputs.target_model_sha }}"
-            --zig-hash "${{ inputs.target_model_zig_hash }}"
-            --pr "${{ inputs.pr_number }}"
+            --sha "$TARGET_MODEL_SHA"
+            --zig-hash "$TARGET_MODEL_ZIG_HASH"
+            --pr "$PR_NUMBER"
             --json
           )
           if [[ "$DRY_RUN" == "true" ]]; then
