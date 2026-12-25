@@ -57,6 +57,10 @@ Live fleet inventory (`RA8_FLEET_FILE`, default `~/.config/ra8ci/fleet.yml`; non
 | [`bsikar/ra8-emulator`](https://github.com/bsikar/ra8-emulator) | Cortex-M85/M55/M33 emulator & time-travel debugger in Zig (Ethos-U55 NPU, GDB/DAP, WebSocket RPC) |
 | [`bsikar/ra8-ci`](https://github.com/bsikar/ra8-ci) | Self-hosted multi-tier GitHub Actions scale-set plane (Azure, GCP Spot, Proxmox, Hyper-V), shared Zig cache, telemetry dashboard & leased HIL bench |
 | [`bsikar/ra8-hardware`](https://github.com/bsikar/ra8-hardware) | Rev 1 RA8P1 e-reader & portable/desktop audiophile DAP hardware design (KiCad schematics, PCB, math checks & `ngspice` sims) |
+| [`bsikar/ra8-ereader`](https://github.com/bsikar/ra8-ereader) | Dual-core RA8P1 e-reader application, reader UI shell, library/OPDS sync & emulated board parity tests in Zig |
+| [`bsikar/fw-rpc`](https://github.com/bsikar/fw-rpc) | Zero-allocation framing, codec & loopback/IPC RPC library in Zig for MCU-to-MCU and host-to-target links |
+| [`bsikar/ra8-target-model`](https://github.com/bsikar/ra8-target-model) | Canonical Renesas RA8/RA4 MCU memory maps, peripheral addresses & board/device descriptors in Zig (`RA8D2`, `RA8P1`, `RA8E1`, `RA4T1`) |
+| [`bsikar/zig-mcp`](https://github.com/bsikar/zig-mcp) | Standalone Model Context Protocol (MCP) server/client library in Zig (stdio & Streamable HTTP/SSE) |
 
 ## License
 
