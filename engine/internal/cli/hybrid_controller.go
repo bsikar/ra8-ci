@@ -15,6 +15,7 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/scaler"
 	"github.com/bsikar/ra8-ci/engine/internal/store"
 	"github.com/bsikar/ra8-ci/engine/labsupply"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
 type overflowTier struct {
@@ -56,7 +57,8 @@ func isTierCapacityError(err error) bool {
 	if errors.Is(err, store.ErrCapacityReached) ||
 		errors.Is(err, store.ErrCloudSpendCapReached) ||
 		errors.Is(err, labsupply.ErrQuotaExhausted) ||
-		errors.Is(err, labsupply.ErrBudgetExhausted) {
+		errors.Is(err, labsupply.ErrBudgetExhausted) ||
+		errors.Is(err, scaleset.ErrBillingDisabled) {
 		return true
 	}
 	lower := strings.ToLower(err.Error())
@@ -131,8 +133,19 @@ func (h *hybridControllerHandler) Process(ctx context.Context, message github.Me
 		if err := h.primary.Process(ctx, lifecycle); err != nil {
 			return err
 		}
-		for _, tier := range h.tiers() {
+		for idx, tier := range h.tiers() {
 			if err := tier.runLifecycle(ctx, lifecycle); err != nil {
+				if errors.Is(err, scaleset.ErrBillingDisabled) {
+					if h.encodeEvent != nil {
+						h.encodeEvent(map[string]any{
+							"event":    "overflow_billing_disabled",
+							"provider": tier.provider,
+							"tier":     idx + 1,
+							"error":    err.Error(),
+						})
+					}
+					continue
+				}
 				return err
 			}
 		}
@@ -335,6 +348,27 @@ func (h *hybridControllerHandler) pendingRefAgeSecondsLocked(ref string) int64 {
 		return 0
 	}
 	return int64(age / time.Second)
+}
+
+// CheckPendingBranchConflict reports whether an in-flight dispatch currently
+// holds a conflicting HIL privilege domain before its reservation is committed.
+func (h *hybridControllerHandler) CheckPendingBranchConflict(job github.Job) error {
+	if h == nil || len(h.hilAllowedRefs) == 0 || job.WorkflowRef == "" {
+		return nil
+	}
+	h.routeMu.Lock()
+	defer h.routeMu.Unlock()
+	for ref, count := range h.pendingWorkflowRefs {
+		if count > 0 && scaler.HILDomainsConflict(h.hilAllowedRefs, ref, job.WorkflowRef) {
+			return &scaler.HILBranchConflictError{
+				ConflictingRef: ref,
+				JobWorkflowRef: job.WorkflowRef,
+				UnknownOutcome: false,
+				AgeSeconds:     h.pendingRefAgeSecondsLocked(ref),
+			}
+		}
+	}
+	return nil
 }
 
 func (h *hybridControllerHandler) acquireBranchDispatch(ctx context.Context, job github.Job) (func(), error) {

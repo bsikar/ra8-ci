@@ -87,6 +87,7 @@ type controllerOverflowTierCfg struct {
 	ConfigFile       string   `json:"config_file"`
 	Priority         int      `json:"priority,omitempty"`
 	MaxConcurrentVMs int      `json:"max_concurrent_vms,omitempty"`
+	MaxPerRepoVMs    int      `json:"max_per_repo_vms,omitempty"`
 	AllowedGuestOS   []string `json:"allowed_guest_os,omitempty"`
 }
 
@@ -111,6 +112,7 @@ type controllerConfig struct {
 	RunnerPackage                 controllerRunnerPackageCfg      `json:"runner_package"`
 	MaxRunners                    int                             `json:"max_runners,omitempty"`
 	MaxConcurrentVMs              int                             `json:"max_concurrent_vms,omitempty"`
+	MaxPerRepoVMs                 int                             `json:"max_per_repo_vms,omitempty"`
 	MaxCloudVMs                   int                             `json:"max_cloud_vms,omitempty"`
 	HourlyCostUSD                 float64                         `json:"hourly_cost_usd,omitempty"`
 	DailySpendCapUSD              float64                         `json:"daily_spend_cap_usd,omitempty"`
@@ -188,6 +190,9 @@ func validateControllerConfigWithDepth(cfg *controllerConfig, depth int) error {
 	}
 	if cfg.MaxConcurrentVMs < 0 || cfg.MaxConcurrentVMs > 1000 {
 		return errors.New("controller max_concurrent_vms must be between 0 and 1000")
+	}
+	if cfg.MaxPerRepoVMs < 0 || cfg.MaxPerRepoVMs > 1000 {
+		return errors.New("controller max_per_repo_vms must be between 0 and 1000")
 	}
 	if !(store.CloudGuardrailOptions{
 		MaxCloudVMs:        cfg.MaxCloudVMs,
@@ -337,6 +342,9 @@ func validateFallbackConfigs(cfg *controllerConfig, depth int) error {
 		}
 		if tier.MaxConcurrentVMs < 0 || tier.MaxConcurrentVMs > 1000 {
 			return fmt.Errorf("controller overflow tier %d max_concurrent_vms must be between 0 and 1000", i)
+		}
+		if tier.MaxPerRepoVMs < 0 || tier.MaxPerRepoVMs > 1000 {
+			return fmt.Errorf("controller overflow tier %d max_per_repo_vms must be between 0 and 1000", i)
 		}
 		path := tier.ConfigFile
 		if path == "" || strings.TrimSpace(path) != path || !filepath.IsAbs(path) {

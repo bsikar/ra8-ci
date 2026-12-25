@@ -68,6 +68,8 @@ var (
 	ErrBudgetExhausted = labsupply.ErrBudgetExhausted
 	// ErrQuotaExhausted aliases labsupply.ErrQuotaExhausted when all zones fail quota/stockout.
 	ErrQuotaExhausted = labsupply.ErrQuotaExhausted
+	// ErrBillingDisabled aliases scaleset.ErrBillingDisabled when GCP returns HTTP 403 BILLING_DISABLED.
+	ErrBillingDisabled = scaleset.ErrBillingDisabled
 )
 
 type gceComputeClient struct {

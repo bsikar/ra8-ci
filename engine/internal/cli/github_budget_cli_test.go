@@ -436,13 +436,13 @@ func TestRunControllerWithFailoverPreservesRemainingOverflowTiers(t *testing.T) 
 	primary := controllerConfig{
 		Provider: "azure",
 		OverflowTiers: []controllerOverflowTierCfg{
-			{ConfigFile: pvePath, Priority: 10, MaxConcurrentVMs: 4},
-			{ConfigFile: hvPath, Priority: 20, MaxConcurrentVMs: 2},
+			{ConfigFile: pvePath, Priority: 10, MaxConcurrentVMs: 4, MaxPerRepoVMs: 2},
+			{ConfigFile: hvPath, Priority: 20, MaxConcurrentVMs: 2, MaxPerRepoVMs: 1},
 		},
 	}
 	configs := map[string]controllerConfig{
 		"/etc/ra8-ci/azure.json": primary,
-		pvePath:                  {Provider: "proxmox", MaxConcurrentVMs: 6},
+		pvePath:                  {Provider: "proxmox", MaxConcurrentVMs: 6, MaxPerRepoVMs: 4},
 		hvPath:                   {Provider: "hyperv", MaxConcurrentVMs: 2},
 	}
 
@@ -475,6 +475,9 @@ func TestRunControllerWithFailoverPreservesRemainingOverflowTiers(t *testing.T) 
 	}
 	if ranCfg.MaxConcurrentVMs != 4 {
 		t.Fatalf("failover tier MaxConcurrentVMs = %d, want 4", ranCfg.MaxConcurrentVMs)
+	}
+	if ranCfg.MaxPerRepoVMs != 2 {
+		t.Fatalf("failover tier MaxPerRepoVMs = %d, want 2", ranCfg.MaxPerRepoVMs)
 	}
 	if len(ranCfg.OverflowTiers) != 1 || ranCfg.OverflowTiers[0].ConfigFile != hvPath || ranCfg.OverflowTiers[0].MaxConcurrentVMs != 2 {
 		t.Fatalf("failover did not preserve remaining hyperv overflow tier: %+v", ranCfg.OverflowTiers)

@@ -321,7 +321,7 @@ func (h *Handler) drainEvidence(ctx context.Context, vm store.RunnerVM, job gith
 		}
 		observed, err := h.vms.Get(ctx, identity)
 		if err != nil {
-			if errors.Is(err, scaleset.ErrNotFound) {
+			if errors.Is(err, scaleset.ErrNotFound) || errors.Is(err, scaleset.ErrBillingDisabled) {
 				proof.ExpectedConfigDigest = "0000000000000000000000000000000000000000"
 				proof.ApprovalID = h.config.CleanupApprovalID
 				return proof, nil
@@ -418,6 +418,7 @@ func (h *Handler) reconcileOne(ctx context.Context, vm store.RunnerVM) (store.Ru
 
 func isDefinitivePreCreationCloneError(err error) bool {
 	return errors.Is(err, scaleset.ErrUnavailable) ||
+		errors.Is(err, scaleset.ErrBillingDisabled) ||
 		errors.Is(err, scaleset.ErrInvalid) ||
 		errors.Is(err, scaleset.ErrConflict)
 }
@@ -451,7 +452,9 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 	}
 	result, err := h.vms.Reconcile(ctx, op.ID, identity, op.Kind, op.ProviderTaskID)
 	if err != nil {
-		if op.ProviderKind == store.ProviderKindDirect && op.Kind == "clone" && errors.Is(err, scaleset.ErrNotFound) {
+		if op.ProviderKind == store.ProviderKindDirect &&
+			((op.Kind == "clone" && (errors.Is(err, scaleset.ErrNotFound) || errors.Is(err, scaleset.ErrBillingDisabled))) ||
+				(op.Kind == "start" && errors.Is(err, scaleset.ErrBillingDisabled))) {
 			if op.ProviderTaskID == "" {
 				return h.resolveDirectPreCreationCloneFailure(ctx, vm, op)
 			}
@@ -459,7 +462,7 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 			if idErr != nil {
 				return store.RunnerVM{}, idErr
 			}
-			return h.ledger.ResolveRunnerVMOperation(ctx, h.config.Actor, vm.ID, op.Generation, op.ID,
+			resolved, resErr := h.ledger.ResolveRunnerVMOperation(ctx, h.config.Actor, vm.ID, op.Generation, op.ID,
 				store.RunnerVMResolution{
 					Outcome:           "failed",
 					EvidenceID:        evidenceID,
@@ -467,6 +470,13 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 					ObservedAt:        time.Now().UTC(),
 					PostStateVerified: true,
 				})
+			if resErr != nil {
+				return store.RunnerVM{}, resErr
+			}
+			if errors.Is(err, scaleset.ErrBillingDisabled) && store.UnclaimedReservation(resolved) {
+				_ = h.expireUnclaimedReservation(ctx, resolved)
+			}
+			return resolved, nil
 		}
 		return store.RunnerVM{}, wrapQuarantinedTerraformError(vm, op.ID, op.Kind, err)
 	}
@@ -559,6 +569,18 @@ func (h *Handler) checkRunnerBranchIsolation(ctx context.Context, vm store.Runne
 	if store.UnclaimedReservation(vm) {
 		_ = h.expireUnclaimedReservation(ctx, vm)
 	}
+	emitBranchIsolationPayload(h.config.OnBranchIsolationEvent, map[string]any{
+		"event":            "branch_isolation_cross_domain_claim_rejected",
+		"vmid":             vm.ID,
+		"instance_id":      vm.InstanceID,
+		"provider":         vm.Provider,
+		"repository":       vm.Repository,
+		"scale_set_id":     vm.ScaleSetID,
+		"runner_name":      vm.ExternalRunnerName,
+		"workflow_ref":     vm.WorkflowRef,
+		"job_id":           job.JobID,
+		"job_workflow_ref": job.WorkflowRef,
+	})
 	return fmt.Errorf("%w: runner minted for %q cannot claim job on %q", github.ErrJobRejected, vm.WorkflowRef, job.WorkflowRef)
 }
 

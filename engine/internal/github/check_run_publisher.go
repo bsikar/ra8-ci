@@ -175,7 +175,7 @@ func (p *CheckRunPublisher) Publish(ctx context.Context, run TaskCheckRun, summa
 	if err != nil {
 		return 0, fmt.Errorf("post check run: %w", err)
 	}
-	defer response.Body.Close()
+	defer drainAndCloseBody(response.Body)
 	if response.StatusCode != http.StatusCreated {
 		return 0, fmt.Errorf("%w: HTTP %d", errCheckRunRejected, response.StatusCode)
 	}

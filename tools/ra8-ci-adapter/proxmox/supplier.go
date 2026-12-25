@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sync"
 
 	"github.com/bsikar/ra8-ci/engine/labsupply"
 	"github.com/bsikar/ra8-ci/engine/scaleset"
@@ -38,6 +39,23 @@ func (Driver) Gather(ctx context.Context, in labsupply.GatherInput, topology lab
 	return gatherProxmoxRuntime(ctx, in, topology)
 }
 
+type proxmoxRuntimeState struct {
+	mu     sync.RWMutex
+	client *Client
+}
+
+func (s *proxmoxRuntimeState) setClient(c *Client) {
+	s.mu.Lock()
+	s.client = c
+	s.mu.Unlock()
+}
+
+func (s *proxmoxRuntimeState) getClient() *Client {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.client
+}
+
 // NewController constructs a validated Proxmox Client from the gathered runtime
 // and resolved topology.
 func (Driver) NewController(_ context.Context, rt labsupply.Runtime, topology labsupply.ResolvedTopology) (scaleset.Controller, error) {
@@ -45,7 +63,7 @@ func (Driver) NewController(_ context.Context, rt labsupply.Runtime, topology la
 	if !ok || pcfg == nil {
 		return nil, fmt.Errorf("%w: proxmox driver requires parsed ProviderConfig", ErrInvalid)
 	}
-	return New(Config{
+	client, err := New(Config{
 		Endpoint:         rt.Endpoint,
 		CAFile:           rt.CAFile,
 		TokenFile:        rt.TokenFile,
@@ -57,7 +75,19 @@ func (Driver) NewController(_ context.Context, rt labsupply.Runtime, topology la
 		TemplateVMIDs:    []int{pcfg.TemplateVMID},
 		Bridges:          []string{pcfg.Bridge},
 		OperationTimeout: rt.OperationTimeout,
+		MaxConcurrentVMs: pcfg.MaxConcurrentVMs,
+		MaxTotalVCPUs:    pcfg.MaxTotalVCPUs,
+		MaxTotalMemoryMB: pcfg.MaxTotalMemoryMB,
+		DefaultCores:     pcfg.Cores,
+		DefaultMemoryMB:  pcfg.MemoryMB,
 	})
+	if err != nil {
+		return nil, err
+	}
+	if state, ok := rt.ProviderRuntime.(*proxmoxRuntimeState); ok && state != nil {
+		state.setClient(client)
+	}
+	return client, nil
 }
 
 func prepareProxmoxGuestSSH(repositoryRoot string) func(context.Context, string, labsupply.RunnerProfile) (labsupply.GuestSSHTarget, error) {

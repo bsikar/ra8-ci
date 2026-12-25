@@ -35,6 +35,28 @@ func effectiveScaleSetCapacity(maxRunners, globalCap, totalActive, myActive int)
 	return min(maxRunners, max(myActive, max(0, globalCap-max(0, totalActive-myActive))))
 }
 
+func countAvailableOverflowSlotsForRepo(
+	ctx context.Context,
+	ovStack *controllerStack,
+	ovCfg controllerConfig,
+	ovCap int,
+	st *store.Store,
+	ovProv, ovLoc, repoSlug string,
+	scaleSetID int64,
+	maxPerRepo int,
+) (int, error) {
+	free, err := countAvailableOverflowSlots(ctx, ovStack, ovCfg, ovCap, st, ovProv, ovLoc)
+	if err != nil || free <= 0 || maxPerRepo <= 0 || st == nil || repoSlug == "" || scaleSetID <= 0 {
+		return free, err
+	}
+	repoActive, err := st.CountActiveRunnerVMsForRepoScaleSetProvider(ctx, repoSlug, scaleSetID, ovProv)
+	if err != nil {
+		return 0, err
+	}
+	repoFree := max(0, maxPerRepo-repoActive)
+	return min(free, repoFree), nil
+}
+
 func countAvailableOverflowSlots(
 	ctx context.Context,
 	ovStack *controllerStack,
@@ -384,6 +406,55 @@ func maxBranchIsolationAge(leaseSeconds ...int) time.Duration {
 		return scaler.DefaultBranchIsolationMaxAge
 	}
 	return maxAge
+}
+
+func newControllerAcquireGate(
+	lister scaler.UnclaimedRunnerVMLister,
+	hilAllowedRefs []string,
+	repoSlug string,
+	scaleSetID int64,
+	maxAge time.Duration,
+	now func() time.Time,
+	pendingCheck func(github.Job) error,
+	encodeEvent func(any),
+	wakeReaper func(),
+) github.AcquireGateFunc {
+	if len(hilAllowedRefs) == 0 {
+		return nil
+	}
+	allowedRefs := append([]string(nil), hilAllowedRefs...)
+	var dbCheck func(context.Context, github.Job) error
+	if lister != nil {
+		dbCheck = newHybridBranchConflictChecker(lister, allowedRefs, repoSlug, scaleSetID, maxAge, now, encodeEvent, wakeReaper)
+	}
+	return func(callCtx context.Context, job github.Job, batch []github.Job) error {
+		if job.WorkflowRef == "" {
+			return nil
+		}
+		if err := scaler.CheckBatchBranchIsolation(allowedRefs, job, batch); err != nil {
+			if encodeEvent != nil {
+				encodeEvent(scaler.BranchIsolationDeferredPayload(job, err))
+			}
+			return err
+		}
+		if pendingCheck != nil {
+			if err := pendingCheck(job); err != nil {
+				if encodeEvent != nil {
+					encodeEvent(scaler.BranchIsolationDeferredPayload(job, err))
+				}
+				return err
+			}
+		}
+		if dbCheck != nil {
+			if err := dbCheck(callCtx, job); err != nil {
+				if errors.Is(err, scaler.ErrHILBranchConflict) && encodeEvent != nil {
+					encodeEvent(scaler.BranchIsolationDeferredPayload(job, err))
+				}
+				return err
+			}
+		}
+		return nil
+	}
 }
 
 func newHybridBranchConflictChecker(

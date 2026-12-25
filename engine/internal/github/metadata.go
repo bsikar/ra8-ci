@@ -425,7 +425,7 @@ func (r *MetadataResolver) doRequestWithRetry(ctx context.Context, buildReq func
 			if attempt == maxMetadataRequestAttempts-1 {
 				return response, nil
 			}
-			response.Body.Close()
+			drainAndCloseBody(response.Body)
 		} else if ctx.Err() != nil || attempt == maxMetadataRequestAttempts-1 {
 			return nil, err
 		}
@@ -437,6 +437,14 @@ func (r *MetadataResolver) doRequestWithRetry(ctx context.Context, buildReq func
 	return nil, errors.New("exhausted GitHub metadata request attempts")
 }
 
+func drainAndCloseBody(body io.ReadCloser) {
+	if body == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(body, 4096))
+	_ = body.Close()
+}
+
 func (r *MetadataResolver) waitForRetry(ctx context.Context, d time.Duration) error {
 	if r != nil && r.sleep != nil {
 		return r.sleep(ctx, d)
@@ -444,7 +452,12 @@ func (r *MetadataResolver) waitForRetry(ctx context.Context, d time.Duration) er
 	timer := time.NewTimer(d)
 	select {
 	case <-ctx.Done():
-		timer.Stop()
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
 		return ctx.Err()
 	case <-timer.C:
 		return nil

@@ -261,6 +261,15 @@ func (s *ControllerSession) SetCapacityFunc(fn CapacityFunc) {
 	s.controller.SetCapacityFunc(fn)
 }
 
+// SetAcquireGate attaches an optional pre-acquire gate to this session's
+// controller. Call it before Run.
+func (s *ControllerSession) SetAcquireGate(fn AcquireGateFunc) {
+	if s == nil || s.controller == nil {
+		return
+	}
+	s.controller.SetAcquireGate(fn)
+}
+
 // composeControllerSession binds an already-open session to a newly built
 // handler and controller. This seam supports safe production dependency
 // composition and deterministic tests without making HTTP calls.

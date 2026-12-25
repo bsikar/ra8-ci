@@ -43,8 +43,17 @@ func gatherProxmoxRuntime(ctx context.Context, in labsupply.GatherInput, topolog
 		_ = os.RemoveAll(tokenDir)
 	}
 	guestOS, node, bridge := normalizeGuestOS(pcfg.GuestOS), pcfg.Node, pcfg.Bridge
+	state := &proxmoxRuntimeState{}
 	return labsupply.Runtime{
 		Endpoint: endpoint, CAFile: caFile, TokenFile: tokenFile,
+		ProviderRuntime: state,
+		AvailableSlots: func(callCtx context.Context) (int, error) {
+			c := state.getClient()
+			if c == nil {
+				return 0, errors.New("proxmox controller client not initialized")
+			}
+			return c.AvailableSlots(callCtx)
+		},
 		InstanceAllowed: func(id string) bool {
 			_, ok := topology.Profiles[id]
 			return ok
@@ -192,10 +201,18 @@ func verifyLoopbackProxyTLS(ctx context.Context, port int, roots *x509.CertPool)
 				return nil
 			}
 		}
-		if ctx.Err() != nil {
+		timer := time.NewTimer(200 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
 			return ctx.Err()
+		case <-timer.C:
 		}
-		time.Sleep(200 * time.Millisecond)
 	}
 	return errors.New("Proxmox loopback API proxy did not pass TLS verification")
 }

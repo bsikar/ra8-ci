@@ -86,7 +86,7 @@ func (h *Handler) reconcileOrphanedRegistered(ctx context.Context) error {
 			continue
 		}
 		_, err = h.vms.Get(ctx, identity)
-		if !errors.Is(err, scaleset.ErrNotFound) {
+		if !errors.Is(err, scaleset.ErrNotFound) && !errors.Is(err, scaleset.ErrBillingDisabled) {
 			continue
 		}
 		if _, err := ledger.ReleaseOrphanedRegisteredRunnerVM(ctx, h.config.Actor, reservation.ID, reservation.Generation); err != nil && !errors.Is(err, store.ErrConflict) {

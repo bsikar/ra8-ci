@@ -33,6 +33,10 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 	for _, zone := range c.cfg.Zones {
 		insts, err := c.compute.ListInstances(ctx, c.cfg.ProjectID, zone, filter)
 		if err != nil {
+			if isBillingDisabledError(err) {
+				c.markBillingDisabled()
+				return report, nil
+			}
 			errs = append(errs, fmt.Sprintf("%s list instances: %v", zone, err))
 		} else {
 			for _, inst := range insts {
@@ -44,6 +48,10 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 					continue
 				}
 				if delErr := c.destroyInstanceAndDisks(ctx, zone, inst); delErr != nil {
+					if isBillingDisabledError(delErr) {
+						c.markBillingDisabled()
+						return report, nil
+					}
 					errs = append(errs, fmt.Sprintf("%s delete instance %s: %v", zone, inst.Name, delErr))
 					continue
 				}
@@ -61,6 +69,10 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 
 		disks, err := c.compute.ListDisks(ctx, c.cfg.ProjectID, zone, filter)
 		if err != nil {
+			if isBillingDisabledError(err) {
+				c.markBillingDisabled()
+				return report, nil
+			}
 			errs = append(errs, fmt.Sprintf("%s list disks: %v", zone, err))
 		} else {
 			for _, d := range disks {
@@ -73,11 +85,19 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 				}
 				op, delErr := c.compute.DeleteDisk(ctx, c.cfg.ProjectID, zone, d.Name)
 				if delErr != nil && !isNotFoundError(delErr) {
+					if isBillingDisabledError(delErr) {
+						c.markBillingDisabled()
+						return report, nil
+					}
 					errs = append(errs, fmt.Sprintf("%s delete disk %s: %v", zone, d.Name, delErr))
 					continue
 				}
 				if delErr == nil && op != nil && op.Name != "" {
 					if waitErr := c.compute.WaitZoneOperation(ctx, c.cfg.ProjectID, zone, op.Name); waitErr != nil && !isNotFoundError(waitErr) {
+						if isBillingDisabledError(waitErr) {
+							c.markBillingDisabled()
+							return report, nil
+						}
 						errs = append(errs, fmt.Sprintf("%s wait delete disk %s: %v", zone, d.Name, waitErr))
 						continue
 					}

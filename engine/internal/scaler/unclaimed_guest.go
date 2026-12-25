@@ -214,7 +214,7 @@ func (d *UnclaimedDestroyer) destroyProof(ctx context.Context, vm store.RunnerVM
 	observed, err := h.vms.Get(ctx, identity)
 	var expectedDigest string
 	if err != nil {
-		if !errors.Is(err, scaleset.ErrNotFound) {
+		if !errors.Is(err, scaleset.ErrNotFound) && !errors.Is(err, scaleset.ErrBillingDisabled) {
 			return store.RunnerVMSafetyEvidence{}, fmt.Errorf("observe unclaimed guest %s: %w", vm.InstanceID, err)
 		}
 		expectedDigest = "0000000000000000000000000000000000000000"

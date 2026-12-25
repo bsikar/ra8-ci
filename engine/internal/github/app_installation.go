@@ -84,7 +84,7 @@ func (a *appInstallation) accessToken(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("create GitHub installation token: %w", err)
 	}
-	defer response.Body.Close()
+	defer drainAndCloseBody(response.Body)
 	if response.StatusCode != http.StatusCreated {
 		return "", fmt.Errorf("GitHub installation token endpoint returned HTTP %d", response.StatusCode)
 	}

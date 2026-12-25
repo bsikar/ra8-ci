@@ -85,6 +85,10 @@ func (c *Client) OccupiedInstances(ctx context.Context) ([]string, error) {
 	}
 	byZone, err := c.listZoneInstancesParallel(ctx)
 	if err != nil {
+		if isBillingDisabledError(err) {
+			c.markBillingDisabled()
+			return nil, nil
+		}
 		return nil, err
 	}
 	seen := make(map[string]bool)
@@ -299,6 +303,12 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 			c.commitPendingZone(spec.Target.Name, zone)
 			_ = c.budget.RecordVMStart(spec.Target.Name, spec.Target.ReservationID, zone, c.cfg.MachineType, now)
 			if stopErr := c.stopAndWait(ctx, zone, spec.Target.Name); stopErr != nil {
+				if isBillingDisabledError(stopErr) {
+					c.markBillingDisabled()
+					_ = c.budget.FinalizeIfTrackedForReservation(spec.Target.Name, spec.Target.ReservationID, c.now())
+					c.clearVMZone(spec.Target.Name)
+					return scaleset.Result{}, classifyGCPError(stopErr)
+				}
 				return scaleset.Result{}, &scaleset.UnknownOutcomeError{
 					OperationID:    action.ID,
 					ProviderTaskID: taskID,
@@ -313,7 +323,14 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 			return scaleset.Result{VM: &obs, ProviderTaskID: taskID}, nil
 		}
 		c.releasePendingZone(zone)
-		c.cleanupPartialZoneResources(context.WithoutCancel(ctx), zone, spec.Target.Name)
+		if isBillingDisabledError(createErr) {
+			c.markBillingDisabled()
+			return scaleset.Result{}, classifyGCPError(createErr)
+		}
+		cleanTimeout := min(2*time.Minute, c.cfg.operationTimeout())
+		cleanCtx, cleanCancel := context.WithTimeout(context.WithoutCancel(ctx), cleanTimeout)
+		c.cleanupPartialZoneResources(cleanCtx, zone, spec.Target.Name)
+		cleanCancel()
 		if isQuotaOrStockoutError(createErr) {
 			c.setCooldownForError(zone, createErr)
 			lastQuotaErr = createErr
@@ -433,6 +450,10 @@ func (c *Client) AvailableSlots(ctx context.Context) (int, error) {
 	}
 	_, _, snapGen, totalVMs, totalVCPUs, err := c.measureClusterUsage(ctx)
 	if err != nil {
+		if isBillingDisabledError(err) {
+			c.markBillingDisabled()
+			return 0, nil
+		}
 		return 0, err
 	}
 	now := c.now()
@@ -748,6 +769,12 @@ func (c *Client) Start(ctx context.Context, action scaleset.Action, identity sca
 		return scaleset.Result{VM: &obs, ProviderTaskID: taskID, AlreadySatisfied: true}, nil
 	}
 	if err := c.startAndWait(ctx, zone, identity.Name); err != nil {
+		if isBillingDisabledError(err) {
+			c.markBillingDisabled()
+			_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+			c.clearVMZone(identity.Name)
+			return scaleset.Result{}, classifyGCPError(err)
+		}
 		return scaleset.Result{}, &scaleset.UnknownOutcomeError{
 			OperationID:    action.ID,
 			ProviderTaskID: taskID,

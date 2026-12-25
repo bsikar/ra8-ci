@@ -59,6 +59,13 @@ var _ DemandObserver = (*ScaleSetSource)(nil)
 // the next scale-set poll.
 type CapacityFunc func(context.Context) (int, error)
 
+// AcquireGateFunc checks whether an Available job may be acquired right now,
+// given the jobs already accepted for acquisition in the current message batch.
+// Returning an error wrapping store.ErrCapacityReached (for example
+// scaler.ErrHILBranchConflict) defers AcquireJobs so online runners in a
+// conflicting privilege domain cannot pick up the job.
+type AcquireGateFunc func(ctx context.Context, job Job, batch []Job) error
+
 // Controller polls the official scale-set client while preserving an inbox
 // across acknowledgement and callback failures. It never runs workflow code.
 type Controller struct {
@@ -73,10 +80,22 @@ type Controller struct {
 	demand            DemandObserver
 	demandReport      func(ScaleSetReport, error)
 	capacity          CapacityFunc
+	acquireGate       AcquireGateFunc
 	deferred          []Message
+	inFlightAcquired  map[string]inFlightAcquireEntry
+	inFlightTTL       time.Duration
+	now               func() time.Time
 }
 
-const defaultReconcileInterval = 15 * time.Second
+type inFlightAcquireEntry struct {
+	job        Job
+	acquiredAt time.Time
+}
+
+const (
+	defaultReconcileInterval  = 15 * time.Second
+	defaultInFlightAcquireTTL = 5 * time.Minute
+)
 
 // NewController requires every safety dependency and a bounded callback time.
 func NewController(client listener.Client, inbox ReplayInbox, handler Handler, admission Admission, scaleSetID, maxRunners int, processTimeout time.Duration) (*Controller, error) {
@@ -87,7 +106,17 @@ func NewController(client listener.Client, inbox ReplayInbox, handler Handler, a
 	if err != nil {
 		return nil, err
 	}
-	return &Controller{client: guard, inbox: inbox, handler: handler, admission: admission, scaleSetID: scaleSetID, maxRunners: maxRunners, processTimeout: processTimeout, reconcileInterval: defaultReconcileInterval}, nil
+	return &Controller{
+		client:            guard,
+		inbox:             inbox,
+		handler:           handler,
+		admission:         admission,
+		scaleSetID:        scaleSetID,
+		maxRunners:        maxRunners,
+		processTimeout:    processTimeout,
+		reconcileInterval: defaultReconcileInterval,
+		inFlightTTL:       defaultInFlightAcquireTTL,
+	}, nil
 }
 
 // ObserveDemand attaches the optional demand observer. Call it before Run.
@@ -109,6 +138,100 @@ func (c *Controller) SetCapacityFunc(fn CapacityFunc) {
 		return
 	}
 	c.capacity = fn
+}
+
+// SetAcquireGate attaches an optional pre-acquire gate checked before calling
+// AcquireJobs on Available jobs. Call it before Run.
+func (c *Controller) SetAcquireGate(fn AcquireGateFunc) {
+	if c == nil {
+		return
+	}
+	c.acquireGate = fn
+}
+
+func (c *Controller) nowTime() time.Time {
+	if c != nil && c.now != nil {
+		return c.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (c *Controller) effectiveInFlightTTL() time.Duration {
+	if c != nil && c.inFlightTTL > 0 {
+		return c.inFlightTTL
+	}
+	return defaultInFlightAcquireTTL
+}
+
+func inFlightAcquireKey(job Job) string {
+	if job.JobID != "" {
+		return "job:" + job.JobID
+	}
+	if job.RunnerRequestID > 0 {
+		return fmt.Sprintf("req:%d", job.RunnerRequestID)
+	}
+	return ""
+}
+
+func (c *Controller) pruneExpiredInFlight(now time.Time) {
+	if len(c.inFlightAcquired) == 0 {
+		return
+	}
+	ttl := c.effectiveInFlightTTL()
+	for k, entry := range c.inFlightAcquired {
+		if now.Sub(entry.acquiredAt) >= ttl {
+			delete(c.inFlightAcquired, k)
+		}
+	}
+}
+
+func (c *Controller) recordInFlightAcquired(jobs []Job) {
+	if len(jobs) == 0 {
+		return
+	}
+	now := c.nowTime()
+	if c.inFlightAcquired == nil {
+		c.inFlightAcquired = make(map[string]inFlightAcquireEntry, len(jobs))
+	}
+	c.pruneExpiredInFlight(now)
+	for _, job := range jobs {
+		if key := inFlightAcquireKey(job); key != "" {
+			c.inFlightAcquired[key] = inFlightAcquireEntry{job: job, acquiredAt: now}
+		}
+	}
+}
+
+func (c *Controller) clearInFlightAcquired(jobs []Job) {
+	if len(c.inFlightAcquired) == 0 || len(jobs) == 0 {
+		return
+	}
+	for _, job := range jobs {
+		if job.JobID != "" {
+			delete(c.inFlightAcquired, "job:"+job.JobID)
+		}
+		if job.RunnerRequestID > 0 {
+			delete(c.inFlightAcquired, fmt.Sprintf("req:%d", job.RunnerRequestID))
+		}
+		if job.JobID != "" || job.RunnerRequestID > 0 {
+			for k, entry := range c.inFlightAcquired {
+				if (job.JobID != "" && entry.job.JobID == job.JobID) ||
+					(job.RunnerRequestID > 0 && entry.job.RunnerRequestID == job.RunnerRequestID) {
+					delete(c.inFlightAcquired, k)
+				}
+			}
+		}
+	}
+}
+
+func (c *Controller) activeAcquireBatch(assigned, toAcquire []Job) []Job {
+	c.pruneExpiredInFlight(c.nowTime())
+	batch := make([]Job, 0, len(c.inFlightAcquired)+len(assigned)+len(toAcquire))
+	for _, entry := range c.inFlightAcquired {
+		batch = append(batch, entry.job)
+	}
+	batch = append(batch, assigned...)
+	batch = append(batch, toAcquire...)
+	return batch
 }
 
 // Run reconciles unresolved reservations before replaying acknowledged messages
@@ -197,7 +320,7 @@ func (c *Controller) Run(ctx context.Context) error {
 		}
 		lastMessageID = message.MessageID
 		session.Statistics = message.Statistics
-		if !deferred && len(c.deferred) > 0 && len(entry.Completed) > 0 {
+		if !deferred && len(c.deferred) > 0 && (len(entry.Completed) > 0 || len(entry.Started) > 0) {
 			if err := c.drainDeferred(ctx); err != nil {
 				return err
 			}
@@ -360,13 +483,33 @@ func (c *Controller) processEntry(parent context.Context, entry Message, isDefer
 	if err != nil {
 		return false, err
 	}
-	if !isDeferred && len(entry.Available) > 0 {
-		ids := make([]int64, 0, len(entry.Available))
+	c.clearInFlightAcquired(entry.Started)
+	c.clearInFlightAcquired(entry.Completed)
+	var deferredAvailable []Job
+	if len(entry.Available) > 0 {
+		toAcquire := make([]Job, 0, len(entry.Available))
 		for _, job := range entry.Available {
-			ids = append(ids, job.RunnerRequestID)
+			if c.acquireGate != nil {
+				batch := c.activeAcquireBatch(entry.Assigned, toAcquire)
+				if gateErr := c.acquireGate(ctx, job, batch); gateErr != nil {
+					if errors.Is(gateErr, store.ErrCapacityReached) || errors.Is(gateErr, store.ErrCloudSpendCapReached) {
+						deferredAvailable = append(deferredAvailable, job)
+						continue
+					}
+					return false, fmt.Errorf("gate github job acquisition: %w", gateErr)
+				}
+			}
+			toAcquire = append(toAcquire, job)
 		}
-		if _, err := c.client.AcquireJobs(ctx, ids); err != nil {
-			return false, fmt.Errorf("acquire github jobs: %w", err)
+		if len(toAcquire) > 0 {
+			ids := make([]int64, 0, len(toAcquire))
+			for _, job := range toAcquire {
+				ids = append(ids, job.RunnerRequestID)
+			}
+			if _, err := c.client.AcquireJobs(ctx, ids); err != nil {
+				return false, fmt.Errorf("acquire github jobs: %w", err)
+			}
+			c.recordInFlightAcquired(toAcquire)
 		}
 	}
 	assignedIDs := make(map[string]struct{}, len(entry.Assigned))
@@ -393,9 +536,32 @@ func (c *Controller) processEntry(parent context.Context, entry Message, isDefer
 			return false, err
 		}
 	}
-	if deferred, err := c.dispatchAssignedJobs(parent, entry, isDeferred); err != nil {
+	assignedDeferred, err := c.dispatchAssignedJobs(parent, entry, isDeferred)
+	if err != nil {
 		return false, err
-	} else if deferred {
+	}
+	if len(deferredAvailable) > 0 {
+		if assignedDeferred {
+			if isDeferred {
+				c.deferred[0].Available = deferredAvailable
+			} else {
+				c.deferred[len(c.deferred)-1].Available = deferredAvailable
+			}
+		} else {
+			rem := entry
+			rem.Available = deferredAvailable
+			rem.Assigned = nil
+			rem.Started = nil
+			rem.Completed = nil
+			if isDeferred {
+				c.deferred[0] = rem
+			} else {
+				c.deferred = append(c.deferred, rem)
+			}
+		}
+		return true, nil
+	}
+	if assignedDeferred {
 		return true, nil
 	}
 	c.observeDemand(ctx, entry)
@@ -438,6 +604,7 @@ func (c *Controller) dispatchAssignedJobs(parent context.Context, entry Message,
 	var deferredJobs []Job
 	for i, err := range errs {
 		if err == nil {
+			c.clearInFlightAcquired([]Job{entry.Assigned[i]})
 			continue
 		}
 		if errors.Is(err, store.ErrCapacityReached) || errors.Is(err, store.ErrCloudSpendCapReached) {
@@ -580,10 +747,11 @@ func (c *Controller) pruneDeferredCompleted(ctx context.Context, completed []Job
 	}
 	kept := c.deferred[:0]
 	for _, def := range c.deferred {
+		def.Available = filterJobsWithoutID(def.Available, completedIDs)
 		def.Assigned = filterJobsWithoutID(def.Assigned, completedIDs)
 		def.Started = filterJobsWithoutID(def.Started, completedIDs)
 		def.Completed = filterJobsWithoutID(def.Completed, completedIDs)
-		if len(def.Assigned) == 0 {
+		if len(def.Available) == 0 && len(def.Assigned) == 0 {
 			if err := c.inbox.MarkProcessed(ctx, def); err != nil {
 				return fmt.Errorf("mark pruned deferred github message processed: %w", err)
 			}

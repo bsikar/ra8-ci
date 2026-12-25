@@ -343,6 +343,9 @@ func runControllerWithFailover(
 		if fallbackTiers[0].MaxConcurrentVMs > 0 && (fallbackCfg.MaxConcurrentVMs == 0 || fallbackTiers[0].MaxConcurrentVMs < fallbackCfg.MaxConcurrentVMs) {
 			fallbackCfg.MaxConcurrentVMs = fallbackTiers[0].MaxConcurrentVMs
 		}
+		if fallbackTiers[0].MaxPerRepoVMs > 0 && (fallbackCfg.MaxPerRepoVMs == 0 || fallbackTiers[0].MaxPerRepoVMs < fallbackCfg.MaxPerRepoVMs) {
+			fallbackCfg.MaxPerRepoVMs = fallbackTiers[0].MaxPerRepoVMs
+		}
 		if len(fallbackTiers) > 1 {
 			fallbackCfg.OverflowTiers = append([]controllerOverflowTierCfg(nil), fallbackTiers[1:]...)
 		}
