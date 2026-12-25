@@ -37,6 +37,7 @@ func withCorrelation(next http.Handler) http.Handler {
 			id = newCorrelationID()
 		}
 		w.Header().Set(correlationHeader, id)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		next.ServeHTTP(w, r)
 	})
 }

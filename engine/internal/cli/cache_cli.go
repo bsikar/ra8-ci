@@ -164,12 +164,11 @@ func serveCacheHTTP(ctx context.Context, listenAddr, tlsCert, tlsKey, metricsFil
 		shutCtx, shutCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer shutCancel()
 		_ = srv.Shutdown(shutCtx)
-		if metricsFile != "" {
-			_ = st.WriteMetricsFile(metricsFile)
-		}
 	}()
 
+	maintDone := make(chan struct{})
 	go func() {
+		defer close(maintDone)
 		pruneTicker := time.NewTicker(15 * time.Minute)
 		metricsTicker := time.NewTicker(15 * time.Second)
 		defer pruneTicker.Stop()
@@ -198,6 +197,10 @@ func serveCacheHTTP(ctx context.Context, listenAddr, tlsCert, tlsKey, metricsFil
 	}
 	cancel()
 	<-done
+	<-maintDone
+	if metricsFile != "" {
+		_ = st.WriteMetricsFile(metricsFile)
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

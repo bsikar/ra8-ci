@@ -174,11 +174,10 @@ func (s *Store) Put(k Key, r io.Reader, expectedSHA256 string, now time.Time) (P
 	}
 
 	bdir := s.bundleDir(norm)
-	if err := os.MkdirAll(bdir, 0o750); err != nil {
-		return PutResult{}, fmt.Errorf("prepare artifact bundle directory: %w", err)
-	}
-
-	tmpFile, err := os.CreateTemp(bdir, ".tmp-*")
+	// Stage directly in RootDir (same filesystem, outside bundle subtrees) so a
+	// concurrent Prune removing an expired/evicted bundle directory can never
+	// unlink an in-flight upload's temporary file before s.mu is acquired.
+	tmpFile, err := os.CreateTemp(s.cfg.RootDir, ".tmp-*")
 	if err != nil {
 		return PutResult{}, fmt.Errorf("create staging artifact file: %w", err)
 	}
@@ -374,6 +373,11 @@ func collectBundles(root string, now time.Time) ([]bundleEntry, error) {
 	}
 	for _, owner := range owners {
 		if !owner.IsDir() {
+			if strings.HasPrefix(owner.Name(), ".tmp-") {
+				if info, ierr := owner.Info(); ierr == nil && info.ModTime().Before(now.Add(-time.Hour)) {
+					_ = os.Remove(filepath.Join(root, owner.Name()))
+				}
+			}
 			continue
 		}
 		ownerPath := filepath.Join(root, owner.Name())

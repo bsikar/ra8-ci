@@ -50,7 +50,7 @@ func (s *Server) registerTelemetryRoutes() {
 }
 
 func (s *Server) ingestTelemetry(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+	if !isJSONContentType(r) {
 		problem(w, http.StatusUnsupportedMediaType, "invalid_argument", "content type must be application/json", false)
 		return
 	}

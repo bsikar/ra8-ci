@@ -53,8 +53,11 @@ func (s *Store) transitionRunnerVM(ctx context.Context, actor, id string, expect
 		cleanup_requested=cleanup_requested OR $6,updated_at=clock_timestamp()
 		WHERE id=$1 AND generation=$2 AND unknown_outcome=false`,
 		id, vm.Generation, to, runnerIDValue, runnerNameValue, to == "draining")
-	if err != nil || tag.RowsAffected() != 1 {
-		return RunnerVM{}, fmt.Errorf("%w: VM transition CAS: %v", ErrConflict, err)
+	if err != nil {
+		return RunnerVM{}, classifyMutationError(err, "VM transition CAS")
+	}
+	if tag.RowsAffected() != 1 {
+		return RunnerVM{}, fmt.Errorf("%w: VM transition CAS: concurrent modification", ErrConflict)
 	}
 	if err := appendAudit(ctx, tx, actor, action, "runner_vm", id, "ok",
 		vm.State, to, "", map[string]any{"generation": vm.Generation + 1,
@@ -190,8 +193,11 @@ func (s *Store) MarkRunnerVMDraining(ctx context.Context, actor, reservationID s
 		updated_at=clock_timestamp()
 		WHERE id=$1 AND generation=$2 AND cleanup_requested=false`,
 		vm.ID, vm.Generation, nextState)
-	if err != nil || tag.RowsAffected() != 1 {
-		return RunnerVM{}, fmt.Errorf("%w: drain fence CAS: %v", ErrConflict, err)
+	if err != nil {
+		return RunnerVM{}, classifyMutationError(err, "drain fence CAS")
+	}
+	if tag.RowsAffected() != 1 {
+		return RunnerVM{}, fmt.Errorf("%w: drain fence CAS: concurrent modification", ErrConflict)
 	}
 	if err := appendAudit(ctx, tx, actor, "runner_vm.draining", "runner_vm", vm.ID,
 		"ok", vm.State, nextState, "", map[string]any{"generation": nextGeneration,
@@ -243,7 +249,7 @@ func (s *Store) ExpireUnclaimedRunnerVM(ctx context.Context, actor, reservationI
 		WHERE id=$1 AND claimed_at IS NULL AND state <> 'released'
 		RETURNING unclaimed_deadline`, vm.ID).Scan(&newDeadline)
 	if err != nil {
-		return RunnerVM{}, false, fmt.Errorf("%w: expire unclaimed deadline: %v", ErrConflict, err)
+		return RunnerVM{}, false, classifyMutationError(err, "expire unclaimed deadline")
 	}
 	if err := appendAudit(ctx, tx, actor, "runner_vm.unclaimed_expired", "runner_vm", vm.ID,
 		"ok", vm.State, vm.State, "", map[string]any{
@@ -287,8 +293,11 @@ func (s *Store) MarkRunnerVMClaimed(ctx context.Context, actor, reservationID st
 	}
 	tag, err := tx.Exec(ctx, `UPDATE runner_vms SET claimed_at=clock_timestamp(),
 		updated_at=clock_timestamp() WHERE id=$1 AND claimed_at IS NULL`, vm.ID)
-	if err != nil || tag.RowsAffected() != 1 {
-		return RunnerVM{}, fmt.Errorf("%w: claim CAS: %v", ErrConflict, err)
+	if err != nil {
+		return RunnerVM{}, classifyMutationError(err, "claim CAS")
+	}
+	if tag.RowsAffected() != 1 {
+		return RunnerVM{}, fmt.Errorf("%w: claim CAS: concurrent modification", ErrConflict)
 	}
 	if err := appendAudit(ctx, tx, actor, "runner_vm.claimed", "runner_vm", vm.ID,
 		"ok", vm.State, vm.State, "", map[string]any{

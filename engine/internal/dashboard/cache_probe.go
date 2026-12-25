@@ -34,7 +34,7 @@ func (h *Handler) collectCacheOverview(ctx context.Context, now time.Time) (*Cac
 	var snap cache.MetricsSnapshot
 	var err error
 	if h.cacheCfg.metricsURL != "" {
-		snap, err = fetchCacheMetricsURL(ctx, h.cacheCfg)
+		snap, err = h.fetchCacheMetricsURL(ctx)
 	}
 	if (err != nil || h.cacheCfg.metricsURL == "") && h.cacheCfg.metricsFile != "" {
 		var fileSnap cache.MetricsSnapshot
@@ -127,15 +127,29 @@ func readCacheMetricsFile(path string) (cache.MetricsSnapshot, error) {
 	return snap, nil
 }
 
-func fetchCacheMetricsURL(ctx context.Context, cfg cacheProbeConfig) (cache.MetricsSnapshot, error) {
-	if cfg.tokenFile != "" || cfg.caFile != "" {
-		base := strings.TrimSuffix(strings.TrimRight(cfg.metricsURL, "/"), "/v1/cache/metrics")
-		client, err := cache.NewClient(cache.ClientConfig{
-			BaseURL:        base,
-			TokenFile:      cfg.tokenFile,
-			CAFile:         cfg.caFile,
-			RequestTimeout: 2 * time.Second,
-		})
+func (h *Handler) getOrInitCacheClient() (*cache.Client, error) {
+	h.cacheClientMu.Lock()
+	defer h.cacheClientMu.Unlock()
+	if h.cacheClient != nil {
+		return h.cacheClient, nil
+	}
+	base := strings.TrimSuffix(strings.TrimRight(h.cacheCfg.metricsURL, "/"), "/v1/cache/metrics")
+	client, err := cache.NewClient(cache.ClientConfig{
+		BaseURL:        base,
+		TokenFile:      h.cacheCfg.tokenFile,
+		CAFile:         h.cacheCfg.caFile,
+		RequestTimeout: 2 * time.Second,
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.cacheClient = client
+	return client, nil
+}
+
+func (h *Handler) fetchCacheMetricsURL(ctx context.Context) (cache.MetricsSnapshot, error) {
+	if h.cacheCfg.tokenFile != "" || h.cacheCfg.caFile != "" {
+		client, err := h.getOrInitCacheClient()
 		if err != nil {
 			return cache.MetricsSnapshot{}, err
 		}
@@ -143,11 +157,15 @@ func fetchCacheMetricsURL(ctx context.Context, cfg cacheProbeConfig) (cache.Metr
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, cfg.metricsURL, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, h.cacheCfg.metricsURL, nil)
 	if err != nil {
 		return cache.MetricsSnapshot{}, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	httpClient := h.cacheHTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: 2 * time.Second}
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return cache.MetricsSnapshot{}, err
 	}

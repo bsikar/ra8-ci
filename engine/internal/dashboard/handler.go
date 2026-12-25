@@ -14,9 +14,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/board"
+	"github.com/bsikar/ra8-ci/engine/internal/cache"
 	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
@@ -32,6 +34,9 @@ type Handler struct {
 	githubOwner            string
 	prober                 *cachedHostProber
 	cacheCfg               cacheProbeConfig
+	cacheClientMu          sync.Mutex
+	cacheClient            *cache.Client
+	cacheHTTPClient        *http.Client
 	now                    func() time.Time
 	boardHeartbeatInterval time.Duration
 	mux                    *http.ServeMux
@@ -74,6 +79,15 @@ func NewHandler(st StoreReader, cfg Config) (*Handler, error) {
 			metricsURL:  strings.TrimSpace(cfg.CacheMetricsURL),
 			tokenFile:   strings.TrimSpace(cfg.CacheMetricsToken),
 			caFile:      strings.TrimSpace(cfg.CacheMetricsCAFile),
+		},
+		cacheHTTPClient: &http.Client{
+			Timeout: 2 * time.Second,
+			Transport: &http.Transport{
+				Proxy:               http.ProxyFromEnvironment,
+				MaxIdleConns:        4,
+				IdleConnTimeout:     30 * time.Second,
+				TLSHandshakeTimeout: 2 * time.Second,
+			},
 		},
 		now:                    nowFn,
 		boardHeartbeatInterval: hbInterval,

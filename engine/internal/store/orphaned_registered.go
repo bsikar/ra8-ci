@@ -125,8 +125,11 @@ func (s *Store) ReleaseOrphanedRegisteredRunnerVM(ctx context.Context, actor, re
 		return vm, nil
 	}
 	tag, err := tx.Exec(ctx, releaseOrphanedRegisteredSQL, vm.ID, vm.Generation)
-	if err != nil || tag.RowsAffected() != 1 {
-		return RunnerVM{}, fmt.Errorf("%w: orphaned registered release CAS: %v", ErrConflict, err)
+	if err != nil {
+		return RunnerVM{}, classifyMutationError(err, "orphaned registered release CAS")
+	}
+	if tag.RowsAffected() != 1 {
+		return RunnerVM{}, fmt.Errorf("%w: orphaned registered release CAS: concurrent modification", ErrConflict)
 	}
 	if err := appendAudit(ctx, tx, actor, "runner_vm.orphan_registered_released", "runner_vm", vm.ID,
 		"ok", vm.State, "released", "", map[string]any{

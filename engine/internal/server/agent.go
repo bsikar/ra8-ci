@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/protocol"
@@ -33,7 +32,7 @@ func verifiedAgentCertificate(r *http.Request) ([]byte, error) {
 }
 
 func decodeAgentRequest(w http.ResponseWriter, r *http.Request, value any) bool {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+	if !isJSONContentType(r) {
 		problem(w, http.StatusUnsupportedMediaType, "invalid_argument", "content type must be application/json", false)
 		return false
 	}
@@ -108,16 +107,21 @@ func (s *Server) agentClaim(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) agentAck(w http.ResponseWriter, r *http.Request) {
+	assignmentID := r.PathValue("assignment_id")
+	if !store.ValidID(assignmentID) {
+		problem(w, http.StatusBadRequest, "invalid_argument", "invalid assignment ID", false)
+		return
+	}
 	cert, err := verifiedAgentCertificate(r)
 	if err != nil {
-		s.agentFailure(w, r, "agent.ack", r.PathValue("assignment_id"), err)
+		s.agentFailure(w, r, "agent.ack", assignmentID, err)
 		return
 	}
 	var ack protocol.Ack
 	if !decodeAgentRequest(w, r, &ack) {
 		return
 	}
-	if ack.AssignmentID != r.PathValue("assignment_id") || ack.Validate() != nil {
+	if ack.AssignmentID != assignmentID || ack.Validate() != nil {
 		problem(w, http.StatusBadRequest, "invalid_argument", "assignment identity mismatch", false)
 		return
 	}
@@ -129,16 +133,21 @@ func (s *Server) agentAck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) agentLog(w http.ResponseWriter, r *http.Request) {
+	attemptID := r.PathValue("attempt_id")
+	if !store.ValidID(attemptID) {
+		problem(w, http.StatusBadRequest, "invalid_argument", "invalid attempt ID", false)
+		return
+	}
 	cert, err := verifiedAgentCertificate(r)
 	if err != nil {
-		s.agentFailure(w, r, "agent.log", r.PathValue("attempt_id"), err)
+		s.agentFailure(w, r, "agent.log", attemptID, err)
 		return
 	}
 	var chunk protocol.LogChunk
 	if !decodeAgentRequest(w, r, &chunk) {
 		return
 	}
-	if chunk.AttemptID != r.PathValue("attempt_id") || chunk.Validate() != nil {
+	if chunk.AttemptID != attemptID || chunk.Validate() != nil {
 		problem(w, http.StatusBadRequest, "invalid_argument", "attempt identity or log digest mismatch", false)
 		return
 	}
@@ -150,16 +159,21 @@ func (s *Server) agentLog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) agentResult(w http.ResponseWriter, r *http.Request) {
+	attemptID := r.PathValue("attempt_id")
+	if !store.ValidID(attemptID) {
+		problem(w, http.StatusBadRequest, "invalid_argument", "invalid attempt ID", false)
+		return
+	}
 	cert, err := verifiedAgentCertificate(r)
 	if err != nil {
-		s.agentFailure(w, r, "agent.result", r.PathValue("attempt_id"), err)
+		s.agentFailure(w, r, "agent.result", attemptID, err)
 		return
 	}
 	var receipt protocol.TerminalReceipt
 	if !decodeAgentRequest(w, r, &receipt) {
 		return
 	}
-	if receipt.AttemptID != r.PathValue("attempt_id") || receipt.Validate() != nil {
+	if receipt.AttemptID != attemptID || receipt.Validate() != nil {
 		problem(w, http.StatusBadRequest, "invalid_argument", "invalid terminal receipt", false)
 		return
 	}

@@ -10,7 +10,12 @@ import (
 
 const listCompletedGitHubJobIDsSQL = `SELECT DISTINCT elem->>'JobID'
 	FROM github_scaleset_inbox,
-		LATERAL jsonb_array_elements(COALESCE(payload->'Completed', '[]'::jsonb)) AS elem
+		LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(payload->'Completed')='array'
+				THEN payload->'Completed'
+				ELSE '[]'::jsonb
+			END
+		) AS elem
 	WHERE repository=$1
 		AND scale_set_id=$2
 		AND jsonb_typeof(payload->'Completed')='array'
@@ -33,7 +38,7 @@ func (s *Store) ListCompletedGitHubJobIDsForRepoScaleSet(ctx context.Context, re
 }
 
 func (s *Store) listCompletedGitHubJobIDs(ctx context.Context, repository, scaleSetID string, jobIDs []string) (map[string]struct{}, error) {
-	if s == nil || s.pool == nil || len(repository) > 512 || len(scaleSetID) < 1 || len(scaleSetID) > 128 {
+	if s == nil || s.pool == nil || ctx == nil || len(repository) > 512 || len(scaleSetID) < 1 || len(scaleSetID) > 128 {
 		return nil, fmt.Errorf("%w: scale-set completed job lookup", ErrInvalid)
 	}
 	filtered := make([]string, 0, len(jobIDs))

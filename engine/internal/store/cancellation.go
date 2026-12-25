@@ -12,7 +12,10 @@ import (
 // Scheduled tasks are terminalized immediately; assigned tasks stop at their
 // next heartbeat and retain their ordinary fenced terminal-receipt path.
 func (s *Store) RequestRunCancellation(ctx context.Context, runID, actor string) (Run, error) {
-	if !ValidID(runID) || actor == "" || len(actor) > 256 {
+	if s == nil || s.pool == nil {
+		return Run{}, ErrUnavailable
+	}
+	if ctx == nil || !ValidID(runID) || actor == "" || len(actor) > 256 {
 		return Run{}, fmt.Errorf("%w: run cancellation identity", ErrInvalid)
 	}
 	tx, err := s.pool.Begin(ctx)

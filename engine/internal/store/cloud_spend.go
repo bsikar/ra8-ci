@@ -17,6 +17,7 @@ const (
 	maxHourlyCostUSD      = 1000.0
 	maxCloudSpendCapUSD   = 1000000.0
 	localLabProviderName  = "proxmox"
+	localHyperVProvider   = "hyperv"
 	cloudGuardLockKey     = "runner-vm-cloud-guard"
 	cloudGuardLockSeed    = 11
 	cloudSpendWindowDay   = 24 * time.Hour
@@ -55,10 +56,12 @@ func validNonNegativeMoney(v, maxAllowed float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v <= maxAllowed
 }
 
+var localLabProviders = []string{localLabProviderName, localHyperVProvider}
+
 // IsCloudProvider reports whether provider is a remote cloud provider subject
 // to cross-region cloud VM concurrency and spend accounting.
 func IsCloudProvider(provider string) bool {
-	return provider != "" && provider != localLabProviderName
+	return provider != "" && provider != localLabProviderName && provider != localHyperVProvider
 }
 
 // CloudSpendSummary captures active cloud VM count and rolling 24h/30d
@@ -82,8 +85,8 @@ func (s *Store) CountActiveCloudRunnerVMs(ctx context.Context) (int, error) {
 	}
 	var active int
 	if err := s.pool.QueryRow(ctx,
-		`SELECT COUNT(*) FROM runner_vms WHERE provider <> $1 AND state <> 'released'`,
-		localLabProviderName).Scan(&active); err != nil {
+		`SELECT COUNT(*) FROM runner_vms WHERE NOT (provider = ANY($1::text[])) AND state <> 'released'`,
+		localLabProviders).Scan(&active); err != nil {
 		return 0, fmt.Errorf("%w: count active cloud runner VMs: %v", ErrUnavailable, err)
 	}
 	return active, nil
@@ -128,9 +131,9 @@ func queryCloudSpendSummary(ctx context.Context, q rowQuerier, now time.Time) (C
 			ELSE 0::double precision END
 		), 0::double precision)
 		FROM runner_vms
-		WHERE provider <> $1
+		WHERE NOT (provider = ANY($1::text[]))
 			AND (state <> 'released' OR (hourly_cost_usd > 0 AND COALESCE(ended_at, $2) > $4))`,
-		localLabProviderName, measuredAt, dayStart, monthStart).Scan(
+		localLabProviders, measuredAt, dayStart, monthStart).Scan(
 		&summary.ActiveCloudVMs, &summary.Spend24hUSD, &summary.Spend30dUSD)
 	if err != nil {
 		return CloudSpendSummary{}, fmt.Errorf("%w: query cloud spend summary: %v", ErrUnavailable, err)

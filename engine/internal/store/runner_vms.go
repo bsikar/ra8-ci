@@ -416,7 +416,7 @@ func (s *Store) reserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 		in.Location, in.Scope, in.Storage, in.Name, in.TemplateID, in.TemplateName, in.TemplateDigest,
 		creationID, hourlyCost, unclaimedLease.Microseconds()).Scan(&unclaimedDeadline)
 	if err != nil {
-		return RunnerVM{}, false, fmt.Errorf("%w: reserve exact VM: %v", ErrConflict, err)
+		return RunnerVM{}, false, classifyMutationError(err, "reserve exact VM")
 	}
 	auditReason := map[string]any{"scale_set_id": in.ScaleSetID,
 		"job_id": in.JobID, "workflow_attempt": in.WorkflowAttempt,

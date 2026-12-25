@@ -98,6 +98,12 @@ func yieldSampleFrom(row yieldSampleRow, requested board.YieldCohort) (board.Yie
 // YieldHistory reads the comparable history for one cohort, newest request
 // first, for board.EstimateHandoff to estimate over.
 func (s *Store) YieldHistory(ctx context.Context, cohort board.YieldCohort, now time.Time) ([]board.YieldSample, error) {
+	if s == nil || s.pool == nil {
+		return nil, ErrUnavailable
+	}
+	if ctx == nil {
+		return nil, fmt.Errorf("%w: nil context", ErrInvalid)
+	}
 	args, err := yieldHistoryArgs(cohort, now)
 	if err != nil {
 		return nil, err

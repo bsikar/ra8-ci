@@ -21,7 +21,10 @@ import (
 // AcknowledgeAgentAssignment transitions issued -> running only after the
 // agent proves it verified the exact source and catalog named in the grant.
 func (s *Store) AcknowledgeAgentAssignment(ctx context.Context, certDER []byte, ack protocol.Ack) error {
-	if err := ack.Validate(); err != nil {
+	if s == nil || s.pool == nil {
+		return ErrUnavailable
+	}
+	if ctx == nil || ack.Validate() != nil {
 		return fmt.Errorf("%w: acknowledgment", ErrInvalid)
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -137,7 +140,10 @@ func (s *Store) AcknowledgeAgentAssignment(ctx context.Context, certDER []byte, 
 // SaveAgentLog enforces one global, gap-free sequence across both streams.
 // Exact duplicate uploads are idempotent; altered replay is a conflict.
 func (s *Store) SaveAgentLog(ctx context.Context, certDER []byte, chunk protocol.LogChunk) error {
-	if err := chunk.Validate(); err != nil {
+	if s == nil || s.pool == nil {
+		return ErrUnavailable
+	}
+	if ctx == nil || chunk.Validate() != nil {
 		return fmt.Errorf("%w: log chunk", ErrInvalid)
 	}
 	data, _ := base64.StdEncoding.DecodeString(chunk.DataBase64)
@@ -203,7 +209,10 @@ func (s *Store) SaveAgentLog(ctx context.Context, certDER []byte, chunk protocol
 // HeartbeatAgentAttempt returns only fenced, server-derived cancellation
 // intent. A heartbeat never extends the task's immutable deadline.
 func (s *Store) HeartbeatAgentAttempt(ctx context.Context, certDER []byte, heartbeat protocol.Heartbeat) (protocol.HeartbeatResponse, error) {
-	if err := heartbeat.Validate(); err != nil {
+	if s == nil || s.pool == nil {
+		return protocol.HeartbeatResponse{}, ErrUnavailable
+	}
+	if ctx == nil || heartbeat.Validate() != nil {
 		return protocol.HeartbeatResponse{}, fmt.Errorf("%w: heartbeat", ErrInvalid)
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -252,7 +261,10 @@ func (s *Store) HeartbeatAgentAttempt(ctx context.Context, certDER []byte, heart
 // CompleteAgentAttempt persists the terminal result, all step timings, task
 // state and run outcome in one transaction. It refuses missing log evidence.
 func (s *Store) CompleteAgentAttempt(ctx context.Context, certDER []byte, receipt protocol.TerminalReceipt, tasks *catalog.Catalog) error {
-	if err := receipt.Validate(); err != nil || tasks == nil {
+	if s == nil || s.pool == nil {
+		return ErrUnavailable
+	}
+	if ctx == nil || receipt.Validate() != nil || tasks == nil {
 		return fmt.Errorf("%w: terminal receipt", ErrInvalid)
 	}
 	tx, err := s.pool.Begin(ctx)

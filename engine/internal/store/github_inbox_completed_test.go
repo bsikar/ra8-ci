@@ -12,8 +12,9 @@ import (
 
 func TestListCompletedGitHubJobIDsSQLQuotesLiterals(t *testing.T) {
 	for _, want := range []string{
-		"payload->'Completed'",
-		"'[]'::jsonb",
+		"CASE WHEN jsonb_typeof(payload->'Completed')='array'",
+		"THEN payload->'Completed'",
+		"ELSE '[]'::jsonb",
 		"jsonb_typeof(payload->'Completed')='array'",
 		"elem->>'JobID'",
 	} {
@@ -30,5 +31,8 @@ func TestListCompletedGitHubJobIDsValidation(t *testing.T) {
 	}
 	if _, err := (&Store{}).ListCompletedGitHubJobIDsForRepoScaleSet(context.Background(), "", "5", []string{"j1"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("empty repo err = %v, want ErrInvalid", err)
+	}
+	if _, err := (&Store{}).ListCompletedGitHubJobIDsForRepoScaleSet(nil, "bsikar/ra8-ci", "5", []string{"j1"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("nil ctx err = %v, want ErrInvalid", err)
 	}
 }
