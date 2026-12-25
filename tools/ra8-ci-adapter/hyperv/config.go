@@ -209,7 +209,11 @@ func sanitizeVMName(raw string) string {
 }
 
 func deriveTemplateID(templateName, templateSHA string) string {
-	candidate := templateName + "/" + templateSHA[:12]
+	prefix := templateSHA
+	if len(prefix) > 12 {
+		prefix = prefix[:12]
+	}
+	candidate := templateName + "/" + prefix
 	if scaleset.ValidInstanceID(candidate) {
 		return candidate
 	}
