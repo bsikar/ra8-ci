@@ -210,18 +210,18 @@ def find_cdc_device() -> str | None:
 
 def _pty_loopback_case(total_bytes: int, *, corrupt_offset: int | None = None) -> bool:
     """Run stream_echo against a local Linux PTY loopback thread."""
-    master_fd, slave_fd = os.openpty()
-    slave_name = os.ttyname(slave_fd)
+    primary_fd, secondary_fd = os.openpty()
+    secondary_path = os.ttyname(secondary_fd)
     stop = threading.Event()
 
     def echo_worker() -> None:
         seen = 0
         while not stop.is_set() and seen < total_bytes:
-            r, _, _ = select.select([master_fd], [], [], 0.05)
+            r, _, _ = select.select([primary_fd], [], [], 0.05)
             if not r:
                 continue
             try:
-                chunk = os.read(master_fd, 4096)
+                chunk = os.read(primary_fd, 4096)
             except OSError:
                 break
             if not chunk:
@@ -234,7 +234,7 @@ def _pty_loopback_case(total_bytes: int, *, corrupt_offset: int | None = None) -
             written = 0
             while written < len(view):
                 try:
-                    written += os.write(master_fd, view[written:])
+                    written += os.write(primary_fd, view[written:])
                 except OSError:
                     return
 
@@ -242,12 +242,12 @@ def _pty_loopback_case(total_bytes: int, *, corrupt_offset: int | None = None) -
     worker.start()
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            return stream_echo(slave_name, total_bytes)
+            return stream_echo(secondary_path, total_bytes)
     finally:
         stop.set()
         worker.join(timeout=1.0)
-        os.close(slave_fd)
-        os.close(master_fd)
+        os.close(secondary_fd)
+        os.close(primary_fd)
 
 
 _SELFTEST_SAMPLE_BYTES = 2048
