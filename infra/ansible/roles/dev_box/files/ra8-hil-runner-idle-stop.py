@@ -13,8 +13,9 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Protocol
+from unittest.mock import patch
 
-SERVICE_RE = re.compile(r"[A-Za-z0-9_.@-]+[.]service")
+SERVICE_RE = re.compile(r"[A-Za-z0-9_@][A-Za-z0-9_.@-]*[.]service")
 
 
 class IdleStopError(RuntimeError):
@@ -35,13 +36,17 @@ class Systemctl:
     def command(self, *args: str, accept: tuple[int, ...] = (0,)) -> str:
         """Run one fixed systemctl argv without a shell."""
         # The executable is fixed; args are internal literals plus a validated unit.
-        result = subprocess.run(  # noqa: S603 -- fixed systemctl and validated unit argv
-            ["/usr/bin/systemctl", *args],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
+        try:
+            result = subprocess.run(  # noqa: S603 -- fixed systemctl and validated unit argv
+                ["/usr/bin/systemctl", *args],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            message = f"systemctl {' '.join(args)} failed: {exc}"
+            raise IdleStopError(message) from exc
         if result.returncode not in accept:
             detail = result.stderr.strip() or result.stdout.strip() or "no diagnostic"
             message = f"systemctl {' '.join(args)} failed: {detail}"
@@ -69,7 +74,12 @@ def _cgroup_pids(cgroup: Path) -> set[int]:
         dirnames[:] = [name for name in dirnames if not Path(directory, name).is_symlink()]
         if "cgroup.procs" not in filenames:
             continue
-        for word in Path(directory, "cgroup.procs").read_text(encoding="ascii").split():
+        try:
+            proc_text = Path(directory, "cgroup.procs").read_text(encoding="ascii")
+        except (OSError, UnicodeError) as exc:
+            message = f"cannot read cgroup.procs in {directory}: {exc}"
+            raise IdleStopError(message) from exc
+        for word in proc_text.split():
             if not word.isdecimal() or int(word) <= 0:
                 message = "cgroup.procs contained a malformed PID"
                 raise IdleStopError(message)
@@ -359,6 +369,26 @@ def _selftest_freeze_transition(failures: list[str]) -> None:
             failures.append("freeze-transition interrupt stranded the listener frozen")
 
 
+def _selftest_service_and_timeout(failures: list[str]) -> None:
+    """Verify leading-dash service rejection and systemctl timeout wrapping."""
+    for bad_service in ("-foo.service", "--root=/tmp.service", ".hidden.service"):
+        try:
+            idle_stop(bad_service, _FakeControl())
+            failures.append(f"accepted unsafe service name {bad_service!r}")
+        except IdleStopError:
+            pass
+    with patch.object(
+        subprocess,
+        "run",
+        side_effect=subprocess.TimeoutExpired(["/usr/bin/systemctl", "show"], 15),
+    ):
+        try:
+            Systemctl().command("show", "ra8-hil-runner.service")
+            failures.append("Systemctl timeout must raise IdleStopError")
+        except IdleStopError:
+            pass
+
+
 def run_selftest() -> int:
     """Prove idle, busy, absent, failure, and freeze-order behavior offline."""
     failures: list[str] = []
@@ -366,6 +396,7 @@ def run_selftest() -> int:
     _selftest_unit_states(failures)
     _selftest_proc_identity(failures)
     _selftest_freeze_transition(failures)
+    _selftest_service_and_timeout(failures)
     for failure in failures:
         print(f"ra8-hil-runner-idle-stop.py --selftest: FAIL: {failure}")
     if failures:

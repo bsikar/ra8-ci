@@ -61,6 +61,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import tempfile
@@ -371,7 +372,15 @@ class Witness:
         self.peers: dict[int, str] = {}
         self.live: dict[int, Sighting] = {}
         self.last_census = ""
-        self.handle = out.open("a", buffering=1)
+        open_flags = (
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_APPEND
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+        )
+        fd = os.open(out, open_flags, 0o644)
+        self.handle = os.fdopen(fd, "a", buffering=1, encoding="utf-8")
 
     def emit(self, record: dict[str, object]) -> None:
         """Append one NDJSON record, timestamped on the bench host's clock."""
@@ -421,27 +430,31 @@ class Witness:
     def run(self, max_seconds: float) -> int:
         """Sample until the stop file appears or *max_seconds* elapses."""
         stop = Path(str(self.out) + ".stop")
-        started = time.time()
-        self.emit(
-            {
-                "ev": "witness_start",
-                "boot_id": _read_text(self.root / "sys/kernel/random/boot_id").strip(),
-                "btime": self.btime,
-                "clk_tck": self.clk_tck,
-                "interval_s": self.interval_s,
-                "host": os.uname().nodename,
-            }
-        )
+        deadline = time.monotonic() + max_seconds
         tick = 0
-        while not stop.exists() and (time.time() - started) < max_seconds:
-            self.step(time.time(), tick % FD_SCAN_EVERY == 0)
-            tick += 1
-            time.sleep(self.interval_s)
-        now = time.time()
-        for pid in list(self.live):
-            self.emit(self.live.pop(pid).as_end_event(now))
-        self.emit({"ev": "witness_stop", "ticks": tick})
-        self.handle.close()
+        try:
+            self.emit(
+                {
+                    "ev": "witness_start",
+                    "boot_id": _read_text(self.root / "sys/kernel/random/boot_id").strip(),
+                    "btime": self.btime,
+                    "clk_tck": self.clk_tck,
+                    "interval_s": self.interval_s,
+                    "host": os.uname().nodename,
+                }
+            )
+            while not stop.exists() and time.monotonic() < deadline:
+                self.step(time.time(), tick % FD_SCAN_EVERY == 0)
+                tick += 1
+                remaining = deadline - time.monotonic()
+                if remaining > 0:
+                    time.sleep(min(self.interval_s, remaining))
+            now = time.time()
+            for pid in list(self.live):
+                self.emit(self.live.pop(pid).as_end_event(now))
+            self.emit({"ev": "witness_stop", "ticks": tick})
+        finally:
+            self.handle.close()
         return EXIT_OK
 
 
@@ -532,7 +545,23 @@ def selftest() -> int:
         failures.append("is_tool matched sshd")
 
     with tempfile.TemporaryDirectory() as tmp:
-        failures.extend(_selftest_fake_procfs(Path(tmp)))
+        tmp_path = Path(tmp)
+        failures.extend(_selftest_fake_procfs(tmp_path))
+        target = tmp_path / "target.ndjson"
+        target.write_text("", encoding="utf-8")
+        link = tmp_path / "symlink.ndjson"
+        link.symlink_to(target)
+        try:
+            Witness(link, 0.01, tmp_path / "proc", tmp_path)
+            failures.append("Witness accepted symlinked --out path")
+        except OSError:
+            pass
+        out_file = tmp_path / "witness.ndjson"
+        w = Witness(out_file, 0.01, tmp_path / "proc", tmp_path)
+        w.run(0.0)
+        w_text = out_file.read_text(encoding="utf-8")
+        if not w.handle.closed or '"ev": "witness_stop"' not in w_text:
+            failures.append("Witness.run did not emit witness_stop and close handle")
 
     for text in failures:
         print(f"bench_witness: SELFTEST FAIL -- {text}", file=sys.stderr)
@@ -584,6 +613,12 @@ def main(argv: list[str]) -> int:
         return _cmd_sample(args)
     if args.out is None:
         print("bench_witness: run needs --out", file=sys.stderr)
+        return EXIT_CONFIG
+    if args.interval_ms <= 0 or not math.isfinite(args.max_seconds) or args.max_seconds < 0:
+        print(
+            "bench_witness: --interval-ms must be > 0 and --max-seconds finite >= 0",
+            file=sys.stderr,
+        )
         return EXIT_CONFIG
     return Witness(args.out, args.interval_ms / 1000.0, args.proc, args.lock_dir).run(
         args.max_seconds

@@ -43,7 +43,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import io
+import ipaddress
 import os
+import re
 import sys
 import tempfile
 from collections.abc import Awaitable, Callable, Sequence
@@ -59,7 +61,9 @@ _FALLBACK_ENV = Path.home() / ".tapo.env"
 _TARGETS = ("board", "pi", "relay")
 _COMMANDS = ("status", "on", "off", "cycle")
 _OFF_SECONDS = 5
+_OP_TIMEOUT_SECONDS = 15.0
 _HTTP_PORT = 80
+_MAC_RE = re.compile(r"^(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$|^[0-9A-Fa-f]{12}$")
 _ARGV_TARGET = 1
 _ARGV_CMD = 2
 _MAX_ARGV_LEN = 3
@@ -177,22 +181,39 @@ def _parse_cli_args(argv: Sequence[str]) -> tuple[str, str]:
     return target, cmd
 
 
+def _validate_plug_endpoint(ip: str, mac: str) -> tuple[str, str]:
+    """Validate plug IP address and 6-octet MAC before network connection."""
+    try:
+        canonical_ip = str(ipaddress.ip_address(ip))
+    except ValueError as exc:
+        msg = f"invalid plug IP address {ip!r}"
+        raise ValueError(msg) from exc
+    if _MAC_RE.fullmatch(mac) is None:
+        msg = f"invalid plug MAC address {mac!r}"
+        raise ValueError(msg)
+    return canonical_ip, mac
+
+
 async def _execute_command(
-    dev: _PlugLike, target: str, cmd: str, off_seconds: float = _OFF_SECONDS
+    dev: _PlugLike,
+    target: str,
+    cmd: str,
+    off_seconds: float = _OFF_SECONDS,
+    op_timeout: float = _OP_TIMEOUT_SECONDS,
 ) -> None:
-    """Execute one validated command against a constructed SmartDevice."""
-    await dev.update()
+    """Execute one validated command against a constructed SmartDevice with timeout."""
+    await asyncio.wait_for(dev.update(), timeout=op_timeout)
     if cmd == "on":
-        await dev.turn_on()
+        await asyncio.wait_for(dev.turn_on(), timeout=op_timeout)
         print(f"{target} ({dev.alias}): turned ON")
     elif cmd == "off":
-        await dev.turn_off()
+        await asyncio.wait_for(dev.turn_off(), timeout=op_timeout)
         print(f"{target} ({dev.alias}): turned OFF")
     elif cmd == "cycle":
-        await dev.turn_off()
+        await asyncio.wait_for(dev.turn_off(), timeout=op_timeout)
         print(f"{target} ({dev.alias}): OFF -- waiting {off_seconds:g} s...")
         await asyncio.sleep(off_seconds)
-        await dev.turn_on()
+        await asyncio.wait_for(dev.turn_on(), timeout=op_timeout)
         print(f"{target} ({dev.alias}): ON")
     else:
         state = "ON" if dev.is_on else "OFF"
@@ -296,6 +317,24 @@ async def _selftest_tpap_and_dispatch() -> list[str]:
         await _execute_command(fake, "board", "cycle", off_seconds=0.0)
     if fake.events != ["update", "update", "off", "on"]:
         failures.append(f"unexpected plug command sequence: {fake.events}")
+
+    _validate_plug_endpoint("192.0.2.10", "02:00:00:00:00:10")
+    for bad_ip, bad_mac in (("not-an-ip", "02:00:00:00:00:10"), ("192.0.2.10", "bad-mac")):
+        try:
+            _validate_plug_endpoint(bad_ip, bad_mac)
+            failures.append(f"accepted invalid plug endpoint ({bad_ip!r}, {bad_mac!r})")
+        except ValueError:
+            pass
+
+    class _HangingPlug(_FakePlug):
+        async def update(self) -> None:
+            await asyncio.sleep(5.0)
+
+    try:
+        await _execute_command(_HangingPlug(), "board", "status", op_timeout=0.02)
+        failures.append("hung plug did not time out")
+    except TimeoutError:
+        pass
     return failures
 
 
@@ -337,6 +376,11 @@ async def main(argv: Sequence[str] | None = None) -> int:
 
     ip = _require(f"TAPO_{target.upper()}_IP")
     mac = _require(f"TAPO_{target.upper()}_MAC")
+    try:
+        ip, mac = _validate_plug_endpoint(ip, mac)
+    except ValueError as exc:
+        print(f"tapo_control: {exc}", file=sys.stderr)
+        raise SystemExit(_USAGE_EXIT) from exc
     from kasa.exceptions import KasaException  # noqa: PLC0415 -- optional HIL-only dep
 
     dev = await _get_device(ip, mac, _require("TAPO_USER"), _require("TAPO_PASS"))

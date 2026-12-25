@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 DEFAULT_ENV = Path("/etc/ra8/tailscale-route-guard.env")
 IP_BINS = (Path("/usr/sbin/ip"), Path("/sbin/ip"))
@@ -45,13 +46,17 @@ def _resolve_bin(candidates: tuple[Path, ...], label: str) -> str:
 
 def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
     """Run a fixed-path system utility without a shell."""
-    return subprocess.run(  # noqa: S603 -- validated absolute binary and fixed arguments
-        argv,
-        text=True,
-        capture_output=True,
-        check=False,
-        timeout=CMD_TIMEOUT_SECONDS,
-    )
+    try:
+        return subprocess.run(  # noqa: S603 -- validated absolute binary and fixed arguments
+            argv,
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=CMD_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        msg = f"command failed ({argv[0]}): {exc}"
+        raise ConfigError(msg) from exc
 
 
 def _strip_quotes(raw: str) -> str:
@@ -97,7 +102,12 @@ def load(path: Path) -> tuple[list[str], bool]:
         msg = f"{path} must be a regular caller-owned file with mode 0600 or 0400"
         raise ConfigError(msg)
     raw: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
+    try:
+        content = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        msg = f"cannot read {path}: {exc}"
+        raise ConfigError(msg) from exc
+    for line in content.splitlines():
         stripped = line.strip()
         if stripped and not stripped.startswith("#") and "=" in stripped:
             key, _, val = stripped.partition("=")
@@ -174,7 +184,14 @@ def _read_tailscale_route_all() -> bool:
     if proc.returncode != 0:
         msg = f"tailscale debug prefs failed: {proc.stderr.strip()}"
         raise ConfigError(msg)
-    prefs = json.loads(proc.stdout)
+    try:
+        prefs = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        msg = f"tailscale debug prefs returned invalid JSON: {exc}"
+        raise ConfigError(msg) from exc
+    if not isinstance(prefs, dict):
+        msg = "tailscale debug prefs returned non-object JSON"
+        raise ConfigError(msg)
     return bool(prefs.get("RouteAll"))
 
 
@@ -308,6 +325,23 @@ def selftest() -> int:
         failures.append("converged state produced non-empty diff")
     for failure in failures:
         print(f"selftest: {failure}", file=sys.stderr)
+    with patch.object(
+        subprocess,
+        "run",
+        side_effect=subprocess.TimeoutExpired(["/sbin/ip"], CMD_TIMEOUT_SECONDS),
+    ):
+        try:
+            _run(["/sbin/ip", "-4", "rule", "show"])
+            failures.append("_run timeout must raise ConfigError")
+        except ConfigError:
+            pass
+    bad_prefs = subprocess.CompletedProcess([str(TAILSCALE_BIN)], 0, "not-json", "")
+    with patch.object(subprocess, "run", return_value=bad_prefs):
+        try:
+            _read_tailscale_route_all()
+            failures.append("invalid tailscale prefs JSON must raise ConfigError")
+        except ConfigError:
+            pass
     if failures:
         return 1
     print("tailscale_route_guard.py --selftest: PASS")

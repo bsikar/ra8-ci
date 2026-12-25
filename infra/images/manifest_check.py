@@ -43,7 +43,8 @@ def load_manifest(path: Path = DEFAULT_MANIFEST) -> dict[str, object]:
     except (OSError, json.JSONDecodeError) as exc:
         msg = f"failed to load manifest {path}: {exc}"
         raise ManifestError(msg) from exc
-    if not isinstance(data, dict) or data.get("schema") != 1:
+    schema = data.get("schema") if isinstance(data, dict) else None
+    if not isinstance(data, dict) or type(schema) is not int or schema != 1:
         msg = f"{path}: expected schema=1 object"
         raise ManifestError(msg)
     for key in ("retention", "toolchains", "targets"):
@@ -56,8 +57,8 @@ def _validate_sha256_tree(node: object, path: Path, prefix: str = "toolchains") 
     if isinstance(node, dict):
         for k, v in node.items():
             full = f"{prefix}.{k}"
-            if (k == "sha256" or prefix.endswith(".sha256")) and isinstance(v, str):
-                if not SHA256_RE.match(v):
+            if prefix.endswith(".sha256") or (k == "sha256" and not isinstance(v, dict)):
+                if not isinstance(v, str) or not SHA256_RE.match(v):
                     msg = f"{path}: invalid sha256 at {full}: {v!r}"
                     raise ManifestError(msg)
             else:
@@ -452,8 +453,45 @@ def _selftest() -> int:
             )
             return EXIT_FAIL
 
-    print("manifest_check.py --selftest: PASS")
-    return EXIT_OK
+    status = EXIT_OK if _selftest_schema_guards() else EXIT_FAIL
+    if status == EXIT_OK:
+        print("manifest_check.py --selftest: PASS")
+    return status
+
+
+def _selftest_schema_guards() -> bool:
+    """Verify non-string sha256 entries and boolean schema values are rejected."""
+    with tempfile.TemporaryDirectory(prefix="ra8-manifest-guard-") as tmp:
+        bad_path = Path(tmp) / "bad.json"
+        for label, payload in (
+            ("bool schema", {"schema": True, "retention": {}, "toolchains": {}, "targets": {}}),
+            (
+                "null sha256",
+                {
+                    "schema": 1,
+                    "retention": {},
+                    "toolchains": {"tool": {"sha256": None}},
+                    "targets": {},
+                },
+            ),
+            (
+                "int nested sha256",
+                {
+                    "schema": 1,
+                    "retention": {},
+                    "toolchains": {"zig": {"sha256": {"linux_x86_64": 12345}}},
+                    "targets": {},
+                },
+            ),
+        ):
+            bad_path.write_text(json.dumps(payload), encoding="utf-8")
+            try:
+                load_manifest(bad_path)
+            except ManifestError:
+                continue
+            print(f"manifest_check.py --selftest FAIL: accepted {label}", file=sys.stderr)
+            return False
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
