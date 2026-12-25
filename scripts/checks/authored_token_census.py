@@ -4,17 +4,27 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import stat
 import subprocess
+import sys
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
-from git_environment import LOCAL_GIT_ENVIRONMENT, isolated_git_environment, trusted_git_executable
+if str(Path(__file__).resolve().parents[1] / "dev") not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
+
+from git_environment import (
+    LOCAL_GIT_ENVIRONMENT,
+    isolated_git_environment,
+    trusted_git_executable,
+)
 
 BATCH_HEADER_FIELDS = 3
+GIT_TIMEOUT_SECONDS = 60
 REGULAR_INDEX_MODES = frozenset({"100644", "100755"})
 TOKEN_ENCODINGS = ("utf-8", "utf-16-le", "utf-16-be")
 SELFTEST_TOKEN = "repair-" + "entry"
@@ -50,7 +60,12 @@ def _default_git_runner(
 ) -> subprocess.CompletedProcess[bytes]:
     """Run one non-mutating Git census command."""
     return subprocess.run(  # noqa: S603 -- argv is the fixed Git census below
-        argv, cwd=cwd, input=input_data, capture_output=True, check=False
+        argv,
+        cwd=cwd,
+        input=input_data,
+        capture_output=True,
+        check=False,
+        timeout=GIT_TIMEOUT_SECONDS,
     )
 
 
@@ -64,6 +79,9 @@ def _git_output(
     argv = [trusted_git_executable(), *args]
     try:
         result = runner(argv, repo_root, input_data)
+    except subprocess.TimeoutExpired as exc:
+        message = f"Git authored-file census timed out: {exc}"
+        raise CensusError(message) from exc
     except OSError as exc:
         message = f"Git authored-file census could not start: {exc}"
         raise CensusError(message) from exc
@@ -100,7 +118,13 @@ def _decode_git_path(raw: bytes) -> str:
         message = "Git authored-file census found a non-UTF-8 path"
         raise CensusError(message) from exc
     pure = PurePosixPath(relative)
-    if not relative or pure.is_absolute() or ".." in pure.parts or pure.as_posix() != relative:
+    if (
+        not relative
+        or relative == "."
+        or pure.is_absolute()
+        or ".." in pure.parts
+        or pure.as_posix() != relative
+    ):
         message = f"Git authored-file census returned unsafe path {relative!r}"
         raise CensusError(message)
     return relative
@@ -304,7 +328,9 @@ def token_hits(
 ) -> tuple[str, ...]:
     """Find rare tokens in each explicitly supported text encoding."""
     return tuple(
-        token for token in tokens if any(token.encode(encoding) in data for encoding in encodings)
+        token
+        for token in tokens
+        if token and any(token.encode(encoding) in data for encoding in encodings)
     )
 
 
@@ -636,3 +662,64 @@ def selftest(excluded_parts: Collection[str]) -> list[str]:
     with isolated_git_environment():
         failures = _fixture_selftests(excluded_parts)
     return failures + _selftest_hostile_environment(excluded_parts)
+
+
+def _timeout_git_runner(
+    argv: list[str], _cwd: Path, _input_data: bytes | None
+) -> subprocess.CompletedProcess[bytes]:
+    """Raise TimeoutExpired to verify fail-closed Git timeout handling."""
+    raise subprocess.TimeoutExpired(cmd=argv, timeout=GIT_TIMEOUT_SECONDS)
+
+
+def _edge_selftest() -> list[str]:
+    """Verify empty-token guard, dot-path refusal, timeout handling, and batch errors."""
+    failures: list[str] = []
+    if token_hits(b"anything", ("",)):
+        failures.append("  empty token produced a vacuous hit in token_hits()")
+    if token_hits(b"alpha", ("beta",)) != ():
+        failures.append("  absent token falsely matched in token_hits()")
+    failures.extend(
+        f"  _decode_git_path accepted unsafe path {bad_path!r}"
+        for bad_path in (b"", b".", b"/abs", b"a/../b", b"a//b", b"\xff")
+        if not _raises_census(lambda raw=bad_path: _decode_git_path(raw))
+    )
+    if not _raises_census(lambda: _git_output(Path.cwd(), ("ls-files",), _timeout_git_runner)):
+        failures.append("  a timed-out Git census command was accepted")
+    sample_entry = IndexEntry("a.txt", "100644", "0" * 40)
+    bad_batches = (
+        b"truncated-no-newline",
+        b"0" * 40 + b" tree 2\nhi\n",
+        b"0" * 40 + b" blob notanint\nhi\n",
+        b"0" * 40 + b" blob 5\nhi\n",
+        b"0" * 40 + b" blob 2\nhi\nextra",
+    )
+    failures.extend(
+        f"  _parse_blob_batch accepted malformed batch {raw_batch!r}"
+        for raw_batch in bad_batches
+        if not _raises_census(lambda blob=raw_batch: _parse_blob_batch(blob, (sample_entry,)))
+    )
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting deterministic offline --selftest execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="run Git-authored census and token-search self-tests",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("use --selftest (or import this helper module)")
+    failures = selftest(("vendor", ".git")) + _edge_selftest()
+    if failures:
+        for failure in failures:
+            print(f"authored_token_census: {failure}", file=sys.stderr)
+        return 1
+    print("authored_token_census.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

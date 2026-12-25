@@ -2,7 +2,11 @@
 # Copyright (c) 2026 Brighton Sikarskie
 """Reviewed parsing and absence policy for Markdown reference validation."""
 
+from __future__ import annotations
+
+import argparse
 import re
+import sys
 
 VENDOR_PREFIXES = ("libs/third_party/", "apps/shared_libs/third_party/")
 AUTHORED_VENDOR_INDEXES = frozenset(
@@ -597,3 +601,116 @@ DECLARED_BARE_CONTEXT_SHA256 = {
         "58ab9fdb7f029d4ff56f95f5000680b2486823cc8923eca8742f521314c29f37",
     ),
 }
+
+
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _validate_prefix_tables() -> list[str]:
+    """Verify prefix tuple tables end with '/' and contain no duplicates."""
+    problems: list[str] = []
+    for table_name, table in (
+        ("VENDOR_PREFIXES", VENDOR_PREFIXES),
+        ("REPO_PREFIXES", REPO_PREFIXES),
+        ("COMPONENT_RELATIVE_PREFIXES", COMPONENT_RELATIVE_PREFIXES),
+        ("FIRST_PARTY_ROOTS", FIRST_PARTY_ROOTS),
+    ):
+        if len(table) != len(set(table)):
+            problems.append(f"{table_name} contains duplicate prefixes")
+        problems.extend(
+            f"{table_name} entry {prefix!r} must be a non-empty slash-terminated prefix"
+            for prefix in table
+            if not prefix or not prefix.endswith("/")
+        )
+    return problems
+
+
+def validate_policy_tables() -> list[str]:
+    """Validate internal consistency of declared bare-file and clause tables."""
+    problems = _validate_prefix_tables()
+    file_keys = set(DECLARED_BARE_CODE_FILES)
+    hash_keys = set(DECLARED_BARE_CONTEXT_SHA256)
+    problems.extend(
+        f"DECLARED_BARE_CODE_FILES key {key!r} is missing context SHA-256"
+        for key in sorted(file_keys - hash_keys)
+    )
+    problems.extend(
+        f"DECLARED_BARE_CONTEXT_SHA256 key {key!r} is missing bare-file rationale"
+        for key in sorted(hash_keys - file_keys)
+    )
+    problems.extend(
+        f"DECLARED_BARE_CODE_FILES[{key!r}] carries an empty rationale"
+        for key, reason in DECLARED_BARE_CODE_FILES.items()
+        if not reason.strip()
+    )
+    for key, hashes in DECLARED_BARE_CONTEXT_SHA256.items():
+        if not hashes:
+            problems.append(f"DECLARED_BARE_CONTEXT_SHA256[{key!r}] has no hashes")
+        problems.extend(
+            f"DECLARED_BARE_CONTEXT_SHA256[{key!r}] has invalid digest {digest!r}"
+            for digest in hashes
+            if not SHA256_HEX_RE.fullmatch(digest)
+        )
+    if set(TOOL_PRIVATE_CLAUSE_PATTERNS) != set(TOOL_PRIVATE_VENDOR_SOURCES):
+        problems.append(
+            "TOOL_PRIVATE_CLAUSE_PATTERNS keys drifted from TOOL_PRIVATE_VENDOR_SOURCES"
+        )
+    problems.extend(
+        f"TOOL_PRIVATE_CLAUSE_PATTERNS[{source!r}] is missing {{token}} placeholder"
+        for source, pattern in TOOL_PRIVATE_CLAUSE_PATTERNS.items()
+        if "{token}" not in pattern
+    )
+    return problems
+
+
+def _selftest() -> list[str]:
+    """Verify policy table invariants, regex matchers, and negative detection."""
+    failures = list(validate_policy_tables())
+    if not FENCE_RE.match("   ```zig") or FENCE_RE.match("    ```zig"):
+        failures.append("FENCE_RE drifted on CommonMark 3-space vs 4-space fence rule")
+    if not UPSTREAM_PROJECT_RE.search("github.com/org/repo") or not UPSTREAM_REVISION_RE.search(
+        "`abcdef1234`"
+    ):
+        failures.append("upstream project/revision regexes failed on valid citation")
+    if not BARE_CODE_FILE_RE.search("see `foo.c` for details"):
+        failures.append("BARE_CODE_FILE_RE missed bare C source filename")
+
+    saved_files = DECLARED_BARE_CODE_FILES.copy()
+    saved_hashes = DECLARED_BARE_CONTEXT_SHA256.copy()
+    try:
+        DECLARED_BARE_CODE_FILES[("selftest/doc.md", "orphan.c")] = "reason"
+        if not any("missing context SHA-256" in p for p in validate_policy_tables()):
+            failures.append("validate_policy_tables missed orphan DECLARED_BARE_CODE_FILES entry")
+        DECLARED_BARE_CONTEXT_SHA256[("selftest/doc.md", "orphan.c")] = ("not-a-sha256",)
+        if not any("invalid digest" in p for p in validate_policy_tables()):
+            failures.append("validate_policy_tables missed malformed SHA-256 digest")
+    finally:
+        DECLARED_BARE_CODE_FILES.clear()
+        DECLARED_BARE_CODE_FILES.update(saved_files)
+        DECLARED_BARE_CONTEXT_SHA256.clear()
+        DECLARED_BARE_CONTEXT_SHA256.update(saved_hashes)
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting deterministic offline --selftest execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="run Markdown reference policy table and regex self-tests",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("use --selftest (or import this helper module)")
+    failures = _selftest()
+    if failures:
+        for failure in failures:
+            print(f"markdown_reference_policy: {failure}", file=sys.stderr)
+        return 1
+    print("markdown_reference_policy.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
