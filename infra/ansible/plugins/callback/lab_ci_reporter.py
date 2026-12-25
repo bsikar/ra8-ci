@@ -19,6 +19,8 @@ except ImportError:
     DefaultCallback = object
 
 MAX_TCP_PORT = 65535
+ASCII_CTRL_MIN = 32
+ASCII_DEL = 127
 
 DOCUMENTATION = (
     "\n"
@@ -36,26 +38,77 @@ DOCUMENTATION = (
 )
 
 
-def _build_metrics_ssh_cmd(hvars: Mapping[str, object], host_name: str) -> list[str] | None:
-    """Build a bounded, option-injection-safe SSH probe argv for one guest host."""
-    raw_host = hvars.get("ansible_host", host_name)
-    ansible_host = str(raw_host).strip() if raw_host is not None else ""
-    if not ansible_host or ansible_host.startswith("-") or any(c.isspace() for c in ansible_host):
+def _has_unsafe_ssh_char(value: str, *, forbid_at: bool = False) -> bool:
+    """Return True if value contains whitespace, control/non-ASCII chars, or forbidden '@'."""
+    return any(
+        ch.isspace()
+        or ord(ch) < ASCII_CTRL_MIN
+        or ord(ch) >= ASCII_DEL
+        or (forbid_at and ch == "@")
+        for ch in value
+    )
+
+
+def _validated_ssh_port(raw_port: object) -> int | None:
+    """Parse and range-check one TCP port, rejecting booleans."""
+    if isinstance(raw_port, bool):
         return None
-    raw_port = hvars.get("ansible_port", 22)
     try:
         port = int(str(raw_port))
     except ValueError:
         return None
-    if not 1 <= port <= MAX_TCP_PORT:
+    return port if 1 <= port <= MAX_TCP_PORT else None
+
+
+def _validated_ssh_key_file(hvars: Mapping[str, object]) -> tuple[bool, str | None]:
+    """Return (ok, key_file) for optional Ansible SSH private key variables."""
+    raw_key = hvars.get("ansible_ssh_private_key_file")
+    if raw_key is None:
+        raw_key = hvars.get("ansible_private_key_file")
+    if raw_key is None:
+        return True, None
+    cleaned = str(raw_key).strip()
+    if not cleaned:
+        return True, None
+    if cleaned.startswith("-") or _has_unsafe_ssh_char(cleaned):
+        return False, None
+    return True, cleaned
+
+
+def _validated_ssh_target_and_key(
+    hvars: Mapping[str, object], host_name: str
+) -> tuple[str, int, str | None] | None:
+    """Validate host, user, port, and optional identity file for safe SSH probing."""
+    raw_host = hvars.get("ansible_host", host_name)
+    ansible_host = str(raw_host).strip() if raw_host is not None else ""
+    if (
+        not ansible_host
+        or ansible_host.startswith("-")
+        or _has_unsafe_ssh_char(ansible_host, forbid_at=True)
+    ):
+        return None
+    port = _validated_ssh_port(hvars.get("ansible_port", 22))
+    if port is None:
         return None
     raw_user = hvars.get("ansible_user")
     ansible_user = str(raw_user).strip() if raw_user is not None else ""
-    if ansible_user.startswith("-") or any(c.isspace() for c in ansible_user):
+    if ansible_user and (
+        ansible_user.startswith("-") or _has_unsafe_ssh_char(ansible_user, forbid_at=True)
+    ):
         return None
-    key_file = hvars.get("ansible_ssh_private_key_file") or hvars.get(
-        "ansible_private_key_file"
-    )
+    key_ok, key_file = _validated_ssh_key_file(hvars)
+    if not key_ok:
+        return None
+    target = f"{ansible_user}@{ansible_host}" if ansible_user else ansible_host
+    return target, port, key_file
+
+
+def _build_metrics_ssh_cmd(hvars: Mapping[str, object], host_name: str) -> list[str] | None:
+    """Build a bounded, option-injection-safe SSH probe argv for one guest host."""
+    validated = _validated_ssh_target_and_key(hvars, host_name)
+    if validated is None:
+        return None
+    target, port, key_file = validated
     shell_type = str(hvars.get("ansible_shell_type", "")).lower()
 
     ssh_cmd = [
@@ -75,10 +128,9 @@ def _build_metrics_ssh_cmd(hvars: Mapping[str, object], host_name: str) -> list[
         "-p",
         str(port),
     ]
-    if key_file:
-        ssh_cmd.extend(["-i", str(key_file)])
+    if key_file is not None:
+        ssh_cmd.extend(["-i", key_file])
 
-    target = f"{ansible_user}@{ansible_host}" if ansible_user else ansible_host
     ssh_cmd.extend(["--", target])
 
     if "powershell" in shell_type:
@@ -204,26 +256,92 @@ class CallbackModule(DefaultCallback):
 
     def v2_runner_retry(self, result: object) -> None:
         """Expose incremental Windows guest log output during until retries."""
-        super().v2_runner_retry(result)
-        result_data = getattr(result, "result", None)
-        if result_data is None:
-            result_data = getattr(result, "_result", {})
+        parent_retry = getattr(super(), "v2_runner_retry", None)
+        if callable(parent_retry):
+            parent_retry(result)
+        raw_result = getattr(result, "result", None)
+        if raw_result is None:
+            raw_result = getattr(result, "_result", None)
+        result_data = raw_result if isinstance(raw_result, Mapping) else {}
         host_obj = getattr(result, "host", None) or getattr(result, "_host", None)
-        host = host_obj.get_name() if host_obj is not None else "unknown"
+        host = (
+            host_obj.get_name()
+            if host_obj is not None and hasattr(host_obj, "get_name")
+            else "unknown"
+        )
         for stream in ("stdout_lines", "stderr_lines"):
-            lines = result_data.get(stream) or []
+            lines = result_data.get(stream)
+            if not isinstance(lines, (list, tuple)):
+                continue
             for line in lines:
                 self._display.display(f"[{host} ci {stream}] {line}")
 
 
+def _selftest_retry_callbacks(failures: list[str]) -> None:
+    """Verify v2_runner_retry handles valid lines and hostile/malformed result payloads."""
+
+    class _StubDisplay:
+        def __init__(self) -> None:
+            self.lines: list[str] = []
+
+        def display(self, text: str, color: object = None) -> None:
+            _ = color
+            self.lines.append(text)
+
+        def vvv(self, text: str) -> None:
+            self.lines.append(text)
+
+    class _StubHost:
+        def get_name(self) -> str:
+            return "win-box"
+
+    class _GoodRetry:
+        def __init__(self) -> None:
+            self.host = _StubHost()
+            self.result = {"stdout_lines": ["line-1"], "stderr_lines": ["err-1"]}
+
+    class _MalformedRetry:
+        def __init__(self) -> None:
+            self._host = object()
+            self._result = {"stdout_lines": "bare-str-do-not-iterate-chars", "stderr_lines": 123}
+
+    class _NonDictRetry:
+        _host = None
+        _result = "not-a-dict"
+
+    plugin = CallbackModule()
+    disp = _StubDisplay()
+    plugin._display = disp
+    plugin.v2_runner_retry(_GoodRetry())
+    if disp.lines != ["[win-box ci stdout_lines] line-1", "[win-box ci stderr_lines] err-1"]:
+        failures.append(f"v2_runner_retry valid output drifted: {disp.lines!r}")
+    disp.lines.clear()
+    plugin.v2_runner_retry(_MalformedRetry())
+    plugin.v2_runner_retry(_NonDictRetry())
+    if disp.lines:
+        failures.append(
+            f"v2_runner_retry emitted unexpected output on malformed input: {disp.lines!r}"
+        )
+
+
 def _selftest() -> list[str]:
-    """Verify SSH probe command safety, port validation, and async-poll formatting."""
+    """Verify SSH probe command safety, port/key validation, and async/retry callbacks."""
     failures: list[str] = []
     linux_cmd = _build_metrics_ssh_cmd(
-        {"ansible_host": "guest.example.test", "ansible_port": 2222, "ansible_user": "ci"},
+        {
+            "ansible_host": "guest.example.test",
+            "ansible_port": 2222,
+            "ansible_user": "ci",
+            "ansible_ssh_private_key_file": "/etc/ra8/id_ed25519",
+        },
         "guest",
     )
-    if linux_cmd is None or "--" not in linux_cmd or "ci@guest.example.test" not in linux_cmd:
+    if (
+        linux_cmd is None
+        or "--" not in linux_cmd
+        or "ci@guest.example.test" not in linux_cmd
+        or "-i" not in linux_cmd
+    ):
         failures.append(f"_build_metrics_ssh_cmd failed on valid Linux host: {linux_cmd!r}")
     ps_cmd = _build_metrics_ssh_cmd(
         {"ansible_host": "win.example.test", "ansible_shell_type": "powershell"},
@@ -234,9 +352,30 @@ def _selftest() -> list[str]:
 
     for bad_vars, label in (
         ({"ansible_host": "-oProxyCommand=id"}, "option-injected host"),
+        ({"ansible_host": "evil@guest.example.test"}, "@-injected host"),
+        ({"ansible_host": "guest\x00.example.test"}, "NUL host"),
+        ({"ansible_host": "guest\x1b.example.test"}, "ESC host"),
         ({"ansible_host": "guest.example.test", "ansible_user": "-bad"}, "option-injected user"),
+        ({"ansible_host": "guest.example.test", "ansible_user": "a@b"}, "@-injected user"),
         ({"ansible_host": "guest.example.test", "ansible_port": "bad"}, "non-numeric port"),
+        ({"ansible_host": "guest.example.test", "ansible_port": 0}, "zero port"),
+        ({"ansible_host": "guest.example.test", "ansible_port": True}, "bool port"),
         ({"ansible_host": "guest.example.test", "ansible_port": 70000}, "out-of-range port"),
+        (
+            {"ansible_host": "guest.example.test", "ansible_ssh_private_key_file": "-oCmd=id"},
+            "option-injected key file",
+        ),
+        (
+            {
+                "ansible_host": "guest.example.test",
+                "ansible_ssh_private_key_file": "/etc/ra8/k\nid",
+            },
+            "newline key file",
+        ),
+        (
+            {"ansible_host": "guest.example.test", "ansible_private_key_file": "/etc/ra8/a b"},
+            "whitespace key file",
+        ),
         ({"ansible_host": ""}, "empty host"),
     ):
         if _build_metrics_ssh_cmd(bad_vars, "") is not None:
@@ -268,6 +407,7 @@ def _selftest() -> list[str]:
     plugin.v2_runner_on_async_poll(_StubResult())
     if not plugin._display.lines or "ASYNC POLL on unknown:" not in plugin._display.lines[0]:
         failures.append("v2_runner_on_async_poll crashed or drifted on missing host/dict")
+    _selftest_retry_callbacks(failures)
     return failures
 
 

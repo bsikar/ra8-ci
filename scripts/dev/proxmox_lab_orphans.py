@@ -21,16 +21,23 @@ import sys
 import urllib.parse
 from collections.abc import Callable
 from typing import Any
+from unittest import mock
 
 RUNNER_VMID_MIN = 9020
 RUNNER_VMID_MAX = 9039
 PROTECTED_VMIDS = frozenset({9000, 9001, 9011, 9012, 9021})
 EXPECTED_POOL = "ra8-tf-lab"
+RESERVATION_ID_RE = re.compile(r"^[0-9a-f-]{36}$")
+RUN_ID_RE = re.compile(r"^[0-9a-f]{16}$")
 MARKER_RE = re.compile(
     r"RA8_CI_RESERVATION=([0-9a-f-]{36});"
     r"RA8_CI_OPERATION=([0-9a-f-]{36});"
     r"RA8_LAB_RUN=([0-9a-f]{16})"
 )
+SSH_TIMEOUT_SECONDS = 30
+DESTROY_TIMEOUT_SECONDS = 90
+ASCII_CTRL_MIN = 32
+ASCII_DEL = 127
 SSH_FLAGS = (
     "-o",
     "BatchMode=yes",
@@ -43,6 +50,21 @@ SSH_FLAGS = (
     "-o",
     "ServerAliveCountMax=3",
 )
+
+
+def _validate_ssh_alias(ssh_alias: str) -> str:
+    """Reject empty, option-injected, whitespace, or control-char SSH aliases."""
+    if (
+        not isinstance(ssh_alias, str)
+        or not ssh_alias
+        or ssh_alias.startswith("-")
+        or any(
+            ch.isspace() or ord(ch) < ASCII_CTRL_MIN or ord(ch) >= ASCII_DEL for ch in ssh_alias
+        )
+    ):
+        msg = f"invalid Proxmox SSH alias: {ssh_alias!r}"
+        raise ValueError(msg)
+    return ssh_alias
 
 
 def _config_field(qm_config: str, key: str) -> str:
@@ -105,11 +127,13 @@ def _matches_target(candidate: dict[str, Any], target: str) -> bool:
 
 def _ssh_capture(ssh_alias: str, remote_cmd: str) -> subprocess.CompletedProcess[str]:
     """Run one non-interactive SSH command on Proxmox and capture stdout/stderr."""
+    alias = _validate_ssh_alias(ssh_alias)
     return subprocess.run(  # noqa: S603 -- fixed ssh argv, non-interactive
-        ["ssh", *SSH_FLAGS, ssh_alias, remote_cmd],  # noqa: S607 -- ssh resolved from PATH
+        ["ssh", *SSH_FLAGS, "--", alias, remote_cmd],  # noqa: S607 -- ssh resolved from PATH
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
+        timeout=SSH_TIMEOUT_SECONDS,
         check=True,
     )
 
@@ -120,8 +144,13 @@ def discover_runner_orphans(ssh_alias: str) -> list[dict[str, Any]]:
         ssh_alias, "sudo -n pvesh get /cluster/resources --type vm --output-format json"
     )
     resources = json.loads(proc.stdout)
-    candidates: list[dict[str, Any]] = []
-    for res in sorted(resources, key=lambda item: int(item.get("vmid", 0))):
+    if not isinstance(resources, list):
+        msg = "Proxmox cluster resources payload is not a JSON list"
+        raise TypeError(msg)
+    eligible: list[tuple[int, dict[str, Any]]] = []
+    for res in resources:
+        if not isinstance(res, dict) or res.get("type") != "qemu":
+            continue
         vmid = res.get("vmid")
         if (
             isinstance(vmid, bool)
@@ -130,6 +159,9 @@ def discover_runner_orphans(ssh_alias: str) -> list[dict[str, Any]]:
             or not RUNNER_VMID_MIN <= vmid <= RUNNER_VMID_MAX
         ):
             continue
+        eligible.append((vmid, res))
+    candidates: list[dict[str, Any]] = []
+    for vmid, res in sorted(eligible, key=lambda item: item[0]):
         cfg = _ssh_capture(ssh_alias, f"sudo -n qm config {vmid}").stdout
         parsed = parse_runner_orphan_candidate(res, cfg)
         if parsed is not None:
@@ -139,11 +171,32 @@ def discover_runner_orphans(ssh_alias: str) -> list[dict[str, Any]]:
 
 def _orphan_destroy_script(candidate: dict[str, Any]) -> str:
     """Build the fail-closed Proxmox host teardown bash script for one candidate."""
-    vmid = int(candidate["vmid"])
-    name = shlex.quote(candidate["name"])
-    marker_res = shlex.quote(f"RA8_CI_RESERVATION={candidate['reservation_id']}")
-    marker_run = shlex.quote(f"RA8_LAB_RUN={candidate['run_id']}")
-    table = f"ra8_lab_ci_{candidate['run_id']}"
+    vmid = candidate.get("vmid")
+    if (
+        isinstance(vmid, bool)
+        or not isinstance(vmid, int)
+        or vmid in PROTECTED_VMIDS
+        or not RUNNER_VMID_MIN <= vmid <= RUNNER_VMID_MAX
+    ):
+        msg = f"refusing destroy script for disallowed vmid {vmid!r}"
+        raise ValueError(msg)
+    expected_name = f"ra8-lab-ci-{vmid}"
+    raw_name = candidate.get("name")
+    if raw_name != expected_name:
+        msg = f"refusing destroy script for mismatched name {raw_name!r}"
+        raise ValueError(msg)
+    res_id = candidate.get("reservation_id")
+    run_id = candidate.get("run_id")
+    if not isinstance(res_id, str) or RESERVATION_ID_RE.fullmatch(res_id) is None:
+        msg = f"refusing destroy script for invalid reservation_id {res_id!r}"
+        raise ValueError(msg)
+    if not isinstance(run_id, str) or RUN_ID_RE.fullmatch(run_id) is None:
+        msg = f"refusing destroy script for invalid run_id {run_id!r}"
+        raise ValueError(msg)
+    name = shlex.quote(expected_name)
+    marker_res = shlex.quote(f"RA8_CI_RESERVATION={res_id}")
+    marker_run = shlex.quote(f"RA8_LAB_RUN={run_id}")
+    table = f"ra8_lab_ci_{run_id}"
     return (
         "set -euo pipefail\n"
         f"vmid={vmid}\n"
@@ -176,17 +229,24 @@ def _orphan_destroy_script(candidate: dict[str, Any]) -> str:
 
 def _destroy_orphan(ssh_alias: str, candidate: dict[str, Any]) -> int:
     """Stop and purge one verified runner orphan VM on Proxmox."""
+    alias = _validate_ssh_alias(ssh_alias)
+    script = _orphan_destroy_script(candidate)
     print(
         f"Sweeping orphan runner VM {candidate['vmid']} ({candidate['name']}, "
         f"reservation {candidate['reservation_id']}, run {candidate['run_id']})..."
     )
-    argv = ["ssh", *SSH_FLAGS, ssh_alias, "sudo -n /bin/bash -s"]
-    proc = subprocess.run(  # noqa: S603 -- fixed ssh argv, remote guard in script
-        argv,
-        input=_orphan_destroy_script(candidate),
-        text=True,
-        check=False,
-    )
+    argv = ["ssh", *SSH_FLAGS, "--", alias, "sudo -n /bin/bash -s"]
+    try:
+        proc = subprocess.run(  # noqa: S603 -- fixed ssh argv, remote guard in script
+            argv,
+            input=script,
+            text=True,
+            timeout=DESTROY_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (subprocess.SubprocessError, OSError) as err:
+        sys.stderr.write(f"error: failed to sweep orphan VM {candidate['vmid']}: {err}\n")
+        return 1
     if proc.returncode != 0:
         sys.stderr.write(f"error: failed to sweep orphan VM {candidate['vmid']}\n")
     return proc.returncode
@@ -202,8 +262,15 @@ def sweep_orphans(
 ) -> int:
     """Discover and optionally purge .tfstate-free runner guests in pool ra8-tf-lab."""
     try:
+        _validate_ssh_alias(ssh_alias)
         candidates = [c for c in discover_runner_orphans(ssh_alias) if _matches_target(c, target)]
-    except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
+    except (
+        subprocess.SubprocessError,
+        OSError,
+        json.JSONDecodeError,
+        TypeError,
+        ValueError,
+    ) as err:
         sys.stderr.write(f"error: unable to query runner orphans on {ssh_alias}: {err}\n")
         return 1
     if not candidates:
@@ -236,6 +303,16 @@ def _require(cond: bool, message: str) -> None:
         raise AssertionError(message)
 
 
+def _expect_value_error(fn: Callable[[], object], label: str) -> None:
+    """Invoke zero-arg callable and require ValueError."""
+    try:
+        fn()
+    except ValueError:
+        return
+    msg = f"expected ValueError for {label}"
+    raise AssertionError(msg)
+
+
 def _assert_selftest_rejects() -> None:
     """Assert parse_runner_orphan_candidate refuses protected and invalid guests."""
     res_id = "019a0000-0000-7000-8000-000000000001"
@@ -252,7 +329,7 @@ def _assert_selftest_rejects() -> None:
         "template": 0,
     }
     base_cfg = f"name: ra8-lab-ci-9020\ndescription: {desc}\nprotection: 0\n"
-    for vmid in (9000, 9001, 9011, 9012, 9021, 9019, 9040):
+    for vmid in (9000, 9001, 9011, 9012, 9021, 9019, 9040, True, False):
         bad_res = {**base_res, "vmid": vmid, "name": f"ra8-lab-ci-{vmid}"}
         bad_cfg = f"name: ra8-lab-ci-{vmid}\ndescription: {desc}\n"
         _require(
@@ -277,6 +354,81 @@ def _assert_selftest_rejects() -> None:
         parse_runner_orphan_candidate(base_res, "name: wrong-name\ndescription: " + desc) is None,
         "wrong name",
     )
+
+
+def _assert_selftest_hardening(parsed: dict[str, Any], desc: str) -> None:
+    """Verify SSH alias validation, destroy-script guards, and malformed resource discovery."""
+    for bad_alias in ("", "-oProxyCommand=id", "pve evil", "pve\nid", "pve\x00"):
+        _expect_value_error(lambda a=bad_alias: _validate_ssh_alias(a), f"alias {bad_alias!r}")
+    for bad_cand, label in (
+        ({**parsed, "vmid": 9000, "name": "ra8-lab-ci-9000"}, "protected vmid"),
+        ({**parsed, "vmid": 9021, "name": "ra8-lab-ci-9021"}, "protected 9021"),
+        ({**parsed, "vmid": True}, "bool vmid"),
+        ({**parsed, "name": "other-vm"}, "mismatched name"),
+        ({**parsed, "run_id": "deadbeef;id"}, "shell-injected run_id"),
+        ({**parsed, "reservation_id": "bad-res"}, "malformed reservation_id"),
+    ):
+        _expect_value_error(lambda c=bad_cand: _orphan_destroy_script(c), label)
+
+    seen_cmds: list[str] = []
+
+    def _fake_ssh(alias: str, cmd: str) -> subprocess.CompletedProcess[str]:
+        _ = alias
+        seen_cmds.append(cmd)
+        if "pvesh" in cmd:
+            payload = [
+                "not-a-dict",
+                {"type": "lxc", "vmid": 9022},
+                {"type": "qemu", "vmid": "not-an-int"},
+                {"type": "qemu", "vmid": None},
+                {"type": "qemu", "vmid": 9021, "name": "ra8-lab-ci-9021", "pool": EXPECTED_POOL},
+                {
+                    "type": "qemu",
+                    "vmid": 9020,
+                    "name": "ra8-lab-ci-9020",
+                    "pool": EXPECTED_POOL,
+                    "status": "stopped",
+                },
+            ]
+            return subprocess.CompletedProcess(["ssh"], 0, json.dumps(payload), "")
+        return subprocess.CompletedProcess(
+            ["ssh"], 0, f"name: ra8-lab-ci-9020\ndescription: {desc}\n", ""
+        )
+
+    module = sys.modules[__name__]
+    with mock.patch.object(module, "_ssh_capture", side_effect=_fake_ssh):
+        found = discover_runner_orphans("pve")
+    _require(
+        len(found) == 1 and found[0]["vmid"] == RUNNER_VMID_MIN,
+        f"discover mismatch: {found!r}",
+    )
+    _require(
+        seen_cmds == [
+            "sudo -n pvesh get /cluster/resources --type vm --output-format json",
+            "sudo -n qm config 9020",
+        ],
+        f"unexpected qm config queries: {seen_cmds!r}",
+    )
+
+    with mock.patch.object(
+        module,
+        "_ssh_capture",
+        return_value=subprocess.CompletedProcess(["ssh"], 0, '{"not":"a-list"}', ""),
+    ):
+        try:
+            discover_runner_orphans("pve")
+        except TypeError:
+            pass
+        else:
+            msg = "expected TypeError for non-list JSON"
+            raise AssertionError(msg)
+
+    with mock.patch.object(
+        module,
+        "discover_runner_orphans",
+        side_effect=subprocess.TimeoutExpired(cmd=["ssh"], timeout=SSH_TIMEOUT_SECONDS),
+    ):
+        _require(sweep_orphans("pve", dry_run=True) == 1, "timeout must return 1")
 
 
 def _run_selftest() -> None:
@@ -308,6 +460,7 @@ def _run_selftest() -> None:
     script = _orphan_destroy_script(parsed)
     _require(f"RA8_CI_RESERVATION={res_id}" in script, "guard reservation")
     _require("nft delete table ip ra8_lab_ci_deadbeef00112233" in script, "guard nft")
+    _assert_selftest_hardening(parsed, desc)
     print("proxmox_lab_orphans.py --selftest: PASS")
 
 

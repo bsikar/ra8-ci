@@ -38,6 +38,11 @@ AP_SETUP_COMMANDS = (
 )
 
 
+def _is_printable_ascii(text: str) -> bool:
+    """Return True iff every character in text is printable 7-bit ASCII (0x20..0x7e)."""
+    return all(ASCII_CONTROL_LIMIT <= ord(char) <= PRINTABLE_ASCII_MAX for char in text)
+
+
 def mask_secrets(text: str, secrets: list[str]) -> str:
     """Mask unique non-empty credentials longest-first so prefixes cannot leak suffixes."""
     for secret in sorted({item for item in secrets if item}, key=len, reverse=True):
@@ -49,7 +54,7 @@ def uci_assignment(option: str, value: str) -> str:
     """Return one shell-safe UCI assignment with printable 7-bit ASCII only."""
     if option != "wireless.bench.key":
         raise ValueError
-    if any(ord(char) < ASCII_CONTROL_LIMIT or ord(char) > PRINTABLE_ASCII_MAX for char in value):
+    if not _is_printable_ascii(value):
         raise ValueError
     return f"uci set {option}={shlex.quote(value)}"
 
@@ -58,16 +63,14 @@ def validate_wpa2_psk(value: str) -> str:
     """Accept exactly a printable 8..63-byte WPA2 passphrase."""
     if not WPA2_PSK_MIN <= len(value) <= WPA2_PSK_MAX:
         raise ValueError
-    if any(ord(char) < ASCII_CONTROL_LIMIT or ord(char) > PRINTABLE_ASCII_MAX for char in value):
+    if not _is_printable_ascii(value):
         raise ValueError
     return value
 
 
 def checked_command(command: str) -> str:
-    """Append one fixed exit-status marker to a single-line AP shell command."""
-    if not command.strip() or any(
-        ord(char) < ASCII_CONTROL_LIMIT or ord(char) == ASCII_DELETE for char in command
-    ):
+    """Append one fixed exit-status marker to a single-line printable-ASCII AP shell command."""
+    if not command.strip() or not _is_printable_ascii(command) or AP_STATUS_MARKER in command:
         raise ValueError
     return f"{command}; _ra8_rc=$?; printf '\\n{AP_STATUS_MARKER}%d\\n' \"$_ra8_rc\""
 
@@ -82,10 +85,16 @@ def _selftest_uci_and_psk() -> list[str]:
     failures: list[str] = []
     if uci_assignment("wireless.bench.key", "p a$s") != "uci set wireless.bench.key='p a$s'":
         failures.append("uci_assignment shell quoting drifted")
+    quoted_sq = uci_assignment("wireless.bench.key", "a'b;id")
+    if quoted_sq != "uci set wireless.bench.key='a'\"'\"'b;id'":
+        failures.append("uci_assignment single-quote escaping drifted")
     for opt, val, label in (
         ("wireless.other.key", "goodpass1", "disallowed option"),
         ("wireless.bench.key", "bad\nkey", "newline control byte"),
+        ("wireless.bench.key", "bad\x00key", "NUL byte"),
+        ("wireless.bench.key", "bad\x7fkey", "DEL byte"),
         ("wireless.bench.key", "bad\x80key", "non-ASCII byte"),
+        ("wireless.bench.key", "bad\u202ekey", "unicode bidi byte"),
     ):
         try:
             uci_assignment(opt, val)
@@ -93,13 +102,18 @@ def _selftest_uci_and_psk() -> list[str]:
             pass
         else:
             failures.append(f"uci_assignment accepted {label}")
-    if validate_wpa2_psk("a" * WPA2_PSK_MIN) != "a" * WPA2_PSK_MIN:
-        failures.append("validate_wpa2_psk rejected valid 8-char PSK")
+    for valid_len in (WPA2_PSK_MIN, WPA2_PSK_MAX):
+        sample = "a" * valid_len
+        if validate_wpa2_psk(sample) != sample:
+            failures.append(f"validate_wpa2_psk rejected valid {valid_len}-char PSK")
     bad_psks = (
         "a" * (WPA2_PSK_MIN - 1),
         "a" * (WPA2_PSK_MAX + 1),
+        "bad\x00psk1",
+        "bad\x1fpsk1",
         "bad\x7fpsk1",
         "bad\x80psk1",
+        "bad\u202epsk1",
     )
     for bad_psk in bad_psks:
         try:
@@ -118,7 +132,16 @@ def _selftest() -> list[str]:
         failures.append("mask_secrets failed longest-first or empty-secret guard")
     if AP_STATUS_MARKER not in checked_command("uci show"):
         failures.append("checked_command omitted exit-status marker")
-    for bad_cmd in ("", "   ", "uci show\nid"):
+    bad_cmds = [
+        "",
+        "   ",
+        "uci show\nid",
+        "uci show\x80",
+        "uci show \u202e",
+        f"echo {AP_STATUS_MARKER}0",
+        *(f"cmd{chr(code)}" for code in (*range(ASCII_CONTROL_LIMIT), ASCII_DELETE)),
+    ]
+    for bad_cmd in bad_cmds:
         try:
             checked_command(bad_cmd)
         except ValueError:
@@ -127,10 +150,15 @@ def _selftest() -> list[str]:
             failures.append(f"checked_command accepted unsafe command {bad_cmd!r}")
     if not status_succeeded(f"ok\n{AP_STATUS_MARKER}0\n"):
         failures.append("status_succeeded rejected clean zero marker")
-    if status_succeeded(f"{AP_STATUS_MARKER}0\n{AP_STATUS_MARKER}0\n") or status_succeeded(
-        f"{AP_STATUS_MARKER}1\n"
+    for bad_out in (
+        "",
+        f"{AP_STATUS_MARKER}0\n{AP_STATUS_MARKER}0\n",
+        f"{AP_STATUS_MARKER}1\n",
+        f"{AP_STATUS_MARKER}00\n",
+        f"{AP_STATUS_MARKER}\n",
     ):
-        failures.append("status_succeeded accepted duplicate or nonzero marker")
+        if status_succeeded(bad_out):
+            failures.append(f"status_succeeded accepted invalid marker output {bad_out!r}")
     return failures
 
 
