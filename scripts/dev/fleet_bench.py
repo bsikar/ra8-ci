@@ -13,6 +13,8 @@ import os
 import pwd
 import re
 import subprocess
+import sys
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -312,4 +314,57 @@ def run_selftest() -> list[str]:
     else:
         failures.append("malformed inherited lock identity was accepted")
     failures.extend(_control_selftest())
+    failures.extend(_live_lock_filesystem_selftest())
     return failures
+
+
+def _live_lock_filesystem_selftest() -> list[str]:
+    """Verify _live_lock_matches fails closed on missing or symlinked helpers."""
+    failures: list[str] = []
+    cap = blc.Capability(
+        holder_pid=os.getpid(),
+        holder_start_ticks=1000,
+        target="star.local",
+        lock_id="0123456789abcdef",
+    )
+    with tempfile.TemporaryDirectory(prefix="ra8-fleet-bench-st-") as tmp:
+        empty_root = Path(tmp) / "empty"
+        empty_root.mkdir()
+        if _live_lock_matches(empty_root, cap):
+            failures.append("_live_lock_matches accepted a repo missing helper scripts")
+
+        sym_root = Path(tmp) / "sym"
+        lib_dir = sym_root / "scripts/hil/lib"
+        lib_dir.mkdir(parents=True)
+        real_client = Path(tmp) / "outside_client.sh"
+        real_client.write_text("#!/bin/sh\nexit 0\n", encoding="ascii")
+        (lib_dir / "bench_client.sh").symlink_to(real_client)
+        for name in ("bench_lock_verify.py", "bench_lock_broker.py", "bench_host.sh"):
+            (lib_dir / name).write_text("# stub\n", encoding="ascii")
+        if _live_lock_matches(sym_root, cap):
+            failures.append("_live_lock_matches accepted a symlinked bench_client.sh")
+    return failures
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run fleet_bench built-in selftests when invoked directly."""
+    parser = argparse.ArgumentParser(description="Bench lock guard helper for fleet.py.")
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="Run built-in bench-lock guard self-tests without reaching a host.",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("--selftest is required when invoking fleet_bench.py directly")
+    failures = run_selftest()
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("fleet_bench.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
