@@ -55,7 +55,8 @@ POOL = "ra8-tf-lab"
 DATASTORE = "ra8-tf-lab"
 RUN_RE = re.compile(r"^[0-9a-f]{16}$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{40}$")
-DISK_RE = re.compile(r"(?:^|,)size=([0-9]+)([KMG])(?:i?B)?(?:,|$)")
+DISK_RE = re.compile(r"(?:^|,)size=([0-9]+)([KMGT])(?:i?B)?(?:,|$)")
+DISK_UNIT_MIB = {"K": 1 / 1024, "M": 1, "G": 1024, "T": 1024 * 1024}
 
 
 class BoundaryError(ValueError):
@@ -81,9 +82,10 @@ def _disk_mib(config: dict[str, Any]) -> int:
         _require(_storage_name(raw) == DATASTORE, "disk is outside the allowlisted datastore")
         match = DISK_RE.search(raw)
         if match is None:
-            continue
+            msg = "disk is missing a recognized size attribute"
+            raise BoundaryError(msg)
         size, unit = int(match.group(1)), match.group(2)
-        total += size * {"K": 1 / 1024, "M": 1, "G": 1024}[unit]
+        total += size * DISK_UNIT_MIB[unit]
     return int(total)
 
 
@@ -744,17 +746,19 @@ def selftest() -> None:
                     broken, run_id, "b" * 40, profile=profile
                 ),
             )
-        oversized_disk = dict(guest)
-        oversized_disk["config"] = {
-            "scsi0": f"ra8-tf-lab:vm-{vmid}-disk-0,size={disk_gib + 1}G",
-            "net0": guest_config["net0"],
-        }
-        _expect_rejected(
-            f"{profile} guest disk ceiling",
-            lambda oversized_disk=oversized_disk, profile=profile: check_guest(
-                oversized_disk, run_id, profile=profile
-            ),
-        )
+        for disk_label, scsi_spec in (
+            ("guest disk ceiling", f"ra8-tf-lab:vm-{vmid}-disk-0,size={disk_gib + 1}G"),
+            ("terabyte disk ceiling", f"ra8-tf-lab:vm-{vmid}-disk-0,size=1T"),
+            ("missing disk size", f"ra8-tf-lab:vm-{vmid}-disk-0"),
+        ):
+            bad_disk = dict(guest)
+            bad_disk["config"] = {"scsi0": scsi_spec, "net0": guest_config["net0"]}
+            _expect_rejected(
+                f"{profile} {disk_label}",
+                lambda bad_disk=bad_disk, profile=profile: check_guest(
+                    bad_disk, run_id, profile=profile
+                ),
+            )
         other_vmid = 9040 if profile == "linux" else LINUX_VMID_FIRST
         _expect_rejected(
             f"{profile} VMID/profile mismatch",

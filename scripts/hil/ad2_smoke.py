@@ -108,7 +108,7 @@ def enum_devices(dwf: ctypes.CDLL) -> int | None:
     count = ctypes.c_int()
     if dwf.FDwfEnum(ctypes.c_int(DWF_ENUM_FILTER_ALL), ctypes.byref(count)) == DWF_FAILURE:
         return None
-    return count.value
+    return None if count.value < 0 else count.value
 
 
 def try_open(dwf: ctypes.CDLL) -> tuple[bool, str]:
@@ -187,6 +187,18 @@ def run_selftest() -> int:
         if main([], dwf_loader=lambda: _FakeDwf(_device_count=0)) != 1:
             failures.append("zero devices did not return 1")
 
+        neg_err = io.StringIO()
+        with contextlib.redirect_stderr(neg_err):
+            neg_rc = main([], dwf_loader=lambda: _FakeDwf(_device_count=-1, _error_msg=b"bad cnt"))
+        if neg_rc != 1 or "FDwfEnum failed" not in neg_err.getvalue():
+            failures.append("negative device count was not treated as FDwfEnum failure")
+
+        broken_err = io.StringIO()
+        with contextlib.redirect_stderr(broken_err):
+            broken_rc = main([], dwf_loader=object)  # type: ignore[arg-type]
+        if broken_rc != 1 or "libdwf call error" not in broken_err.getvalue():
+            failures.append("missing libdwf symbol did not return 1 cleanly")
+
         if (
             main(
                 [],
@@ -249,6 +261,15 @@ def main(
     dwf = dwf_loader()
     if dwf is None:
         return 1
+    try:
+        return _run_probe(dwf)
+    except (AttributeError, OSError, ctypes.ArgumentError) as exc:
+        print(f"FAIL: libdwf call error: {exc}", file=sys.stderr)
+        return 1
+
+
+def _run_probe(dwf: ctypes.CDLL) -> int:
+    """Execute the version, enumeration, and open checks against a loaded SDK."""
     print(f"libdwf loaded, SDK version {sdk_version(dwf)}")
 
     count = enum_devices(dwf)
