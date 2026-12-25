@@ -26,8 +26,13 @@ Exit status is 0 on pass and 1 on any failure, so it is usable as a gate.
 
 from __future__ import annotations
 
+import argparse
+import contextlib
 import ctypes
+import io
 import sys
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 
 # libdwf reports failure as 0 and success as non-zero (its own convention, not
 # an errno), and hands back a device handle of 0 for "not opened".
@@ -130,13 +135,118 @@ def try_open(dwf: ctypes.CDLL) -> tuple[bool, str]:
     return False, detail
 
 
-def main() -> int:
-    """Run the three-stage smoke test.
+@dataclass
+class _FakeDwf:
+    """Minimal ctypes-compatible libdwf stub for deterministic offline selftests."""
+
+    _version: bytes = b"3.22.2"
+    _enum_ok: int = 1
+    _device_count: int = 1
+    _open_ok: int = 1
+    _open_handle: int = 7
+    _error_msg: bytes = b""
+    closed_handles: list[int] = field(default_factory=list)
+
+    def FDwfGetVersion(self, buf: ctypes.Array[ctypes.c_char]) -> int:  # noqa: N802
+        """Populate version buffer."""
+        buf.value = self._version
+        return 1
+
+    def FDwfGetLastErrorMsg(self, buf: ctypes.Array[ctypes.c_char]) -> int:  # noqa: N802
+        """Populate last error message buffer."""
+        buf.value = self._error_msg
+        return 1
+
+    def FDwfEnum(self, _filter_val: ctypes.c_int, count_ref: object) -> int:  # noqa: N802
+        """Populate enumerated device count."""
+        ctypes.cast(count_ref, ctypes.POINTER(ctypes.c_int)).contents.value = self._device_count
+        return self._enum_ok
+
+    def FDwfDeviceOpen(self, _idx: ctypes.c_int, handle_ref: object) -> int:  # noqa: N802
+        """Populate device handle on open."""
+        ctypes.cast(handle_ref, ctypes.POINTER(ctypes.c_int)).contents.value = self._open_handle
+        return self._open_ok
+
+    def FDwfDeviceClose(self, handle: ctypes.c_int) -> int:  # noqa: N802
+        """Record closed device handle."""
+        self.closed_handles.append(handle.value)
+        return 1
+
+
+def run_selftest() -> int:
+    """Verify all pass/fail/busy branches of ad2_smoke without hardware."""
+    failures: list[str] = []
+
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        if main([], dwf_loader=lambda: None) != 1:
+            failures.append("missing libdwf did not return 1")
+
+        if main([], dwf_loader=lambda: _FakeDwf(_enum_ok=0, _error_msg=b"usb err")) != 1:
+            failures.append("FDwfEnum failure did not return 1")
+
+        if main([], dwf_loader=lambda: _FakeDwf(_device_count=0)) != 1:
+            failures.append("zero devices did not return 1")
+
+        if (
+            main(
+                [],
+                dwf_loader=lambda: _FakeDwf(
+                    _open_ok=0,
+                    _open_handle=0,
+                    _error_msg=b"No compatible configuration found",
+                ),
+            )
+            != 1
+        ):
+            failures.append("non-busy FDwfDeviceOpen failure did not return 1")
+
+        if (
+            main(
+                [],
+                dwf_loader=lambda: _FakeDwf(
+                    _open_ok=0,
+                    _open_handle=0,
+                    _error_msg=b"Device is BUSY in another process",
+                ),
+            )
+            != 0
+        ):
+            failures.append("busy device did not return 0")
+
+        happy = _FakeDwf(_open_ok=1, _open_handle=42)
+        if main([], dwf_loader=lambda: happy) != 0:
+            failures.append("healthy open/close did not return 0")
+        if happy.closed_handles != [42]:
+            failures.append(f"expected closed handle [42], got {happy.closed_handles}")
+
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("ad2_smoke.py --selftest: ALL PASS")
+    return 0
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    dwf_loader: Callable[[], ctypes.CDLL | None] = load_dwf,
+) -> int:
+    """Run the three-stage smoke test or built-in offline selftest.
 
     Returns:
         0 when the bench can capture, 1 otherwise.
     """
-    dwf = load_dwf()
+    parser = argparse.ArgumentParser(description="Smoke-test Analog Discovery 2 via libdwf.")
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="Run built-in offline self-tests using a stub libdwf.",
+    )
+    args = parser.parse_args(argv)
+    if args.selftest:
+        return run_selftest()
+
+    dwf = dwf_loader()
     if dwf is None:
         return 1
     print(f"libdwf loaded, SDK version {sdk_version(dwf)}")

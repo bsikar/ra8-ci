@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import io
 import os
 import select
 import subprocess
@@ -35,6 +36,7 @@ import sys
 import termios
 import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
@@ -102,15 +104,20 @@ def _spawn_writer(
 
 
 def _read_back(fd: int, want: int, deadline: float) -> bytearray:
-    """Read until ``want`` bytes have arrived or ``deadline`` passes."""
+    """Read until ``want`` bytes have arrived, peer hits EOF, or ``deadline`` passes."""
     recv = bytearray()
     while len(recv) < want and time.monotonic() < deadline:
         r, _, _ = select.select([fd], [], [], 0.5)
         if r:
-            with contextlib.suppress(BlockingIOError):
+            try:
                 d = os.read(fd, 4096)
-                if d:
-                    recv += d
+            except BlockingIOError:
+                continue
+            except OSError:
+                break
+            if not d:
+                break
+            recv += d
     return recv
 
 
@@ -146,19 +153,24 @@ def _report_throughput(
 
 def stream_echo(device: str, total_bytes: int) -> bool:
     """Full-duplex echo bench: a writer thread fills OUT while we drain IN."""
+    if total_bytes <= 0:
+        print("  ERROR: total_bytes must be > 0")
+        return False
     fd = open_raw(device)
-    _drain(fd)
-
     payload = bytes((i * 131 + 17) & 0xFF for i in range(total_bytes))
     sent = [0]
-    err = []
-
-    t0 = time.monotonic()
-    th = _spawn_writer(fd, payload, sent, err)
-    recv = _read_back(fd, total_bytes, t0 + 30.0)
-    elapsed = time.monotonic() - t0
-    th.join(timeout=1.0)
-    os.close(fd)
+    err: list[tuple[str, Exception]] = []
+    th: threading.Thread | None = None
+    try:
+        _drain(fd)
+        t0 = time.monotonic()
+        th = _spawn_writer(fd, payload, sent, err)
+        recv = _read_back(fd, total_bytes, t0 + 30.0)
+        elapsed = time.monotonic() - t0
+    finally:
+        if th is not None:
+            th.join(timeout=1.0)
+        os.close(fd)
 
     if err:
         print(f"  ERROR: {err}")
@@ -177,7 +189,11 @@ def find_cdc_device() -> str | None:
     the caller distinguishes that from a test failure.
     """
     dev_dir = Path("/dev")
-    for entry in sorted(dev_dir.iterdir()):
+    try:
+        entries = sorted(dev_dir.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
         if not entry.name.startswith("ttyACM"):
             continue
         try:
@@ -185,18 +201,100 @@ def find_cdc_device() -> str | None:
                 ["udevadm", "info", str(entry)],  # noqa: S607  # trusted: fixed udevadm argv
                 text=True,
             )
-        except subprocess.CalledProcessError:
+        except (subprocess.CalledProcessError, OSError):
             continue
         if "ID_VENDOR_ID=1209" in info:
             return str(entry)
     return None
 
 
-def main() -> NoReturn:
+def _pty_loopback_case(total_bytes: int, *, corrupt_offset: int | None = None) -> bool:
+    """Run stream_echo against a local Linux PTY loopback thread."""
+    master_fd, slave_fd = os.openpty()
+    slave_name = os.ttyname(slave_fd)
+    stop = threading.Event()
+
+    def echo_worker() -> None:
+        seen = 0
+        while not stop.is_set() and seen < total_bytes:
+            r, _, _ = select.select([master_fd], [], [], 0.05)
+            if not r:
+                continue
+            try:
+                chunk = os.read(master_fd, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            out = bytearray(chunk)
+            if corrupt_offset is not None and seen <= corrupt_offset < seen + len(out):
+                out[corrupt_offset - seen] ^= 0xFF
+            seen += len(out)
+            view = memoryview(out)
+            written = 0
+            while written < len(view):
+                try:
+                    written += os.write(master_fd, view[written:])
+                except OSError:
+                    return
+
+    worker = threading.Thread(target=echo_worker, daemon=True)
+    worker.start()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return stream_echo(slave_name, total_bytes)
+    finally:
+        stop.set()
+        worker.join(timeout=1.0)
+        os.close(slave_fd)
+        os.close(master_fd)
+
+
+_SELFTEST_SAMPLE_BYTES = 2048
+_SELFTEST_CORRUPT_OFFSET = 123
+_SELFTEST_EOF_WANT = 64
+_SELFTEST_EOF_DEADLINE_S = 10.0
+_SELFTEST_EOF_MAX_ELAPSED_S = 2.0
+
+
+def run_selftest() -> int:
+    """Verify byte-exact PTY echo, corruption detection, EOF exit, and arg bounds."""
+    failures: list[str] = []
+
+    if not _pty_loopback_case(_SELFTEST_SAMPLE_BYTES):
+        failures.append("clean PTY echo loopback failed")
+
+    if _pty_loopback_case(_SELFTEST_SAMPLE_BYTES, corrupt_offset=_SELFTEST_CORRUPT_OFFSET):
+        failures.append("corrupted PTY echo byte was accepted")
+
+    # EOF on peer close must return immediately instead of spinning until deadline.
+    r_fd, w_fd = os.pipe()
+    os.write(w_fd, b"abc")
+    os.close(w_fd)
+    t0 = time.monotonic()
+    got = _read_back(r_fd, _SELFTEST_EOF_WANT, t0 + _SELFTEST_EOF_DEADLINE_S)
+    elapsed = time.monotonic() - t0
+    os.close(r_fd)
+    if bytes(got) != b"abc" or elapsed > _SELFTEST_EOF_MAX_ELAPSED_S:
+        failures.append(f"EOF short read failed or spun (got={got!r}, elapsed={elapsed:.2f}s)")
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        if stream_echo("/dev/null", 0):
+            failures.append("zero-byte benchmark was accepted")
+
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("stream_bench.py --selftest: ALL PASS")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> NoReturn:
     """Stream-benchmark one CDC ACM device and exit with the verdict.
 
-    Never returns. Exit 2 means no device was found (a rig fault), 1 means the
-    echoed data did not match or the writer thread raised, 0 means clean.
+    Never returns. Exit 2 means no device was found (or invalid args), 1 means
+    the echoed data did not match or the writer thread raised, 0 means clean.
 
     Default payload is 64 KiB, large enough to amortise start-up cost while
     still fitting comfortably in the 30 s read deadline on a slow link.
@@ -204,7 +302,17 @@ def main() -> NoReturn:
     ap = argparse.ArgumentParser()
     ap.add_argument("device", nargs="?", default=None)
     ap.add_argument("--bytes", type=int, default=65536)
-    args = ap.parse_args()
+    ap.add_argument(
+        "--selftest",
+        action="store_true",
+        help="Run built-in PTY loopback and boundary self-tests.",
+    )
+    args = ap.parse_args(argv)
+    if args.selftest:
+        sys.exit(run_selftest())
+    if args.bytes <= 0:
+        print("stream_bench: --bytes must be > 0", file=sys.stderr)
+        sys.exit(2)
     dev = args.device or find_cdc_device()
     if dev is None:
         print("No /dev/ttyACMx with VID 1209 found.")
