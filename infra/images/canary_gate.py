@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import manifest_check
@@ -32,6 +33,11 @@ DEFAULT_HIL_UPLOAD_PORT = 8445
 DEFAULT_HIL_UPLOAD_CA = "/etc/ra8-ci/hil-upload-ca.crt"
 MIN_TCP_PORT = 1
 MAX_TCP_PORT = 65535
+CANARY_CMD_TIMEOUT_SECONDS = 600
+OPENSSL_TIMEOUT_SECONDS = 30
+PRINTABLE_ASCII_MIN = 32
+ASCII_DEL = 127
+UNSAFE_CANARY_CHARS = frozenset("'\"`$;|&")
 
 LINUX_SMOKE_CMD = (
     "set -euo pipefail; "
@@ -101,20 +107,45 @@ class SubprocessCanaryDriver:
         """Initialize the CLI driver in dry-run (default) or live ``apply`` mode."""
         self.apply = apply
 
+    @staticmethod
+    def _validate_token(value: str, label: str) -> str:
+        if (
+            not value
+            or value.startswith("-")
+            or any(
+                ch.isspace()
+                or ch in UNSAFE_CANARY_CHARS
+                or ord(ch) < PRINTABLE_ASCII_MIN
+                or ord(ch) == ASCII_DEL
+                for ch in value
+            )
+        ):
+            msg = f"unsafe canary {label}: {value!r}"
+            raise CanaryError(msg)
+        return value
+
     def _run(self, cmd: list[str]) -> str:
         if not self.apply:
             return f"DRY-RUN: {' '.join(cmd)}"
-        proc = subprocess.run(  # noqa: S603 -- validated fixed CLI argv
-            cmd,
-            cwd=REPO_ROOT,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        try:
+            proc = subprocess.run(  # noqa: S603 -- validated fixed CLI argv
+                cmd,
+                cwd=REPO_ROOT,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=CANARY_CMD_TIMEOUT_SECONDS,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            msg = f"canary CLI failed ({cmd[0]}): {exc}"
+            raise CanaryError(msg) from exc
         return proc.stdout.strip()
 
     def boot_canary(self, target: CanaryTarget, vm_name: str) -> str:
         """Provision one tagged disposable canary VM via the tier's CLI."""
+        vm_name = self._validate_token(vm_name, "vm_name")
+        candidate_ref = self._validate_token(target.candidate_ref, "candidate_ref")
+        digest = self._validate_token(target.manifest_digest, "manifest_digest")
         commands: dict[str, list[str]] = {
             "azure": [
                 "az",
@@ -125,12 +156,12 @@ class SubprocessCanaryDriver:
                 "--name",
                 vm_name,
                 "--image",
-                target.candidate_ref,
+                candidate_ref,
                 "--tags",
                 f"managed-by={CANARY_MANAGED_BY}",
                 "purpose=image-canary",
                 "channel=candidate",
-                f"manifest-digest={target.manifest_digest}",
+                f"manifest-digest={digest}",
                 "--output",
                 "json",
             ],
@@ -145,7 +176,7 @@ class SubprocessCanaryDriver:
                 "--instance-termination-action=DELETE",
                 "--max-run-duration=30m",
                 "--boot-disk-auto-delete",
-                f"--image={target.candidate_ref}",
+                f"--image={candidate_ref}",
                 f"--labels=managed-by={CANARY_MANAGED_BY},purpose=image-canary,channel=candidate",
                 "--format=json",
             ],
@@ -156,7 +187,7 @@ class SubprocessCanaryDriver:
                 "-n",
                 "qm",
                 "clone",
-                target.candidate_ref.split(":", 1)[-1],
+                candidate_ref.split(":", 1)[-1],
                 "9991",
                 "--name",
                 vm_name,
@@ -168,7 +199,7 @@ class SubprocessCanaryDriver:
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                f"Write-Output 'boot-canary {vm_name} from {target.candidate_ref}'",
+                f"Write-Output 'boot-canary {vm_name} from {candidate_ref}'",
             ],
         }
         if target.tier not in commands:
@@ -219,6 +250,7 @@ class SubprocessCanaryDriver:
 
     def destroy_canary(self, target: CanaryTarget, vm_name: str) -> bool:
         """Delete the disposable canary VM for ``target``."""
+        vm_name = self._validate_token(vm_name, "vm_name")
         if target.tier == "azure":
             self._run(
                 [
@@ -519,6 +551,7 @@ def _selftest_tls_probe() -> list[str]:
             capture_output=True,
             text=True,
             check=False,
+            timeout=OPENSSL_TIMEOUT_SECONDS,
         )
         if gen.returncode != 0:
             return []
@@ -583,6 +616,30 @@ def _selftest_hil_probe() -> list[str]:
     return failures
 
 
+def _selftest_driver_guards(sample: CanaryTarget) -> list[str]:
+    """Verify PowerShell/CLI token injection refusal and subprocess timeout handling."""
+    failures: list[str] = []
+    drv = SubprocessCanaryDriver(apply=False)
+    for bad_name in ("", "-flag", "bad'quote", "bad name", "$(id)"):
+        try:
+            drv.boot_canary(sample, bad_name)
+            failures.append(f"accepted unsafe vm_name {bad_name!r}")
+        except CanaryError:
+            pass
+    live = SubprocessCanaryDriver(apply=True)
+    with patch.object(
+        subprocess,
+        "run",
+        side_effect=subprocess.TimeoutExpired(["az"], CANARY_CMD_TIMEOUT_SECONDS),
+    ):
+        try:
+            live.destroy_canary(sample, "ra8-canary-ok")
+            failures.append("canary CLI timeout must raise CanaryError")
+        except CanaryError:
+            pass
+    return failures
+
+
 def _selftest() -> int:
     failures: list[str] = []
     if "qemu-system-riscv32 --version" not in LINUX_SMOKE_CMD:
@@ -621,6 +678,7 @@ def _selftest() -> int:
             failures.append("wrong managed_by tag")
 
     failures += _selftest_hil_probe()
+    failures += _selftest_driver_guards(targets[0])
 
     if failures:
         for msg in failures:

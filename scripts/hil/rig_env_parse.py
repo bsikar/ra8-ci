@@ -311,9 +311,7 @@ def parse_rig_environment(
 
 def write_result(path: Path, values: dict[str, str], output_format: str = "json") -> None:
     """Write JSON through the preallocated protected regular-file descriptor."""
-    flags = os.O_WRONLY | os.O_TRUNC
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
+    flags = os.O_WRONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         descriptor = os.open(path, flags)
         info = os.fstat(descriptor)
@@ -321,6 +319,7 @@ def write_result(path: Path, values: dict[str, str], output_format: str = "json"
             _fail("rig result must be a regular file")
         if info.st_uid != os.getuid() or info.st_mode & 0o077:
             _fail("rig result must be owner-owned mode 0600")
+        os.ftruncate(descriptor, 0)
         if output_format == "nul":
             with os.fdopen(descriptor, "wb") as stream:
                 descriptor = -1
@@ -464,6 +463,22 @@ def _protected_path_selftest(required: frozenset[str]) -> None:
         _expect_path_failure(source, "regular non-symlink", required)
 
 
+def _write_result_no_pretruncate_selftest() -> None:
+    """Verify write_result refuses unsafe mode without truncating existing bytes."""
+    with tempfile.TemporaryDirectory(prefix="ra8-rig-parser-") as temporary:
+        out = Path(temporary) / "unsafe.json"
+        out.write_text("preserve-me", encoding="utf-8")
+        out.chmod(0o644)
+        try:
+            write_result(out, {"PI_HOST": "host"})
+        except RigConfigError:
+            pass
+        else:
+            _fail("write_result accepted mode-0644 output file")
+        if out.read_text(encoding="utf-8") != "preserve-me":
+            _fail("write_result truncated unsafe file before checking permissions")
+
+
 def selftest() -> None:
     """Exercise parser and delegated value validation in both directions."""
     required = frozenset({"PI_HOST", "JLINK_SN"})
@@ -493,6 +508,7 @@ def selftest() -> None:
     for text, expected in failures:
         _expect_failure(text, expected, required)
     _protected_path_selftest(required)
+    _write_result_no_pretruncate_selftest()
     _expect_failure(
         "PI_HOST=host\nJLINK_SN=1\nRA8_BENCH_WAIT=$(id)\n",
         "one literal value",

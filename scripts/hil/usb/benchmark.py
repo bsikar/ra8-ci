@@ -28,6 +28,7 @@ import random
 import select
 import subprocess
 import sys
+import tempfile
 import termios
 import threading
 import time
@@ -49,24 +50,29 @@ def open_raw(device: str) -> tuple[int, int]:
     returned fd is blocking. The original flags come back with it because the
     read helpers toggle O_NONBLOCK on and off and need the value to restore.
     """
-    fd = os.open(device, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-    attr = termios.tcgetattr(fd)
-    attr[2] |= termios.CLOCAL
-    attr[2] &= ~termios.CRTSCTS
-    attr[3] &= ~(termios.ICANON | termios.ECHO | termios.ECHOE | termios.ECHONL | termios.ISIG)
-    attr[0] &= ~(
-        termios.INPCK
-        | termios.ISTRIP
-        | termios.IXON
-        | termios.IXOFF
-        | termios.INLCR
-        | termios.IGNCR
-        | termios.ICRNL
-    )
-    attr[1] &= ~termios.OPOST
-    termios.tcsetattr(fd, termios.TCSANOW, attr)
-    flags = fcntl.fcntl(fd, fcntl.F_GETFL)
-    fcntl.fcntl(fd, fcntl.F_SETFL, flags & ~os.O_NONBLOCK)
+    open_flags = os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(device, open_flags)
+    try:
+        attr = termios.tcgetattr(fd)
+        attr[2] |= termios.CLOCAL
+        attr[2] &= ~termios.CRTSCTS
+        attr[3] &= ~(termios.ICANON | termios.ECHO | termios.ECHOE | termios.ECHONL | termios.ISIG)
+        attr[0] &= ~(
+            termios.INPCK
+            | termios.ISTRIP
+            | termios.IXON
+            | termios.IXOFF
+            | termios.INLCR
+            | termios.IGNCR
+            | termios.ICRNL
+        )
+        attr[1] &= ~termios.OPOST
+        termios.tcsetattr(fd, termios.TCSANOW, attr)
+        flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+        fcntl.fcntl(fd, fcntl.F_SETFL, flags & ~os.O_NONBLOCK)
+    except BaseException:
+        os.close(fd)
+        raise
     return fd, flags
 
 
@@ -431,6 +437,17 @@ def run_selftest() -> int:
                 if exc.code == _USAGE_EXIT:
                     continue
         failures.append(f"invalid numeric CLI args accepted: {bad_args}")
+
+    fd_dir = Path("/proc/self/fd")
+    with tempfile.NamedTemporaryFile() as non_tty:
+        before_fds = len(list(fd_dir.iterdir())) if fd_dir.is_dir() else None
+        try:
+            open_raw(non_tty.name)
+            failures.append("open_raw accepted non-TTY regular file")
+        except (termios.error, OSError):
+            pass
+        if before_fds is not None and len(list(fd_dir.iterdir())) != before_fds:
+            failures.append("open_raw leaked file descriptor on non-TTY setup failure")
 
     if failures:
         for item in failures:
