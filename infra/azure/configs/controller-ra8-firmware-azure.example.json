@@ -139,6 +139,7 @@
           "workflow_dispatch"
         ],
         "job_names": [
+          "host-builds",
           "build-cross",
           "multiarch-ports",
           "test-suites",
