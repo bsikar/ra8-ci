@@ -83,13 +83,17 @@ func TestRepositoryCatalogManifestIsValidAndCoversReviewedTools(t *testing.T) {
 
 	// Verify compile-once eil-harness-build and emu-cli-canary tasks (RA8CI-377).
 	if tHarness, ok := cat.Task("eil-harness-build"); !ok || len(tHarness.Steps) != 1 ||
-		tHarness.Steps[0].Program != DispatchZig || len(tHarness.Steps[0].Args) != 2 ||
-		tHarness.Steps[0].Args[0] != "build" || tHarness.Steps[0].Args[1] != "eil-harness" {
+		tHarness.Steps[0].Program != DispatchZig || len(tHarness.Steps[0].Args) != 5 ||
+		tHarness.Steps[0].Args[0] != "build" || tHarness.Steps[0].Args[1] != "--build-file" ||
+		tHarness.Steps[0].Args[2] != "tools/eil_harness/build.zig" ||
+		tHarness.Steps[0].Args[3] != "install" || tHarness.Steps[0].Args[4] != "-Dcpu=baseline" {
 		t.Fatalf("unexpected eil-harness-build task: ok=%v task=%+v", ok, tHarness)
 	}
 	if tCanary, ok := cat.Task("emu-cli-canary"); !ok || len(tCanary.Steps) != 1 ||
-		tCanary.Steps[0].Program != DispatchZig || len(tCanary.Steps[0].Args) != 2 ||
-		tCanary.Steps[0].Args[0] != "build" || tCanary.Steps[0].Args[1] != "emu-cli-canary" {
+		tCanary.Steps[0].Program != DispatchZig || len(tCanary.Steps[0].Args) != 5 ||
+		tCanary.Steps[0].Args[0] != "build" || tCanary.Steps[0].Args[1] != "--build-file" ||
+		tCanary.Steps[0].Args[2] != "tools/eil_harness/build.zig" ||
+		tCanary.Steps[0].Args[3] != "emu-cli-canary" || tCanary.Steps[0].Args[4] != "-Dbuild-cli=true" {
 		t.Fatalf("unexpected emu-cli-canary task: ok=%v task=%+v", ok, tCanary)
 	}
 

@@ -15,6 +15,8 @@ const (
 
 	zigBuildSubcommand = "build"
 	zigFmtSubcommand   = "fmt"
+
+	reviewedEILHarnessBuildFile = "tools/eil_harness/build.zig"
 )
 
 // The reviewed `zig build <step>` targets across the supported build graphs.
@@ -100,6 +102,9 @@ func validateZigStepDispatch(step Step) error {
 		return fmt.Errorf("%w: step %q runs bare \"%s build\" with no step: %w, name one of the reviewed build steps (%s)",
 			ErrInvalidCatalog, step.Name, DispatchZig, ErrFrontDoorProgram, strings.Join(reviewedZigBuildSteps, ", "))
 	}
+	if step.Args[1] == "--build-file" {
+		return validateZigSubpackageStepDispatch(step)
+	}
 	target := step.Args[1]
 	if !IsReviewedZigBuildStep(target) {
 		return fmt.Errorf("%w: step %q runs \"%s build %s\": %w, only reviewed build steps (%s) may be dispatched",
@@ -113,6 +118,25 @@ func validateZigStepDispatch(step Step) error {
 			ErrInvalidCatalog, step.Name, step.Args[2], DispatchZig, target, target)
 	}
 	return nil
+}
+
+func validateZigSubpackageStepDispatch(step Step) error {
+	if len(step.Args) < 4 || step.Args[2] != reviewedEILHarnessBuildFile {
+		return fmt.Errorf("%w: step %q runs unreviewed %q --build-file invocation: %w, only reviewed sub-package %q targets may be dispatched",
+			ErrInvalidCatalog, step.Name, DispatchZig, ErrFrontDoorProgram, reviewedEILHarnessBuildFile)
+	}
+	switch step.Args[3] {
+	case "install":
+		if len(step.Args) == 5 && step.Args[4] == "-Dcpu=baseline" {
+			return nil
+		}
+	case "emu-cli-canary":
+		if len(step.Args) == 5 && step.Args[4] == "-Dbuild-cli=true" {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: step %q passes unreviewed sub-package arguments %v to %q: %w",
+		ErrInvalidCatalog, step.Name, step.Args[3:], DispatchZig, ErrFrontDoorProgram)
 }
 
 // checkZigTaskArguments holds the argument schema and the step program in sync:

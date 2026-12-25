@@ -61,3 +61,31 @@ func TestReviewedZigBuildStepsRenamesTxmModuleCheckToRtosModuleCheck(t *testing.
 		t.Fatalf("zig build txm-module-check error = %v, want ErrInvalidCatalog + ErrFrontDoorProgram", err)
 	}
 }
+
+func TestReviewedZigSubpackageCommands(t *testing.T) {
+	valid := [][]string{
+		{"build", "--build-file", "tools/eil_harness/build.zig", "install", "-Dcpu=baseline"},
+		{"build", "--build-file", "tools/eil_harness/build.zig", "emu-cli-canary", "-Dbuild-cli=true"},
+	}
+	for _, args := range valid {
+		step := Step{Name: "subpkg", Program: DispatchZig, Args: args}
+		if err := ValidateStepDispatch(step); err != nil {
+			t.Fatalf("reviewed sub-package command %v rejected: %v", args, err)
+		}
+	}
+	invalid := [][]string{
+		{"build", "--build-file"},
+		{"build", "--build-file", "../evil/build.zig", "install", "-Dcpu=baseline"},
+		{"build", "--build-file", "tools/eil_harness/build.zig", "install"},
+		{"build", "--build-file", "tools/eil_harness/build.zig", "emu-cli-canary"},
+		{"build", "--build-file", "tools/eil_harness/build.zig", "run", "-Dbuild-cli=true"},
+		{"build", "--build-file", "tools/eil_harness/build.zig", "emu-cli-canary", "-Dbuild-cli=true", "-j2"},
+	}
+	for _, args := range invalid {
+		step := Step{Name: "bad-subpkg", Program: DispatchZig, Args: args}
+		err := ValidateStepDispatch(step)
+		if !errors.Is(err, ErrInvalidCatalog) || !errors.Is(err, ErrFrontDoorProgram) {
+			t.Fatalf("sub-package command %v error = %v, want ErrInvalidCatalog + ErrFrontDoorProgram", args, err)
+		}
+	}
+}

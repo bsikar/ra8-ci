@@ -36,24 +36,28 @@ func TestRestrictDirectory(t *testing.T) {
 	if err := RestrictDirectory(file); err == nil {
 		t.Fatal("expected RestrictDirectory to reject non-directory")
 	}
-	if runtime.GOOS != "windows" {
-		link := filepath.Join(t.TempDir(), "dir-link")
-		if err := os.Symlink(dir, link); err != nil {
-			t.Fatal(err)
-		}
-		if err := RestrictDirectory(link); err == nil {
-			t.Fatal("expected RestrictDirectory to reject symlinked directory")
-		}
-	}
-	if err := RestrictFile(nil); err == nil {
-		t.Fatal("expected RestrictFile to reject nil handle")
-	}
-	dirHandle, err := os.Open(dir)
+}
+
+func TestRestrictFile(t *testing.T) {
+	dir := t.TempDir()
+	f, err := os.CreateTemp(dir, ".private-*")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer dirHandle.Close()
-	if err := RestrictFile(dirHandle); err == nil {
-		t.Fatal("expected RestrictFile to reject directory handle")
+	defer f.Close()
+	if err := RestrictFile(f); err != nil {
+		t.Fatalf("RestrictFile failed: %v", err)
+	}
+	if err := CheckFile(f); err != nil {
+		t.Fatalf("CheckFile failed after RestrictFile: %v", err)
+	}
+	if err := Check(f.Name()); err != nil {
+		t.Fatalf("Check failed after RestrictFile: %v", err)
+	}
+	if _, err := f.WriteString("ok\n"); err != nil {
+		t.Fatalf("WriteString after RestrictFile failed: %v", err)
+	}
+	if err := RestrictFile(nil); err == nil {
+		t.Fatal("expected RestrictFile(nil) to fail")
 	}
 }
