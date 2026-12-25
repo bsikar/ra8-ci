@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 # Replace 192.0.2.10 with your operator-private ra8-mcp backend endpoint IP before applying.
+# Note: ra8-mcp.service binds 127.0.0.1:8788 by default; if Traefik runs on a different
+# host, set ra8_mcp_bind_host to the private mesh IP (with JWKS or --auth-policy enabled).
 ---
 apiVersion: v1
 kind: Service

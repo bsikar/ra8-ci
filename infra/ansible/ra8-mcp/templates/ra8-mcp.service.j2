@@ -9,17 +9,17 @@ Wants=network-online.target
 Type=exec
 DynamicUser=yes
 StateDirectory=ra8-mcp
-LogsDirectory=ra8-mcp
 RuntimeDirectory=ra8-mcp
-EnvironmentFile={{ ra8_mcp_config_dir }}/ra8-mcp.env
-{% if ra8_mcp_signing_key_enabled | bool %}
-LoadCredential=ra8_mcp_signing_key:{{ ra8_mcp_signing_key_file }}
+StandardOutput=journal
+StandardError=journal
+{% if ra8_mcp_static_tokens | length > 0 %}
+LoadCredential=ra8_mcp_auth_policy:{{ ra8_mcp_auth_policy_file }}
 {% endif %}
-ExecStart={{ ra8_mcp_binary }} serve --listen {{ ra8_mcp_ws_listen_addr }} --mcp-http {{ ra8_mcp_listen_addr }} --elf-root {{ ra8_mcp_elf_root }} --allow-host {{ ra8_mcp_public_host }} --auth-policy {{ ra8_mcp_config_dir }}/auth-policy.json{% if ra8_mcp_signing_key_enabled | bool %} --auth-key-file %d/ra8_mcp_signing_key{% endif %} --audit-log {{ ra8_mcp_audit_log }}
+ExecStart={{ ra8_mcp_binary }} serve --mcp-http --bind {{ ra8_mcp_bind_host }} --port {{ ra8_mcp_port | int }} --public-url {{ ra8_mcp_public_url }} --allow-host {{ ra8_mcp_public_host }} --allow-host {{ ra8_mcp_bind_host }}:{{ ra8_mcp_port | int }}{% for host in ra8_mcp_extra_allowed_hosts %} --allow-host {{ host }}{% endfor %}{% for origin in ra8_mcp_allowed_origins %} --allow-origin {{ origin }}{% endfor %}{% if ra8_mcp_authentik_enabled | bool %}{% if ra8_mcp_authentik_jwks_file | length > 0 %} --jwks-file {{ ra8_mcp_authentik_jwks_file }}{% else %} --jwks-url {{ ra8_mcp_authentik_jwks_url }}{% endif %} --issuer {{ ra8_mcp_authentik_issuer }} --audience {{ ra8_mcp_authentik_audience }}{% endif %}{% if ra8_mcp_static_tokens | length > 0 %} --auth-policy %d/ra8_mcp_auth_policy{% endif %} --sse-keepalive-ms {{ ra8_mcp_sse_keepalive_ms | int }} --max-sessions {{ ra8_mcp_max_sessions | int }} --session-ttl-ms {{ ra8_mcp_session_ttl_ms | int }} --rate-limit-per-min {{ ra8_mcp_rate_limit_per_min | int }} --ram-budget {{ ra8_mcp_ram_budget }}{% if ra8_mcp_prompts_dir | length > 0 %} --prompts-dir {{ ra8_mcp_prompts_dir }}{% endif %}{% if ra8_mcp_read_only | bool %} --read-only{% endif %}{% if ra8_mcp_initial_elf | length > 0 %} {{ ra8_mcp_initial_elf }}{% endif %}
 Restart=on-failure
 RestartSec=5s
 
-# Hardened sandbox: zero host execution, read-only ELF & .ra8bundle mounts.
+# Hardened sandbox: zero host execution, read-only optional artifact mounts.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -34,14 +34,20 @@ LockPersonality=yes
 RestrictSUIDSGID=yes
 RestrictRealtime=yes
 RestrictNamespaces=yes
-MemoryDenyWriteExecute=yes
+MemoryDenyWriteExecute={{ 'no' if (ra8_mcp_allow_jit | bool) else 'yes' }}
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0027
-BindReadOnlyPaths={{ ra8_mcp_elf_root }} {{ ra8_mcp_bundle_root }}
+{% set ro_paths = [] %}
+{% if ra8_mcp_prompts_dir | length > 0 %}{% set _ = ro_paths.append(ra8_mcp_prompts_dir) %}{% endif %}
+{% if ra8_mcp_initial_elf | length > 0 %}{% set _ = ro_paths.append(ra8_mcp_initial_elf) %}{% endif %}
+{% if ra8_mcp_authentik_jwks_file | length > 0 %}{% set _ = ro_paths.append(ra8_mcp_authentik_jwks_file) %}{% endif %}
+{% if ro_paths | length > 0 %}
+BindReadOnlyPaths={{ ro_paths | join(' ') }}
+{% endif %}
 
 [Install]
 WantedBy=multi-user.target
