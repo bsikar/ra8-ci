@@ -71,6 +71,10 @@ type scriptOptions struct {
 // reviewedScriptOptions holds the argument contract of each reviewed script
 // the catalog dispatches, read out of that script's own parser.
 var reviewedScriptOptions = map[string]scriptOptions{
+	// Multi-arch portability & QEMU RV32IMC smoke gate (RA8FW-1832).
+	"scripts/checks/check_multiarch_ports.sh": {
+		valueless: []string{"--require-qemu", "-h", "--help"},
+	},
 	// The drift gate always checks the full generator set.
 	"scripts/checks/check_regen_drift.sh": {},
 	// scripts/ci.sh, the gate driver. Read out of its `while [[ $# -gt 0 ]]`

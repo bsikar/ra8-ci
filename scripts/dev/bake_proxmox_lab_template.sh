@@ -296,7 +296,7 @@ sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
 sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq \
   podman git git-lfs python3 python3-venv curl ca-certificates fuse-overlayfs \
   gdb-multiarch libicu72 libfribidi0 libharfbuzz0b jq cmake ninja-build pkg-config build-essential ccache \
-  gnupg xz-utils poppler-utils
+  gnupg xz-utils poppler-utils qemu-system-misc
 
 # LLVM 22 toolchain (matches host C23 + clang-format-22 gate expectations)
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \
@@ -579,7 +579,9 @@ sudo ln -sfn "$uv_bin" /usr/local/bin/uv
 /usr/local/bin/uv --version
 
 # Pinned Rust toolchain + rust-docs (matches ra8-ci bootstrap guard so runners skip download)
-rust_version="$(manifest_pin toolchains.rust.version || true)"
+set +e
+rust_version="$(manifest_pin toolchains.rust.version)"
+set -e
 rust_version="${rust_version:-1.89.0}"
 sudo rm -rf /usr/local/rustup /usr/local/cargo
 sudo env RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo bash -c \
@@ -592,6 +594,7 @@ sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-
 "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/rustdoc" --version >/dev/null
 test -d "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/lib/rustlib/thumbv8m.main-none-eabihf"
 /usr/bin/ld.lld --version | head -n 1
+qemu-system-riscv32 --version | head -n 1
 
 df -h /
 

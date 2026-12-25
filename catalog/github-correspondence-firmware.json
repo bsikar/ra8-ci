@@ -1,5 +1,6 @@
 {
   "regen-drift": "regen-drift",
+  "multiarch-ports": "multiarch-ports",
   "host-builds": "host-builds",
   "build-examples-pr": "build-examples-pr",
   "build-cross": "build-cross",

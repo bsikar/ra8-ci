@@ -111,6 +111,12 @@
         "sha256": "86c931340ee53705fd2ab3a0341d79748337b21630f735507781b1cc375f276c",
         "package_dir": "zlinter-0.0.1-OjQ08ftpFgDQ3g8eA9mvbFIp_JMCkR91eyYGKXEGCiJc"
       }
+    },
+    "qemu": {
+      "apt_package": "qemu-system-misc",
+      "binaries": [
+        "qemu-system-riscv32"
+      ]
     }
   },
   "targets": {
@@ -129,6 +135,7 @@
         "go",
         "rustc",
         "podman",
+        "qemu-system-riscv32",
         "ra8-firmware+ra8-emulator"
       ]
     },
@@ -161,6 +168,7 @@
         "go",
         "rustc",
         "podman",
+        "qemu-system-riscv32",
         "ra8-firmware+ra8-emulator"
       ]
     },
@@ -179,6 +187,7 @@
         "clang-22",
         "just",
         "podman",
+        "qemu-system-riscv32",
         "ra8-firmware+ra8-emulator"
       ]
     },
@@ -212,6 +221,7 @@
         "go",
         "rustc",
         "podman",
+        "qemu-system-riscv32",
         "ra8-firmware+ra8-emulator"
       ]
     }

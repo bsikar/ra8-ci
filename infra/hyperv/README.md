@@ -4,21 +4,21 @@ Reusable Windows PowerShell 5.1 host utilities and Linux guest toolchain baker
 for the `ra8-ci` distributed Hyper-V runner backing
 ([`docs/HYPERV_BACKING.md`](../../docs/HYPERV_BACKING.md)). All host scripts
 run natively on Windows 10/11 Pro (`desktop_pro`) and Windows Server
-(`windows_server`) with the Hyper-V PowerShell module — no WSL, `qemu-img`, or
+(`windows_server`) with the Hyper-V PowerShell module -- no WSL, `qemu-img`, or
 `mkisofs` required.
 
 ## Host Directory Layout
 
 ```text
 D:\Hyper-V\
-├── Templates\                  # ReadOnly golden parent .vhdx + .sha256 sidecar
-│   ├── ra8-debian12-base.vhdx
-│   └── ra8-debian12-base.vhdx.sha256
-├── VHDs\                       # Ephemeral differencing .vhdx disks
-│   └── seeds\                  # Ephemeral NoCloud cidata seed .iso images
-├── VMs\                        # Hyper-V VM config directories
-├── scripts\                    # Deployed copy of infra/hyperv/*
-└── .drain                      # Optional manual drain sentinel file
++-- Templates\                  # ReadOnly golden parent .vhdx + .sha256 sidecar
+|   +-- ra8-debian12-base.vhdx
+|   `-- ra8-debian12-base.vhdx.sha256
++-- VHDs\                       # Ephemeral differencing .vhdx disks
+|   `-- seeds\                  # Ephemeral NoCloud cidata seed .iso images
++-- VMs\                        # Hyper-V VM config directories
++-- scripts\                    # Deployed copy of infra/hyperv/*
+`-- .drain                      # Optional manual drain sentinel file
 ```
 
 ## Scripts

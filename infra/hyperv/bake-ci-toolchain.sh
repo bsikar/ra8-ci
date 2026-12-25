@@ -181,6 +181,7 @@ install_apt_packages() {
     python3-full \
     python3-pip \
     python3-venv \
+    qemu-system-misc \
     slirp4netns \
     sudo \
     systemd-resolved \
@@ -432,6 +433,7 @@ verify_toolchain() {
   /usr/local/bin/shellcheck --version >/dev/null
   /usr/local/bin/shfmt --version >/dev/null
   python3 --version >/dev/null
+  qemu-system-riscv32 --version >/dev/null
   podman --version >/dev/null
   grep -q "^${GUEST_USER}:" /etc/subuid
   grep -q "^${GUEST_USER}:" /etc/subgid

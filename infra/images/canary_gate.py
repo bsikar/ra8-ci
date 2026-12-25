@@ -37,7 +37,7 @@ LINUX_SMOKE_CMD = (
     "set -euo pipefail; "
     "test -f /etc/ra8-ci-template-manifest.json; "
     "zig version; arm-none-eabi-gcc -dumpfullversion; clang --version; "
-    "go version; rustc --version; podman --version; "
+    "go version; rustc --version; qemu-system-riscv32 --version; podman --version; "
     "ra8-ci --version >/dev/null 2>&1 || true"
 )
 WINDOWS_SMOKE_CMD = (
@@ -585,6 +585,8 @@ def _selftest_hil_probe() -> list[str]:
 
 def _selftest() -> int:
     failures: list[str] = []
+    if "qemu-system-riscv32 --version" not in LINUX_SMOKE_CMD:
+        failures.append("LINUX_SMOKE_CMD missing qemu-system-riscv32 --version")
     manifest = manifest_check.load_manifest(DEFAULT_MANIFEST)
     targets = targets_from_manifest(manifest)
     if len(targets) != EXPECTED_TARGET_COUNT:

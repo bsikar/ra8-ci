@@ -166,8 +166,6 @@ install_apt_packages() {
     dfu-util \
     flex \
     fuse-overlayfs \
-    g++-14 \
-    gcc-14 \
     gdb-multiarch \
     git \
     git-lfs \
@@ -198,6 +196,7 @@ install_apt_packages() {
     python3-full \
     python3-pip \
     python3-venv \
+    qemu-system-misc \
     slirp4netns \
     sudo \
     tar \
@@ -474,6 +473,7 @@ verify_toolchain() {
   /usr/local/bin/shellcheck --version >/dev/null
   /usr/local/bin/shfmt --version >/dev/null
   python3 --version >/dev/null
+  qemu-system-riscv32 --version >/dev/null
   assert_version_contains "uv" "uv ${UV_VERSION}" /usr/local/bin/uv --version
   test "$(/opt/ra8-ci-runner/bin/Runner.Listener --version | head -n1 | tr -d '\r')" = "${GH_RUNNER_VERSION}"
   podman --version >/dev/null

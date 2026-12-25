@@ -1,9 +1,9 @@
-﻿# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 <#
 .SYNOPSIS
     Creates a cloud-init NoCloud seed ISO (volume label 'cidata') using native
-    Windows IMAPI2FS COM APIs — no mkisofs/oscdimg/WSL required.
+    Windows IMAPI2FS COM APIs -- no mkisofs/oscdimg/WSL required.
 .DESCRIPTION
     Writes meta-data and user-data (UTF-8 without BOM, LF line endings) into a
     temporary directory and renders an ISO9660+Joliet image at -OutputPath.

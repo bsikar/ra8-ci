@@ -115,7 +115,7 @@ gate_lint_yaml() (
   local wide_line_file
   wide_line_file="$(mktemp "${TMPDIR:-/tmp}/ra8ci-lint-yaml-wide.XXXXXX.yml")"
   trap 'rm -f "$wide_line_file"' EXIT
-  printf -- '---\nkey: "%s"\n' "$(printf '%0.sA' $(seq 600))" > "$wide_line_file"
+  printf -- '---\nkey: "%s"\n' "$(printf '%0.sA' $(seq 600))" >"$wide_line_file"
   yamllint --strict \
     -d '{extends: .yamllint.yaml, rules: {line-length: {max: 1000, level: error}}}' \
     "$wide_line_file"

@@ -167,6 +167,6 @@ just infra::apply <host>
 - **`k3s-runner-maintenance.sh`:** hand-installed weekly housekeeping timer on
   `k3s-pve` (image prune + journald cleanup; its legacy `/home/ubuntu/actions-runner*/_work`
   loop is a harmless `nullglob` no-op after retiring the legacy `k3s-runner-*`
-  pool — see [`infra/README.md`](../infra/README.md#the-legacy-k3s-runner--pool-is-retired)).
+  pool -- see [`infra/README.md`](../infra/README.md#the-legacy-k3s-runner--pool-is-retired)).
 - **Network appliance state:** managed outside Git
   ([`infra/network/README.md`](../infra/network/README.md)).

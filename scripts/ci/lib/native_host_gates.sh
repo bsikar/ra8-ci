@@ -36,7 +36,7 @@ _ra8_native_host_row() {
 # ra8_gate_requires_native_host <gate> -- success when the gate's subject is
 # the host itself, so it must run natively wherever it runs at all.
 ra8_gate_requires_native_host() {
-  _ra8_native_host_row "${1:-}" > /dev/null 2>&1
+  _ra8_native_host_row "${1:-}" >/dev/null 2>&1
 }
 
 # ra8_native_host_gate_reason <gate> -- the one-line why, for a caller that
@@ -128,8 +128,8 @@ ra8_native_host_gates_selftest() {
   }
   # `yn` answers "did this succeed", `nn` answers "did this fail". Two
   # helpers rather than a leading `!` argument, which is not a command.
-  yn() { if "$@" > /dev/null 2>&1; then printf 'yes\n'; else printf 'no\n'; fi; }
-  nn() { if "$@" > /dev/null 2>&1; then printf 'no\n'; else printf 'yes\n'; fi; }
+  yn() { if "$@" >/dev/null 2>&1; then printf 'yes\n'; else printf 'no\n'; fi; }
+  nn() { if "$@" >/dev/null 2>&1; then printf 'no\n'; else printf 'yes\n'; fi; }
 
   # Exercise the predicate, routing, and announcement helpers against a
   # synthetic row even when the live registry declares no native-host gates.

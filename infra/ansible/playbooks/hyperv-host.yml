@@ -5,7 +5,7 @@
 # (desktop_pro or windows_server) accessed over OpenSSH with PowerShell.
 #
 # Site-specific host IP, SSH public key, and expected template SHA-256 must
-# come from operator-private inventory or extra-vars — never commit them.
+# come from operator-private inventory or extra-vars -- never commit them.
 ---
 - name: Configure Windows Hyper-V host for ra8-ci ephemeral runners
   hosts: "{{ target_hosts | default('hyperv_hosts') }}"

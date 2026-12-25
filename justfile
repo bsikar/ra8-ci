@@ -108,7 +108,7 @@ check-adapter:
 check-scripts:
     #!/usr/bin/env bash
     set -euo pipefail
-    for check in check_file_size check_line_citations check_shebangs check_ruff; do
+    for check in check_file_size check_line_citations check_shebangs check_ruff check_errexit_masking check_no_ai_attribution; do
         python3 "scripts/checks/${check}.py" --selftest
         python3 "scripts/checks/${check}.py"
     done
@@ -150,6 +150,8 @@ check-scripts:
     python3 -B infra/gcp/killswitch/main_selftest.py
     python3 -B infra/gcp/reap_orphans_selftest.py
     python3 -B infra/azure/reap_orphans.py --selftest
+    python3 -B infra/ansible/roles/dev_box/files/ra8-hil-runner-idle-stop.py --selftest
+    python3 -B infra/terraform/lab-guest-policy.py --selftest
 
 # Store integration tests against a throwaway loopback Postgres in podman (Linux)
 check-integration:

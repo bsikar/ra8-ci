@@ -310,7 +310,7 @@ if isinstance(cur, str):
     use_pinned_rust
     rust_rc=$?
     set -e
-    if (( errexit_entry == 0 )); then set +e; fi
+    if ((errexit_entry == 0)); then set +e; fi
 
     if [ "${zig_rc}" -ne 0 ]; then
       _ra8_lang_log "note: no pinned zig; gates needing it will fail with their own message"

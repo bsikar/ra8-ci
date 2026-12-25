@@ -235,7 +235,7 @@ thrashing.
 - **Outbound pull agent (`ra8-hyperv-agent`):** Connects outbound over HTTPS
   (mTLS or scoped short-lived bearer token) to a peer-broker endpoint on
   `ra8ci-plane`. Tailscale ACLs (`tag:ra8-peer-runner`) restrict peers to the
-  peer-broker HTTPS port and GitHub Actions only — denying OpenBao (`k3s-pve`),
+  peer-broker HTTPS port and GitHub Actions only -- denying OpenBao (`k3s-pve`),
   Proxmox (`pve`), `dev`, `star` (HIL), and `ra8ci-plane` Postgres/admin ports.
 - **Local privilege scoping:** Agent touches only `ra8-hv-`-prefixed VMs with
   `managed_by: "ra8-ci"` under its configured `vhd_dir`/`vm_dir`, verifies

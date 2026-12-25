@@ -51,6 +51,7 @@ import (
 var dispatchableScripts = []string{
 	"scripts/builders/build_host_tools.sh",
 	"scripts/builders/all_examples.sh",
+	"scripts/checks/check_multiarch_ports.sh",
 	"scripts/checks/check_regen_drift.sh",
 	"scripts/emu/smoke.sh",
 	"scripts/hil/jlink_memprobe.sh",

@@ -82,6 +82,7 @@
         ],
         "job_names": [
           "regen-drift",
+          "multiarch-ports",
           "host-builds",
           "build-examples-pr",
           "test-suites",
@@ -93,6 +94,28 @@
           "eil-fpb-ra8e1",
           "eil-fpb-ra4t1"
         ]
+      },
+      {
+        "workflow_ref": "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main",
+        "events": [
+          "push",
+          "workflow_dispatch"
+        ],
+        "job_names": [
+          "build-cross",
+          "multiarch-ports",
+          "test-suites",
+          "test-suites (1)",
+          "test-suites (2)",
+          "test-suites (3)",
+          "test-suites (4)",
+          "eil-ek-ra8d2",
+          "eil-fpb-ra8e1",
+          "eil-fpb-ra4t1",
+          "hil-ek-ra8d2",
+          "hil-fpb-ra8e1",
+          "hil-fpb-ra4t1"
+        ]
       }
     ]
   },
@@ -102,5 +125,13 @@
     "agent_binary_path": "/usr/local/bin/ra8-ci",
     "agent_binary_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
     "listener_version": "2.338.2"
+  },
+  "hil_artifact_upload": {
+    "server_url": "https://ra8ci-plane.lab.internal:8445",
+    "server_ca_bundle_file": "/etc/ra8-ci/controller-server-ca.crt",
+    "upload_key_file": "/etc/ra8-ci/hil-upload.key",
+    "allowed_workflow_refs": [
+      "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
+    ]
   }
 }
