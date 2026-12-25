@@ -26,7 +26,10 @@ import (
 // ordinary C and are skipped; anything else, a semicolon above all, means this
 // occurrence was a declaration and the scan moves on to the next one.
 func definesVeneer(name string, source []byte) bool {
-	pattern := definitionPattern(name)
+	pattern, err := definitionPattern(name)
+	if err != nil {
+		return false
+	}
 	text := string(source)
 	for searched := 0; searched < len(text); {
 		match := pattern.FindStringIndex(text[searched:])

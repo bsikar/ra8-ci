@@ -124,8 +124,8 @@ func declared(header string) []string {
 
 // definitionPattern matches the annotated declarator for name. It is the shape
 // declared() looks for, anchored to one name.
-func definitionPattern(name string) *regexp.Regexp {
-	return regexp.MustCompile(`RA8_NSC_VENEER\s+\w[\w\s\*]*?\b` + regexp.QuoteMeta(name) + `\s*\(`)
+func definitionPattern(name string) (*regexp.Regexp, error) {
+	return regexp.Compile(`RA8_NSC_VENEER\s+\w[\w\s\*]*?\b` + regexp.QuoteMeta(name) + `\s*\(`)
 }
 
 func isDefined(name string, sources [][]byte) bool {
