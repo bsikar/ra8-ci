@@ -14,12 +14,14 @@ checked.
 
 from __future__ import annotations
 
+import argparse
 import fnmatch
 import functools
 import hashlib
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 from collections import Counter
 from collections.abc import Iterable
@@ -91,6 +93,7 @@ from markdown_reference_policy import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+GIT_TIMEOUT_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -166,14 +169,18 @@ def _fail(message: str) -> NoReturn:
 
 def _git(root: Path, *args: str, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
     git_bin = trusted_git_executable()
-    return subprocess.run(  # noqa: S603 -- fixed executable and caller-owned argv
-        [git_bin, *args],
-        cwd=root,
-        input=input_text,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        return subprocess.run(  # noqa: S603 -- fixed executable and caller-owned argv
+            [git_bin, *args],
+            cwd=root,
+            input=input_text,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _fail(f"git {' '.join(args)} failed: {exc}")
 
 
 def _git_files(root: Path, *, include_untracked: bool) -> tuple[list[str], list[str]]:
@@ -934,3 +941,58 @@ git = _git
 is_vendor = _is_vendor
 path_reason = _path_reason
 tracked_basename_index = _tracked_basename_index
+
+
+def _selftest() -> list[str]:
+    """Run fast offline smoke tests for parsing, rendering, and tree validation."""
+    failures: list[str] = []
+    doc = parse_document("# Title\n# Title\n[ok](#title-1) [bad][missing]\n")
+    if "title-1" not in doc.anchors or len(doc.missing_references) != 1:
+        failures.append("parse_document() anchor/missing-reference extraction drifted")
+    if Finding("k", "docs/a.md", 3, "v", "d").render() != "docs/a.md:3: k: 'v' -- d":
+        failures.append("Finding.render() format drifted")
+    if _is_vendor("libs/third_party/README.md") or not _is_vendor("libs/third_party/x/README.md"):
+        failures.append("_is_vendor() classification drifted")
+    with tempfile.TemporaryDirectory(prefix="ra8-md-refs-") as tmp:
+        root = Path(tmp)
+        try:
+            _git(root / "absent", "status")
+        except CheckError:
+            pass
+        else:
+            failures.append("_git() did not fail closed on missing directory")
+        _git(root, "init", "-q")
+        (root / "docs").mkdir()
+        (root / "docs" / "live.md").write_text("# Live\n", encoding="utf-8")
+        (root / "docs" / "bad.md").write_text(
+            "[ok](live.md#live) [dead](missing.md) `docs/nope.md`\n", encoding="utf-8"
+        )
+        _git(root, "add", "docs/live.md", "docs/bad.md")
+        findings, counts, _inv = check_tree(root, enforce_census=False)
+        kinds = {item.kind for item in findings}
+        expected_docs = 2
+        if kinds != {"missing-link-target", "missing-code-path"} or (
+            counts["tracked_markdown"] != expected_docs
+        ):
+            failures.append(f"check_tree() findings/counts drifted: {kinds!r} {counts!r}")
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting deterministic offline --selftest execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--selftest", action="store_true", help="run offline smoke self-tests")
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("use --selftest (or import this helper module)")
+    failures = _selftest()
+    if failures:
+        for failure in failures:
+            print(f"markdown_references: {failure}", file=sys.stderr)
+        return 1
+    print("markdown_references.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

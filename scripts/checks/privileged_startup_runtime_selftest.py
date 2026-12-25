@@ -4,10 +4,13 @@
 
 from __future__ import annotations
 
+import argparse
 import functools
 import os
 import signal
 import subprocess
+import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +30,7 @@ class PrivateRun:
 
 
 OWNER_STATUS = 37
+PROBE_TIMEOUT_SECONDS = 15
 
 
 @dataclass(frozen=True)
@@ -47,19 +51,23 @@ def _fail(message: str) -> None:
 
 
 def run_private(spec: PrivateRun) -> subprocess.CompletedProcess[str]:
-    """Run one fixed private startup fixture."""
-    return subprocess.run(  # noqa: S603 -- fixed inert temporary fixture
-        spec.command,
-        cwd=spec.cwd,
-        env=spec.environment,
-        pass_fds=spec.pass_fds,
-        umask=spec.umask,
-        preexec_fn=spec.preexec_fn,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=spec.timeout,
-    )
+    """Run one fixed private startup fixture, failing closed on OS launch errors."""
+    try:
+        return subprocess.run(  # noqa: S603 -- fixed inert temporary fixture
+            spec.command,
+            cwd=spec.cwd,
+            env=spec.environment,
+            pass_fds=spec.pass_fds,
+            umask=spec.umask,
+            preexec_fn=spec.preexec_fn,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=spec.timeout,
+        )
+    except OSError as exc:
+        message = f"private startup fixture execution failed: {exc}"
+        raise PrivilegedRuntimeError(message) from exc
 
 
 def _write_wrapper(path: Path, variant: WrapperVariant, body: str) -> None:
@@ -206,12 +214,16 @@ def _stderr_tail(stderr: str, lines: int = 5) -> str:
 
 def _bash_identity(bash: str = "/bin/bash") -> str:
     """Return a one-line identity of the host bash, for diagnostics."""
-    probe = subprocess.run(  # noqa: S603 - fixed absolute executable version probe.
-        [bash, "--version"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        probe = subprocess.run(  # noqa: S603 - fixed absolute executable version probe.
+            [bash, "--version"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=PROBE_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"{bash} --version unavailable: {exc}"
     first = probe.stdout.splitlines()[0] if probe.stdout.strip() else ""
     return first or f"{bash} --version exited {probe.returncode}"
 
@@ -235,12 +247,16 @@ def _execfail_mismatch(
 @functools.cache
 def _bash_accepts_dash_o(bash: str = "/bin/bash") -> bool:
     """Return whether this bash accepts the -O invocation option."""
-    probe = subprocess.run(  # noqa: S603 - fixed absolute executable capability probe.
-        [bash, "-O", "execfail", "-c", "exit 0"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        probe = subprocess.run(  # noqa: S603 - fixed absolute executable capability probe.
+            [bash, "-O", "execfail", "-c", "exit 0"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=PROBE_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
     return probe.returncode == 0
 
 
@@ -256,3 +272,59 @@ def run_privileged_wrapper_runtime_cases(base: Path, variants: tuple[WrapperVari
             _exec_failure_case(base, variant, failure)
         _preservation_case(base, variant)
     return 5 * len(variants)
+
+
+def _selftest() -> list[str]:
+    """Verify runtime probe guards, preservation checks, and fail-closed execution."""
+    failures: list[str] = []
+    if _stderr_tail(" \n\n") != "<empty>":
+        failures.append("_stderr_tail did not report <empty> for blank stderr")
+    if _stderr_tail("a\nb\nc\n", lines=2) != "b | c":
+        failures.append("_stderr_tail did not keep the trailing non-empty lines")
+    if _bash_accepts_dash_o("/no-such-bash-ra8"):
+        failures.append("_bash_accepts_dash_o accepted a missing bash binary")
+    if "unavailable:" not in _bash_identity("/no-such-bash-ra8"):
+        failures.append("_bash_identity did not report missing bash cleanly")
+
+    good = subprocess.CompletedProcess(["sh"], OWNER_STATUS, "k1=v1\nk2=v2\n", "")
+    _assert_preservation(good, ("k1=v1", "k2=v2"), "selftest")
+    bad_status = subprocess.CompletedProcess(["sh"], 0, "k1=v1\n", "")
+    if f"status={OWNER_STATUS}" not in _preservation_findings(bad_status, ("k1=v1",)):
+        failures.append("_preservation_findings missed mismatched exit status")
+
+    with tempfile.TemporaryDirectory(prefix="ra8-priv-rt-") as scratch:
+        base = Path(scratch)
+        ok = run_private(PrivateRun((sys.executable, "-c", "print('ok')"), base, {"LC_ALL": "C"}))
+        if ok.returncode != 0 or ok.stdout.strip() != "ok":
+            failures.append(f"run_private failed on valid Python fixture: {ok.returncode}")
+        try:
+            run_private(PrivateRun((str(base / "no-such-bin"),), base, {"LC_ALL": "C"}))
+        except PrivilegedRuntimeError:
+            pass
+        else:
+            failures.append("run_private did not raise PrivilegedRuntimeError on missing binary")
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting deterministic offline --selftest execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="run privileged startup runtime helper self-tests",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("use --selftest (or import this helper module)")
+    failures = _selftest()
+    if failures:
+        for failure in failures:
+            print(f"privileged_startup_runtime_selftest: {failure}", file=sys.stderr)
+        return 1
+    print("privileged_startup_runtime_selftest.py --selftest: ALL PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
