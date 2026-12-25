@@ -254,19 +254,22 @@ check_formatting() {
 # Run clang-format in place over the file list; echo the number of files changed.
 run_clang_round() {
   local files=("$@")
-  local changed=0 file temp_file
+  local changed=0 file temp_file=""
+  trap 'rm -f -- "${temp_file:-}"' EXIT
   for file in ${files[@]+"${files[@]}"}; do
     temp_file=$(mktemp)
     "$CLANG_FORMAT" "$file" >"$temp_file" 2>&1 || {
       echo "ERROR: clang-format failed on $file" >&2
-      rm "$temp_file"
+      rm -f -- "$temp_file"
+      temp_file=""
       continue
     }
     if ! cmp -s "$file" "$temp_file" 2>/dev/null; then
       cp "$temp_file" "$file"
       changed=$((changed + 1))
     fi
-    rm "$temp_file"
+    rm -f -- "$temp_file"
+    temp_file=""
   done
   echo "$changed"
 }

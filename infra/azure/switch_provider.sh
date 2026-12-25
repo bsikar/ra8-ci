@@ -121,7 +121,7 @@ suffix_from_path() {
 
 read_env_config_file() {
   local env_path="$1"
-  python3 - "$env_path" <<'PY'
+  python3 -B -I - "$env_path" <<'PY'
 import sys
 path = sys.argv[1]
 val = ""
@@ -140,7 +140,7 @@ PY
 
 read_json_summary() {
   local json_path="$1"
-  python3 - "$json_path" <<'PY'
+  python3 -B -I - "$json_path" <<'PY'
 import json, sys
 with open(sys.argv[1], "r", encoding="utf-8") as fh:
     data = json.load(fh)
@@ -164,7 +164,7 @@ validate_target_config() {
   local json_path="$1"
   local expected_provider="$2"
   local dry_run="$3"
-  python3 - "$json_path" "$expected_provider" "$dry_run" <<'PY'
+  python3 -B -I - "$json_path" "$expected_provider" "$dry_run" <<'PY'
 import json, os, sys
 
 json_path, expected_provider, dry_run_flag = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
@@ -312,9 +312,9 @@ update_env_config_file() {
   local target_file="$2"
   local tmp_env=""
   local orig_mode=""
-  tmp_env="${CONFIG_DIR}/.controller-env.tmp.$$"
+  tmp_env="$(umask 077 && mktemp "${CONFIG_DIR}/.controller-env.XXXXXX")"
   orig_mode="$(stat -c '%a' "$env_file")"
-  python3 - "$env_file" "$target_file" "$tmp_env" <<'PY'
+  if ! python3 -B -I - "$env_file" "$target_file" "$tmp_env" <<'PY'; then
 import sys
 env_path, target_file, tmp_path = sys.argv[1], sys.argv[2], sys.argv[3]
 desired = f"RA8_CI_CONTROLLER_CONFIG_FILE={target_file}"
@@ -334,6 +334,9 @@ if not replaced:
 with open(tmp_path, "w", encoding="utf-8") as fh:
     fh.write("\n".join(out) + "\n")
 PY
+    rm -f -- "$tmp_env"
+    return 1
+  fi
   chmod "$orig_mode" "$tmp_env"
   mv -f "$tmp_env" "$env_file"
 }
