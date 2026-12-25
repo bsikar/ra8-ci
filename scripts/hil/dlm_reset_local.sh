@@ -170,9 +170,11 @@ if [[ "$-" == *p* ]]; then
   tag "rfp-cli: ${RFP}"
   tag "J-Link SN: ${JLINK_SN}  device: ${DEVICE}  speed: ${SPEED} Hz"
 
+  LOG_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/hil-dlm-local.XXXXXXXX")"
+
   # ---- check: READ-ONLY -------------------------------------------------------
   if [[ "$MODE" == "check" ]]; then
-    LOG="/tmp/hil_dlm_local_check.log"
+    LOG="${LOG_DIR}/check.log"
     tag "Reading flash options (READ-ONLY)..."
     if ! rfo "$LOG"; then
       err "rfp-cli -rfo failed. Output:"
@@ -190,9 +192,9 @@ if [[ "$-" == *p* ]]; then
   fi
 
   # ---- recover: DESTRUCTIVE ---------------------------------------------------
-  BEFORE="/tmp/hil_dlm_local_before.log"
-  INIT="/tmp/hil_dlm_local_init.log"
-  AFTER="/tmp/hil_dlm_local_after.log"
+  BEFORE="${LOG_DIR}/before.log"
+  INIT="${LOG_DIR}/init.log"
+  AFTER="${LOG_DIR}/after.log"
 
   tag "Reading DLM state BEFORE Initialize..."
   rfo "$BEFORE" || true
@@ -224,7 +226,7 @@ if [[ "$-" == *p* ]]; then
   if ! grep -q "DLM State:" "$AFTER"; then
     err "AFTER: rfo did not return a DLM state. Output:"
     tail -15 "$AFTER" | sed 's/^/    /' >&2
-    err "Recovery FAILED -- chip may be in LCK_BOOT or $(ce) may be set."
+    err "Recovery FAILED -- chip may be in LCK_BOOT or ce may be set."
     exit 1
   fi
   print_state "$AFTER" "AFTER"

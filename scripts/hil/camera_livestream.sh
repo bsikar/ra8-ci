@@ -127,7 +127,8 @@ if [[ "$-" == *p* ]]; then
   fi
   LOG="$(mktemp "${TMPDIR:-/tmp}/c6-camera-uart.XXXXXX")"
   ARTIFACT_DIR="${C6_CAMERA_ARTIFACT_DIR:-/tmp/ra8-camera-livestream}"
-  REMOTE_PREFIX="/tmp/c6-camera-frame-$$"
+  REMOTE_DIR=""
+  REMOTE_PREFIX=""
   REMOTE_FILES_CREATED=0
   DECODE_DIR=""
   CURRENT_STAGE="argument validation"
@@ -188,16 +189,13 @@ if [[ "$-" == *p* ]]; then
     return 0
   }
   cleanup_remote() {
-    if [[ "$REMOTE_FILES_CREATED" != 1 ]]; then
+    if [[ "$REMOTE_FILES_CREATED" != 1 || -z "${REMOTE_DIR:-}" ]]; then
       return 0
     fi
     if [[ "$RUN_SUCCEEDED" != 1 ]]; then
       return 0
     fi
-    if run_on_pi "rm -f '${REMOTE_PREFIX}-1.jpg' '${REMOTE_PREFIX}-2.jpg' \
-    '${REMOTE_PREFIX}-audio.wav' '${REMOTE_PREFIX}-stream.bin' \
-    '${REMOTE_PREFIX}-stream.headers' '${REMOTE_PREFIX}-health.txt' \
-    '${REMOTE_PREFIX}-stream-1.jpg' '${REMOTE_PREFIX}-stream-2.jpg'"; then
+    if run_on_pi "rm -rf -- '${REMOTE_DIR}'"; then
       REMOTE_FILES_CREATED=0
     fi
     return 0
@@ -267,23 +265,29 @@ if [[ "$-" == *p* ]]; then
   }
   printf '%s\n' "$BOARD_IP" >"$ARTIFACT_DIR/board-ip"
 
+  REMOTE_DIR="$(run_on_pi 'umask 077 && mktemp -d /tmp/c6-camera.XXXXXXXX')"
+  [[ "$REMOTE_DIR" =~ ^/tmp/c6-camera\.[A-Za-z0-9]+$ ]] || {
+    echo "camera_livestream: invalid remote staging directory" >&2
+    exit 2
+  }
+  REMOTE_PREFIX="${REMOTE_DIR}/frame"
   REMOTE_FILES_CREATED=1
   CURRENT_STAGE="HTTP health, still, audio, and multipart fetch"
   run_on_pi "set -euo pipefail
   fail() { echo \"camera_livestream: remote FAIL stage=\$1\" >&2; exit 1; }
   health=${REMOTE_PREFIX}-health.txt
-  curl -fsS --max-time 10 'http://${BOARD_IP}/health' -o \"\$health\" || fail health-fetch
+  curl --proto '=http' --proto-redir '=http' --max-redirs 0 --connect-timeout 5 -fsS --max-time 10 'http://${BOARD_IP}/health' -o \"\$health\" || fail health-fetch
   test \"\$(cat \"\$health\")\" = 'PASS c6 camera livestream audio=PASS camera=PASS' || fail health-body
   for n in 1 2; do
     f=${REMOTE_PREFIX}-\${n}.jpg
-    curl -fsS --max-time 20 'http://${BOARD_IP}/frame.jpg?probe='\$n -o \"\$f\" || fail still-\${n}-fetch
+    curl --proto '=http' --proto-redir '=http' --max-redirs 0 --connect-timeout 5 -fsS --max-time 20 'http://${BOARD_IP}/frame.jpg?probe='\$n -o \"\$f\" || fail still-\${n}-fetch
     test \"\$(od -An -tx1 -N2 \"\$f\" | tr -d ' ')\" = ffd8 || fail still-\${n}-soi
     test \"\$(stat -c %s \"\$f\")\" -gt 1000 || fail still-\${n}-size
     sleep 1
   done
   audio=${REMOTE_PREFIX}-audio.wav
-  curl -fsS --max-time 10 'http://${BOARD_IP}/audio.wav' -o \"\$audio\" || fail audio-fetch
-  python3 - \"\$audio\" <<'PY' || fail audio-validation
+  curl --proto '=http' --proto-redir '=http' --max-redirs 0 --connect-timeout 5 -fsS --max-time 10 'http://${BOARD_IP}/audio.wav' -o \"\$audio\" || fail audio-fetch
+  python3 -B -I - \"\$audio\" <<'PY' || fail audio-validation
 import pathlib
 import struct
 import sys
@@ -310,12 +314,12 @@ PY
   stream=${REMOTE_PREFIX}-stream.bin
   headers=${REMOTE_PREFIX}-stream.headers
   set +e
-  curl -fsS --max-time 30 -D \"\$headers\" 'http://${BOARD_IP}/stream.mjpg' -o \"\$stream\"
+  curl --proto '=http' --proto-redir '=http' --max-redirs 0 --connect-timeout 5 -fsS --max-time 30 -D \"\$headers\" 'http://${BOARD_IP}/stream.mjpg' -o \"\$stream\"
   curl_rc=\$?
   set -e
   { test \"\$curl_rc\" -eq 0 || test \"\$curl_rc\" -eq 28; } || fail multipart-fetch
   grep -Eqi '^Content-Type: multipart/x-mixed-replace;[[:space:]]*boundary=frame' \"\$headers\" || fail multipart-content-type
-  python3 - \"\$stream\" '${REMOTE_PREFIX}-stream-1.jpg' '${REMOTE_PREFIX}-stream-2.jpg' <<'PY' || fail multipart-validation
+  python3 -B -I - \"\$stream\" '${REMOTE_PREFIX}-stream-1.jpg' '${REMOTE_PREFIX}-stream-2.jpg' <<'PY' || fail multipart-validation
 import pathlib
 import sys
 

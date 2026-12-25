@@ -109,11 +109,13 @@ if [[ "$-" == *p* ]]; then
   tag "erasing MRAM (this takes ~5s)..."
 
   # shellcheck disable=SC2087  # local vars (JLINK_DEVICE, JLINK_SN) expand client-side; remote vars are escaped
-  ssh "$PI_HOST" /bin/bash -p <<REMOTE
+  OUTPUT=$(
+    ssh "$PI_HOST" /bin/bash -p <<REMOTE
 set -euo pipefail
-TMP=\$(mktemp)
-LOG=/tmp/hil_erase.log
-trap 'rm -f "\$TMP"' EXIT
+STAGE_TMP=\$(umask 077 && mktemp -d)
+TMP="\$STAGE_TMP/erase.jlink"
+LOG="\$STAGE_TMP/erase.log"
+trap 'rm -rf -- "\$STAGE_TMP"' EXIT
 
 cat > "\$TMP" <<JLINK
 device ${JLINK_DEVICE}
@@ -138,33 +140,20 @@ else
     echo "ERASE_FAIL"
 fi
 REMOTE
-
-  # Re-run just to get the status token from the heredoc output
-  STATUS=$(
-    ssh "$PI_HOST" /bin/bash -p <<REMOTE2
-LOG=/tmp/hil_erase.log
-if grep -qiE "Erase done|Erasing done" "\$LOG" 2>/dev/null; then
-    echo "OK"
-elif grep -q "Cortex-M85 identified" "\$LOG" 2>/dev/null; then
-    echo "PARTIAL"
-else
-    echo "FAIL"
-fi
-REMOTE2
   )
+  printf '%s\n' "$OUTPUT"
 
-  case "$STATUS" in
-    OK)
+  case "$(printf '%s\n' "$OUTPUT" | tail -n 1)" in
+    ERASE_OK)
       ok "erase complete -- board is blank, safe to flash now"
       exit 0
       ;;
-    PARTIAL)
+    CONNECTED_NO_CONFIRM)
       tag "connected but no erase confirmation -- trying to flash anyway may still work"
-      tag "check full log on Pi: /tmp/hil_erase.log"
       exit 1
       ;;
     *)
-      err "erase failed -- check /tmp/hil_erase.log on Pi"
+      err "erase failed -- see erase log above"
       exit 1
       ;;
   esac
