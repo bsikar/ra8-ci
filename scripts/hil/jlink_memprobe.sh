@@ -242,8 +242,28 @@ if [[ "$-" == *p* ]]; then
     RUN_LOCAL=1
   fi
 
-  PI_TMP="/tmp/hil_memprobe_${APP_NAME}.jlink"
-  PI_LOG="/tmp/hil_memprobe_${APP_NAME}.log"
+  LOCAL_TMP="$(mktemp -d)"
+  REMOTE_TMP=""
+  if ((RUN_LOCAL == 0)); then
+    REMOTE_TMP="$(ssh "$PI_HOST" 'umask 077 && mktemp -d "${TMPDIR:-/tmp}/hil-memprobe.XXXXXXXX"')"
+    [[ "$REMOTE_TMP" =~ ^/tmp/hil-memprobe\.[A-Za-z0-9]+$ ]] || {
+      echo -e "${RED}[memprobe]${NC} invalid remote staging directory" >&2
+      rm -rf -- "$LOCAL_TMP"
+      exit 2
+    }
+  fi
+  # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap
+  cleanup_memprobe_tmp() {
+    rm -rf -- "${LOCAL_TMP:-}"
+    if [[ -n "${REMOTE_TMP:-}" ]]; then
+      # shellcheck disable=SC2029  # $REMOTE_TMP is validated above before cleanup.
+      ssh -o ConnectTimeout=5 -o BatchMode=yes "$PI_HOST" "rm -rf -- '${REMOTE_TMP}'" >/dev/null 2>&1 || true
+    fi
+  }
+  _ra8_bench_add_exit_trap cleanup_memprobe_tmp
+  PI_TMP="${REMOTE_TMP:-$LOCAL_TMP}/memprobe.jlink"
+  REMOTE_PI_LOG="${REMOTE_TMP:-$LOCAL_TMP}/memprobe.log"
+  PI_LOG="${LOCAL_TMP}/memprobe.log"
   JLINK_SCRIPT_PRE=$(
     cat <<EOF
 device ${JLINK_DEVICE}
@@ -274,11 +294,11 @@ EOF
     echo "$JLINK_SCRIPT" >"$PI_TMP"
     JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$PI_TMP" >"$PI_LOG" 2>&1 || true
   else
-    # shellcheck disable=SC2029  # ${PI_TMP} is the locally-chosen remote path for the J-Link script.
-    ssh "$PI_HOST" "cat > ${PI_TMP}" <<<"$JLINK_SCRIPT"
-    # shellcheck disable=SC2029  # ${JLINK_SN}/${PI_TMP}/${PI_LOG} are local rig config and local path choices.
-    ssh "$PI_HOST" "JLinkExe -nogui 1 -SelectEmuBySN ${JLINK_SN} -commanderscript ${PI_TMP} > ${PI_LOG} 2>&1 || true"
-    scp -q "${PI_HOST}:${PI_LOG}" "${PI_LOG}" 2>/dev/null || true
+    # shellcheck disable=SC2029  # ${PI_TMP} is validated above.
+    ssh "$PI_HOST" "cat > '${PI_TMP}'" <<<"$JLINK_SCRIPT"
+    # shellcheck disable=SC2029  # ${JLINK_SN}/${PI_TMP}/${REMOTE_PI_LOG} are validated local values.
+    ssh "$PI_HOST" "JLinkExe -nogui 1 -SelectEmuBySN ${JLINK_SN} -commanderscript '${PI_TMP}' > '${REMOTE_PI_LOG}' 2>&1 || true"
+    scp -q "${PI_HOST}:${REMOTE_PI_LOG}" "${PI_LOG}" 2>/dev/null || true
   fi
 
   # 3. Parse mem32 outputs. J-Link prints each as "ADDR = VALUE " on its
