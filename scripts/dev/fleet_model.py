@@ -11,10 +11,12 @@ non-capacity HIL listener is isolated in :mod:`fleet_hil`.
 
 from __future__ import annotations
 
+import argparse
 import os
 import re
 import sys
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from ipaddress import IPv4Network
 from pathlib import Path
@@ -157,7 +159,11 @@ def load(path: Path | None = None) -> dict[str, Any]:
     if not path.is_file():
         msg = f"no fleet declaration at {path}"
         raise FleetError(msg)
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        msg = f"{path} could not be parsed as UTF-8 YAML: {exc}"
+        raise FleetError(msg) from exc
     if not isinstance(data, dict):
         msg = f"{path} does not parse to a mapping"
         raise FleetError(msg)
@@ -347,15 +353,17 @@ def _check_shape(name: str, host: dict[str, Any]) -> list[str]:
     bad = []
     if host.get("class") not in CLASSES:
         return [f"{name}: class '{host.get('class')}' is not one of {sorted(CLASSES)}"]
-    provisions = host.get("provisions") or []
-    if not provisions:
+    provisions = host.get("provisions")
+    if not isinstance(provisions, list) or not provisions:
         bad.append(
-            f"{name}: provisions is empty, so `just infra::apply HOST={name}` would do nothing"
+            f"{name}: provisions must be a non-empty list of plays, "
+            f"so `just infra::apply HOST={name}` does real work"
         )
+        return bad
     bad += [
         f"{name}: provisions '{p}' is not a known play {sorted(PLAYS)}"
         for p in provisions
-        if p not in PLAYS
+        if not isinstance(p, str) or p not in PLAYS
     ]
     return bad
 
@@ -397,7 +405,16 @@ def _check_host_vars(data: dict[str, Any], host_vars_dir: Path) -> list[str]:
         owned |= set(role_vars(data, name, host))
     bad = []
     for path in sorted(host_vars_dir.glob("*.yml")):
-        loaded = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        try:
+            loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+            bad.append(f"{path.name}: could not be parsed as UTF-8 YAML: {exc}")
+            continue
+        if loaded is None:
+            loaded = {}
+        if not isinstance(loaded, dict):
+            bad.append(f"{path.name}: host_vars file must be a YAML mapping")
+            continue
         bad.extend(
             f"{path.name}: re-declares '{key}', which infra/fleet.yml owns. "
             "Extra-vars beat host_vars, so this value would silently do nothing; "
@@ -439,3 +456,92 @@ def validate(data: dict[str, Any], host_vars_dir: Path | None = None) -> list[st
         # would report a fabricated overlap.
         problems += _check_host_vars(data, host_vars_dir or HOST_VARS_DIR)
     return problems
+
+
+def _selftest_valid_fleet() -> dict[str, Any]:
+    """Return a minimal valid in-memory fleet declaration for offline tests."""
+    return {
+        "hosts": {
+            "box": {
+                "class": "dev_box",
+                "provisions": ["dev-box"],
+                "connect": {"address": "box.example.test", "user": "ops"},
+                "firmware_repository": "org/repo",
+            }
+        }
+    }
+
+
+def run_selftest() -> int:
+    """Exercise load, validate, host_vars checks, and inventory rendering offline."""
+    failures: list[str] = []
+    fleet = _selftest_valid_fleet()
+    with tempfile.TemporaryDirectory(prefix="ra8-fleet-model-") as raw:
+        tmp = Path(raw)
+        hv_dir = tmp / "host_vars"
+        hv_dir.mkdir()
+
+        if validate(fleet, hv_dir):
+            failures.append("valid fleet declaration failed validate()")
+
+        # load() must wrap malformed YAML, non-mapping, missing hosts, and missing files.
+        for name, content in (
+            ("bad.yml", "hosts: [unclosed\n"),
+            ("list.yml", "- a\n- b\n"),
+            ("no_hosts.yml", "other: 1\n"),
+        ):
+            target = tmp / name
+            target.write_text(content, encoding="ascii")
+            try:
+                load(target)
+            except FleetError:
+                continue
+            failures.append(f"load() accepted malformed {name}")
+        try:
+            load(tmp / "missing.yml")
+        except FleetError:
+            pass
+        else:
+            failures.append("load() accepted missing path")
+
+        # Non-list provisions, bad route_guard, capacity key, and bad repo must fail.
+        bad_prov = {"hosts": {"x": {**fleet["hosts"]["box"], "provisions": "dev-box"}}}
+        if not validate(bad_prov, hv_dir):
+            failures.append("string provisions was accepted")
+        bad_cap = {"hosts": {"x": {**fleet["hosts"]["box"], "runners": 2}}}
+        if not validate(bad_cap, hv_dir):
+            failures.append("deprecated runners capacity key was accepted")
+        bad_repo = {"hosts": {"x": {**fleet["hosts"]["box"], "firmware_repository": "bad"}}}
+        if not validate(bad_repo, hv_dir):
+            failures.append("invalid firmware_repository was accepted")
+
+        # Duplicate owned key and non-mapping host_vars YAML must be reported cleanly.
+        (hv_dir / "box.yml").write_text("dev_box_repo_url: override\n", encoding="ascii")
+        if not validate(fleet, hv_dir):
+            failures.append("host_vars duplicate fleet-owned key was accepted")
+        (hv_dir / "box.yml").write_text("- not-a-mapping\n", encoding="ascii")
+        if not validate(fleet, hv_dir):
+            failures.append("non-mapping host_vars file was accepted")
+
+        failures.extend(controller_inventory_selftest(fleet))
+
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("fleet_model.py --selftest: ALL PASS")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run fleet_model self-tests when invoked directly."""
+    parser = argparse.ArgumentParser(description="Fleet declaration schema and inventory model.")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in self-tests.")
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("--selftest is required when invoking fleet_model.py directly")
+    return run_selftest()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

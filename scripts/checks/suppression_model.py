@@ -4,8 +4,12 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
+import json
+import sys
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 
 
@@ -131,3 +135,72 @@ def _suppression_sort_key(item: Suppression) -> tuple[object, ...]:
 def _finding_sort_key(item: Finding) -> tuple[object, ...]:
     """Return deterministic ordering fields for findings."""
     return (item.path, item.line, item.code, item.message)
+
+
+def run_selftest() -> int:
+    """Verify fingerprint stability, duplicate keys, and deterministic inventory JSON."""
+    failures: list[str] = []
+    fp_len = 20
+    s1 = Suppression(
+        path="src/b.c",
+        line=10,
+        column=1,
+        family="compiler",
+        tool="gcc",
+        rule="-Wno-unused",
+        directive="-Wno-unused",
+        scope="line",
+        reason="justified",
+        provenance="src/b.c:10",
+        owner="first-party",
+        concerns=("broad",),
+    )
+    s2 = Suppression(
+        path="src/a.c",
+        line=5,
+        column=1,
+        family="python",
+        tool="ruff",
+        rule="S101",
+        directive="noqa: S101",
+        scope="line",
+        reason="test",
+        provenance="src/a.c:5",
+        owner="generated",
+    )
+    if len(s1.fingerprint) != fp_len:
+        failures.append(f"unexpected fingerprint length: {len(s1.fingerprint)}")
+    if s1.duplicate_key() == s2.duplicate_key():
+        failures.append("distinct suppressions collided on duplicate_key()")
+
+    f1 = Finding("b-code", "msg b", "src/b.c", 2)
+    f2 = Finding("a-code", "msg a", "src/a.c", 1)
+    inv_a = Inventory(suppressions=[s1, s2], findings=[f1, f2], files_scanned=2, text_files=2)
+    inv_b = Inventory(suppressions=[s2, s1], findings=[f2, f1], files_scanned=2, text_files=2)
+    if json.dumps(inv_a.as_dict(), sort_keys=True) != json.dumps(inv_b.as_dict(), sort_keys=True):
+        failures.append("Inventory.as_dict() is not order-independent")
+    if inv_a.family_counts() != {"compiler": 1, "python": 1}:
+        failures.append(f"unexpected family_counts: {inv_a.family_counts()}")
+    if inv_a.concern_counts() != {"broad": 1}:
+        failures.append(f"unexpected concern_counts: {inv_a.concern_counts()}")
+
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("suppression_model.py --selftest: ALL PASS")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run suppression_model self-tests when invoked directly."""
+    parser = argparse.ArgumentParser(description="Suppression inventory data model.")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in self-tests.")
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("--selftest is required when invoking suppression_model.py directly")
+    return run_selftest()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
