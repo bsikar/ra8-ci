@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import argparse
 import sys
 import tempfile
 import time
@@ -16,6 +17,8 @@ import markdown_references as core
 from git_environment import isolated_git_environment
 from markdown_reference_policy import (
     BARE_FILE_SUFFIXES,
+    DECLARED_BARE_CODE_FILES,
+    DECLARED_BARE_CONTEXT_SHA256,
     PARSER_RUNTIME_LIMIT_SECONDS,
 )
 
@@ -261,15 +264,34 @@ def _check_parser_cases(failures: list[str]) -> None:
     shortcut = parse_document("See [docs/missing.md] for the plan.\n")
     if shortcut.missing_references != (LinkRef(1, "docs/missing.md"),):
         failures.append("path-looking shortcut reference without a definition escaped")
-    declared_document = parse_document(
-        (REPO_ROOT / "docs/HIL_SUITE.md").read_text(encoding="utf-8")
-    )
+    _check_declared_bare_cases(failures)
+
+
+def _check_declared_bare_cases(failures: list[str]) -> None:
+    """Prove exact declared bare-filename matching in both directions."""
+    hil_suite = REPO_ROOT / "docs/HIL_SUITE.md"
     declared_name = "dwf.h"
-    declared_bare = next(ref for ref in declared_document.paths if ref.token == declared_name)
-    if _declared_bare_code_file("docs/HIL_SUITE.md", declared_bare) is None:
-        failures.append("exact declared external bare filename was rejected")
-    if _declared_bare_code_file("docs/OTHER.md", declared_bare) is not None:
-        failures.append("declared bare filename escaped from the wrong source")
+    if hil_suite.is_file():
+        declared_document = parse_document(hil_suite.read_text(encoding="utf-8"))
+        declared_bare = next(ref for ref in declared_document.paths if ref.token == declared_name)
+        if _declared_bare_code_file("docs/HIL_SUITE.md", declared_bare) is None:
+            failures.append("exact declared external bare filename was rejected")
+        if _declared_bare_code_file("docs/OTHER.md", declared_bare) is not None:
+            failures.append("declared bare filename escaped from the wrong source")
+    else:
+        synthetic_source = "docs/SELFTEST_HIL_SUITE.md"
+        synthetic_ref = PathRef(1, 0, declared_name, "External package installs `dwf.h`.")
+        key = (synthetic_source, declared_name)
+        DECLARED_BARE_CODE_FILES[key] = "synthetic selftest declaration"
+        DECLARED_BARE_CONTEXT_SHA256[key] = (_context_sha256(synthetic_ref.source_line),)
+        try:
+            if _declared_bare_code_file(synthetic_source, synthetic_ref) is None:
+                failures.append("exact declared external bare filename was rejected")
+            if _declared_bare_code_file("docs/OTHER.md", synthetic_ref) is not None:
+                failures.append("declared bare filename escaped from the wrong source")
+        finally:
+            DECLARED_BARE_CODE_FILES.pop(key, None)
+            DECLARED_BARE_CONTEXT_SHA256.pop(key, None)
     wrong_bare = PathRef(1, 0, "missing.h", "The package installs `missing.h`.")
     if _declared_bare_code_file("docs/HIL_SUITE.md", wrong_bare) is not None:
         failures.append("a different bare filename inherited an exact declaration")
@@ -876,3 +898,21 @@ def selftest() -> int:
         return 1
     print(f"selftest: check_markdown_references.py OK ({len(cases) + 82} both-direction cases)")
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint supporting deterministic offline --selftest execution."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="run the full both-direction Markdown reference selftest suite",
+    )
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("use --selftest (or import this selftest module)")
+    return selftest()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
