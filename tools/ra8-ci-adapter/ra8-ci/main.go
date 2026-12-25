@@ -18,6 +18,10 @@ import (
 	_ "github.com/bsikar/ra8-ci/tools/ra8-ci-adapter/proxmox"
 )
 
+func run(args []string) int {
+	return benchcli.Main(args)
+}
+
 func main() {
-	os.Exit(benchcli.Main(os.Args[1:]))
+	os.Exit(run(os.Args[1:]))
 }
