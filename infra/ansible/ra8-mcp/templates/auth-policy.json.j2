@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "default_role": "{{ ra8_mcp_default_role }}",
+  "mcp_hard_ceiling": true,
+  "allowed_hosts": [
+    "{{ ra8_mcp_public_host }}"
+  ],
+  "allowed_origins": {{ ra8_mcp_allowed_origins | to_json }},
+  "ra8t1": {
+    "enabled": {{ 'true' if (ra8_mcp_signing_key_enabled | bool) else 'false' }}
+  },
+  "oidc_jwks": {
+    "enabled": {{ 'true' if (ra8_mcp_authentik_enabled | bool) else 'false' }},
+    "issuer": "{{ ra8_mcp_authentik_issuer }}",
+    "jwks_url": "{{ ra8_mcp_authentik_jwks_url }}",
+    "audience": "{{ ra8_mcp_authentik_audience }}",
+    "oauth_protected_resource": {
+      "resource": "https://{{ ra8_mcp_public_host }}/mcp",
+      "authorization_servers": [
+        "{{ ra8_mcp_authentik_issuer }}"
+      ],
+      "scopes_supported": {{ ra8_mcp_oauth_scopes | to_json }},
+      "bearer_methods_supported": [
+        "header"
+      ]
+    },
+    "scope_role_map": {
+      "ra8:emu.read": "mcp_observer",
+      "ra8:emu.speculative": "mcp_analyst",
+      "ra8:emu.debug.lease": "mcp_live_debugger",
+      "ra8:emu.fault": "mcp_live_fault_lab"
+    }
+  },
+  "shadow_pool": {
+    "max_shadows_per_principal": {{ ra8_mcp_max_shadows_per_principal | int }},
+    "max_shadows_global": {{ ra8_mcp_max_shadows_global | int }},
+    "max_shadow_ram_mib": {{ ra8_mcp_max_shadow_ram_mib | int }}
+  }
+}

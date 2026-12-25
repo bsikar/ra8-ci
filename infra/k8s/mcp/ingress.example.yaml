@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+# Traefik TLS IngressRoute for hosted MCP Streamable HTTP (RFC 0001 Mode 3)
+# behind Cloudflare orange-cloud proxy.
+#
+# CRITICAL SSE & AUTH HYGIENE:
+# - Do NOT attach Authentik HTML ForwardAuth redirect middleware to /mcp or
+#   /.well-known/oauth-protected-resource. MCP clients authenticate directly
+#   with OAuth 2.1 Bearer JWTs (verified via Authentik JWKS inside ra8_emulator)
+#   or ra8t1.* capability tokens; a 302 HTML redirect breaks MCP clients.
+# - Disable SSE buffering via responseForwarding.flushInterval: "-1" and emit
+#   Cache-Control: no-cache + X-Accel-Buffering: no for Cloudflare orange-cloud.
+# - Cloudflare's 100s idle read timeout is mitigated by 20-25s SSE `: keepalive`
+#   comments emitted by ra8_emulator.
+#
+# Replace mcp.example.com and cert-manager issuer names in your private overlay.
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: ra8-mcp-tls
+  namespace: ra8-mcp
+spec:
+  secretName: ra8-mcp-tls
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+    - mcp.example.com
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ra8-mcp-sse-headers
+  namespace: ra8-mcp
+spec:
+  headers:
+    customResponseHeaders:
+      Cache-Control: no-cache
+      X-Accel-Buffering: "no"
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ra8-mcp-public
+  namespace: ra8-mcp
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    # RFC 9728 OAuth 2.1 Protected Resource Metadata passthrough (unauthenticated).
+    - match: Host(`mcp.example.com`) && Path(`/.well-known/oauth-protected-resource`)
+      kind: Rule
+      services:
+        - name: ra8-mcp-backend
+          port: 8788
+          scheme: http
+          serversTransport: ra8-mcp-sse
+          responseForwarding:
+            flushInterval: "-1"
+    # MCP Streamable HTTP endpoint (POST JSON/SSE, GET resumable SSE, DELETE teardown).
+    # No ForwardAuth middleware; flushInterval "-1" + Cache-Control/X-Accel-Buffering
+    # keep Cloudflare orange-cloud SSE unbuffered.
+    - match: Host(`mcp.example.com`) && PathPrefix(`/mcp`)
+      kind: Rule
+      middlewares:
+        - name: ra8-mcp-sse-headers
+      services:
+        - name: ra8-mcp-backend
+          port: 8788
+          scheme: http
+          serversTransport: ra8-mcp-sse
+          responseForwarding:
+            flushInterval: "-1"
+  tls:
+    secretName: ra8-mcp-tls

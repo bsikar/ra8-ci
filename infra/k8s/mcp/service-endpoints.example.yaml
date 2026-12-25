@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+# Replace 192.0.2.10 with your operator-private ra8-mcp backend endpoint IP before applying.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ra8-mcp-backend
+  namespace: ra8-mcp
+  annotations:
+    traefik.ingress.kubernetes.io/service.serversscheme: http
+    traefik.ingress.kubernetes.io/service.serverstransport: ra8-mcp-ra8-mcp-sse@kubernetescrd
+    traefik.ingress.kubernetes.io/service.flushinterval: "-1"
+spec:
+  ports:
+    - name: mcp-http
+      port: 8788
+      targetPort: 8788
+      protocol: TCP
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: ra8-mcp-backend
+  namespace: ra8-mcp
+subsets:
+  - addresses:
+      - ip: 192.0.2.10
+    ports:
+      - name: mcp-http
+        port: 8788
+        protocol: TCP

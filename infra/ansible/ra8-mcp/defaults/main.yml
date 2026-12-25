@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+---
+ra8_mcp_binary: "/usr/local/bin/ra8_emulator"
+ra8_mcp_listen_addr: "127.0.0.1:8788"
+ra8_mcp_ws_listen_addr: "127.0.0.1:8787"
+ra8_mcp_public_host: "mcp.example.com"
+ra8_mcp_allowed_origins:
+  - "https://mcp.example.com"
+
+ra8_mcp_config_dir: "/etc/ra8-mcp"
+ra8_mcp_elf_root: "/var/lib/ra8-mcp/elfs"
+ra8_mcp_bundle_root: "/var/lib/ra8-mcp/bundles"
+ra8_mcp_audit_log: "/var/log/ra8-mcp/audit.jsonl"
+
+# Authentication: hybrid supports both ra8t1.* capability tokens and Authentik OIDC/JWKS JWTs.
+# Provide signing key material only via private inventory / OpenBao; never commit secrets.
+ra8_mcp_default_role: "mcp_analyst"
+ra8_mcp_signing_key_enabled: false
+ra8_mcp_signing_key_file: "/etc/ra8-mcp/signing.key"
+ra8_mcp_signing_key_src: ""
+ra8_mcp_signing_key_b64: ""
+
+ra8_mcp_authentik_enabled: true
+ra8_mcp_authentik_issuer: "https://auth.example.com/application/o/ra8-mcp/"
+ra8_mcp_authentik_jwks_url: "https://auth.example.com/application/o/ra8-mcp/jwks/"
+ra8_mcp_authentik_audience: "https://mcp.example.com/mcp"
+ra8_mcp_oauth_scopes:
+  - "ra8:emu.read"
+  - "ra8:emu.speculative"
+  - "ra8:emu.debug.lease"
+  - "ra8:emu.fault"
+
+ra8_mcp_max_shadows_per_principal: 2
+ra8_mcp_max_shadows_global: 4
+ra8_mcp_max_shadow_ram_mib: 64
+ra8_mcp_audit_rotate_days: 30

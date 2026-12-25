@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+# Traefik ServersTransport tuned for long-lived MCP Streamable HTTP SSE streams.
+---
+apiVersion: traefik.io/v1alpha1
+kind: ServersTransport
+metadata:
+  name: ra8-mcp-sse
+  namespace: ra8-mcp
+spec:
+  forwardingTimeouts:
+    dialTimeout: 10s
+    responseHeaderTimeout: 0s
+    idleConnTimeout: 0s

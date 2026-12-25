@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+---
+- name: Verify ra8_emulator binary exists on host
+  ansible.builtin.stat:
+    path: "{{ ra8_mcp_binary }}"
+  register: ra8_mcp_binary_stat
+
+- name: Require installed ra8_emulator binary
+  ansible.builtin.assert:
+    that:
+      - ra8_mcp_binary_stat.stat.exists
+      - ra8_mcp_binary_stat.stat.executable
+    fail_msg: "ra8_emulator binary missing or not executable at {{ ra8_mcp_binary }}"
+
+- name: Require signing key input when ra8t1 signing is enabled
+  when: ra8_mcp_signing_key_enabled | bool
+  ansible.builtin.assert:
+    that:
+      - (ra8_mcp_signing_key_src | default('') | length > 0 and ra8_mcp_signing_key_src is file) or
+        (ra8_mcp_signing_key_b64 | default('') | length > 0)
+    fail_msg: >-
+      ra8_mcp_signing_key_enabled=true requires ra8_mcp_signing_key_src or
+      ra8_mcp_signing_key_b64 from private inventory or OpenBao.
+  no_log: true
+
+- name: Ensure MCP configuration and read-only artifact mount directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - path: "{{ ra8_mcp_config_dir }}"
+      mode: "0755"
+    - path: "{{ ra8_mcp_elf_root }}"
+      mode: "0755"
+    - path: "{{ ra8_mcp_bundle_root }}"
+      mode: "0755"
+
+- name: Install ra8t1 signing key from operator-private file
+  when:
+    - ra8_mcp_signing_key_enabled | bool
+    - ra8_mcp_signing_key_src | default('') | length > 0
+  ansible.builtin.copy:
+    src: "{{ ra8_mcp_signing_key_src }}"
+    dest: "{{ ra8_mcp_signing_key_file }}"
+    owner: root
+    group: root
+    mode: "0400"
+  no_log: true
+  diff: false
+  notify: Restart ra8-mcp service
+
+- name: Install ra8t1 signing key from protected secret variable
+  when:
+    - ra8_mcp_signing_key_enabled | bool
+    - ra8_mcp_signing_key_src | default('') | length == 0
+  ansible.builtin.copy:
+    content: "{{ ra8_mcp_signing_key_b64 }}\n"
+    dest: "{{ ra8_mcp_signing_key_file }}"
+    owner: root
+    group: root
+    mode: "0400"
+  no_log: true
+  diff: false
+  notify: Restart ra8-mcp service
+
+- name: Render ra8-mcp auth policy (ra8t1 + Authentik JWKS)
+  ansible.builtin.template:
+    src: auth-policy.json.j2
+    dest: "{{ ra8_mcp_config_dir }}/auth-policy.json"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart ra8-mcp service
+
+- name: Render ra8-mcp runtime environment file
+  ansible.builtin.template:
+    src: ra8-mcp.env.j2
+    dest: "{{ ra8_mcp_config_dir }}/ra8-mcp.env"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart ra8-mcp service
+
+- name: Install audit JSONL logrotate configuration
+  ansible.builtin.template:
+    src: logrotate-ra8-mcp.j2
+    dest: /etc/logrotate.d/ra8-mcp
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install hardened ra8-mcp systemd unit
+  ansible.builtin.template:
+    src: ra8-mcp.service.j2
+    dest: /etc/systemd/system/ra8-mcp.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd daemon
+    - Restart ra8-mcp service
+
+- name: Enable and start ra8-mcp service
+  ansible.builtin.systemd_service:
+    name: ra8-mcp.service
+    enabled: true
+    state: started
+    daemon_reload: true

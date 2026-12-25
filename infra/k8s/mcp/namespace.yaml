@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ra8-mcp
