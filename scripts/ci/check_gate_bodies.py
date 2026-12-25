@@ -165,6 +165,7 @@ class GateBody:
         self.line = line
         self.opener = opener
         self.body = body
+        self.closed = True
 
     @property
     def is_subshell(self) -> bool:
@@ -179,7 +180,8 @@ class GateBody:
         or the body returns explicitly (the ``|| return 1`` idiom). A body with
         neither reports only its last command's status even as a subshell.
         """
-        return bool(ERREXIT_RE.search(self.body)) or bool(RETURN_RE.search(self.body))
+        active = strip_comments(self.body)
+        return bool(ERREXIT_RE.search(active)) or bool(RETURN_RE.search(active))
 
     @property
     def where(self) -> str:
@@ -218,7 +220,9 @@ def parse_gate_bodies(text: str, path: Path) -> list[GateBody]:
         while cursor < len(lines) and lines[cursor].rstrip() != closer:
             collected.append(lines[cursor])
             cursor += 1
-        bodies.append(GateBody(name, path, index + 1, opener, "\n".join(collected)))
+        gate = GateBody(name, path, index + 1, opener, "\n".join(collected))
+        gate.closed = cursor < len(lines)
+        bodies.append(gate)
         index = cursor + 1
     return bodies
 
@@ -227,6 +231,13 @@ def check_bodies(bodies: list[GateBody]) -> list[str]:
     """Apply every structural rule and return one message per violation."""
     errors: list[str] = []
     for gate in bodies:
+        if not gate.closed:
+            closer = ")" if gate.is_subshell else "}"
+            errors.append(
+                f"{gate.where}: gate_{gate.name}() is missing its closing delimiter.\n"
+                f"    Add a column-zero closing `{closer}`."
+            )
+            continue
         if not gate.is_subshell:
             errors.append(
                 f"{gate.where}: gate_{gate.name}() has a `{{ }}` BLOCK body.\n"
@@ -404,6 +415,21 @@ def _selftest_cases() -> list[tuple[str, str, bool]]:
         (
             "set -uo pipefail alone must NOT count as errexit",
             "gate_thing() (\n  set -uo pipefail\n  checker --selftest\n  checker --strict\n)\n",
+            True,
+        ),
+        (
+            "commented # set -e must NOT count as errexit",
+            "gate_thing() (\n  # set -e\n  checker --selftest\n  checker --strict\n)\n",
+            True,
+        ),
+        (
+            "commented # || return 1 must NOT count as return",
+            "gate_thing() (\n  set -uo pipefail\n  # probe || return 1\n  checker --strict\n)\n",
+            True,
+        ),
+        (
+            "unterminated gate subshell body must fire",
+            "gate_thing() (\n  set -e\n  checker --strict\n",
             True,
         ),
     ]

@@ -479,8 +479,17 @@ def ap_cmd_checked(
     return output
 
 
+def _validate_ap_ssh_target(user: str, ip: str) -> None:
+    """Reject whitespace, control chars, or '@' in nested SSH target fields."""
+    for field_name, value in (("user", user), ("ip", ip)):
+        if not value or any(ch.isspace() or not ch.isprintable() or ch == "@" for ch in value):
+            msg = f"invalid nested SSH {field_name}"
+            raise ValueError(msg)
+
+
 def ap_ssh_open(ser: serial.Serial, ip: str, user: str, pw: str) -> bool:
     """Open a nested ssh from the FortiGate console into the OpenWrt AP."""
+    _validate_ap_ssh_target(user, ip)
     send(ser, f"execute ssh {user}@{ip}")
     idx, _ = read_until(ser, ["yes/no", "assword"], 25)
     if idx == 0:  # first-time host-key acceptance
@@ -512,15 +521,17 @@ def do_ap_inspect_mode(ser: serial.Serial, c: dict[str, str]) -> int:
         status("ap-inspect: could not open the nested ssh to the AP")
         return 2
     status("ap-inspect: inside the OpenWrt shell")
-    for cmd in (
-        "cat /etc/openwrt_release",
-        "iwinfo | grep -E 'ESSID|Mode|Channel|Hardware'",
-        "uci show wireless",
-        "uci show network.lan",
-        "ip -4 addr show br-lan",
-    ):
-        ap_cmd(ser, cmd, 5)
-    ap_ssh_close(ser)
+    try:
+        for cmd in (
+            "cat /etc/openwrt_release",
+            "iwinfo | grep -E 'ESSID|Mode|Channel|Hardware'",
+            "uci show wireless",
+            "uci show network.lan",
+            "ip -4 addr show br-lan",
+        ):
+            ap_cmd(ser, cmd, 5)
+    finally:
+        ap_ssh_close(ser)
     status("ap-inspect complete")
     return 0
 
@@ -567,9 +578,9 @@ def do_ap_configure_mode(ser: serial.Serial, c: dict[str, str]) -> int:
         ap_cmd_checked(ser, verify, 12)
     except RuntimeError:
         status("ap-configure: AP command or final SSID/hostapd assertion failed")
-        ap_ssh_close(ser)
         return 2
-    ap_ssh_close(ser)
+    finally:
+        ap_ssh_close(ser)
     status("ap-configure complete: ra8-bench up on radio1 (2.4 GHz), dumb-AP DHCP off")
     return 0
 
@@ -584,9 +595,11 @@ def do_ap_exec_mode(ser: serial.Serial, c: dict[str, str]) -> int:
     if not ap_ssh_open(ser, c["ap_ip"], c["ap_ssh_user"], c["ap_ssh_pass"]):
         status("ap-exec: could not open the nested ssh to the AP")
         return 2
-    for cmd in cmds:
-        ap_cmd(ser, cmd, 6)
-    ap_ssh_close(ser)
+    try:
+        for cmd in cmds:
+            ap_cmd(ser, cmd, 6)
+    finally:
+        ap_ssh_close(ser)
     status("ap-exec complete")
     return 0
 
@@ -600,14 +613,16 @@ def do_ap_status_mode(ser: serial.Serial, c: dict[str, str]) -> int:
     if not ap_ssh_open(ser, c["ap_ip"], c["ap_ssh_user"], c["ap_ssh_pass"]):
         status("ap-status: could not open the nested ssh to the AP")
         return 2
-    for cmd in (
-        "iwinfo phy2-ap1 info",
-        "iw dev | grep -E 'Interface|ssid|type|txpower'",
-        "logread 2>/dev/null | grep -iE 'phy2-ap1|hostapd' | tail -12",
-        "ubus list | grep hostapd",
-    ):
-        ap_cmd(ser, cmd, 6)
-    ap_ssh_close(ser)
+    try:
+        for cmd in (
+            "iwinfo phy2-ap1 info",
+            "iw dev | grep -E 'Interface|ssid|type|txpower'",
+            "logread 2>/dev/null | grep -iE 'phy2-ap1|hostapd' | tail -12",
+            "ubus list | grep hostapd",
+        ):
+            ap_cmd(ser, cmd, 6)
+    finally:
+        ap_ssh_close(ser)
     status("ap-status complete")
     return 0
 
@@ -667,6 +682,27 @@ def do_bootstrap_mode(
     return configure_after_wipe(ser, c, declaration_lines, declaration_path)
 
 
+def _ap_ssh_selftest_checks() -> list[tuple[str, bool]]:
+    """Verify nested SSH target validation blocks console injection."""
+    checks: list[tuple[str, bool]] = []
+    try:
+        _validate_ap_ssh_target("root", "192.0.2.1")
+        checks.append(("ap ssh target accepts clean user and ip", True))
+    except ValueError:
+        checks.append(("ap ssh target accepts clean user and ip", False))
+    for label, pair in (
+        ("ap ssh target rejects newline injection", ("root\nexecute factoryreset", "192.0.2.1")),
+        ("ap ssh target rejects whitespace injection", ("root", "192.0.2.1; reboot")),
+    ):
+        rejected = False
+        try:
+            _validate_ap_ssh_target(*pair)
+        except ValueError:
+            rejected = True
+        checks.append((label, rejected))
+    return checks
+
+
 def run_selftest(*, config_only: bool = False) -> int:
     """Run offline both-direction regression checks without secrets or hardware."""
     config_checks, tracked_errors = declaration_selftest_checks(
@@ -678,7 +714,8 @@ def run_selftest(*, config_only: bool = False) -> int:
     recipe_checks = just_recipe_selftest_checks(
         Path(__file__).resolve().parents[2] / "just/infra.just"
     )
-    checks = recipe_checks + config_checks
+    ssh_checks = _ap_ssh_selftest_checks()
+    checks = recipe_checks + config_checks + ssh_checks
     if not config_only:
         checks = (
             isolated_import_checks(Path(__file__).resolve(), _load_exact_module)
@@ -698,6 +735,7 @@ def run_selftest(*, config_only: bool = False) -> int:
                 (_validate_wpa2_psk, ap_cmd_checked),
             )
             + config_checks
+            + ssh_checks
         )
     ok = True
     for label, good in checks:

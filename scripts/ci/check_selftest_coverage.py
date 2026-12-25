@@ -141,12 +141,18 @@ def _shell_segments(text: str) -> list[list[str]]:
     return segments
 
 
+def _is_safe_repo_rel(rel: str) -> bool:
+    """Return True when a matched script path stays strictly inside REPO_ROOT."""
+    parts = Path(rel).parts
+    return bool(parts) and ".." not in parts and not Path(rel).is_absolute()
+
+
 def _segment_invocations(tokens: list[str]) -> list[tuple[str, bool]]:
     """Return scripts and exact selftest argv association for one command."""
     scripts: list[tuple[int, str]] = []
     for index, token in enumerate(tokens):
         match = SCRIPT_TOKEN_RE.match(token)
-        if match:
+        if match and _is_safe_repo_rel(match.group(1)):
             scripts.append((index, match.group(1)))
     found: list[tuple[str, bool]] = []
     for position, (index, rel) in enumerate(scripts):
@@ -240,12 +246,24 @@ def collect() -> dict[str, bool]:
     """
     direct: dict[str, bool] = {}
     for fragment in sorted(GATE_DIR.glob("*.sh")):
+        if fragment.is_symlink():
+            continue
         for rel, ran in scan_gate_invocations(fragment.read_text(encoding="utf-8")).items():
             direct[rel] = direct.get(rel, False) or ran
 
     def read(rel: str) -> str | None:
+        if not _is_safe_repo_rel(rel):
+            return None
         path = REPO_ROOT / rel
-        return path.read_text(encoding="utf-8") if path.is_file() else None
+        if path.is_symlink() or not path.is_file():
+            return None
+        try:
+            resolved = path.resolve(strict=True)
+        except OSError:
+            return None
+        if not resolved.is_relative_to(REPO_ROOT):
+            return None
+        return resolved.read_text(encoding="utf-8")
 
     return expand_helpers(direct, read)
 
@@ -635,6 +653,24 @@ def _multi_mode_cases() -> list[tuple[str, bool]]:
     ]
 
 
+def _path_safety_cases() -> list[tuple[str, bool]]:
+    """Prove parent-directory traversal paths cannot escape REPO_ROOT."""
+    return [
+        (
+            "path traversal token in gate command is ignored",
+            scan_gate_invocations("python3 scripts/../../escape.py --selftest\n") == {},
+        ),
+        (
+            "normal repo-relative script path is accepted",
+            _is_safe_repo_rel("scripts/checks/check_ruff.py"),
+        ),
+        (
+            "parent-directory traversal is rejected by repo-relative guard",
+            not _is_safe_repo_rel("scripts/../outside.py"),
+        ),
+    ]
+
+
 def _live_scan_cases() -> list[tuple[str, bool]]:
     """The two properties that can only be asserted against the real tree.
 
@@ -685,6 +721,7 @@ def selftest() -> int:
         _taxonomy_cases,
         _implementation_cases,
         _multi_mode_cases,
+        _path_safety_cases,
         _live_scan_cases,
     )
     failures = sum(_report_cases(family()) for family in families)
