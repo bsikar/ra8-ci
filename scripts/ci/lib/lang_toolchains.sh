@@ -135,6 +135,7 @@ if isinstance(cur, str):
     archive="${tmp}/archive.tar.xz"
 
     if ! curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+      --connect-timeout 15 --max-time 300 \
       -fL --retry 3 --retry-delay 2 -o "${archive}" "${url}" >&2; then
       _ra8_lang_log "ERROR: download failed: ${url}"
       rm -rf "${tmp}"

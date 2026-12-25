@@ -299,7 +299,8 @@ sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq \
   gnupg xz-utils poppler-utils qemu-system-misc
 
 # LLVM 22 toolchain (matches host C23 + clang-format-22 gate expectations)
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+  --connect-timeout 15 --max-time 60 -fsSL \
   https://apt.llvm.org/llvm-snapshot.gpg.key -o /tmp/llvm-snapshot.gpg.key
 sudo rm -f /usr/share/keyrings/llvm-snapshot.gpg
 sudo gpg --batch --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg /tmp/llvm-snapshot.gpg.key
@@ -356,7 +357,7 @@ arm_release="$(manifest_pin toolchains.arm_gnu_toolchain.version)"
 arm_sha="$(manifest_pin toolchains.arm_gnu_toolchain.sha256.linux_x86_64)"
 [[ -n "$zig_version" && -n "$zig_sha" && -n "$just_version" && -n "$just_sha" && -n "$arm_release" && -n "$arm_sha" ]]
 
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /tmp/zig.tar.xz \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 -fsSL -o /tmp/zig.tar.xz \
   "https://ziglang.org/download/${zig_version}/zig-x86_64-linux-${zig_version}.tar.xz"
 printf '%s  %s\n' "$zig_sha" /tmp/zig.tar.xz | sha256sum -c -
 sudo rm -rf /usr/local/zig
@@ -366,7 +367,7 @@ rm -f /tmp/zig.tar.xz
 sudo ln -sfn /usr/local/zig/zig /usr/local/bin/zig
 [ "$(/usr/local/bin/zig version)" = "$zig_version" ]
 
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /tmp/just.tar.gz \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 180 -fsSL -o /tmp/just.tar.gz \
   "https://github.com/casey/just/releases/download/${just_version}/just-${just_version}-x86_64-unknown-linux-musl.tar.gz"
 printf '%s  %s\n' "$just_sha" /tmp/just.tar.gz | sha256sum -c -
 rm -rf /tmp/just
@@ -376,7 +377,7 @@ sudo install -m 0755 /tmp/just/just /usr/local/bin/just
 rm -rf /tmp/just /tmp/just.tar.gz
 /usr/local/bin/just --version
 
-curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 -o /tmp/armgcc.tar.xz \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 600 -fsSL --retry 5 --retry-delay 2 -o /tmp/armgcc.tar.xz \
   "https://developer.arm.com/-/media/Files/downloads/gnu/${arm_release}/binrel/arm-gnu-toolchain-${arm_release}-x86_64-arm-none-eabi.tar.xz"
 printf '%s  %s\n' "$arm_sha" /tmp/armgcc.tar.xz | sha256sum -c -
 sudo rm -rf /opt/arm-gnu-toolchain-15.2
@@ -396,8 +397,8 @@ clang-22 --version | head -n 1
 sccache_version="0.21.0"
 sccache_sha="178e37c0b0d48f8f95f72b6ea9e1f2c1327be93822dc98de36d25c851dc65c80"
 sccache_tar="sccache-v${sccache_version}-x86_64-unknown-linux-musl.tar.gz"
-if ! curl --connect-timeout 2 -fsSL -o /tmp/sccache.tar.gz "http://${gateway}:8080/${sccache_tar}"; then
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /tmp/sccache.tar.gz \
+if ! curl --connect-timeout 2 --max-time 120 -fsSL -o /tmp/sccache.tar.gz "http://${gateway}:8080/${sccache_tar}"; then
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 -fsSL -o /tmp/sccache.tar.gz \
     "https://github.com/mozilla/sccache/releases/download/v${sccache_version}/${sccache_tar}"
 fi
 printf '%s  %s\n' "$sccache_sha" /tmp/sccache.tar.gz | sha256sum -c -
@@ -586,7 +587,7 @@ set -e
 rust_version="${rust_version:-1.89.0}"
 sudo rm -rf /usr/local/rustup /usr/local/cargo
 sudo env RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo bash -c \
-  "curl --proto '=https' --proto-redir '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain '${rust_version}' --component rust-docs --target thumbv8m.main-none-eabihf"
+  "set -o pipefail; curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain '${rust_version}' --component rust-docs --target thumbv8m.main-none-eabihf"
 sudo chmod -R a+rX /usr/local/rustup /usr/local/cargo
 sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/cargo" /usr/local/bin/cargo
 sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/rustc" /usr/local/bin/rustc

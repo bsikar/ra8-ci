@@ -181,7 +181,8 @@ if isinstance(cur, str):
       echo "error: invalid sha256 pin for ${url}" >&2
       return 1
     }
-    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+      --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 2 -fsSL \
       -o "${output}" "${url}"
     printf '%s  %s\n' "${sha}" "${output}" | sha256sum -c - >/dev/null
   }

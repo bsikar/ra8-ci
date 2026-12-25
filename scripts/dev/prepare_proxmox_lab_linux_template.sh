@@ -122,10 +122,14 @@ main() {
   chmod 0700 "$run_dir"
   trap cleanup_remote_on_error EXIT
 
-  curl -fsSL "$CHECKSUM_URL" -o "$run_dir/SHA512SUMS"
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+    --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 2 \
+    -fsSL "$CHECKSUM_URL" -o "$run_dir/SHA512SUMS"
   expected_sha="$(awk -v image="$IMAGE_NAME" '$2 == image {print $1; exit}' "$run_dir/SHA512SUMS")"
   [[ "$expected_sha" =~ ^[0-9a-f]{128}$ ]] || die "official Debian checksum did not contain $IMAGE_NAME"
-  curl -fsSL "$IMAGE_URL" -o "$run_dir/$IMAGE_NAME"
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+    --connect-timeout 15 --max-time 600 --retry 3 --retry-delay 2 \
+    -fsSL "$IMAGE_URL" -o "$run_dir/$IMAGE_NAME"
   printf '%s  %s\n' "$expected_sha" "$run_dir/$IMAGE_NAME" | sha512sum -c -
   scp -q "$run_dir/$IMAGE_NAME" "$SSH_ALIAS:/tmp/$IMAGE_NAME"
   created=1

@@ -651,7 +651,7 @@ download_pinned_tool() {
   fi
   rm -f "$tmp_file"
   if [[ -n "${RA8_LAB_CACHE_URL:-}" ]]; then
-    if curl -fsSL --connect-timeout 3 --retry 2 "${RA8_LAB_CACHE_URL%/}/${filename}" -o "$tmp_file" &&
+    if curl -fsSL --connect-timeout 3 --max-time 300 --retry 2 "${RA8_LAB_CACHE_URL%/}/${filename}" -o "$tmp_file" &&
       printf '%s  %s\n' "$sha" "$tmp_file" | sha256sum -c --status 2>/dev/null; then
       mv -f "$tmp_file" "$cached"
       cp -f "$cached" "$dest_dir/$filename"
@@ -659,7 +659,7 @@ download_pinned_tool() {
     fi
     rm -f "$tmp_file"
   fi
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 "$url" -o "$tmp_file"
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 600 -fsSL --retry 5 --retry-delay 2 "$url" -o "$tmp_file"
   printf '%s  %s\n' "$sha" "$tmp_file" | sha256sum -c -
   mv -f "$tmp_file" "$cached"
   cp -f "$cached" "$dest_dir/$filename"

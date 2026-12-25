@@ -4,7 +4,7 @@
 # ra8-firmware Code Formatting Script for Mac/Linux
 # Usage: ./scripts/checks/format_code.sh [options]
 
-set -e # Exit on any error
+set -eo pipefail # Exit on any error or failed pipeline stage
 set +H # Disable history expansion (fixes ! in if statements)
 
 # Colors for output

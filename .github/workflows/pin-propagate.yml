@@ -62,10 +62,7 @@ permissions:
 jobs:
   propagate:
     runs-on: ubuntu-latest
-    env:
-      RA8_PIN_BOT_APP_ID: ${{ secrets.RA8_PIN_BOT_APP_ID }}
-      RA8_PIN_BOT_PRIVATE_KEY: ${{ secrets.RA8_PIN_BOT_PRIVATE_KEY }}
-      RA8_PIN_BOT_INSTALLATION_ID: ${{ secrets.RA8_PIN_BOT_INSTALLATION_ID }}
+    timeout-minutes: 20
     steps:
       - name: Checkout ra8-ci tooling
         uses: actions/checkout@v4
@@ -73,6 +70,7 @@ jobs:
           repository: bsikar/ra8-ci
           ref: main
           path: ra8-ci
+          persist-credentials: false
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -91,6 +89,7 @@ jobs:
           arc="$RUNNER_TEMP/zig-${zig_ver}.tar.xz"
           url="https://ziglang.org/download/${zig_ver}/zig-x86_64-linux-${zig_ver}.tar.xz"
           curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --connect-timeout 15 --max-time 180 \
             -fsSL --retry 5 --retry-delay 2 "$url" -o "$arc"
           printf '%s  %s\n' "$zig_sha" "$arc" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/zig"
@@ -101,12 +100,16 @@ jobs:
 
       - name: Build ra8-ci binary
         run: |
+          set -euo pipefail
           cd ra8-ci/engine
           GOWORK=off CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/ra8-ci" .
 
       - name: Mint scoped GitHub App token
         id: app_token
         env:
+          RA8_PIN_BOT_APP_ID: ${{ secrets.RA8_PIN_BOT_APP_ID }}
+          RA8_PIN_BOT_PRIVATE_KEY: ${{ secrets.RA8_PIN_BOT_PRIVATE_KEY }}
+          RA8_PIN_BOT_INSTALLATION_ID: ${{ secrets.RA8_PIN_BOT_INSTALLATION_ID }}
           WAVE: ${{ inputs.wave }}
         run: |
           set -euo pipefail
@@ -154,6 +157,7 @@ jobs:
       - name: Configure bot git identity
         if: inputs.wave == 'wave1' || inputs.wave == 'wave2'
         run: |
+          set -euo pipefail
           git -C target config user.name "ra8-pin-bot"
           git -C target config user.email "ra8-pin-bot@users.noreply.github.com"
 

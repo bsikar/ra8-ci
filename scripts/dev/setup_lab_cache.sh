@@ -214,7 +214,7 @@ fetch_pinned() {
   fi
   echo "  [DOWNLOADING] $filename..."
   rm -f "$filename.tmp"
-  if curl -fsSL --retry 5 --retry-delay 2 "$url" -o "$filename.tmp"; then
+  if curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 -fsSL --retry 5 --retry-delay 2 "$url" -o "$filename.tmp"; then
     if echo "$sha  $filename.tmp" | sha256sum -c --status 2>/dev/null; then
       mv -f "$filename.tmp" "$filename"
       chmod 0644 "$filename"
@@ -289,13 +289,13 @@ REMOTE
 
 # Verify services remotely
 info "Verifying cache services on '$SSH_ALIAS'..."
-if ssh "$SSH_ALIAS" curl -fsSL http://127.0.0.1:3142/acng-report.html >/dev/null 2>&1; then
+if ssh "$SSH_ALIAS" curl --connect-timeout 5 --max-time 15 -fsSL http://127.0.0.1:3142/acng-report.html >/dev/null 2>&1; then
   success "apt-cacher-ng is online on port 3142."
 else
   warn "apt-cacher-ng health check did not respond as expected."
 fi
 
-if ssh "$SSH_ALIAS" curl -fsSL http://127.0.0.1:8080/health >/dev/null 2>&1; then
+if ssh "$SSH_ALIAS" curl --connect-timeout 5 --max-time 15 -fsSL http://127.0.0.1:8080/health >/dev/null 2>&1; then
   success "Nginx artifact cache is online on port 8080."
 else
   warn "Nginx artifact cache health check did not respond as expected."
@@ -303,10 +303,10 @@ fi
 
 if ssh "$SSH_ALIAS" bash -s <<'DAVCHECK' >/dev/null 2>&1
 set -euo pipefail
-curl -fsS -X PROPFIND -H "Depth: 0" http://127.0.0.1:8080/sccache/ >/dev/null
-printf '%s\n' ok | curl -fsS -X PUT --data-binary @- http://127.0.0.1:8080/sccache/.healthcheck >/dev/null
-curl -fsS http://127.0.0.1:8080/sccache/.healthcheck >/dev/null
-curl -fsS -X DELETE http://127.0.0.1:8080/sccache/.healthcheck >/dev/null
+curl --connect-timeout 5 --max-time 15 -fsS -X PROPFIND -H "Depth: 0" http://127.0.0.1:8080/sccache/ >/dev/null
+printf '%s\n' ok | curl --connect-timeout 5 --max-time 15 -fsS -X PUT --data-binary @- http://127.0.0.1:8080/sccache/.healthcheck >/dev/null
+curl --connect-timeout 5 --max-time 15 -fsS http://127.0.0.1:8080/sccache/.healthcheck >/dev/null
+curl --connect-timeout 5 --max-time 15 -fsS -X DELETE http://127.0.0.1:8080/sccache/.healthcheck >/dev/null
 DAVCHECK
 then
   success "Nginx sccache WebDAV endpoint is online and read/write verified."
@@ -319,10 +319,10 @@ set -euo pipefail
 key="00000000-x86_64-0.17.0-health00"
 payload="ok"
 sha="$(printf '%s' "$payload" | sha256sum | awk '{print $1}')"
-printf '%s' "$payload" | curl -fsS -X PUT -H "Content-Length: 2" --data-binary @- "http://127.0.0.1:8080/emu-cache/${key}.bin" >/dev/null
-printf '%s  %s.bin\n' "$sha" "$key" | curl -fsS -X PUT --data-binary @- "http://127.0.0.1:8080/emu-cache/${key}.sha256" >/dev/null
-curl -fsS "http://127.0.0.1:8080/emu-cache/${key}.bin" >/dev/null
-curl -fsS -X DELETE "http://127.0.0.1:8080/emu-cache/${key}.bin" >/dev/null
+printf '%s' "$payload" | curl --connect-timeout 5 --max-time 15 -fsS -X PUT -H "Content-Length: 2" --data-binary @- "http://127.0.0.1:8080/emu-cache/${key}.bin" >/dev/null
+printf '%s  %s.bin\n' "$sha" "$key" | curl --connect-timeout 5 --max-time 15 -fsS -X PUT --data-binary @- "http://127.0.0.1:8080/emu-cache/${key}.sha256" >/dev/null
+curl --connect-timeout 5 --max-time 15 -fsS "http://127.0.0.1:8080/emu-cache/${key}.bin" >/dev/null
+curl --connect-timeout 5 --max-time 15 -fsS -X DELETE "http://127.0.0.1:8080/emu-cache/${key}.bin" >/dev/null
 ARTIFACTCHECK
 then
   success "Nginx /emu-cache/ endpoint is online and verified."
