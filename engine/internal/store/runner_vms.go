@@ -376,7 +376,7 @@ func (s *Store) reserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 				ErrCloudSpendCapReached, summary.Spend30dUSD, guard.MonthlySpendCapUSD)
 		}
 	}
-	if s.maxActiveRunnerVMs > 0 {
+	if maxActive := s.maxActiveRunnerVMsLimit(); maxActive > 0 {
 		capKey := fmt.Sprintf("runner-vm-cap:%s:%s", in.Provider, in.Location)
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 10))", capKey); err != nil {
 			return RunnerVM{}, false, fmt.Errorf("%w: VM capacity lock: %v", ErrUnavailable, err)
@@ -386,9 +386,9 @@ func (s *Store) reserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 			in.Provider, in.Location).Scan(&active); err != nil {
 			return RunnerVM{}, false, fmt.Errorf("%w: count active runner VMs: %v", ErrUnavailable, err)
 		}
-		if active >= s.maxActiveRunnerVMs {
+		if active >= maxActive {
 			return RunnerVM{}, false, fmt.Errorf("%w: active=%d limit=%d on %s/%s",
-				ErrCapacityReached, active, s.maxActiveRunnerVMs, in.Provider, in.Location)
+				ErrCapacityReached, active, maxActive, in.Provider, in.Location)
 		}
 	}
 	id, err := NewID()

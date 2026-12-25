@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -36,9 +37,11 @@ type ObjectBackend interface {
 func buildBackendHTTPClient(caFile string) (*http.Client, error) {
 	transport := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		MaxIdleConns:          32,
 		IdleConnTimeout:       60 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
 		ExpectContinueTimeout: 2 * time.Second,
 	}
 	if strings.TrimSpace(caFile) != "" {
@@ -56,7 +59,8 @@ func buildBackendHTTPClient(caFile string) (*http.Client, error) {
 		}
 	}
 	return &http.Client{
-		Transport: transport,
-		Timeout:   5 * time.Minute,
+		Transport:     transport,
+		Timeout:       5 * time.Minute,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}, nil
 }

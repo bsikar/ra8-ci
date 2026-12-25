@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -91,11 +92,16 @@ func NewHandler(st StoreReader, cfg Config) (*Handler, error) {
 		},
 		cacheHTTPClient: &http.Client{
 			Timeout: 2 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 			Transport: &http.Transport{
-				Proxy:               http.ProxyFromEnvironment,
-				MaxIdleConns:        4,
-				IdleConnTimeout:     30 * time.Second,
-				TLSHandshakeTimeout: 2 * time.Second,
+				Proxy:                 http.ProxyFromEnvironment,
+				DialContext:           (&net.Dialer{Timeout: 2 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+				MaxIdleConns:          4,
+				IdleConnTimeout:       30 * time.Second,
+				TLSHandshakeTimeout:   2 * time.Second,
+				ResponseHeaderTimeout: 2 * time.Second,
 			},
 		},
 		now:                    nowFn,

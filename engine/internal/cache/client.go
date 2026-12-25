@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -65,12 +66,18 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if xferTimeout <= 0 {
 		xferTimeout = defaultTransferTimeout
 	}
+	respHeaderTimeout := 30 * time.Second
+	if xferTimeout < respHeaderTimeout {
+		respHeaderTimeout = xferTimeout
+	}
 	transport := &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
-		MaxIdleConns:        32,
-		MaxIdleConnsPerHost: 16,
-		IdleConnTimeout:     30 * time.Second,
-		TLSHandshakeTimeout: 5 * time.Second,
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns:          32,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       30 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: respHeaderTimeout,
 	}
 	if strings.TrimSpace(cfg.CAFile) != "" {
 		caPEM, err := os.ReadFile(cfg.CAFile)
@@ -86,12 +93,13 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 			RootCAs:    pool,
 		}
 	}
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Client{
 		baseURL:         rawURL,
 		token:           strings.TrimSpace(cfg.Token),
 		tokenFile:       strings.TrimSpace(cfg.TokenFile),
-		httpClient:      &http.Client{Transport: transport, Timeout: reqTimeout},
-		transferClient:  &http.Client{Transport: transport, Timeout: xferTimeout},
+		httpClient:      &http.Client{Transport: transport, Timeout: reqTimeout, CheckRedirect: noRedirect},
+		transferClient:  &http.Client{Transport: transport, Timeout: xferTimeout, CheckRedirect: noRedirect},
 		requestTimeout:  reqTimeout,
 		transferTimeout: xferTimeout,
 	}, nil

@@ -13,6 +13,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/migrations"
@@ -27,7 +28,7 @@ var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 type Store struct {
 	pool               *pgxpool.Pool
 	terraformStateAEAD cipher.AEAD
-	maxActiveRunnerVMs int
+	maxActiveRunnerVMs atomic.Int32
 }
 
 // SetMaxActiveRunnerVMs configures the global cap on active (non-released)
@@ -39,8 +40,15 @@ func (s *Store) SetMaxActiveRunnerVMs(limit int) error {
 	if limit < 0 || limit > 10000 {
 		return fmt.Errorf("%w: max active runner VMs %d outside [0,10000]", ErrInvalid, limit)
 	}
-	s.maxActiveRunnerVMs = limit
+	s.maxActiveRunnerVMs.Store(int32(limit))
 	return nil
+}
+
+func (s *Store) maxActiveRunnerVMsLimit() int {
+	if s == nil {
+		return 0
+	}
+	return int(s.maxActiveRunnerVMs.Load())
 }
 
 // Open connects with the runtime role. It never runs DDL or silently upgrades
