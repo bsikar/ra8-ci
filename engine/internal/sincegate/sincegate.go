@@ -162,7 +162,7 @@ func splitLines(text string) []string {
 
 func isUnderLibInc(path string) bool {
 	slash := filepath.ToSlash(path)
-	return strings.Contains(slash, "libs/ra8_") && strings.HasSuffix(slash, ".h") && strings.Contains(slash, "/inc/")
+	return strings.Contains(slash, "libs/") && strings.Contains(slash, "/ra8_") && strings.HasSuffix(slash, ".h") && strings.Contains(slash, "/inc/")
 }
 
 func collectRepoPaths(ctx context.Context, root string) ([]string, error) {

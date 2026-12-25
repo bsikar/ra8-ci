@@ -1340,7 +1340,7 @@
    "hil": {
     "board_id": "ek-ra8d2",
     "board_model": "EK-RA8D2",
-    "manifest_path": "examples/ek_ra8d2/hw_validated/hil/blink/hil.conf",
+    "manifest_path": "examples/ek_ra8d2/blink/hil.conf",
     "program_family": "blink",
     "mode": "jlink_memprobe",
     "observation_step": "observe",

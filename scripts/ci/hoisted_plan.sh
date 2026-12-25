@@ -299,7 +299,7 @@ assert_contains() {
 run_selftest() {
   # 1. PR touching only an ek-ra8d2 app boots ZERO VMs for fpb-ra8e1 / fpb-ra4t1 / eil-harness.
   local out1
-  out1="$(emit_plan --event pull_request --ref refs/pull/10/merge --changed-file examples/ek_ra8d2/hw_validated/hil/blink/src/main.zig)"
+  out1="$(emit_plan --event pull_request --ref refs/pull/10/merge --changed-file examples/ek_ra8d2/blink/src/main.zig)"
   assert_contains "${out1}" "run_eil_ek_ra8d2=true" "ek-ra8d2-only"
   assert_contains "${out1}" "run_eil_fpb_ra8e1=false" "ek-ra8d2-only"
   assert_contains "${out1}" "run_eil_fpb_ra4t1=false" "ek-ra8d2-only"
@@ -330,7 +330,7 @@ run_selftest() {
 
   # 4. Unknown non-doc path fails closed (runs full CI).
   local out4
-  out4="$(emit_plan --event pull_request --ref refs/pull/12/merge --changed-file libs/ra8_hal/src/sci.zig)"
+  out4="$(emit_plan --event pull_request --ref refs/pull/12/merge --changed-file libs/hal/ra8_hal/src/sci.zig)"
   assert_contains "${out4}" "run_test_suites=true" "fail-closed"
   assert_contains "${out4}" "run_host_builds=true" "fail-closed"
   assert_contains "${out4}" "run_eil_ek_ra8d2=true" "fail-closed"

@@ -73,7 +73,7 @@ if [[ "$-" == *p* ]]; then
   # shellcheck source=scripts/hil/lib/bench_lock.sh
   source "$ROOT/scripts/hil/lib/bench_lock.sh"
 
-  APP="$ROOT/examples/ek_ra8d2/hw_validated/c6/c6_camera_livestream"
+  APP="$ROOT/examples/ek_ra8d2/c6_camera_livestream"
   HEX_PATH=""
   EXPECTED_WIDTH=320
   EXPECTED_HEIGHT=240

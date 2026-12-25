@@ -9,7 +9,7 @@
 # Both scripts/hil/all.sh (flash a real board, scrape its UART) and
 # scripts/emu/eil_all.sh (boot the same .elf in the ra8-emulator, scrape the  # PATHREF-OK: historical/cross-repo reference
 # emulated UART) discover the SAME apps under
-# examples/ek_ra8d2/hw_validated/hil/ and read the SAME per-app hil.conf
+# examples/ek_ra8d2/ and read the SAME per-app hil.conf
 # manifests. Factoring the two shared steps here keeps the two suites in
 # lockstep: an app added to hil/, or a new HIL_* knob added to a hil.conf,
 # is picked up by both without editing each script.
@@ -26,7 +26,7 @@
 # the single source of truth so hil_all.sh and eil_all.sh reset and export the
 # exact same set (a leaked value from a previous app's manifest is a silent
 # cross-contamination bug). Grep-derived from
-# examples/ek_ra8d2/hw_validated/hil/*/hil.conf; add new knobs here.
+# examples/ek_ra8d2/*/hil.conf; add new knobs here.
 #
 # Two EIL-only knobs, ignored by hil_all.sh and applied only by eil_all.sh:
 #   HIL_EMU_ARGS        extra ra8-emulator flags an app needs under emulation

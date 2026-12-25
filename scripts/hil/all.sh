@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Brighton Sikarskie
 # SHEBANG-SECURITY: -p blocks BASH_ENV and exported-function startup injection.
 #
-# hil_all.sh -- run every HIL-able app under examples/ek_ra8d2/hw_validated/hil/.
+# hil_all.sh -- run every HIL-able app under examples/ek_ra8d2/.
 #
 # Auto-discovers: any directory under `hil/` containing both a CMakeLists.txt
 # and a `hil.conf` is picked up. Apps without a hil.conf cause the run to
@@ -12,7 +12,7 @@
 #
 # `--dir <path-under-repo-root>` points the SAME runner at a different tier.
 # There is one HIL runner, not one per bench configuration: `just hil::c6`
-# is this script aimed at examples/ek_ra8d2/hw_validated/c6/, which needs a
+# is this script aimed at C6 examples under examples/ek_ra8d2/, which need a
 # DIP-switch setting (SW4-4 OFF) that takes Arduino and mikroBUS off the board
 # for every other app, so it cannot share a pass with the default tier. A
 # second copy of this file would be a second place for the discovery, the
@@ -100,7 +100,7 @@
 #   /bin/bash -p scripts/hil/all.sh --only blink     -- one app
 #   /bin/bash -p scripts/hil/all.sh --only blink,pdm_mic_demo
 #                                            -- an ordered subset
-#   /bin/bash -p scripts/hil/all.sh --dir examples/ek_ra8d2/hw_validated/c6
+#   /bin/bash -p scripts/hil/all.sh --dir examples/ek_ra8d2
 #                                            -- a different tier (see just hil::c6)
 #   /bin/bash -p scripts/hil/all.sh --skip-build     -- assume binaries are built
 #   /bin/bash -p scripts/hil/all.sh --mode uart_scrape  -- only one mode
@@ -167,7 +167,7 @@ if [[ "$-" == *p* ]]; then
   set -euo pipefail
 
   REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
-  HIL_DIR="${REPO_ROOT}/examples/ek_ra8d2/hw_validated/hil"
+  HIL_DIR="${REPO_ROOT}/examples/ek_ra8d2"
   LOW_POWER_RECOVERY_APP="blink"
   # Rig config (PI_HOST, JLINK_SN) comes from the gitignored .env, not the tree.
   # shellcheck source=scripts/hil/lib/rig_env.sh

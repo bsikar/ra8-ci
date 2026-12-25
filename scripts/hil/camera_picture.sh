@@ -68,7 +68,7 @@ if [[ "$-" == *p* ]]; then
   : "${PI_REPO:?}"
   # shellcheck source=scripts/hil/lib/bench_lock.sh
   source "$ROOT/scripts/hil/lib/bench_lock.sh"
-  APP="$ROOT/examples/ek_ra8d2/hw_validated/hil/camera_capture"
+  APP="$ROOT/examples/ek_ra8d2/camera_capture"
   ELF="$(ra8_hil_resolve_artifact "$ROOT" "$APP" camera_capture elf)"
   HEX="$(ra8_hil_resolve_artifact "$ROOT" "$APP" camera_capture hex)"
   if [[ -n "${CAMERA_BUILD_DIR:-}" ]]; then

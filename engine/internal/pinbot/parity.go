@@ -12,13 +12,13 @@ import (
 
 const (
 	// TargetModelParityWorkflow is the bsikar/ra8-firmware workflow that runs
-	// tests/zig_build_graph/target_model_parity_test.zig against a candidate
+	// tests/zig_build_graph/target_model_parity.zig against a candidate
 	// ra8-target-model commit via Zig 0.17.0 --fork.
 	TargetModelParityWorkflow = "target-model-parity.yml"
 )
 
 // SiliconParityRequest configures cross-repo dispatch of ra8-target-model PR
-// parity validation against ra8-firmware's target_model_parity_test.zig.
+// parity validation against ra8-firmware's target_model_parity.zig.
 type SiliconParityRequest struct {
 	TargetModelSHA     string
 	TargetModelZigHash string
