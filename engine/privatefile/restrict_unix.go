@@ -11,6 +11,13 @@ func restrictFile(file *os.File) error {
 	if file == nil {
 		return os.ErrInvalid
 	}
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return os.ErrInvalid
+	}
 	return file.Chmod(0o600)
 }
 
@@ -25,5 +32,17 @@ func restrictDirectory(path string) error {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return os.ErrInvalid
 	}
-	return os.Chmod(path, 0o700)
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	opened, err := dir.Stat()
+	if err != nil {
+		return err
+	}
+	if !opened.IsDir() || !os.SameFile(info, opened) {
+		return os.ErrInvalid
+	}
+	return dir.Chmod(0o700)
 }

@@ -176,6 +176,10 @@ func LoadExternal() ([]byte, *Catalog, error) {
 		return nil, nil, fmt.Errorf("%w: cannot open configured catalog", ErrInvalidCatalog)
 	}
 	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) || opened.Size() > maxBytes {
+		return nil, nil, fmt.Errorf("%w: configured catalog changed during open or exceeds 1 MiB", ErrInvalidCatalog)
+	}
 	raw, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
 	if err != nil || len(raw) > maxBytes {
 		return nil, nil, fmt.Errorf("%w: cannot read bounded configured catalog", ErrInvalidCatalog)
