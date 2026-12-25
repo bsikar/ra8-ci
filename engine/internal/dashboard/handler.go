@@ -37,6 +37,10 @@ type Handler struct {
 	cacheClientMu          sync.Mutex
 	cacheClient            *cache.Client
 	cacheHTTPClient        *http.Client
+	mcpCfg                 mcpProbeConfig
+	mcpMu                  sync.Mutex
+	mcpCached              *MCPHealthOverview
+	mcpCachedAt            time.Time
 	now                    func() time.Time
 	boardHeartbeatInterval time.Duration
 	mux                    *http.ServeMux
@@ -80,6 +84,11 @@ func NewHandler(st StoreReader, cfg Config) (*Handler, error) {
 			tokenFile:   strings.TrimSpace(cfg.CacheMetricsToken),
 			caFile:      strings.TrimSpace(cfg.CacheMetricsCAFile),
 		},
+		mcpCfg: mcpProbeConfig{
+			baseURL: strings.TrimSpace(cfg.MCPHealthURL),
+			caFile:  strings.TrimSpace(cfg.MCPHealthCAFile),
+			client:  cfg.MCPHealthClient,
+		},
 		cacheHTTPClient: &http.Client{
 			Timeout: 2 * time.Second,
 			Transport: &http.Transport{
@@ -103,6 +112,7 @@ func NewHandler(st StoreReader, cfg Config) (*Handler, error) {
 	h.mux.HandleFunc("/api/overview", h.handleOverview)
 	h.mux.HandleFunc("/api/telemetry/trends", h.handleTelemetryTrends)
 	h.mux.HandleFunc("/api/telemetry/costs", h.handleTelemetryCosts)
+	h.mux.HandleFunc("/api/pipeline-health", h.handlePipelineHealth)
 	h.mux.Handle("/app.css", fileServer)
 	h.mux.Handle("/app.js", fileServer)
 	h.mux.Handle("/telemetry.css", fileServer)
@@ -501,6 +511,10 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 	summary.ConfiguredRepositories = len(repoViews)
 	cacheOverview, cacheAlerts := h.collectCacheOverview(ctx, now)
 	alerts = append(alerts, cacheAlerts...)
+	mcpOverview, mcpAlerts := h.collectMCPHealth(ctx, now)
+	alerts = append(alerts, mcpAlerts...)
+	pipelineHealth, pipelineAlerts := h.collectPipelineHealth(ctx, now, cacheOverview, mcpOverview)
+	alerts = append(alerts, pipelineAlerts...)
 	h.appendTelemetryAlerts(ctx, &alerts)
 	if alerts == nil {
 		alerts = []AlertItem{}
@@ -516,15 +530,17 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 	}
 
 	return Overview{
-		GeneratedAt:  now,
-		Summary:      summary,
-		Cache:        cacheOverview,
-		Alerts:       alerts,
-		Repositories: repoViews,
-		Providers:    providers,
-		ActiveVMs:    activeViews,
-		RecentVMs:    recentViews,
-		Boards:       boardViews,
+		GeneratedAt:    now,
+		Summary:        summary,
+		Cache:          cacheOverview,
+		MCP:            mcpOverview,
+		PipelineHealth: &pipelineHealth,
+		Alerts:         alerts,
+		Repositories:   repoViews,
+		Providers:      providers,
+		ActiveVMs:      activeViews,
+		RecentVMs:      recentViews,
+		Boards:         boardViews,
 	}, nil
 }
 

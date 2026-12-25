@@ -45,6 +45,8 @@ func (s *Server) registerDashboardRoutes(deployment Deployment) error {
 		CacheMetricsURL:    deployment.DashboardCacheMetricsURL,
 		CacheMetricsToken:  deployment.DashboardCacheTokenFile,
 		CacheMetricsCAFile: deployment.DashboardCacheCAFile,
+		MCPHealthURL:       deployment.DashboardMCPHealthURL,
+		MCPHealthCAFile:    deployment.DashboardMCPHealthCAFile,
 	})
 	if err != nil {
 		return err

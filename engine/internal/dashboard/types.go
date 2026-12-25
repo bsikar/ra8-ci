@@ -8,6 +8,7 @@ package dashboard
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/board"
@@ -68,19 +69,24 @@ type Config struct {
 	CacheMetricsURL        string
 	CacheMetricsToken      string
 	CacheMetricsCAFile     string
+	MCPHealthURL           string
+	MCPHealthCAFile        string
+	MCPHealthClient        *http.Client
 }
 
 // Overview is the top-level JSON payload returned by GET /api/overview.
 type Overview struct {
-	GeneratedAt  time.Time      `json:"generated_at"`
-	Summary      FleetSummary   `json:"summary"`
-	Cache        *CacheOverview `json:"cache,omitempty"`
-	Alerts       []AlertItem    `json:"alerts"`
-	Repositories []RepoView     `json:"repositories"`
-	Providers    []ProviderView `json:"providers"`
-	ActiveVMs    []VMView       `json:"active_vms"`
-	RecentVMs    []VMView       `json:"recent_vms"`
-	Boards       []BoardView    `json:"boards,omitempty"`
+	GeneratedAt    time.Time               `json:"generated_at"`
+	Summary        FleetSummary            `json:"summary"`
+	Cache          *CacheOverview          `json:"cache,omitempty"`
+	MCP            *MCPHealthOverview      `json:"mcp,omitempty"`
+	PipelineHealth *PipelineHealthOverview `json:"pipeline_health,omitempty"`
+	Alerts         []AlertItem             `json:"alerts"`
+	Repositories   []RepoView              `json:"repositories"`
+	Providers      []ProviderView          `json:"providers"`
+	ActiveVMs      []VMView                `json:"active_vms"`
+	RecentVMs      []VMView                `json:"recent_vms"`
+	Boards         []BoardView             `json:"boards,omitempty"`
 }
 
 // BoardView summarizes persisted HIL board lease and liveness state.

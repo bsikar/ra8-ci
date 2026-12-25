@@ -54,6 +54,8 @@ func serve(ctx context.Context) error {
 	deployment.DashboardCacheMetricsURL = strings.TrimSpace(envnames.Get("CACHE_METRICS_URL"))
 	deployment.DashboardCacheTokenFile = strings.TrimSpace(envnames.Get("CACHE_METRICS_TOKEN_FILE"))
 	deployment.DashboardCacheCAFile = strings.TrimSpace(envnames.Get("CACHE_CA_FILE"))
+	deployment.DashboardMCPHealthURL = strings.TrimSpace(envnames.Get("DASHBOARD_MCP_URL"))
+	deployment.DashboardMCPHealthCAFile = strings.TrimSpace(envnames.Get("DASHBOARD_MCP_CA_FILE"))
 	hilCfg, hilUploadListenAddr, hilUploadKey, hilUploadRefs, err := loadHILArtifactServerConfig()
 	if err != nil {
 		return err

@@ -9,11 +9,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
 
+	"github.com/bsikar/ra8-ci/engine/internal/catalog"
+	"github.com/bsikar/ra8-ci/engine/internal/dashboard"
 	"github.com/bsikar/ra8-ci/engine/internal/provision"
 	"github.com/bsikar/ra8-ci/engine/labsupply"
 )
@@ -33,13 +36,14 @@ func doctorCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "Emit JSON report")
+	mcpURL := fs.String("mcp-url", "", "Optional hosted MCP base URL to probe read-only (falls back to RA8_CI_MCP_HEALTH_URL)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() != 0 {
 		return usageError("doctor takes no positional arguments")
 	}
-	report := buildDoctorReportWithContext(ctx, exec.LookPath)
+	report := buildDoctorReportWithOptions(ctx, exec.LookPath, *mcpURL)
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -63,6 +67,10 @@ func buildDoctorReport(lookPath func(string) (string, error)) doctorReport {
 }
 
 func buildDoctorReportWithContext(ctx context.Context, lookPath func(string) (string, error)) doctorReport {
+	return buildDoctorReportWithOptions(ctx, lookPath, "")
+}
+
+func buildDoctorReportWithOptions(ctx context.Context, lookPath func(string) (string, error), mcpURL string) doctorReport {
 	report := doctorReport{OK: true}
 
 	root, rootErr := findCheckoutRoot()
@@ -94,6 +102,7 @@ func buildDoctorReportWithContext(ctx context.Context, lookPath func(string) (st
 			Status: "PASS",
 			Detail: fmt.Sprintf("%d task(s), sha256=%s", len(cat.Names()), cat.Digest()),
 		})
+		report.Checks = append(report.Checks, checkCatalogRFC0002Tasks(cat))
 	}
 
 	providers := labsupply.Providers()
@@ -149,6 +158,11 @@ func buildDoctorReportWithContext(ctx context.Context, lookPath func(string) (st
 	}
 
 	report.Checks = append(report.Checks, checkOpenBaoSecretIDTTL(ctx, os.Getenv, provision.LookupAppRoleSecretIDStatus))
+	mcpChk := checkMCPHealth(ctx, os.Getenv, mcpURL, dashboard.ProbeMCPHealth)
+	if mcpChk.Status == "FAIL" {
+		report.OK = false
+	}
+	report.Checks = append(report.Checks, mcpChk)
 	return report
 }
 
@@ -277,5 +291,94 @@ func checkOpenBaoSecretIDTTL(
 			Status: "PASS",
 			Detail: fmt.Sprintf("role=%s remaining=%s (expires %s)", status.RoleName, status.Remaining.Round(time.Second), status.ExpiresAt.UTC().Format(time.RFC3339)),
 		}
+	}
+}
+
+func checkCatalogRFC0002Tasks(cat *catalog.Catalog) doctorCheck {
+	if cat == nil {
+		return doctorCheck{
+			Name:   "catalog_rfc0002_tasks",
+			Status: "WARN",
+			Detail: "catalog missing RFC 0002 task(s): eil-harness-build, emu-cli-canary",
+		}
+	}
+	const name = "catalog_rfc0002_tasks"
+	required := []string{"eil-harness-build", "emu-cli-canary"}
+	var present, missing []string
+	for _, taskName := range required {
+		if t, ok := cat.Task(taskName); ok && len(t.Steps) > 0 {
+			present = append(present, fmt.Sprintf("%s (%d step)", taskName, len(t.Steps)))
+		} else {
+			missing = append(missing, taskName)
+		}
+	}
+	if len(missing) > 0 {
+		return doctorCheck{
+			Name:   name,
+			Status: "WARN",
+			Detail: "catalog missing RFC 0002 task(s): " + strings.Join(missing, ", "),
+		}
+	}
+	return doctorCheck{
+		Name:   name,
+		Status: "PASS",
+		Detail: strings.Join(present, ", "),
+	}
+}
+
+func checkMCPHealth(
+	ctx context.Context,
+	getenv func(string) string,
+	explicitURL string,
+	probeFn func(context.Context, *http.Client, string, time.Time) dashboard.MCPHealthOverview,
+) doctorCheck {
+	const name = "mcp_health"
+	target := strings.TrimSpace(explicitURL)
+	if target == "" {
+		target = strings.TrimSpace(getenv("RA8_CI_MCP_HEALTH_URL"))
+	}
+	if target == "" {
+		target = strings.TrimSpace(getenv("RA8_CI_DASHBOARD_MCP_URL"))
+	}
+	if target == "" {
+		return doctorCheck{
+			Name:   name,
+			Status: "SKIP",
+			Detail: "not configured (pass --mcp-url or set RA8_CI_MCP_HEALTH_URL to probe hosted MCP)",
+		}
+	}
+	res := probeFn(ctx, nil, target, time.Now().UTC())
+	if !res.Reachable {
+		return doctorCheck{
+			Name:   name,
+			Status: "FAIL",
+			Detail: fmt.Sprintf("%s unreachable: %s", res.BaseURL, res.ProbeError),
+		}
+	}
+	if res.ForwardAuthDetected {
+		return doctorCheck{
+			Name:   name,
+			Status: "FAIL",
+			Detail: fmt.Sprintf("%s intercepted by ForwardAuth/HTML (%s)", res.BaseURL, strings.Join(res.Issues, "; ")),
+		}
+	}
+	if !res.MCPAuthFailClosed {
+		return doctorCheck{
+			Name:   name,
+			Status: "FAIL",
+			Detail: fmt.Sprintf("%s did not fail closed on /mcp (%s)", res.BaseURL, strings.Join(res.Issues, "; ")),
+		}
+	}
+	if !res.OAuthMetadataOK || !res.SSEHeadersOK {
+		return doctorCheck{
+			Name:   name,
+			Status: "WARN",
+			Detail: fmt.Sprintf("%s degraded (%dms): %s", res.BaseURL, res.LatencyMS, strings.Join(res.Issues, "; ")),
+		}
+	}
+	return doctorCheck{
+		Name:   name,
+		Status: "PASS",
+		Detail: fmt.Sprintf("%s healthy (%dms, oauth_resource=%s, sse_headers=ok)", res.BaseURL, res.LatencyMS, res.OAuthResource),
 	}
 }
