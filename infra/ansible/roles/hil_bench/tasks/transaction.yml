@@ -265,6 +265,7 @@
 - name: Read the PHC index the board-facing interface exposes
   ansible.builtin.shell:
     cmd: >-
+      set -o pipefail;
       ethtool -T {{ hil_bench_eth_iface }}
       | awk '/PTP Hardware Clock:/ {print $4}'
     executable: /bin/bash

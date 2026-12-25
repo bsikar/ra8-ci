@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 # Replace 192.0.2.5 with your operator-private plane API endpoint IP before applying.
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -8,7 +9,8 @@ metadata:
   namespace: ra8ci-dashboard
   annotations:
     traefik.ingress.kubernetes.io/service.serversscheme: https
-    traefik.ingress.kubernetes.io/service.serverstransport: ra8ci-dashboard-ra8ci-plane-mtls@kubernetescrd
+    traefik.ingress.kubernetes.io/service.serverstransport: >-
+      ra8ci-dashboard-ra8ci-plane-mtls@kubernetescrd
 spec:
   ports:
     - name: https

@@ -14,6 +14,17 @@ EnvironmentFile=/etc/ra8-ci/hil-runner/hil-runner.env
 ExecStart={{ hil_bench_runner_root }}/run.sh
 Restart=on-failure
 RestartSec=10s
+KillSignal=SIGINT
+TimeoutStopSec=5min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+LockPersonality=true
+RestrictSUIDSGID=true
 
 [Install]
 WantedBy=multi-user.target

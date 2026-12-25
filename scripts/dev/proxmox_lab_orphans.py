@@ -31,7 +31,18 @@ MARKER_RE = re.compile(
     r"RA8_CI_OPERATION=([0-9a-f-]{36});"
     r"RA8_LAB_RUN=([0-9a-f]{16})"
 )
-SSH_FLAGS = ("-o", "BatchMode=yes", "-o", "RequestTTY=no")
+SSH_FLAGS = (
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "RequestTTY=no",
+    "-o",
+    "ConnectTimeout=15",
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ServerAliveCountMax=3",
+)
 
 
 def _config_field(qm_config: str, key: str) -> str:

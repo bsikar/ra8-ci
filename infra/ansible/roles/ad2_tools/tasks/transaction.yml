@@ -267,7 +267,7 @@
 
 - name: Assert the loader resolves libdwf
   ansible.builtin.shell:
-    cmd: "ldconfig -p | grep -F libdwf.so"
+    cmd: "set -o pipefail; ldconfig -p | grep -F libdwf.so"
     executable: /bin/bash
   register: ad2_tools_libdwf
   changed_when: false

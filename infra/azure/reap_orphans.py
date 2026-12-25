@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-DEFAULT_SP_FILE = Path("/home/bsikar/.config/ra8-ci/azure-sp.json")
+DEFAULT_SP_FILE = Path("/etc/ra8-ci/azure-sp.json")
 DEFAULT_RG_PREFIX = "rg-ra8ci-runners-"
 DEFAULT_MAX_AGE_MINUTES = 90
 DEFAULT_UNATTACHED_AGE_MINUTES = 15
