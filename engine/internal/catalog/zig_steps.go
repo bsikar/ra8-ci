@@ -30,6 +30,8 @@ const (
 var reviewedZigBuildSteps = []string{
 	"abi",
 	"arm",
+	"eil-harness",
+	"emu-cli-canary",
 	"host-tests",
 	"lint",
 	"lint-test",

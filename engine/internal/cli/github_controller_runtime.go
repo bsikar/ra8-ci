@@ -392,13 +392,12 @@ func runSingleControllerSession(
 					ovCap := tier.slots
 					ovStackRef := ovStack
 					ovCfgRef := ovCfg
-					var eligibleFn func(github.Job) bool
+					var blockedHILRefs []string
 					if len(hilAllowedRefs) > 0 && len(ovHILRefs) == 0 {
-						blockedHILRefs := append([]string(nil), hilAllowedRefs...)
-						eligibleFn = func(job github.Job) bool {
-							return job.WorkflowRef == "" || !slices.Contains(blockedHILRefs, job.WorkflowRef)
-						}
+						blockedHILRefs = append([]string(nil), hilAllowedRefs...)
 					}
+					restrictDispatch := store.IsCloudProvider(strings.ToLower(strings.TrimSpace(ctrlCfg.Provider))) && !ctrlCfg.AllowNonCloudDispatchOverflow
+					eligibleFn := buildOverflowJobEligibility(ovProv, blockedHILRefs, restrictDispatch)
 					hybridTiers = append(hybridTiers, &overflowTier{
 						provider: ovProv,
 						priority: tier.priority,

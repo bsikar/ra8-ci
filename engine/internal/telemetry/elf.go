@@ -68,8 +68,10 @@ type EmulatorReport struct {
 	Target          string  `json:"target,omitempty"`
 	TestDurationMS  int64   `json:"test_duration_ms,omitempty"`
 	DurationMS      int64   `json:"duration_ms,omitempty"`
+	TotalDurationMS int64   `json:"total_duration_ms,omitempty"`
 	EmulatorMIPS    float64 `json:"emulator_mips,omitempty"`
 	MIPS            float64 `json:"mips,omitempty"`
+	EffectiveMIPS   float64 `json:"effective_mips,omitempty"`
 	MCDCCoveragePct float64 `json:"mcdc_coverage_pct,omitempty"`
 }
 
@@ -86,8 +88,14 @@ func ParseEmulatorReport(path string) (EmulatorReport, error) {
 	if rep.TestDurationMS == 0 && rep.DurationMS > 0 {
 		rep.TestDurationMS = rep.DurationMS
 	}
+	if rep.TestDurationMS == 0 && rep.TotalDurationMS > 0 {
+		rep.TestDurationMS = rep.TotalDurationMS
+	}
 	if rep.EmulatorMIPS == 0 && rep.MIPS > 0 {
 		rep.EmulatorMIPS = rep.MIPS
+	}
+	if rep.EmulatorMIPS == 0 && rep.EffectiveMIPS > 0 {
+		rep.EmulatorMIPS = rep.EffectiveMIPS
 	}
 	return rep, nil
 }

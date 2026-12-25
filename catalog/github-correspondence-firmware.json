@@ -10,5 +10,7 @@
   "eil-fpb-ra4t1": "eil-fpb-ra4t1",
   "hil-ek-ra8d2": "hil-ek-ra8d2",
   "hil-fpb-ra8e1": "hil-fpb-ra8e1",
-  "hil-fpb-ra4t1": "hil-fpb-ra4t1"
+  "hil-fpb-ra4t1": "hil-fpb-ra4t1",
+  "eil-harness-build": "eil-harness",
+  "emu-cli-canary": "emu-cli-canary"
 }
