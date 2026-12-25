@@ -119,14 +119,32 @@ parse_args() {
   done
 }
 
+is_valid_ipv4() {
+  local ip="$1"
+  local IFS='.'
+  local -a octets=()
+  local octet
+  [[ "${ip}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  read -r -a octets <<<"${ip}"
+  for octet in "${octets[@]}"; do
+    if [ "${#octet}" -gt 1 ] && [[ "${octet}" == 0* ]]; then
+      return 1
+    fi
+    if ((10#${octet} > 255)); then
+      return 1
+    fi
+  done
+  return 0
+}
+
 detect_ssh_cidr() {
   if [ -n "${SSH_SOURCE_CIDR}" ]; then
     return 0
   fi
   local ip=""
   for url in "https://api.ipify.org" "https://ifconfig.me/ip" "https://checkip.amazonaws.com"; do
-    ip="$(curl -4 -fsSL --max-time 8 "${url}" 2>/dev/null | tr -d '[:space:]' || true)"
-    if [[ "${ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    ip="$(curl -4 --proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 0 --connect-timeout 5 --max-time 8 -fsS "${url}" 2>/dev/null | tr -d '[:space:]' || true)"
+    if is_valid_ipv4 "${ip}"; then
       SSH_SOURCE_CIDR="${ip}/32"
       log "detected builder SSH source allowlist CIDR: ${SSH_SOURCE_CIDR}"
       return 0
