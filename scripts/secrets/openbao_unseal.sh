@@ -99,7 +99,7 @@ if [[ "$-" == *p* ]]; then
   # is what `unseal_keys_b64` is. Nothing else in the file is ever touched, and
   # the value goes straight into a variable rather than the terminal.
   init_field() {
-    python3 - "$INIT_JSON" "$1" <<'PY'
+    python3 -B -I - "$INIT_JSON" "$1" <<'PY'
 import json
 import sys
 
@@ -111,7 +111,7 @@ PY
 
   seal_state() {
     kube exec -n "$NAMESPACE" "$POD" -- bao status -format=json 2>/dev/null |
-      python3 -c 'import json,sys;print(json.load(sys.stdin)["sealed"])' 2>/dev/null ||
+      python3 -B -I -c 'import json,sys;print(json.load(sys.stdin)["sealed"])' 2>/dev/null ||
       echo unknown
   }
 
@@ -128,7 +128,7 @@ PY
       ;;
   esac
 
-  if [ ! -r "$INIT_JSON" ]; then
+  if [ ! -f "$INIT_JSON" ] || [ -L "$INIT_JSON" ] || [ ! -r "$INIT_JSON" ]; then
     cat >&2 <<EOF
 error: no readable unseal key file at ${INIT_JSON}
 
@@ -149,7 +149,7 @@ EOF
   fi
 
   key="$(init_field unseal_keys_b64)"
-  kube exec -n "$NAMESPACE" "$POD" -- bao operator unseal "$key" >/dev/null
+  printf '%s\n' "$key" | kube exec -i -n "$NAMESPACE" "$POD" -- bao operator unseal - >/dev/null
   unset key
 
   if [ "$(seal_state)" != "False" ]; then

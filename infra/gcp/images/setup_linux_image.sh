@@ -32,6 +32,8 @@ GH_RUNNER_SHA256="${GH_RUNNER_SHA256:-04cf0be1aff4c3ec3554466c39124ca250e3effd88
 GUEST_USER="ra8ci"
 SKIP_GENERALIZE="0"
 PRINT_VERSIONS="0"
+STAGE_DIR=""
+CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 600 -fsSL --retry 5 --retry-delay 2)
 
 log() {
   printf '[setup_linux_image] %s\n' "$*" >&2
@@ -254,10 +256,10 @@ SCONF
 install_llvm() {
   log "installing LLVM ${LLVM_VERSION} toolchain from apt.llvm.org"
   local keyring="/usr/share/keyrings/llvm-snapshot.gpg"
-  local tmp_key="/tmp/llvm-snapshot.gpg.key"
+  local tmp_key="${STAGE_DIR}/llvm-snapshot.gpg.key"
   local list_file="/etc/apt/sources.list.d/llvm-toolchain-noble-${LLVM_VERSION}.list"
 
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+  curl "${CURL_OPTS[@]}" \
     "https://apt.llvm.org/llvm-snapshot.gpg.key" \
     -o "${tmp_key}"
   mkdir -p /usr/share/keyrings
@@ -285,9 +287,9 @@ install_llvm() {
 
 install_arm_toolchain() {
   log "installing Arm GNU Toolchain ${ARM_GCC_RELEASE}"
-  local tmp_arc="/tmp/arm-gnu-toolchain.tar.xz"
+  local tmp_arc="${STAGE_DIR}/arm-gnu-toolchain.tar.xz"
   local url="https://developer.arm.com/-/media/Files/downloads/gnu/${ARM_GCC_RELEASE}/binrel/arm-gnu-toolchain-${ARM_GCC_RELEASE}-x86_64-arm-none-eabi.tar.xz"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 "${url}" -o "${tmp_arc}"
+  curl "${CURL_OPTS[@]}" "${url}" -o "${tmp_arc}"
   printf '%s  %s\n' "${ARM_GCC_SHA256}" "${tmp_arc}" | sha256sum -c -
   rm -rf /opt/arm-gnu-toolchain-15.2 /opt/arm-gnu-toolchain-13.3
   mkdir -p /opt/arm-gnu-toolchain-15.2
@@ -303,8 +305,8 @@ install_arm_toolchain() {
 
 install_zig() {
   log "installing Zig ${ZIG_VERSION}"
-  local tmp_arc="/tmp/zig.tar.xz"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+  local tmp_arc="${STAGE_DIR}/zig.tar.xz"
+  curl "${CURL_OPTS[@]}" \
     "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz" -o "${tmp_arc}"
   printf '%s  %s\n' "${ZIG_SHA256}" "${tmp_arc}" | sha256sum -c -
   rm -rf /usr/local/zig
@@ -317,8 +319,9 @@ install_zig() {
 
 bake_zig_seed_cache() {
   local seed_dir="/opt/ra8/zig-seed-cache"
-  local workdir
-  workdir="$(mktemp -d)"
+  local workdir="${STAGE_DIR}/zig-seed"
+  rm -rf "${workdir}"
+  mkdir -p "${workdir}"
   log "baking Layer-0 Zig seed cache into ${seed_dir}"
   mkdir -p "${seed_dir}"
   chmod 0755 "${seed_dir}"
@@ -363,8 +366,8 @@ ZIGSEEDEOF
 
 install_go() {
   log "installing Go ${GO_VERSION}"
-  local tmp_arc="/tmp/go.tar.gz"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+  local tmp_arc="${STAGE_DIR}/go.tar.gz"
+  curl "${CURL_OPTS[@]}" \
     "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o "${tmp_arc}"
   printf '%s  %s\n' "${GO_SHA256}" "${tmp_arc}" | sha256sum -c -
   rm -rf /usr/local/go
@@ -380,13 +383,15 @@ install_rust() {
   export RUSTUP_HOME=/usr/local/rustup
   export CARGO_HOME=/usr/local/cargo
   rm -rf "${RUSTUP_HOME}" "${CARGO_HOME}"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
-    https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal \
+  local tmp_rustup="${STAGE_DIR}/rustup-init.sh"
+  curl "${CURL_OPTS[@]}" https://sh.rustup.rs -o "${tmp_rustup}"
+  sh "${tmp_rustup}" -y --no-modify-path --profile minimal \
     --default-toolchain "${RUST_VERSION}" \
     --component rust-docs \
     --component rustfmt \
     --component clippy \
     --target "${RUST_TARGET}"
+  rm -f "${tmp_rustup}"
   chmod -R a+rX "${RUSTUP_HOME}" "${CARGO_HOME}"
   local tc_bin="${RUSTUP_HOME}/toolchains/${RUST_VERSION}-x86_64-unknown-linux-gnu/bin"
   local tool
@@ -402,44 +407,50 @@ install_rust() {
 
 install_cli_tools() {
   log "installing just, shellcheck, shfmt, and uv"
-  local tmp_just="/tmp/just.tar.gz"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+  local tmp_just="${STAGE_DIR}/just.tar.gz"
+  local just_dir="${STAGE_DIR}/just-extract"
+  curl "${CURL_OPTS[@]}" \
     "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
     -o "${tmp_just}"
   printf '%s  %s\n' "${JUST_SHA256}" "${tmp_just}" | sha256sum -c -
-  mkdir -p /tmp/just-extract
-  tar -xzf "${tmp_just}" -C /tmp/just-extract just
-  install -m 0755 /tmp/just-extract/just /usr/local/bin/just
-  rm -rf /tmp/just-extract "${tmp_just}"
+  rm -rf "${just_dir}"
+  mkdir -p "${just_dir}"
+  tar -xzf "${tmp_just}" -C "${just_dir}" just
+  install -m 0755 "${just_dir}/just" /usr/local/bin/just
+  rm -rf "${just_dir}" "${tmp_just}"
 
-  local tmp_sc="/tmp/shellcheck.tar.xz"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+  local tmp_sc="${STAGE_DIR}/shellcheck.tar.xz"
+  local sc_dir="${STAGE_DIR}/sc-extract"
+  curl "${CURL_OPTS[@]}" \
     "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" \
     -o "${tmp_sc}"
   printf '%s  %s\n' "${SHELLCHECK_SHA256}" "${tmp_sc}" | sha256sum -c -
-  mkdir -p /tmp/sc-extract
-  tar -xJf "${tmp_sc}" -C /tmp/sc-extract --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
-  install -m 0755 /tmp/sc-extract/shellcheck /usr/local/bin/shellcheck
-  rm -rf /tmp/sc-extract "${tmp_sc}"
+  rm -rf "${sc_dir}"
+  mkdir -p "${sc_dir}"
+  tar -xJf "${tmp_sc}" -C "${sc_dir}" --strip-components=1 "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+  install -m 0755 "${sc_dir}/shellcheck" /usr/local/bin/shellcheck
+  rm -rf "${sc_dir}" "${tmp_sc}"
 
-  local tmp_shfmt="/tmp/shfmt"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+  local tmp_shfmt="${STAGE_DIR}/shfmt"
+  curl "${CURL_OPTS[@]}" \
     "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64" \
     -o "${tmp_shfmt}"
   printf '%s  %s\n' "${SHFMT_SHA256}" "${tmp_shfmt}" | sha256sum -c -
   install -m 0755 "${tmp_shfmt}" /usr/local/bin/shfmt
   rm -f "${tmp_shfmt}"
 
-  local tmp_uv="/tmp/uv.tar.gz"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+  local tmp_uv="${STAGE_DIR}/uv.tar.gz"
+  local uv_dir="${STAGE_DIR}/uv-extract"
+  curl "${CURL_OPTS[@]}" \
     "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
     -o "${tmp_uv}"
   printf '%s  %s\n' "${UV_SHA256}" "${tmp_uv}" | sha256sum -c -
-  mkdir -p /tmp/uv-extract
-  tar -xzf "${tmp_uv}" -C /tmp/uv-extract --strip-components=1
-  install -m 0755 /tmp/uv-extract/uv /usr/local/bin/uv
-  install -m 0755 /tmp/uv-extract/uvx /usr/local/bin/uvx
-  rm -rf /tmp/uv-extract "${tmp_uv}"
+  rm -rf "${uv_dir}"
+  mkdir -p "${uv_dir}"
+  tar -xzf "${tmp_uv}" -C "${uv_dir}" --strip-components=1
+  install -m 0755 "${uv_dir}/uv" /usr/local/bin/uv
+  install -m 0755 "${uv_dir}/uvx" /usr/local/bin/uvx
+  rm -rf "${uv_dir}" "${tmp_uv}"
 
   cat >/etc/profile.d/ra8-toolchains.sh <<'PROFEOF'
 export LANG=en_US.UTF-8
@@ -454,8 +465,8 @@ PROFEOF
 
 install_gh_runner() {
   log "installing GitHub Actions runner ${GH_RUNNER_VERSION}"
-  local tmp_arc="/tmp/actions-runner.tar.gz"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+  local tmp_arc="${STAGE_DIR}/actions-runner.tar.gz"
+  curl "${CURL_OPTS[@]}" \
     "https://github.com/actions/runner/releases/download/v${GH_RUNNER_VERSION}/actions-runner-linux-x64-${GH_RUNNER_VERSION}.tar.gz" \
     -o "${tmp_arc}"
   printf '%s  %s\n' "${GH_RUNNER_SHA256}" "${tmp_arc}" | sha256sum -c -
@@ -468,10 +479,10 @@ install_gh_runner() {
 
 install_tailscale() {
   log "installing tailscale client package (service disabled by default)"
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+  curl "${CURL_OPTS[@]}" \
     https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg \
     -o /usr/share/keyrings/tailscale-archive-keyring.gpg
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 5 --retry-delay 2 \
+  curl "${CURL_OPTS[@]}" \
     https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list \
     -o /etc/apt/sources.list.d/tailscale.list
   apt-get -o DPkg::Lock::Timeout=120 update
@@ -553,6 +564,13 @@ SSHCONF
   sync
 }
 
+# shellcheck disable=SC2329  # invoked via EXIT trap in main
+cleanup_stage_dir() {
+  if [ -n "${STAGE_DIR}" ]; then
+    rm -rf -- "${STAGE_DIR}"
+  fi
+}
+
 main() {
   parse_args "$@"
   if [ "${PRINT_VERSIONS}" = "1" ]; then
@@ -560,6 +578,8 @@ main() {
     exit 0
   fi
 
+  STAGE_DIR="$(mktemp -d)"
+  trap cleanup_stage_dir EXIT
   wait_for_apt_locks
   configure_system_defaults
   install_apt_packages
