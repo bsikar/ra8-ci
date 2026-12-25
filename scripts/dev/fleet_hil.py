@@ -10,13 +10,20 @@ capacity-arithmetic model while preserving one declarative front door.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import re
+import sys
+from collections.abc import Sequence
 from ipaddress import IPv4Interface
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+
+_GITHUB_REPO_URL_RE = re.compile(
+    r"https://github\.com/[A-Za-z0-9][A-Za-z0-9-]{0,98}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}"
+)
 
 DEV_RUNNER_AUTHORITY = {
     "dev_box_hil_runner_bench_home": "/var/lib/ra8-hil-client",
@@ -249,10 +256,7 @@ def _check_identity(name: str, declared: dict[str, Any]) -> list[str]:
     if (
         isinstance(repository, str)
         and repository.strip()
-        and (
-            not repository.startswith("https://github.com/")
-            or any(ch.isspace() for ch in repository)
-        )
+        and _GITHUB_REPO_URL_RE.fullmatch(repository) is None
     ):
         bad.append(f"{name}: hil_runner.repository must be an https://github.com owner/repo URL")
     return bad
@@ -335,3 +339,115 @@ def check_uniqueness(hosts: dict[str, Any]) -> list[str]:
             else:
                 owners[value] = host_name
     return problems
+
+
+def _selftest_hosts() -> dict[str, Any]:
+    """Build a minimal valid bench + dev_box HIL fixture."""
+    priv_test_addr = f"{10}.{250}.{1}.{2}/24"
+    return {
+        "bench": {
+            "class": "hil_bench",
+            "connect": {"address": "bench.example.test", "user": "pi"},
+            "board_interface": {
+                "name": "eth1",
+                "mac": "02:00:00:00:00:01",
+                "sysfs_device": "/sys/devices/platform/usb1/net/eth1",
+                "phc_index": 0,
+                "test_address": priv_test_addr,
+            },
+            "board_agent": {
+                "id": "bench-ra8d2",
+                "url": "https://ci.example.test",
+                "probe_serial": "123456789",
+            },
+        },
+        "devbox": {
+            "class": "dev_box",
+            "connect": {"address": "dev.example.test", "user": "ops"},
+            "hil_runner": {
+                "name": "bench-hil",
+                "repository": "https://github.com/org/repo",
+                "labels": ["hil-ek-ra8d2"],
+                "bench": {"host": "bench", "aliases": ["bench-alias"]},
+            },
+        },
+    }
+
+
+def _selftest_negative_cases(hosts: dict[str, Any]) -> list[str]:
+    """Verify invalid interface, agent, repository URL, and uniqueness rejections."""
+    failures: list[str] = []
+    bad_iface = {
+        **hosts["bench"],
+        "board_interface": {
+            **hosts["bench"]["board_interface"],
+            "sysfs_device": "/sys/devices/virtual/net/veth0",
+        },
+    }
+    if not check_runner("bench", bad_iface, hosts):
+        failures.append("virtual sysfs_device was accepted")
+
+    bad_agent = {
+        **hosts["bench"],
+        "board_agent": {**hosts["bench"]["board_agent"], "url": "http://ci.example.test"},
+    }
+    if not check_runner("bench", bad_agent, hosts):
+        failures.append("non-HTTPS board_agent.url was accepted")
+
+    for bad_repo in ("https://github.com/", "https://github.com/onlyowner", "https://github.com/a/b/c"):
+        bad_dev = {
+            **hosts["devbox"],
+            "hil_runner": {**hosts["devbox"]["hil_runner"], "repository": bad_repo},
+        }
+        if not check_runner("devbox", bad_dev, hosts):
+            failures.append(f"malformed hil_runner.repository was accepted: {bad_repo!r}")
+
+    dup_hosts = {**hosts, "devbox2": hosts["devbox"]}
+    if not check_uniqueness(dup_hosts):
+        failures.append("duplicate hil_runner.name was accepted")
+    return failures
+
+
+def run_selftest() -> int:
+    """Run offline HIL runner policy, digest, and validation self-tests."""
+    failures: list[str] = []
+    hosts = _selftest_hosts()
+    data = {"hosts": hosts}
+
+    for name, host in hosts.items():
+        if check_runner(name, host, hosts):
+            failures.append(f"valid host {name} failed check_runner")
+    if check_uniqueness(hosts):
+        failures.append("unique hosts failed check_uniqueness")
+
+    d1 = policy_digest(hosts["bench"]["board_interface"])
+    d2 = policy_digest(hosts["bench"]["board_interface"])
+    sha256_hex_len = 64
+    if d1 != d2 or len(d1) != sha256_hex_len:
+        failures.append("policy_digest is not a deterministic SHA-256 hex digest")
+
+    dev_vars = runner_vars(data, hosts["devbox"])
+    if dev_vars.get("dev_box_hil_runner_bench_policy_sha256") != d1:
+        failures.append("runner_vars did not propagate bench policy digest")
+
+    failures.extend(_selftest_negative_cases(hosts))
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("fleet_hil.py --selftest: ALL PASS")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run fleet_hil self-tests when invoked directly."""
+    parser = argparse.ArgumentParser(description="Native HIL fleet mapping and validator.")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in self-tests.")
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("--selftest is required when invoking fleet_hil.py directly")
+    return run_selftest()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

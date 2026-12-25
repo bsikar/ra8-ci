@@ -4,7 +4,10 @@
 
 from __future__ import annotations
 
+import argparse
 import re
+import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from lint_coverage_rules import EXEMPT_PREFIXES, EXT_CLASS, PATH_CLASS
@@ -247,6 +250,26 @@ def ownership(path: str) -> str:
     return "first-party"
 
 
+_POSIX_SHELL_NAMES = frozenset({"sh", "bash", "zsh", "dash", "ash", "ksh"})
+
+
+def _has_posix_shell_shebang(first_line: str) -> bool:
+    """Match POSIX/Bourne shell shebangs by interpreter basename, never path substrings."""
+    if not first_line.startswith("#!"):
+        return False
+    tokens = first_line[2:].strip().split()
+    if not tokens:
+        return False
+    interp = Path(tokens[0]).name
+    if interp == "env":
+        for token in tokens[1:]:
+            if token.startswith("-") or "=" in token:
+                continue
+            return Path(token).name in _POSIX_SHELL_NAMES
+        return False
+    return interp in _POSIX_SHELL_NAMES
+
+
 def language(path: str, first_line: str = "") -> str:
     """Classify comment syntax from path and an optional shebang."""
     item = Path(path)
@@ -260,7 +283,7 @@ def language(path: str, first_line: str = "") -> str:
         or item.suffix.lower() in HASH_COMMENT_SUFFIXES
     ):
         return "hash"
-    if first_line.startswith("#!") and any(word in first_line for word in ("sh", "bash", "zsh")):
+    if _has_posix_shell_shebang(first_line):
         return "hash"
     return "text"
 
@@ -270,7 +293,7 @@ def is_build_control(path: str, first_line: str = "") -> bool:
     item = Path(path)
     if item.name in BUILD_CONTROL_NAMES or item.suffix.lower() in BUILD_CONTROL_SUFFIXES:
         return True
-    return first_line.startswith("#!") and any(word in first_line for word in ("sh", "bash", "zsh"))
+    return _has_posix_shell_shebang(first_line)
 
 
 def is_shell_control(path: str, first_line: str = "") -> bool:
@@ -281,4 +304,52 @@ def is_shell_control(path: str, first_line: str = "") -> bool:
         return True
     if suffix == ".just" or item.name == "justfile":
         return True
-    return first_line.startswith("#!") and any(word in first_line for word in ("sh", "bash", "zsh"))
+    return _has_posix_shell_shebang(first_line)
+
+
+def run_selftest() -> int:
+    """Verify catalog invariants, shebang classification, and directive patterns."""
+    failures: list[str] = []
+    if UNSUPPORTED_CATEGORIES:
+        failures.append("UNSUPPORTED_CATEGORIES compatibility tuple must stay empty")
+    if ownership("scripts/checks/suppression_catalog.py") != "first-party":
+        failures.append("first-party path misclassified by ownership()")
+    if VENDOR_PREFIXES and ownership(VENDOR_PREFIXES[0] + "x.c") != "vendor":
+        failures.append("vendor prefix misclassified by ownership()")
+
+    # Path substring 'sh' inside a Python shebang must not classify as a shell script.
+    py_shebang = "#!/usr/local/shared/bin/python3"
+    if language("tool", py_shebang) != "text" or is_shell_control("tool", py_shebang):
+        failures.append("Python shebang with 'sh' path substring misclassified as shell")
+    if not is_shell_control("tool", "#!/usr/bin/env -S bash -eu"):
+        failures.append("env bash shebang missed by is_shell_control()")
+    if not is_build_control("tool", "#!/bin/sh"):
+        failures.append("/bin/sh shebang missed by is_build_control()")
+
+    if NOLINT_RE.match("NOLINTNEXTLINE(readability-magic-numbers) -- reason") is None:
+        failures.append("NOLINT_RE missed canonical NOLINTNEXTLINE")
+    if NOQA_RE.match("noqa: S603 -- trusted argv") is None:
+        failures.append("NOQA_RE missed canonical noqa")
+    if PROJECT_MARKER_RE.match("PATHREF-OK: selftest fixture") is None:
+        failures.append("PROJECT_MARKER_RE missed canonical project marker")
+
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("suppression_catalog.py --selftest: ALL PASS")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run suppression_catalog self-tests when invoked directly."""
+    parser = argparse.ArgumentParser(description="Declarative suppression syntax catalog.")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in self-tests.")
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error("--selftest is required when invoking suppression_catalog.py directly")
+    return run_selftest()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import importlib.util
 import json
@@ -14,7 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -94,8 +95,11 @@ def export_findings(
         return [f"uv.lock is stale: {lock_check.stderr.strip()}"]
     with tempfile.TemporaryDirectory(prefix="ra8-uv-policy-") as raw:
         temp = Path(raw)
-        shutil.copy2(root / "pyproject.toml", temp / "pyproject.toml")
-        shutil.copy2(root / "uv.lock", temp / "uv.lock")
+        try:
+            shutil.copy2(root / "pyproject.toml", temp / "pyproject.toml")
+            shutil.copy2(root / "uv.lock", temp / "uv.lock")
+        except OSError as exc:
+            return [f"missing required lock input: {exc}"]
         for group, relative in exports.items():
             findings.extend(_one_export_findings(root, temp, group, relative, uv))
     return findings
@@ -128,8 +132,14 @@ def _one_export_findings(
     result = uv.run(arguments, cwd=temp, env=environment)
     if result.returncode != 0:
         return [f"{group} export failed: {result.stderr.strip()}"]
-    if output.read_bytes() != (root / relative).read_bytes():
-        return [f"{relative} is stale versus uv.lock group {group}"]
+    committed = root / relative
+    if not committed.is_file():
+        return [f"{relative} is missing versus uv.lock group {group}"]
+    try:
+        if output.read_bytes() != committed.read_bytes():
+            return [f"{relative} is stale versus uv.lock group {group}"]
+    except OSError as exc:
+        return [f"{relative} could not be compared versus uv.lock group {group}: {exc}"]
     return []
 
 
@@ -227,3 +237,42 @@ def execution_attack_selftest(
             if victim.exists():
                 failures.append(f"post-auth {mode} replacement executed through lock/export")
     return failures
+
+
+def run_selftest() -> int:
+    """Run offline cache-race attack and missing-input self-tests."""
+    repo_root = Path(__file__).resolve().parents[2]
+    bootstrap = repo_root / "scripts/dev/bootstrap_uv.py"
+    failures = execution_attack_selftest(bootstrap, {"ci": Path("requirements-ci.txt")})
+
+    with tempfile.TemporaryDirectory(prefix="ra8-uv-runner-st-") as raw:
+        tmp = Path(raw)
+        try:
+            find_uv(repo_root, "0.0.0", tmp / "missing-manifest.json", (tmp / "empty-cache",))
+        except ValueError:
+            pass
+        else:
+            failures.append("find_uv succeeded with missing manifest and empty cache")
+
+    if failures:
+        for item in failures:
+            print(f"FAIL: {item}", file=sys.stderr)
+        return 1
+    print("python_lock_policy_uv_runner.py --selftest: ALL PASS")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run python_lock_policy_uv_runner self-tests when invoked directly."""
+    parser = argparse.ArgumentParser(description="Authenticated uv runner lock-policy helper.")
+    parser.add_argument("--selftest", action="store_true", help="Run built-in self-tests.")
+    args = parser.parse_args(argv)
+    if not args.selftest:
+        parser.error(
+            "--selftest is required when invoking python_lock_policy_uv_runner.py directly"
+        )
+    return run_selftest()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
