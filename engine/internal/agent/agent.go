@@ -176,6 +176,9 @@ func New(config Config) (*Agent, error) {
 // Run polls until cancelled. A protocol or active-attempt error terminates the
 // loop so the service manager can restart while the server fences that attempt.
 func (agent *Agent) Run(ctx context.Context) error {
+	if agent == nil || ctx == nil {
+		return fmt.Errorf("%w: nil agent or context", errServerProtocol)
+	}
 	for ctx.Err() == nil {
 		assigned, err := agent.RunOnce(ctx)
 		if err != nil {
@@ -373,17 +376,27 @@ func endedTheAttempt(result executor.Result, err error) bool {
 }
 
 func everyLeafIs(err error, target error) bool {
+	if err == nil {
+		return false
+	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		members := joined.Unwrap()
-		if len(members) == 0 {
-			return false
-		}
+		seen := false
 		for _, member := range members {
-			if member != nil && !everyLeafIs(member, target) {
+			if member == nil {
+				continue
+			}
+			seen = true
+			if !everyLeafIs(member, target) {
 				return false
 			}
 		}
-		return true
+		return seen
+	}
+	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
+		if inner := wrapped.Unwrap(); inner != nil {
+			return everyLeafIs(inner, target)
+		}
 	}
 	return errors.Is(err, target)
 }
