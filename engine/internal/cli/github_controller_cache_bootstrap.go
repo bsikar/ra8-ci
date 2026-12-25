@@ -33,6 +33,7 @@ type controllerCacheCfg struct {
 	SyncTimeoutSeconds     int    `json:"sync_timeout_seconds,omitempty"`
 	SyncOnExit             bool   `json:"sync_on_exit,omitempty"`
 	ReadOnlyPRs            bool   `json:"read_only_prs,omitempty"`
+	SeedDir                string `json:"seed_dir,omitempty"`
 	authKey                []byte
 }
 
@@ -94,10 +95,15 @@ type cacheVMSpec struct {
 	syncSecs      int
 	syncOnExit    bool
 	reverseTunnel bool
+	seedDir       string
 }
 
 func buildCacheSpecForVM(cfg *controllerCacheCfg, provider string, vm store.RunnerVM, now time.Time) (cacheVMSpec, bool, error) {
 	if cfg == nil || strings.TrimSpace(cfg.ServerURL) == "" {
+		seedDir := strings.TrimSpace(cfg.SeedDir)
+		if seedDir == "" {
+			seedDir = cache.DefaultZigSeedDir
+		}
 		return cacheVMSpec{}, false, nil
 	}
 	repo := strings.TrimSpace(vm.Repository)
@@ -156,6 +162,10 @@ func buildCacheSpecForVM(cfg *controllerCacheCfg, provider string, vm store.Runn
 			}
 		}
 	}
+	seedDir := strings.TrimSpace(cfg.SeedDir)
+	if seedDir == "" {
+		seedDir = cache.DefaultZigSeedDir
+	}
 	return cacheVMSpec{
 		serverURL:     strings.TrimRight(strings.TrimSpace(cfg.ServerURL), "/"),
 		token:         token,
@@ -165,6 +175,7 @@ func buildCacheSpecForVM(cfg *controllerCacheCfg, provider string, vm store.Runn
 		syncSecs:      syncSecs,
 		syncOnExit:    cfg.SyncOnExit && scope == cache.ScopeReadWrite,
 		reverseTunnel: needsTunnel,
+		seedDir:       seedDir,
 	}, true, nil
 }
 
@@ -207,8 +218,8 @@ func (b *sshGuestBootstrapper) configureLinuxCacheHook(ctx context.Context, vm s
 	}
 
 	innerPrefetch := fmt.Sprintf(
-		"mkdir -p %s && /usr/local/bin/ra8-ci cache prefetch --url %s --token-file /run/ra8-ci-cache/cache.token%s --repo %s --cache-dir %s --timeout %ds || true",
-		posixSingleQuote(cacheDir), posixSingleQuote(spec.serverURL), caFlag, posixSingleQuote(spec.repository), posixSingleQuote(cacheDir), spec.prefetchSecs,
+		"mkdir -p %s && /usr/local/bin/ra8-ci cache prefetch --url %s --token-file /run/ra8-ci-cache/cache.token%s --repo %s --cache-dir %s --seed-dir %s --timeout %ds || true",
+		posixSingleQuote(cacheDir), posixSingleQuote(spec.serverURL), caFlag, posixSingleQuote(spec.repository), posixSingleQuote(cacheDir), posixSingleQuote(spec.seedDir), spec.prefetchSecs,
 	)
 	prefetchCmd := fmt.Sprintf("sudo -n -u %s /bin/bash -c %s", posixSingleQuote(serviceUser), posixSingleQuote(innerPrefetch))
 	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, nil, prefetchCmd); err != nil {
@@ -216,8 +227,8 @@ func (b *sshGuestBootstrapper) configureLinuxCacheHook(ctx context.Context, vm s
 	}
 
 	if spec.syncOnExit {
-		syncScript := fmt.Sprintf("#!/bin/bash\nset -u\nsudo -n -u %s /usr/local/bin/ra8-ci cache sync --url %s --token-file /run/ra8-ci-cache/cache.token%s --repo %s --cache-dir %s --timeout %ds || true\n",
-			posixSingleQuote(serviceUser), posixSingleQuote(spec.serverURL), caFlag, posixSingleQuote(spec.repository), posixSingleQuote(cacheDir), spec.syncSecs)
+		syncScript := fmt.Sprintf("#!/bin/bash\nset -u\nsudo -n -u %s /usr/local/bin/ra8-ci cache sync --url %s --token-file /run/ra8-ci-cache/cache.token%s --repo %s --cache-dir %s --seed-dir %s --timeout %ds || true\n",
+			posixSingleQuote(serviceUser), posixSingleQuote(spec.serverURL), caFlag, posixSingleQuote(spec.repository), posixSingleQuote(cacheDir), posixSingleQuote(spec.seedDir), spec.syncSecs)
 		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, strings.NewReader(syncScript),
 			"sudo -n /bin/sh -c 'cat > /run/ra8-ci-cache/sync-on-exit.sh && chmod 0755 /run/ra8-ci-cache/sync-on-exit.sh'"); err != nil {
 			fmt.Fprintf(os.Stderr, "ra8-ci: linux cache sync-on-exit install fail-open on %s: %v: %s\n", vm.InstanceID, err, out)
@@ -228,7 +239,8 @@ func (b *sshGuestBootstrapper) configureLinuxCacheHook(ctx context.Context, vm s
 		"RA8_CI_CACHE_URL=" + spec.serverURL + "\n" +
 		caLine +
 		"RA8_CI_CACHE_TOKEN_FILE=/run/ra8-ci-cache/cache.token\n" +
-		"RA8_CI_CACHE_REPO=" + spec.repository + "\n"
+		"RA8_CI_CACHE_REPO=" + spec.repository + "\n" +
+		"RA8_CI_CACHE_SEED_DIR=" + spec.seedDir + "\n"
 }
 
 func (b *sshGuestBootstrapper) configureWindowsCacheHook(ctx context.Context, vm store.RunnerVM,

@@ -315,6 +315,52 @@ install_zig() {
   test "$(/usr/local/bin/zig version)" = "${ZIG_VERSION}"
 }
 
+bake_zig_seed_cache() {
+  local seed_dir="/opt/ra8/zig-seed-cache"
+  local workdir
+  workdir="$(mktemp -d)"
+  log "baking Layer-0 Zig seed cache into ${seed_dir}"
+  mkdir -p "${seed_dir}"
+  chmod 0755 "${seed_dir}"
+
+  cat >"${workdir}/host_seed.zig" <<'ZIGSEEDEOF'
+const std = @import("std");
+pub fn main() void {
+    var buf: [32]u8 = undefined;
+    const msg = std.fmt.bufPrint(&buf, "seed-{d}", .{@as(u32, 1)}) catch return;
+    std.mem.doNotOptimizeAway(msg.ptr);
+}
+ZIGSEEDEOF
+
+  cat >"${workdir}/arm_seed.zig" <<'ZIGSEEDEOF'
+export fn _start() callconv(.c) noreturn {
+    var x: u64 = 123456789;
+    var y: u64 = 7;
+    const z: u64 = x / y;
+    const w: f32 = @floatFromInt(z);
+    while (w >= 0.0) {}
+    unreachable;
+}
+ZIGSEEDEOF
+
+  ZIG_GLOBAL_CACHE_DIR="${seed_dir}" ZIG_LOCAL_CACHE_DIR="${workdir}/local-host" \
+    /usr/local/bin/zig build-exe "${workdir}/host_seed.zig" \
+    -target x86_64-linux-gnu -mcpu=baseline -OReleaseSafe \
+    -femit-bin="${workdir}/host_seed"
+
+  local cpu
+  for cpu in cortex_m85 cortex_m33; do
+    ZIG_GLOBAL_CACHE_DIR="${seed_dir}" ZIG_LOCAL_CACHE_DIR="${workdir}/local-${cpu}" \
+      /usr/local/bin/zig build-obj "${workdir}/arm_seed.zig" \
+      -target thumb-freestanding-eabihf "-mcpu=${cpu}" -OReleaseSafe \
+      -femit-bin="${workdir}/arm_${cpu}.o"
+  done
+
+  rm -rf "${workdir}" "${seed_dir}/tmp" "${seed_dir}/.tmp"
+  find "${seed_dir}" -type f \( -name '*.lock' -o -name '.tmp*' \) -delete
+  chmod -R a+rX "${seed_dir}"
+}
+
 install_go() {
   log "installing Go ${GO_VERSION}"
   local tmp_arc="/tmp/go.tar.gz"
@@ -452,6 +498,7 @@ verify_toolchain() {
   log "verifying baked GCP CI toolchain"
   local tc_dir="/usr/local/rustup/toolchains/${RUST_VERSION}-x86_64-unknown-linux-gnu"
   test "$(/usr/local/bin/zig version)" = "${ZIG_VERSION}"
+  test -d /opt/ra8/zig-seed-cache
   test -L /opt/arm-gnu-toolchain-13.3
   /opt/arm-gnu-toolchain-15.2/bin/arm-none-eabi-gcc -dumpfullversion >/dev/null
   test "$(/usr/local/bin/go version | awk '{print $3}')" = "go${GO_VERSION}"
@@ -520,6 +567,7 @@ main() {
   install_llvm
   install_arm_toolchain
   install_zig
+  bake_zig_seed_cache
   install_go
   install_rust
   install_cli_tools

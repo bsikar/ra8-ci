@@ -23,7 +23,7 @@ type ServerConfig struct {
 	Now              func() time.Time
 }
 
-// Handler serves authenticated HTTP GET/HEAD/PUT cache routes and metrics.
+// Handler serves authenticated HTTP GET/HEAD/PUT/POST cache routes and metrics.
 type Handler struct {
 	store            *Store
 	authKey          []byte
@@ -34,7 +34,7 @@ type Handler struct {
 	mux              *http.ServeMux
 }
 
-// NewHandler constructs the cache HTTP handler.
+// NewHandler constructs the cache HTTP handler covering Layers 1, 2, and 3.
 func NewHandler(cfg ServerConfig) (*Handler, error) {
 	if cfg.Store == nil {
 		return nil, errors.New("cache handler requires a store")
@@ -58,6 +58,19 @@ func NewHandler(cfg ServerConfig) (*Handler, error) {
 	h.mux.HandleFunc("GET /health/live", h.handleLive)
 	h.mux.HandleFunc("GET /v1/cache/metrics", h.handleMetrics)
 	h.mux.HandleFunc("POST /v1/cache/prune", h.handlePrune)
+
+	// Layer 1: Shared immutable Zig package store (cross-repo read, readwrite publish).
+	h.mux.HandleFunc("GET /v1/cache/shared/zig-pkg/{pkg}", h.handleGetSharedPkg)
+	h.mux.HandleFunc("HEAD /v1/cache/shared/zig-pkg/{pkg}", h.handleHeadSharedPkg)
+	h.mux.HandleFunc("PUT /v1/cache/shared/zig-pkg/{pkg}", h.handlePutSharedPkg)
+
+	// Layer 2: Repo-isolated compiled harness & tool artifacts (.zst).
+	h.mux.HandleFunc("GET /v1/cache/{owner}/{repo}/artifacts/{name}/{key}", h.handleGetArtifact)
+	h.mux.HandleFunc("HEAD /v1/cache/{owner}/{repo}/artifacts/{name}/{key}", h.handleHeadArtifact)
+	h.mux.HandleFunc("PUT /v1/cache/{owner}/{repo}/artifacts/{name}/{key}", h.handlePutArtifact)
+
+	// Layer 3: Repo-isolated CAS blobs, batch missing query, and manifests.
+	h.mux.HandleFunc("POST /v1/cache/{owner}/{repo}/blobs/missing", h.handleMissingBlobs)
 	h.mux.HandleFunc("GET /v1/cache/{owner}/{repo}/blobs/{sha256}", h.handleGetBlob)
 	h.mux.HandleFunc("HEAD /v1/cache/{owner}/{repo}/blobs/{sha256}", h.handleHeadBlob)
 	h.mux.HandleFunc("PUT /v1/cache/{owner}/{repo}/blobs/{sha256}", h.handlePutBlob)
@@ -112,6 +125,23 @@ func (h *Handler) authorizeRepo(w http.ResponseWriter, r *http.Request, write bo
 	return owner, repo, repoSlug, true
 }
 
+func (h *Handler) authorizeShared(w http.ResponseWriter, r *http.Request, write bool) bool {
+	claims, err := h.authenticate(r)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid cache bearer token")
+		return false
+	}
+	allowed := claims.AllowsSharedRead()
+	if write {
+		allowed = claims.AllowsSharedWrite()
+	}
+	if !allowed {
+		writeError(w, http.StatusForbidden, "forbidden", "token lacks permission for shared zig package store")
+		return false
+	}
+	return true
+}
+
 func (h *Handler) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	if !h.allowUnauthLocal {
 		claims, err := h.authenticate(r)
@@ -146,6 +176,173 @@ func (h *Handler) handlePrune(w http.ResponseWriter, r *http.Request) {
 	}
 	h.flushMetrics()
 	writeJSON(w, http.StatusOK, stats)
+}
+
+func (h *Handler) handleGetSharedPkg(w http.ResponseWriter, r *http.Request) {
+	if !h.authorizeShared(w, r, false) {
+		return
+	}
+	rc, size, shaHex, err := h.store.GetSharedPkg(r.Context(), r.PathValue("pkg"))
+	h.flushMetrics()
+	if err != nil {
+		switch {
+		case errors.Is(err, errInvalid):
+			writeError(w, http.StatusBadRequest, "invalid_argument", err.Error())
+		case errors.Is(err, errNotFound), errors.Is(err, errCorruptObject):
+			writeError(w, http.StatusNotFound, "not_found", "shared zig package not found")
+		default:
+			writeError(w, http.StatusInternalServerError, "internal", "shared zig package read failed")
+		}
+		return
+	}
+	defer rc.Close()
+
+	w.Header().Set("Content-Type", "application/zstd")
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	w.Header().Set("X-Cache-SHA256", shaHex)
+	w.Header().Set("ETag", `"`+shaHex+`"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, rc)
+}
+
+func (h *Handler) handleHeadSharedPkg(w http.ResponseWriter, r *http.Request) {
+	if !h.authorizeShared(w, r, false) {
+		return
+	}
+	size, shaHex, found, err := h.store.HeadSharedPkg(r.Context(), r.PathValue("pkg"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_argument", err.Error())
+		return
+	}
+	if !found {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	if shaHex != "" {
+		w.Header().Set("X-Cache-SHA256", shaHex)
+		w.Header().Set("ETag", `"`+shaHex+`"`)
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func (h *Handler) handlePutSharedPkg(w http.ResponseWriter, r *http.Request) {
+	if !h.authorizeShared(w, r, true) {
+		return
+	}
+	expectedSHA := strings.TrimSpace(r.Header.Get("X-Cache-SHA256"))
+	r.Body = http.MaxBytesReader(w, r.Body, h.store.MaxObjectBytes()+1)
+	defer r.Body.Close()
+
+	res, err := h.store.PutSharedPkg(r.Context(), r.PathValue("pkg"), expectedSHA, r.Body)
+	h.flushMetrics()
+	if err != nil {
+		h.writePutError(w, err)
+		return
+	}
+	status := http.StatusCreated
+	if res.AlreadyExists {
+		status = http.StatusOK
+	}
+	writeJSON(w, status, res)
+}
+
+func (h *Handler) handleGetArtifact(w http.ResponseWriter, r *http.Request) {
+	owner, repo, _, ok := h.authorizeRepo(w, r, false)
+	if !ok {
+		return
+	}
+	rc, size, shaHex, err := h.store.GetArtifact(r.Context(), owner, repo, r.PathValue("name"), r.PathValue("key"))
+	h.flushMetrics()
+	if err != nil {
+		switch {
+		case errors.Is(err, errInvalid):
+			writeError(w, http.StatusBadRequest, "invalid_argument", err.Error())
+		case errors.Is(err, errNotFound), errors.Is(err, errCorruptObject):
+			writeError(w, http.StatusNotFound, "not_found", "cache artifact not found")
+		default:
+			writeError(w, http.StatusInternalServerError, "internal", "artifact read failed")
+		}
+		return
+	}
+	defer rc.Close()
+
+	w.Header().Set("Content-Type", "application/zstd")
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	w.Header().Set("X-Cache-SHA256", shaHex)
+	w.Header().Set("ETag", `"`+shaHex+`"`)
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, rc)
+}
+
+func (h *Handler) handleHeadArtifact(w http.ResponseWriter, r *http.Request) {
+	owner, repo, _, ok := h.authorizeRepo(w, r, false)
+	if !ok {
+		return
+	}
+	size, shaHex, found, err := h.store.HeadArtifact(r.Context(), owner, repo, r.PathValue("name"), r.PathValue("key"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_argument", err.Error())
+		return
+	}
+	if !found {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	if shaHex != "" {
+		w.Header().Set("X-Cache-SHA256", shaHex)
+		w.Header().Set("ETag", `"`+shaHex+`"`)
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func (h *Handler) handlePutArtifact(w http.ResponseWriter, r *http.Request) {
+	owner, repo, _, ok := h.authorizeRepo(w, r, true)
+	if !ok {
+		return
+	}
+	expectedSHA := strings.TrimSpace(r.Header.Get("X-Cache-SHA256"))
+	r.Body = http.MaxBytesReader(w, r.Body, h.store.MaxObjectBytes()+1)
+	defer r.Body.Close()
+
+	res, err := h.store.PutArtifact(r.Context(), owner, repo, r.PathValue("name"), r.PathValue("key"), expectedSHA, r.Body)
+	h.flushMetrics()
+	if err != nil {
+		h.writePutError(w, err)
+		return
+	}
+	status := http.StatusCreated
+	if res.AlreadyExists {
+		status = http.StatusOK
+	}
+	writeJSON(w, status, res)
+}
+
+func (h *Handler) handleMissingBlobs(w http.ResponseWriter, r *http.Request) {
+	owner, repo, _, ok := h.authorizeRepo(w, r, false)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	defer r.Body.Close()
+	var req MissingBlobsRequest
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_argument", "invalid missing-blobs JSON request")
+		return
+	}
+	resp, err := h.store.MissingBlobs(r.Context(), owner, repo, req.Digests)
+	if err != nil {
+		if errors.Is(err, errInvalid) {
+			writeError(w, http.StatusBadRequest, "invalid_argument", err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal", "missing-blobs check failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) handleGetBlob(w http.ResponseWriter, r *http.Request) {
@@ -213,15 +410,7 @@ func (h *Handler) handlePutBlob(w http.ResponseWriter, r *http.Request) {
 	res, err := h.store.PutBlob(r.Context(), owner, repo, shaHex, r.Body)
 	h.flushMetrics()
 	if err != nil {
-		var maxErr *http.MaxBytesError
-		switch {
-		case errors.Is(err, errInvalid), errors.Is(err, errDigestMismatch):
-			writeError(w, http.StatusBadRequest, "invalid_argument", err.Error())
-		case errors.Is(err, errTooLarge), errors.As(err, &maxErr):
-			writeError(w, http.StatusRequestEntityTooLarge, "too_large", "cache object exceeds max size")
-		default:
-			writeError(w, http.StatusInternalServerError, "internal", "cache write failed")
-		}
+		h.writePutError(w, err)
 		return
 	}
 	status := http.StatusCreated
@@ -229,6 +418,20 @@ func (h *Handler) handlePutBlob(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusOK
 	}
 	writeJSON(w, status, res)
+}
+
+func (h *Handler) writePutError(w http.ResponseWriter, err error) {
+	var maxErr *http.MaxBytesError
+	switch {
+	case errors.Is(err, errInvalid), errors.Is(err, errDigestMismatch):
+		writeError(w, http.StatusBadRequest, "invalid_argument", err.Error())
+	case errors.Is(err, errImmutableConflict):
+		writeError(w, http.StatusConflict, "immutable_conflict", err.Error())
+	case errors.Is(err, errTooLarge), errors.As(err, &maxErr):
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "cache object exceeds max size")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal", "cache write failed")
+	}
 }
 
 func (h *Handler) handleGetManifest(w http.ResponseWriter, r *http.Request) {
@@ -257,7 +460,7 @@ func (h *Handler) handlePutManifest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
 	defer r.Body.Close()
 	var m Manifest
 	if err := json.NewDecoder(r.Body).Decode(&m); err != nil {

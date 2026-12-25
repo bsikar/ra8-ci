@@ -5,7 +5,6 @@ package cache
 
 import (
 	"archive/tar"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,43 +21,67 @@ import (
 	"time"
 )
 
-const maxExtractedArchiveBytes int64 = 8 << 30
+const (
+	maxExtractedArchiveBytes int64 = 8 << 30
+	defaultDeltaConcurrency        = 8
+	maxInMemoryDeltaObject   int64 = 16 << 20
+)
 
-// ZigSyncOptions configures fail-open Zig cache prefetch and sync operations.
+// ZigSyncOptions configures fail-open 3-layer Zig cache prefetch and sync operations.
 type ZigSyncOptions struct {
 	Repository  string
 	Workspace   string
 	CacheDir    string
+	SeedDir     string
 	Key         string
 	FallbackKey string
 	Scope       string
+	JobFamily   string
 	OS          string
 	Arch        string
 	ZigVersion  string
+	Concurrency int
 }
 
-// SyncResult describes the outcome of a fail-open cache prefetch or sync.
+// SyncResult describes the outcome of a fail-open 3-layer cache prefetch or sync.
 type SyncResult struct {
-	Operation        string `json:"operation"`
-	Repository       string `json:"repository,omitempty"`
-	Key              string `json:"key,omitempty"`
-	FallbackUsed     bool   `json:"fallback_used,omitempty"`
-	Hit              bool   `json:"hit,omitempty"`
-	Uploaded         bool   `json:"uploaded,omitempty"`
-	Unchanged        bool   `json:"unchanged,omitempty"`
-	Skipped          bool   `json:"skipped,omitempty"`
-	FailOpen         bool   `json:"fail_open,omitempty"`
-	Corrupt          bool   `json:"corrupt,omitempty"`
-	BlobSHA256       string `json:"blob_sha256,omitempty"`
-	BytesTransferred int64  `json:"bytes_transferred,omitempty"`
-	FilesProcessed   int    `json:"files_processed,omitempty"`
-	DurationMS       int64  `json:"duration_ms"`
-	Warning          string `json:"warning,omitempty"`
+	Operation            string `json:"operation"`
+	Repository           string `json:"repository,omitempty"`
+	JobFamily            string `json:"job_family,omitempty"`
+	Key                  string `json:"key,omitempty"`
+	FallbackUsed         bool   `json:"fallback_used,omitempty"`
+	Hit                  bool   `json:"hit,omitempty"`
+	Uploaded             bool   `json:"uploaded,omitempty"`
+	Unchanged            bool   `json:"unchanged,omitempty"`
+	Skipped              bool   `json:"skipped,omitempty"`
+	FailOpen             bool   `json:"fail_open,omitempty"`
+	Corrupt              bool   `json:"corrupt,omitempty"`
+	BlobSHA256           string `json:"blob_sha256,omitempty"`
+	BytesTransferred     int64  `json:"bytes_transferred,omitempty"`
+	FilesProcessed       int    `json:"files_processed,omitempty"`
+	SeededFiles          int    `json:"seeded_files,omitempty"`
+	PackagesFetched      int    `json:"packages_fetched,omitempty"`
+	PackagesUploaded     int    `json:"packages_uploaded,omitempty"`
+	DeltaObjectsFetched  int    `json:"delta_objects_fetched,omitempty"`
+	DeltaObjectsUploaded int    `json:"delta_objects_uploaded,omitempty"`
+	DeltaObjectsSkipped  int    `json:"delta_objects_skipped,omitempty"`
+	DurationMS           int64  `json:"duration_ms"`
+	Warning              string `json:"warning,omitempty"`
 }
 
-// resolveZigManifestKeys derives a deterministic primary cache key (from OS,
-// arch, Zig version, and build.zig / build.zig.zon inputs) and a branch-agnostic
-// fallback key.
+func resolveEffectiveScope(opts ZigSyncOptions) string {
+	if jf := sanitizeKeyToken(opts.JobFamily); jf != "" {
+		return jf
+	}
+	if sc := sanitizeKeyToken(opts.Scope); sc != "" {
+		return sc
+	}
+	return "global"
+}
+
+// resolveZigManifestKeys derives a deterministic primary cache key (from job
+// family / scope, OS, arch, Zig version, and build.zig / build.zig.zon inputs)
+// and a branch-agnostic fallback key.
 func resolveZigManifestKeys(opts ZigSyncOptions) (string, string, error) {
 	osName := strings.TrimSpace(opts.OS)
 	if osName == "" {
@@ -72,10 +95,7 @@ func resolveZigManifestKeys(opts ZigSyncOptions) (string, string, error) {
 	if zigVer == "" {
 		zigVer = detectZigVersion()
 	}
-	scope := sanitizeKeyToken(opts.Scope)
-	if scope == "" {
-		scope = "global"
-	}
+	scope := resolveEffectiveScope(opts)
 	fallback := fmt.Sprintf("zig-%s-%s-%s-%s-latest", scope, sanitizeKeyToken(osName), sanitizeKeyToken(arch), sanitizeKeyToken(zigVer))
 	if strings.TrimSpace(opts.FallbackKey) != "" {
 		validFB, err := validateManifestKey(opts.FallbackKey)
@@ -164,121 +184,9 @@ func hashWorkspaceZigInputs(workspace, osName, arch, zigVer, scope string) strin
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// packDirectory creates a deterministic gzip-compressed tar archive of srcDir
-// and returns its SHA-256 hex digest, compressed byte size, and file count.
+// packDirectory creates a deterministic zstd-compressed tar archive of srcDir.
 func packDirectory(srcDir, outPath string) (string, int64, int, error) {
-	info, err := os.Stat(srcDir)
-	if err != nil {
-		return "", 0, 0, err
-	}
-	if !info.IsDir() {
-		return "", 0, 0, fmt.Errorf("%w: cache dir %s is not a directory", errInvalid, srcDir)
-	}
-	type fileItem struct {
-		abs  string
-		rel  string
-		mode int64
-		size int64
-	}
-	var items []fileItem
-	err = filepath.WalkDir(srcDir, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if name == "tmp" || name == ".tmp" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.Type()&os.ModeSymlink != 0 || !d.Type().IsRegular() {
-			return nil
-		}
-		if strings.HasSuffix(name, ".lock") || strings.HasPrefix(name, ".tmp") {
-			return nil
-		}
-		st, statErr := d.Info()
-		if statErr != nil {
-			return nil
-		}
-		rel, relErr := filepath.Rel(srcDir, path)
-		if relErr != nil {
-			return relErr
-		}
-		items = append(items, fileItem{
-			abs:  path,
-			rel:  filepath.ToSlash(rel),
-			mode: int64(st.Mode().Perm()),
-			size: st.Size(),
-		})
-		return nil
-	})
-	if err != nil {
-		return "", 0, 0, err
-	}
-	sort.Slice(items, func(i, j int) bool { return items[i].rel < items[j].rel })
-
-	outFile, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return "", 0, 0, err
-	}
-	cleanupOut := func() {
-		_ = outFile.Close()
-		_ = os.Remove(outPath)
-	}
-	hasher := sha256.New()
-	cw := &countingWriter{}
-	mw := io.MultiWriter(outFile, hasher, cw)
-	gw, err := gzip.NewWriterLevel(mw, gzip.BestSpeed)
-	if err != nil {
-		cleanupOut()
-		return "", 0, 0, err
-	}
-	tw := tar.NewWriter(gw)
-	for _, it := range items {
-		hdr := &tar.Header{
-			Name:    it.rel,
-			Mode:    it.mode,
-			Size:    it.size,
-			ModTime: time.Unix(0, 0).UTC(),
-		}
-		if err := tw.WriteHeader(hdr); err != nil {
-			_ = tw.Close()
-			_ = gw.Close()
-			cleanupOut()
-			return "", 0, 0, err
-		}
-		f, openErr := os.Open(it.abs)
-		if openErr != nil {
-			_ = tw.Close()
-			_ = gw.Close()
-			cleanupOut()
-			return "", 0, 0, openErr
-		}
-		if _, cpErr := io.CopyN(tw, f, it.size); cpErr != nil {
-			_ = f.Close()
-			_ = tw.Close()
-			_ = gw.Close()
-			cleanupOut()
-			return "", 0, 0, cpErr
-		}
-		_ = f.Close()
-	}
-	if err := tw.Close(); err != nil {
-		_ = gw.Close()
-		cleanupOut()
-		return "", 0, 0, err
-	}
-	if err := gw.Close(); err != nil {
-		cleanupOut()
-		return "", 0, 0, err
-	}
-	if err := outFile.Close(); err != nil {
-		_ = os.Remove(outPath)
-		return "", 0, 0, err
-	}
-	return hex.EncodeToString(hasher.Sum(nil)), cw.n, len(items), nil
+	return packDirectoryZstd(srcDir, outPath)
 }
 
 type countingWriter struct{ n int64 }
@@ -288,27 +196,34 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// unpackArchiveVerified verifies tarGzPath SHA-256 equals expectedSHA, then
-// safely extracts regular files into destDir without path traversal or symlink escapes.
-func unpackArchiveVerified(tarGzPath, expectedSHA, destDir string) (int, error) {
-	digest, err := validateDigest(expectedSHA)
-	if err != nil {
-		return 0, err
+// unpackArchiveVerified verifies archivePath SHA-256 equals expectedSHA (when
+// non-empty), auto-detects zstd or gzip framing, and safely extracts regular
+// files into destDir without path traversal or symlink escapes.
+func unpackArchiveVerified(archivePath, expectedSHA, destDir string) (int, error) {
+	var digest string
+	if strings.TrimSpace(expectedSHA) != "" {
+		var err error
+		digest, err = validateDigest(expectedSHA)
+		if err != nil {
+			return 0, err
+		}
 	}
-	f, err := os.Open(tarGzPath)
+	f, err := os.Open(archivePath)
 	if err != nil {
 		return 0, err
 	}
 	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return 0, err
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != digest {
-		return 0, fmt.Errorf("%w: archive sha256 %s != expected %s", errCorruptObject, got, digest)
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return 0, err
+	if digest != "" {
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err != nil {
+			return 0, err
+		}
+		if got := hex.EncodeToString(h.Sum(nil)); got != digest {
+			return 0, fmt.Errorf("%w: archive sha256 %s != expected %s", errCorruptObject, got, digest)
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return 0, err
+		}
 	}
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return 0, err
@@ -317,13 +232,13 @@ func unpackArchiveVerified(tarGzPath, expectedSHA, destDir string) (int, error) 
 	if err != nil {
 		return 0, err
 	}
-	gr, err := gzip.NewReader(f)
+	decomp, closeDecomp, err := openArchiveDecompressor(f)
 	if err != nil {
-		return 0, fmt.Errorf("%w: invalid gzip archive: %v", errCorruptObject, err)
+		return 0, err
 	}
-	defer gr.Close()
+	defer func() { _ = closeDecomp() }()
 
-	tr := tar.NewReader(gr)
+	tr := tar.NewReader(decomp)
 	var totalExtracted int64
 	filesCount := 0
 	for {
@@ -404,13 +319,49 @@ func writeExtractedFile(dst string, r io.Reader, size int64, mode os.FileMode) e
 	return os.Rename(tmpPath, dst)
 }
 
-// PrefetchZigCache downloads and unpacks the warm Zig cache into opts.CacheDir.
-// It is strictly fail-open: offline servers, 404 misses, or corrupt blobs never
-// return a fatal build error.
+func effectiveConcurrency(n int) int {
+	if n <= 0 {
+		return defaultDeltaConcurrency
+	}
+	if n > 32 {
+		return 32
+	}
+	return n
+}
+
+func computeDeltaManifestFingerprint(packages []string, pkgDigests map[string]string, entries []DeltaObjectEntry) string {
+	h := sha256.New()
+	sortedPkgs := append([]string(nil), packages...)
+	sort.Strings(sortedPkgs)
+	for _, p := range sortedPkgs {
+		_, _ = fmt.Fprintf(h, "pkg:%s:%s\n", p, pkgDigests[p])
+	}
+	sortedEntries := append([]DeltaObjectEntry(nil), entries...)
+	sort.Slice(sortedEntries, func(i, j int) bool { return sortedEntries[i].Path < sortedEntries[j].Path })
+	for _, e := range sortedEntries {
+		_, _ = fmt.Fprintf(h, "obj:%s:%s:%s:%d:%o\n", e.Path, e.BlobSHA256, e.RawSHA256, e.SizeBytes, e.Mode)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// PrefetchZigCache populates opts.CacheDir across all 3 tiers:
+// Layer 0 baked VM seed hardlink, Layer 1 shared immutable zig-pkg archives,
+// and Layer 3 fine-grained zstd CAS deltas (with v1 tarball fallback).
+// It is strictly fail-open so offline/corrupt caches never fail CI jobs.
 func PrefetchZigCache(ctx context.Context, client *Client, opts ZigSyncOptions) SyncResult {
 	start := time.Now()
-	res := SyncResult{Operation: "prefetch", Repository: opts.Repository}
+	res := SyncResult{
+		Operation:  "prefetch",
+		Repository: opts.Repository,
+		JobFamily:  resolveEffectiveScope(opts),
+	}
 	defer func() { res.DurationMS = time.Since(start).Milliseconds() }()
+
+	if strings.TrimSpace(opts.CacheDir) != "" && strings.TrimSpace(opts.SeedDir) != "" {
+		if seedRes, err := SeedZigCache(opts.SeedDir, opts.CacheDir); err == nil {
+			res.SeededFiles = seedRes.Hardlinked + seedRes.Copied
+		}
+	}
 
 	if client == nil || strings.TrimSpace(opts.Repository) == "" || strings.TrimSpace(opts.CacheDir) == "" {
 		res.Skipped = true
@@ -448,11 +399,20 @@ func PrefetchZigCache(ctx context.Context, client *Client, opts ZigSyncOptions) 
 		return res
 	}
 
-	tmpArchive, err := os.CreateTemp("", "ra8-zig-prefetch-*.tar.gz")
+	if manifest.SchemaVersion == ManifestSchemaDelta {
+		prefetchDeltaManifest(ctx, client, owner, repo, manifest, opts, &res)
+		return res
+	}
+	prefetchLegacyTarball(ctx, client, owner, repo, manifest, opts, &res)
+	return res
+}
+
+func prefetchLegacyTarball(ctx context.Context, client *Client, owner, repo string, manifest Manifest, opts ZigSyncOptions, res *SyncResult) {
+	tmpArchive, err := os.CreateTemp("", "ra8-zig-prefetch-*.tar.zst")
 	if err != nil {
 		res.FailOpen = true
 		res.Warning = fmt.Sprintf("create prefetch temp file: %v", err)
-		return res
+		return
 	}
 	tmpPath := tmpArchive.Name()
 	_ = tmpArchive.Close()
@@ -465,120 +425,17 @@ func PrefetchZigCache(ctx context.Context, client *Client, opts ZigSyncOptions) 
 			res.Corrupt = true
 		}
 		res.Warning = fmt.Sprintf("cache blob fetch fail-open (%s): %v", manifest.BlobSHA256, err)
-		return res
+		return
 	}
 	files, err := unpackArchiveVerified(tmpPath, manifest.BlobSHA256, opts.CacheDir)
 	if err != nil {
 		res.FailOpen = true
 		res.Corrupt = true
 		res.Warning = fmt.Sprintf("cache unpack fail-open (%s): %v", manifest.BlobSHA256, err)
-		return res
+		return
 	}
 	res.Hit = true
 	res.BlobSHA256 = manifest.BlobSHA256
 	res.BytesTransferred = n
 	res.FilesProcessed = files
-	return res
-}
-
-// SyncZigCache packs opts.CacheDir and uploads it to the remote cache if changed.
-// It is strictly fail-open so cache server outages never fail CI jobs.
-func SyncZigCache(ctx context.Context, client *Client, opts ZigSyncOptions) SyncResult {
-	start := time.Now()
-	res := SyncResult{Operation: "sync", Repository: opts.Repository}
-	defer func() { res.DurationMS = time.Since(start).Milliseconds() }()
-
-	if client == nil || strings.TrimSpace(opts.Repository) == "" || strings.TrimSpace(opts.CacheDir) == "" {
-		res.Skipped = true
-		res.Warning = "cache sync skipped: client, repository, or cache dir not configured"
-		return res
-	}
-	owner, repo, err := ParseRepoSlug(opts.Repository)
-	if err != nil {
-		res.FailOpen = true
-		res.Warning = err.Error()
-		return res
-	}
-	primaryKey, fallbackKey, err := resolveZigManifestKeys(opts)
-	if err != nil {
-		res.FailOpen = true
-		res.Warning = err.Error()
-		return res
-	}
-	res.Key = primaryKey
-
-	if _, statErr := os.Stat(opts.CacheDir); errors.Is(statErr, os.ErrNotExist) {
-		res.Skipped = true
-		res.Warning = "cache directory does not exist; nothing to sync"
-		return res
-	}
-
-	tmpArchive, err := os.CreateTemp("", "ra8-zig-sync-*.tar.gz")
-	if err != nil {
-		res.FailOpen = true
-		res.Warning = fmt.Sprintf("create sync temp file: %v", err)
-		return res
-	}
-	tmpPath := tmpArchive.Name()
-	_ = tmpArchive.Close()
-	defer func() { _ = os.Remove(tmpPath) }()
-
-	shaHex, sizeBytes, filesCount, err := packDirectory(opts.CacheDir, tmpPath)
-	if err != nil {
-		res.FailOpen = true
-		res.Warning = fmt.Sprintf("pack Zig cache fail-open: %v", err)
-		return res
-	}
-	if filesCount == 0 {
-		res.Skipped = true
-		res.Warning = "Zig cache directory empty; skipping upload"
-		return res
-	}
-	res.BlobSHA256 = shaHex
-	res.FilesProcessed = filesCount
-
-	exists, hErr := client.HeadBlob(ctx, owner, repo, shaHex)
-	if hErr == nil && exists {
-		if existing, mErr := client.GetManifest(ctx, owner, repo, primaryKey); mErr == nil && existing.BlobSHA256 == shaHex {
-			res.Unchanged = true
-			return res
-		}
-	} else {
-		if _, err := client.PutBlobFile(ctx, owner, repo, shaHex, tmpPath); err != nil {
-			res.FailOpen = true
-			res.Warning = fmt.Sprintf("cache blob upload fail-open: %v", err)
-			return res
-		}
-		res.BytesTransferred = sizeBytes
-	}
-
-	zigVer := strings.TrimSpace(opts.ZigVersion)
-	if zigVer == "" {
-		zigVer = detectZigVersion()
-	}
-	osName := opts.OS
-	if osName == "" {
-		osName = runtime.GOOS
-	}
-	arch := opts.Arch
-	if arch == "" {
-		arch = runtime.GOARCH
-	}
-	m := Manifest{
-		BlobSHA256: shaHex,
-		SizeBytes:  sizeBytes,
-		OS:         osName,
-		Arch:       arch,
-		ZigVersion: zigVer,
-	}
-	if _, err := client.PutManifest(ctx, owner, repo, primaryKey, m); err != nil {
-		res.FailOpen = true
-		res.Warning = fmt.Sprintf("cache manifest upload fail-open (%s): %v", primaryKey, err)
-		return res
-	}
-	if fallbackKey != "" && fallbackKey != primaryKey {
-		_, _ = client.PutManifest(ctx, owner, repo, fallbackKey, m)
-	}
-	res.Uploaded = true
-	return res
 }

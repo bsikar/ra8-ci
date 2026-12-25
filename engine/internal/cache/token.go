@@ -174,6 +174,18 @@ func (c TokenClaims) Allows(targetRepo string, write bool) bool {
 	return c.Repository == targetRepo
 }
 
+// AllowsSharedRead reports whether claims permit cross-repository read access to
+// immutable Layer-1 Zig packages (safe because Zig --system verifies package hashes).
+func (c TokenClaims) AllowsSharedRead() bool {
+	return c.Scope == ScopeRead || c.Scope == ScopeReadWrite
+}
+
+// AllowsSharedWrite reports whether claims permit publishing new immutable
+// Layer-1 Zig packages. Read-only PR tokens are rejected.
+func (c TokenClaims) AllowsSharedWrite() bool {
+	return c.Scope == ScopeReadWrite
+}
+
 func computeTokenMAC(key []byte, payload string) []byte {
 	mac := hmac.New(sha256.New, key)
 	_, _ = mac.Write([]byte(tokenTag))

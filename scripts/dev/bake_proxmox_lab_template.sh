@@ -550,6 +550,7 @@ tar -xzf "${zig_global_cache}/p/zlinter-0.0.1-OjQ08ftpFgDQ3g8eA9mvbFIp_JMCkR91ey
 )
 
 rm -rf /tmp/ra8-zig-verify-src /tmp/ra8-zig-verify-cache /tmp/ra8-zig-warmup "$zig_global_cache/tmp"
+sudo bash ~/ra8-bake/scripts/ci/zig_seed_cache.sh bake --seed-dir /opt/ra8/zig-seed-cache --zig /usr/local/bin/zig
 sudo chmod -R a+rwX "$zig_global_cache"
 
 if ! grep -q '^ZIG_GLOBAL_CACHE_DIR=' /etc/environment 2>/dev/null; then
