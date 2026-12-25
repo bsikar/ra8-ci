@@ -325,3 +325,15 @@ func openArchiveDecompressor(r io.Reader) (io.Reader, func() error, error) {
 	}
 	return nil, nil, fmt.Errorf("%w: unrecognized archive compression header", errCorruptObject)
 }
+
+// CompressFileZstd compresses srcPath into dstPath using zstd level 3 and
+// returns (compressedSHA256, compressedBytes, rawSHA256, rawBytes, err).
+func CompressFileZstd(srcPath, dstPath string) (string, int64, string, int64, error) {
+	return compressFileZstd(srcPath, dstPath)
+}
+
+// DecompressFileZstd atomically zstd-decompresses srcPath into dstPath and
+// optionally verifies the decompressed SHA-256 against expectedRawSHA.
+func DecompressFileZstd(srcPath, dstPath, expectedRawSHA string, mode os.FileMode) (int64, error) {
+	return decompressFileZstdVerified(srcPath, dstPath, expectedRawSHA, mode)
+}

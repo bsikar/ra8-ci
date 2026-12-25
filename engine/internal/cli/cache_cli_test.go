@@ -129,3 +129,122 @@ func TestBuildCacheSpecForVMScopesAndTunnelDetection(t *testing.T) {
 		t.Fatalf("unexpected dev token claims: %+v err=%v", claimsDev, err)
 	}
 }
+
+func TestCacheLayersCLISeedPkgArtifactAndTier1NoTunnel(t *testing.T) {
+	ctx := context.Background()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	st, err := cache.NewStore(ctx, cache.Config{Backend: "local", RootDir: t.TempDir(), MaxTotalBytes: 64 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := cache.NewHandler(cache.ServerConfig{Store: st, AuthKey: key, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(h)
+	defer ts.Close()
+
+	rwTok, err := cache.SignToken(key, cache.TokenClaims{
+		Version: 1, Repository: "bsikar/ra8-firmware", Scope: cache.ScopeReadWrite, ExpiresAt: now.Add(time.Hour).Unix(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roTok, err := cache.SignToken(key, cache.TokenClaims{
+		Version: 1, Repository: "bsikar/ra8-firmware", Scope: cache.ScopeRead, ExpiresAt: now.Add(time.Hour).Unix(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rwTokFile := filepath.Join(t.TempDir(), "rw.token")
+	roTokFile := filepath.Join(t.TempDir(), "ro.token")
+	_ = os.WriteFile(rwTokFile, []byte(rwTok+"\n"), 0o600)
+	_ = os.WriteFile(roTokFile, []byte(roTok+"\n"), 0o600)
+
+	// Layer 0 CLI seed.
+	seedDir := filepath.Join(t.TempDir(), "seed")
+	dstCache := filepath.Join(t.TempDir(), "zig-cache")
+	_ = os.MkdirAll(filepath.Join(seedDir, "o", "crt"), 0o755)
+	_ = os.WriteFile(filepath.Join(seedDir, "o", "crt", "std.o"), []byte("SEED-OBJ"), 0o644)
+	if err := cacheCommand(ctx, []string{"seed", "--seed-dir", seedDir, "--cache-dir", dstCache}); err != nil {
+		t.Fatalf("cache seed: %v", err)
+	}
+	gotSeed, err := os.ReadFile(filepath.Join(dstCache, "o", "crt", "std.o"))
+	if err != nil || string(gotSeed) != "SEED-OBJ" {
+		t.Fatalf("cache seed output mismatch: %q err=%v", gotSeed, err)
+	}
+
+	// Layer 1 CLI pkg-put / pkg-get.
+	pkgFile := filepath.Join(t.TempDir(), "pkg.tar.zst")
+	_ = os.WriteFile(pkgFile, []byte("zstd-pkg-payload"), 0o600)
+	if err := cacheCommand(ctx, []string{
+		"pkg-put", "--url", ts.URL, "--token-file", rwTokFile, "--pkg", "ra8_target_model-0.1.0-xyz", "--file", pkgFile,
+	}); err != nil {
+		t.Fatalf("cache pkg-put: %v", err)
+	}
+	pkgOut := filepath.Join(t.TempDir(), "pkg-out.tar.zst")
+	if err := cacheCommand(ctx, []string{
+		"pkg-get", "--url", ts.URL, "--token-file", roTokFile, "--pkg", "ra8_target_model-0.1.0-xyz", "--out", pkgOut,
+	}); err != nil {
+		t.Fatalf("cache pkg-get: %v", err)
+	}
+
+	// Layer 2 CLI artifact-put --compress / artifact-get --decompress.
+	rawHarness := filepath.Join(t.TempDir(), "ra8_eil")
+	_ = os.WriteFile(rawHarness, []byte("ELF-HARNESS-BINARY-DATA"), 0o755)
+	if err := cacheCommand(ctx, []string{
+		"artifact-put", "--url", ts.URL, "--token-file", rwTokFile,
+		"--repo", "bsikar/ra8-firmware", "--name", "ra8_eil", "--key", "v1-abc.zst",
+		"--file", rawHarness, "--compress",
+	}); err != nil {
+		t.Fatalf("cache artifact-put: %v", err)
+	}
+	// Read-only PR token cannot overwrite artifact.
+	if err := cacheCommand(ctx, []string{
+		"artifact-put", "--url", ts.URL, "--token-file", roTokFile,
+		"--repo", "bsikar/ra8-firmware", "--name", "ra8_eil", "--key", "v1-abc.zst",
+		"--file", rawHarness, "--compress",
+	}); err == nil {
+		t.Fatal("expected read-only PR artifact-put to fail")
+	}
+	restoredHarness := filepath.Join(t.TempDir(), "ra8_eil_restored")
+	if err := cacheCommand(ctx, []string{
+		"artifact-get", "--url", ts.URL, "--token-file", roTokFile,
+		"--repo", "bsikar/ra8-firmware", "--name", "ra8_eil", "--key", "v1-abc.zst",
+		"--out", restoredHarness, "--decompress", "--executable",
+	}); err != nil {
+		t.Fatalf("cache artifact-get: %v", err)
+	}
+	gotHarness, _ := os.ReadFile(restoredHarness)
+	if string(gotHarness) != "ELF-HARNESS-BINARY-DATA" {
+		t.Fatalf("restored harness mismatch: %q", gotHarness)
+	}
+
+	// Tier-1 Azure HTTPS endpoint: zero reverse tunnel, default seedDir wired.
+	keyPath := filepath.Join(t.TempDir(), "cache.key")
+	_ = os.WriteFile(keyPath, []byte(base64.StdEncoding.EncodeToString(key)+"\n"), 0o600)
+	tier1Cfg := &controllerCacheCfg{
+		ServerURL:   "https://cache-tier1.example.invalid",
+		AuthKeyFile: keyPath,
+		SyncOnExit:  true,
+		ReadOnlyPRs: true,
+	}
+	if err := validateControllerCacheCfg(tier1Cfg); err != nil {
+		t.Fatalf("validateControllerCacheCfg(tier1): %v", err)
+	}
+	specTier1, ok, err := buildCacheSpecForVM(tier1Cfg, "azure", store.RunnerVM{
+		ID:          "vm-az-dev",
+		Repository:  "bsikar/ra8-firmware",
+		WorkflowRef: "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+	}, now)
+	if err != nil || !ok {
+		t.Fatalf("buildCacheSpecForVM(tier1): ok=%v err=%v", ok, err)
+	}
+	if specTier1.reverseTunnel || !specTier1.syncOnExit || specTier1.seedDir != cache.DefaultZigSeedDir {
+		t.Fatalf("expected tier-1 direct HTTPS (no tunnel), syncOnExit=true, default seedDir, got %+v", specTier1)
+	}
+}

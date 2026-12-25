@@ -136,6 +136,7 @@ check-scripts:
     python3 -B -I infra/proxmox/cache/lab_artifact_server.py --selftest
     python3 -B -I infra/proxmox/cache/lab_cache_prune.py --selftest
     /bin/bash -p scripts/dev/prepare_proxmox_lab_windows_template.sh --selftest
+    /bin/bash -p scripts/ci/zig_seed_cache.sh --selftest
     python3 -B -I scripts/dev/bootstrap_uv.py --selftest
     python3 -B -I scripts/dev/verify_locked_environment.py --selftest
     .venv/bin/python3 -B scripts/checks/check_ansible_collections.py --selftest

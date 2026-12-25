@@ -50,6 +50,13 @@ func cacheServerCommand(ctx context.Context, args []string) error {
 	s3CAFile := flags.String("s3-ca-file", envnames.Get("CACHE_S3_CA_FILE"), "optional S3 CA PEM bundle")
 	s3PathStyle := flags.Bool("s3-path-style", envBool("CACHE_S3_USE_PATH_STYLE"), "use path-style S3 URLs")
 	s3AllowHTTP := flags.Bool("s3-allow-http", envBool("CACHE_S3_ALLOW_INSECURE_HTTP"), "allow non-loopback plain HTTP S3 endpoint")
+	azureEndpoint := flags.String("azure-endpoint", envnames.Get("CACHE_AZURE_ENDPOINT"), "Azure Blob Storage endpoint URL")
+	azureContainer := flags.String("azure-container", envnames.Get("CACHE_AZURE_CONTAINER"), "Azure Blob Storage container name")
+	azurePrefix := flags.String("azure-prefix", envnames.Get("CACHE_AZURE_PREFIX"), "optional Azure Blob object prefix")
+	azureAccountName := flags.String("azure-account-name", envnames.Get("CACHE_AZURE_ACCOUNT_NAME"), "Azure Blob account name")
+	azureAccountKey := flags.String("azure-account-key", envnames.Get("CACHE_AZURE_ACCOUNT_KEY"), "Azure Blob account key (base64)")
+	azureSASToken := flags.String("azure-sas-token", envnames.Get("CACHE_AZURE_SAS_TOKEN"), "Azure Blob SAS token")
+	azureCAFile := flags.String("azure-ca-file", envnames.Get("CACHE_AZURE_CA_FILE"), "optional Azure Blob CA PEM bundle")
 
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -88,13 +95,13 @@ func cacheServerCommand(ctx context.Context, args []string) error {
 			AllowInsecureHTTP: *s3AllowHTTP,
 		},
 		AzureBlob: cache.AzureBlobConfig{
-			Endpoint:    envnames.Get("CACHE_AZURE_ENDPOINT"),
-			Container:   envnames.Get("CACHE_AZURE_CONTAINER"),
-			Prefix:      envnames.Get("CACHE_AZURE_PREFIX"),
-			AccountName: envnames.Get("CACHE_AZURE_ACCOUNT_NAME"),
-			AccountKey:  envnames.Get("CACHE_AZURE_ACCOUNT_KEY"),
-			SASToken:    envnames.Get("CACHE_AZURE_SAS_TOKEN"),
-			CAFile:      envnames.Get("CACHE_AZURE_CA_FILE"),
+			Endpoint:    *azureEndpoint,
+			Container:   *azureContainer,
+			Prefix:      *azurePrefix,
+			AccountName: *azureAccountName,
+			AccountKey:  *azureAccountKey,
+			SASToken:    *azureSASToken,
+			CAFile:      *azureCAFile,
 		},
 	}
 	st, err := cache.NewStore(ctx, storeCfg)
@@ -209,15 +216,25 @@ func serveCacheHTTP(ctx context.Context, listenAddr, tlsCert, tlsKey, metricsFil
 
 func cacheCommand(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: ra8-ci cache <prefetch|sync|get|put|metrics|mint-token> [flags]")
+		return errors.New("usage: ra8-ci cache <seed|prefetch|sync|pkg-get|pkg-put|artifact-get|artifact-put|get|put|metrics|mint-token> [flags]")
 	}
 	sub := args[0]
 	rest := args[1:]
 	switch sub {
+	case "seed":
+		return cacheSeedCommand(rest)
 	case "prefetch":
 		return cachePrefetchOrSync(ctx, true, rest)
 	case "sync":
 		return cachePrefetchOrSync(ctx, false, rest)
+	case "pkg-get":
+		return cachePkgGetCommand(ctx, rest)
+	case "pkg-put":
+		return cachePkgPutCommand(ctx, rest)
+	case "artifact-get":
+		return cacheArtifactGetCommand(ctx, rest)
+	case "artifact-put":
+		return cacheArtifactPutCommand(ctx, rest)
 	case "get":
 		return cacheGetCommand(ctx, rest)
 	case "put":
@@ -227,7 +244,7 @@ func cacheCommand(ctx context.Context, args []string) error {
 	case "mint-token":
 		return cacheMintTokenCommand(rest)
 	default:
-		return fmt.Errorf("unknown cache subcommand %q (expected prefetch, sync, get, put, metrics, mint-token)", sub)
+		return fmt.Errorf("unknown cache subcommand %q (expected seed, prefetch, sync, pkg-get, pkg-put, artifact-get, artifact-put, get, put, metrics, mint-token)", sub)
 	}
 }
 
@@ -245,11 +262,14 @@ func cachePrefetchOrSync(ctx context.Context, isPrefetch bool, args []string) er
 	caFile := flags.String("ca-file", envnames.Get("CACHE_CA_FILE"), "optional cache CA bundle")
 	repo := flags.String("repo", envnames.Get("CACHE_REPO"), "repository slug (owner/repo)")
 	cacheDir := flags.String("cache-dir", defaultZigCacheDir(), "Zig global cache directory")
+	seedDir := flags.String("seed-dir", envOrDefault("CACHE_SEED_DIR", cache.DefaultZigSeedDir), "baked Layer-0 Zig seed directory")
 	workspace := flags.String("workspace", "", "workspace root for build.zig(.zon) key hashing")
 	key := flags.String("key", "", "explicit cache manifest key")
 	fallbackKey := flags.String("fallback-key", "", "optional fallback manifest key")
 	scope := flags.String("scope", "global", "cache scope label")
+	jobFamily := flags.String("job-family", envnames.Get("CACHE_JOB_FAMILY"), "delta cache job family (arm-m85, arm-m33, host-tests, eil-harness)")
 	zigVersion := flags.String("zig-version", "", "override Zig version string")
+	concurrency := flags.Int("concurrency", 0, "max concurrent Layer-3 blob transfers (default 8)")
 	timeout := flags.Duration("timeout", 45*time.Second, "fail-open transfer timeout")
 	strict := flags.Bool("strict", false, "return non-zero on offline or corrupt cache")
 	jsonOut := flags.Bool("json", false, "emit JSON result")
@@ -284,10 +304,13 @@ func cachePrefetchOrSync(ctx context.Context, isPrefetch bool, args []string) er
 		Repository:  *repo,
 		Workspace:   *workspace,
 		CacheDir:    *cacheDir,
+		SeedDir:     *seedDir,
 		Key:         *key,
 		FallbackKey: *fallbackKey,
 		Scope:       *scope,
+		JobFamily:   *jobFamily,
 		ZigVersion:  *zigVersion,
+		Concurrency: *concurrency,
 	}
 
 	var res cache.SyncResult
