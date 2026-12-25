@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 RA8_CI_BIN = "/usr/local/bin/ra8-ci"
 PROFILE_DIR = "/etc/ra8-ci"
@@ -23,6 +24,8 @@ SAFE_ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin"}
 SELFTEST_ARGC = 2
 BOARD_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 MAX_CHALLENGE_BYTES = 16 * 1024
+SIGN_TIMEOUT_SECONDS = 30
+TIMEOUT_EXIT_CODE = 124
 
 
 def profile_path_for_board(board_id: str) -> str:
@@ -146,7 +149,35 @@ def _run_selftest() -> None:
         else:
             msg = "accepted file owned by unexpected uid"
             raise AssertionError(msg)
+    with patch.object(
+        subprocess,
+        "run",
+        side_effect=subprocess.TimeoutExpired([RA8_CI_BIN], SIGN_TIMEOUT_SECONDS),
+    ):
+        rc = _run_signer(argv, b'{"board_id":"ek-ra8d2"}')
+        if rc != TIMEOUT_EXIT_CODE:
+            msg = f"expected rc={TIMEOUT_EXIT_CODE} on signer timeout, got {rc}"
+            raise AssertionError(msg)
     print("custodian_sign_neutral.py --selftest: PASS")
+
+
+def _run_signer(argv: list[str], raw: bytes) -> int:
+    """Execute the validated signer binary with a bounded timeout."""
+    try:
+        proc = subprocess.run(  # noqa: S603 -- fixed validated binary and args
+            argv,
+            input=raw,
+            env=SAFE_ENV,
+            check=False,
+            timeout=SIGN_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        sys.stderr.write(f"error: neutral signer timed out after {SIGN_TIMEOUT_SECONDS}s\n")
+        return TIMEOUT_EXIT_CODE
+    except OSError as err:
+        sys.stderr.write(f"error: failed to execute neutral signer: {err}\n")
+        return 1
+    return proc.returncode
 
 
 def main() -> None:
@@ -167,10 +198,7 @@ def main() -> None:
         sys.stderr.write(f"error: {err}\n")
         raise SystemExit(1) from err
     argv = build_exec_argv(profile_path=profile_path)
-    proc = subprocess.run(  # noqa: S603 -- fixed validated binary and args
-        argv, input=raw, env=SAFE_ENV, check=False
-    )
-    raise SystemExit(proc.returncode)
+    raise SystemExit(_run_signer(argv, raw))
 
 
 if __name__ == "__main__":

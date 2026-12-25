@@ -14,12 +14,15 @@ import tempfile
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import manifest_check
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MANIFEST = REPO_ROOT / "infra" / "images" / "manifest.json"
+BUILD_TIMEOUT_SECONDS = 3600
+TIMEOUT_EXIT_CODE = 124
 
 
 class RebuildError(ValueError):
@@ -168,12 +171,32 @@ def plan_candidate_rebuilds(
     return plans
 
 
+def _write_receipt_atomic(receipt_out: Path, payload: dict[str, object]) -> None:
+    """Atomically write a build receipt without following a symlink target."""
+    if receipt_out.is_symlink():
+        msg = f"refusing to overwrite symlinked receipt path: {receipt_out}"
+        raise RebuildError(msg)
+    receipt_out.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".receipt-", dir=receipt_out.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, indent=2) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        tmp_path.replace(receipt_out)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def execute_plans(
     plans: list[CandidateBuildPlan],
     *,
     apply: bool,
     manifest: dict[str, object],
     receipt_out: Path | None = None,
+    timeout_seconds: int = BUILD_TIMEOUT_SECONDS,
 ) -> list[dict[str, object]]:
     """Run (if ``apply``) or preview candidate builds and optionally write JSON receipts."""
     env = os.environ.copy()
@@ -191,13 +214,27 @@ def execute_plans(
             "status": "planned",
         }
         if apply:
-            proc = subprocess.run(  # noqa: S603 -- validated builder command and manifest env
-                list(plan.command),
-                cwd=REPO_ROOT,
-                env=env,
-                check=False,
-                text=True,
-            )
+            try:
+                proc = subprocess.run(  # noqa: S603 -- validated builder command and manifest env
+                    list(plan.command),
+                    cwd=REPO_ROOT,
+                    env=env,
+                    check=False,
+                    text=True,
+                    timeout=timeout_seconds,
+                )
+            except subprocess.TimeoutExpired:
+                entry["returncode"] = TIMEOUT_EXIT_CODE
+                entry["status"] = "failed"
+                entry["error"] = f"builder timed out after {timeout_seconds}s"
+                results.append(entry)
+                break
+            except OSError as exc:
+                entry["returncode"] = 1
+                entry["status"] = "failed"
+                entry["error"] = str(exc)
+                results.append(entry)
+                break
             entry["returncode"] = proc.returncode
             entry["status"] = "built" if proc.returncode == 0 else "failed"
             results.append(entry)
@@ -207,7 +244,6 @@ def execute_plans(
             results.append(entry)
 
     if receipt_out is not None:
-        receipt_out.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "schema": 1,
             "generated_at": datetime.now(UTC).isoformat(),
@@ -215,7 +251,7 @@ def execute_plans(
             "apply": apply,
             "builds": results,
         }
-        receipt_out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        _write_receipt_atomic(receipt_out, payload)
     return results
 
 
@@ -257,6 +293,33 @@ def _selftest() -> int:
         data = json.loads(receipt.read_text(encoding="utf-8"))
         if len(res) != len(full_plans) or data["apply"] is not False:
             failures.append("invalid dry-run receipt")
+        link_receipt = Path(tmp) / "link.json"
+        link_receipt.symlink_to(receipt)
+        try:
+            execute_plans(full_plans[:1], apply=False, manifest=manifest, receipt_out=link_receipt)
+            failures.append("accepted symlinked receipt path")
+        except RebuildError:
+            pass
+        timeout_receipt = Path(tmp) / "timeout-receipt.json"
+        with patch.object(
+            subprocess,
+            "run",
+            side_effect=subprocess.TimeoutExpired(["builder"], 5),
+        ):
+            timed = execute_plans(
+                full_plans[:1],
+                apply=True,
+                manifest=manifest,
+                receipt_out=timeout_receipt,
+                timeout_seconds=5,
+            )
+        timed_ok = (
+            bool(timed)
+            and timed[0].get("returncode") == TIMEOUT_EXIT_CODE
+            and timeout_receipt.exists()
+        )
+        if not timed_ok:
+            failures.append("timeout build must record rc=124 and still write receipt")
 
     if failures:
         for msg in failures:
