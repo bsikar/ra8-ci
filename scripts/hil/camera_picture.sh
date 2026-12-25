@@ -96,24 +96,22 @@ if [[ "$-" == *p* ]]; then
   OUTPUT_STEM="${OUTPUT%.ppm}"
   RAW="${OUTPUT_STEM}.uyvy"
   LOCAL_RGB_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ra8-camera-rgb.XXXXXX")"
-  REMOTE_RAW="/tmp/camera_capture_${$}.uyvy"
-  REMOTE_RGB_PREFIX="/tmp/camera_capture_${$}"
-  REMOTE_SCRIPT="/tmp/camera_capture_${$}.jlink"
-  REMOTE_LOG="/tmp/camera_capture_${$}.jlink.log"
+  REMOTE_DIR=""
+  REMOTE_RAW=""
+  REMOTE_RGB_PREFIX=""
+  REMOTE_SCRIPT=""
+  REMOTE_LOG=""
   REMOTE_FILES_CREATED=0
   cleanup_local() {
     rm -rf "$LOCAL_RGB_DIR"
     return 0
   }
   cleanup_remote() {
-    if [[ "$REMOTE_FILES_CREATED" != 1 ]]; then
+    if [[ "$REMOTE_FILES_CREATED" != 1 || -z "${REMOTE_DIR:-}" ]]; then
       return 0
     fi
-    # The process-specific remote paths are intentionally expanded by this client.
-    if ssh -o BatchMode=yes -o ConnectTimeout=5 "$PI_HOST" "rm -f '${REMOTE_RAW}' \
-    '${REMOTE_RGB_PREFIX}_0.rgb' '${REMOTE_RGB_PREFIX}_90.rgb' \
-    '${REMOTE_RGB_PREFIX}_180.rgb' '${REMOTE_RGB_PREFIX}_270.rgb' \
-    '${REMOTE_SCRIPT}' '${REMOTE_LOG}'"; then
+    # shellcheck disable=SC2029  # $REMOTE_DIR is validated before remote cleanup.
+    if ssh -o BatchMode=yes -o ConnectTimeout=5 "$PI_HOST" "rm -rf -- '${REMOTE_DIR}'"; then
       REMOTE_FILES_CREATED=0
     fi
     return 0
@@ -159,6 +157,15 @@ if [[ "$-" == *p* ]]; then
   /bin/bash -p "$ROOT/scripts/hil/run_direct.sh" --hex "$HEX" --expect 'verdict=PASS' \
     --expect-negative 'verdict=FAIL' --timeout 30
 
+  REMOTE_DIR="$(ssh -o BatchMode=yes -o ConnectTimeout=5 "$PI_HOST" 'umask 077 && mktemp -d "${TMPDIR:-/tmp}/ra8-camera.XXXXXXXX"')"
+  [[ "$REMOTE_DIR" =~ ^/tmp/ra8-camera\.[A-Za-z0-9]+$ ]] || {
+    echo "invalid remote camera staging directory" >&2
+    exit 2
+  }
+  REMOTE_RAW="${REMOTE_DIR}/capture.uyvy"
+  REMOTE_RGB_PREFIX="${REMOTE_DIR}/capture"
+  REMOTE_SCRIPT="${REMOTE_DIR}/capture.jlink"
+  REMOTE_LOG="${REMOTE_DIR}/capture.jlink.log"
   REMOTE_FILES_CREATED=1
   # The repository and process-specific output paths are client values.
   printf -v PI_REPO_Q '%q' "$PI_REPO"

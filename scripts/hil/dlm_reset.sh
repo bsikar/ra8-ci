@@ -143,7 +143,8 @@ if [[ "$-" == *p* ]]; then
   tag "Pi reachable: ${PI_HOST}"
 
   # ---- 1. Read DLM state BEFORE Initialize ------------------------------------
-  BEFORE_LOG="/tmp/hil_dlm_reset_before.log"
+  LOG_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/hil-dlm-reset.XXXXXXXX")"
+  BEFORE_LOG="${LOG_DIR}/before.log"
   tag "Reading DLM state BEFORE Initialize..."
   # shellcheck disable=SC2029  # ${DEVICE}/${JLINK_SN} are local rig config the Pi does not have.
   ssh "$PI_HOST" \
@@ -166,7 +167,7 @@ if [[ "$-" == *p* ]]; then
   fi
 
   # ---- 2. Run the Initialize via -erase-chip ----------------------------------
-  INIT_LOG="/tmp/hil_dlm_reset_init.log"
+  INIT_LOG="${LOG_DIR}/init.log"
   tag "Invoking Initialize command via rfp-cli -erase-chip..."
   tag "(This erases user flash AND runs the boot-firmware Initialize,"
   tag " which transitions DLM from OEM_PL0/PL1 back to OEM_PL2.)"
@@ -187,7 +188,7 @@ if [[ "$-" == *p* ]]; then
   ok "Initialize command reported success."
 
   # ---- 3. Read DLM state AFTER Initialize -------------------------------------
-  AFTER_LOG="/tmp/hil_dlm_reset_after.log"
+  AFTER_LOG="${LOG_DIR}/after.log"
   tag "Reading DLM state AFTER Initialize..."
   # shellcheck disable=SC2029  # ${DEVICE}/${JLINK_SN} are local rig config the Pi does not have.
   ssh "$PI_HOST" \

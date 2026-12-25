@@ -162,7 +162,7 @@ if [[ "$-" == *p* ]]; then
         exit 2
       }
     echo -e "${YELLOW}[hil_tapo]${NC} ${TARGET} plug, running locally: $CMD"
-    (cd "$ROOT" && "$py" "$TAPO_SCRIPT" "$TARGET" "$CMD")
+    (cd "$ROOT" && "$py" -B -I "$TAPO_SCRIPT" "$TARGET" "$CMD")
   }
 
   # True when we are executing on the Pi HIL host itself.
@@ -201,24 +201,36 @@ if [[ "$-" == *p* ]]; then
       }
 
     echo -e "${YELLOW}[hil_tapo]${NC} board plug, uploading tapo_control.py..."
-    REMOTE_DIR="/tmp/hil_tapo_$$"
+    REMOTE_DIR="$(ssh "$PI_HOST" 'umask 077 && mktemp -d "${TMPDIR:-/tmp}/hil-tapo.XXXXXXXX"')"
+    [[ "$REMOTE_DIR" =~ ^/tmp/hil-tapo\.[A-Za-z0-9]+$ ]] || {
+      echo -e "${RED}[ERROR]${NC} invalid remote staging directory on ${PI_HOST}" >&2
+      exit 2
+    }
+    # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap
+    cleanup_remote() {
+      # shellcheck disable=SC2029  # $REMOTE_DIR is validated above before cleanup.
+      ssh -o ConnectTimeout=5 -o BatchMode=yes "$PI_HOST" "rm -rf -- '$REMOTE_DIR'" >/dev/null 2>&1 || true
+    }
+    _ra8_bench_add_exit_trap cleanup_remote
     # hil_secrets.py hard-imports openbao_client from `parents[1]/secrets`, so the
     # upload has to reproduce the repo's scripts/{hil,secrets} shape rather than
     # dump three files in one directory. Flattening it is why every board-plug
     # power cycle from a dev machine died with ModuleNotFoundError while still
     # printing DONE.
-    # shellcheck disable=SC2029  # $REMOTE_DIR is chosen locally; the Pi cannot know it.
-    ssh "$PI_HOST" "mkdir -p $REMOTE_DIR/scripts/hil $REMOTE_DIR/scripts/secrets"
+    # shellcheck disable=SC2029  # $REMOTE_DIR is validated above.
+    ssh "$PI_HOST" "umask 077 && mkdir -p '$REMOTE_DIR/scripts/hil' '$REMOTE_DIR/scripts/secrets'"
     scp -q "$TAPO_SCRIPT" "$SECRETS_SCRIPT" "$ENV_FILE" "$PI_HOST:$REMOTE_DIR/scripts/hil/"
     scp -q "$BAO_SCRIPT" "$PI_HOST:$REMOTE_DIR/scripts/secrets/"
+    # shellcheck disable=SC2029  # $REMOTE_DIR is validated above.
+    ssh "$PI_HOST" "chmod 0600 '$REMOTE_DIR/scripts/hil/.env'"
 
     echo -e "${YELLOW}[hil_tapo]${NC} board plug, running: $CMD"
     # The remote status is the ONLY evidence the plug actually switched, so it has
     # to survive the cleanup and reach the caller -- `python3 ...; rm -rf` threw it
     # away and the unconditional DONE below then reported a failed power cycle as
     # a successful one.
-    # shellcheck disable=SC2029  # $REMOTE_DIR and $CMD are local values naming the remote dir and the action.
-    ssh "$PI_HOST" "cd $REMOTE_DIR/scripts/hil && /opt/ra8-hil-python/bin/python3 tapo_control.py board $CMD; rc=\$?; rm -rf $REMOTE_DIR; exit \$rc" ||
+    # shellcheck disable=SC2029  # $REMOTE_DIR and $CMD are validated local values.
+    ssh "$PI_HOST" "cd '$REMOTE_DIR/scripts/hil' && /opt/ra8-hil-python/bin/python3 -B -I tapo_control.py board $CMD; rc=\$?; rm -rf -- '$REMOTE_DIR'; exit \$rc" ||
       {
         echo -e "${RED}[hil_tapo FAIL]${NC} ${TARGET} $CMD -- plug did not switch"
         exit 1

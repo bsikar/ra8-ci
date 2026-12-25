@@ -222,7 +222,26 @@ if [[ "$-" == *p* ]]; then
   # /dev/ttyACM<n> too, so the number is not a name. Run cat in the background
   # on the Pi for BOOT_S seconds; halt before the J-Link probe begins, since
   # J-Link halt freezes the UART side.
-  UART_CAP="/tmp/hil_alive_${APP_NAME}.uart"
+  LOCAL_TMP="$(mktemp -d)"
+  REMOTE_TMP=""
+  if ((LOCAL_PI == 0)); then
+    REMOTE_TMP="$(pi_run 'umask 077 && mktemp -d /tmp/hil-alive.XXXXXXXX')"
+    [[ "$REMOTE_TMP" =~ ^/tmp/hil-alive\.[A-Za-z0-9]+$ ]] || {
+      echo -e "${RED}[alive]${NC} invalid remote staging directory" >&2
+      rm -rf -- "$LOCAL_TMP"
+      exit 2
+    }
+  fi
+  # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap
+  cleanup_alive_tmp() {
+    rm -rf -- "${LOCAL_TMP:-}"
+    if [[ -n "${REMOTE_TMP:-}" ]]; then
+      pi_run "rm -rf -- '${REMOTE_TMP}'" >/dev/null 2>&1 || true
+    fi
+  }
+  _ra8_bench_add_exit_trap cleanup_alive_tmp
+  UART_CAP="${LOCAL_TMP}/uart.log"
+  REMOTE_UART_CAP="${REMOTE_TMP:-$LOCAL_TMP}/uart.log"
   UART_DEV=$(
     pi_run_stdin <<REMOTE
 ${RA8_TTY_RESOLVER_SRC}
@@ -234,8 +253,10 @@ REMOTE
     exit 1
   }
   echo -e "${YELLOW}[alive]${NC} capturing UART on ${UART_DEV} for ${BOOT_S}s..."
-  pi_run "stty -F ${UART_DEV} 115200 raw -echo cs8 -cstopb -parenb 2>/dev/null; timeout ${BOOT_S} cat ${UART_DEV} > ${UART_CAP} 2>/dev/null || true"
-  pi_pull "${UART_CAP}" "${UART_CAP}"
+  pi_run "stty -F ${UART_DEV} 115200 raw -echo cs8 -cstopb -parenb 2>/dev/null; timeout ${BOOT_S} cat ${UART_DEV} > '${REMOTE_UART_CAP}' 2>/dev/null || true"
+  if ((LOCAL_PI == 0)); then
+    pi_pull "${REMOTE_UART_CAP}" "${UART_CAP}"
+  fi
 
   # 3. Re-attach via J-Link, snapshot PC + fault status registers.
   # 0x02000000 = MRAM base, 0x02100000 = MRAM end (RA8D2 has 1MB MRAM).
@@ -245,8 +266,9 @@ REMOTE
   # CycleCnt that hadn't advanced enough to distinguish "running" from
   # "spinning on the same wfi" -- 1.5s is comfortably above the slowest
   # realistic main-loop tick on this chip.
-  PI_TMP="/tmp/hil_alive_${APP_NAME}.jlink"
-  PI_LOG="/tmp/hil_alive_${APP_NAME}.log"
+  PI_TMP="${REMOTE_TMP:-$LOCAL_TMP}/alive.jlink"
+  REMOTE_PI_LOG="${REMOTE_TMP:-$LOCAL_TMP}/alive.log"
+  PI_LOG="${LOCAL_TMP}/alive.log"
   JLINK_SCRIPT=$(
     cat <<EOF
 device ${JLINK_DEVICE}
@@ -270,9 +292,8 @@ EOF
     JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$PI_TMP" >"$PI_LOG" 2>&1 || true
   else
     pi_write "${PI_TMP}" <<<"$JLINK_SCRIPT"
-    pi_run "JLinkExe -nogui 1 -SelectEmuBySN ${JLINK_SN} -commanderscript ${PI_TMP} > ${PI_LOG} 2>&1 || true"
-    pi_pull "${PI_LOG}" "/tmp/hil_alive_${APP_NAME}.log"
-    PI_LOG="/tmp/hil_alive_${APP_NAME}.log"
+    pi_run "JLinkExe -nogui 1 -SelectEmuBySN ${JLINK_SN} -commanderscript '${PI_TMP}' > '${REMOTE_PI_LOG}' 2>&1 || true"
+    pi_pull "${REMOTE_PI_LOG}" "${PI_LOG}"
   fi
 
   LOG_TEXT="$(cat "$PI_LOG")"
