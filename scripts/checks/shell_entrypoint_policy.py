@@ -235,6 +235,13 @@ _BASE_SHELL_POLICIES: dict[str, ShellPolicy] = {
         executable=True,
         source_requires_privileged_parent=False,
     ),
+    "scripts/dev/ra8-dev.sh": ShellPolicy(
+        ShellSecurity.PORTABLE,
+        ShellUsage.ENTRY,
+        ShellDialect.BASH,
+        executable=True,
+        source_requires_privileged_parent=False,
+    ),
     "scripts/dev/setup_ansible.sh": ShellPolicy(
         ShellSecurity.PRIVILEGED,
         ShellUsage.ENTRY,

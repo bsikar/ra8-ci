@@ -138,6 +138,8 @@ check-scripts:
     /bin/bash -p scripts/dev/prepare_proxmox_lab_windows_template.sh --selftest
     /bin/bash -p scripts/ci/zig_seed_cache.sh --selftest
     /bin/bash -p scripts/ci/hoisted_plan.sh --selftest
+    python3 -B -I scripts/ci/check_diamond_pins.py --selftest
+    bash scripts/dev/ra8-dev.sh --selftest
     python3 -B -I scripts/dev/bootstrap_uv.py --selftest
     python3 -B -I scripts/dev/verify_locked_environment.py --selftest
     .venv/bin/python3 -B scripts/checks/check_ansible_collections.py --selftest
