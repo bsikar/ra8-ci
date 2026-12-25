@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import manifest_check
@@ -24,10 +25,27 @@ DEFAULT_MANIFEST = REPO_ROOT / "infra" / "images" / "manifest.json"
 DEFAULT_KEEP_PROMOTED = 2
 DEFAULT_CANDIDATE_MAX_AGE_HOURS = 24
 EXPECTED_DRY_RUN_DELETIONS = 4
+CLI_TIMEOUT_SECONDS = 120
+PRINTABLE_ASCII_MIN = 32
+ASCII_DEL = 127
 
 
 class GCError(ValueError):
     """Raised when retention settings are invalid."""
+
+
+def _validate_cli_identifier(value: str, label: str) -> str:
+    """Reject empty, leading-dash, whitespace, or control-byte cloud resource identifiers."""
+    if (
+        not value
+        or value.startswith("-")
+        or any(
+            ch.isspace() or ord(ch) < PRINTABLE_ASCII_MIN or ord(ch) == ASCII_DEL for ch in value
+        )
+    ):
+        msg = f"invalid {label}: {value!r}"
+        raise GCError(msg)
+    return value
 
 
 @dataclass(frozen=True)
@@ -198,28 +216,38 @@ class LiveCLIGCDriver:
             az_bin = shutil.which("az")
             if not az_bin:
                 continue
-            proc = subprocess.run(  # noqa: S603 -- fixed az CLI inventory command
-                [
-                    az_bin,
-                    "sig",
-                    "image-version",
-                    "list",
-                    "--resource-group",
-                    "rg-ra8ci-images",
-                    "--gallery-name",
-                    "ra8ci_gallery",
-                    "--gallery-image-definition",
-                    image_def,
-                    "-o",
-                    "json",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            try:
+                proc = subprocess.run(  # noqa: S603 -- fixed az CLI inventory command
+                    [
+                        az_bin,
+                        "sig",
+                        "image-version",
+                        "list",
+                        "--resource-group",
+                        "rg-ra8ci-images",
+                        "--gallery-name",
+                        "ra8ci_gallery",
+                        "--gallery-image-definition",
+                        image_def,
+                        "-o",
+                        "json",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=CLI_TIMEOUT_SECONDS,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                continue
             if proc.returncode != 0 or not proc.stdout.strip():
                 continue
-            for item in json.loads(proc.stdout):
+            try:
+                parsed = json.loads(proc.stdout)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(parsed, list):
+                continue
+            for item in parsed:
                 tags = item.get("tags") or {}
                 pub = item.get("publishingProfile") or {}
                 excl = bool(pub.get("excludeFromLatest", False))
@@ -243,23 +271,33 @@ class LiveCLIGCDriver:
         gcloud_bin = shutil.which("gcloud")
         if not gcloud_bin:
             return out
-        proc = subprocess.run(  # noqa: S603 -- fixed gcloud CLI inventory command
-            [
-                gcloud_bin,
-                "compute",
-                "images",
-                "list",
-                "--no-standard-images",
-                "--filter=labels.managed-by=ra8-ci",
-                "--format=json",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(  # noqa: S603 -- fixed gcloud CLI inventory command
+                [
+                    gcloud_bin,
+                    "compute",
+                    "images",
+                    "list",
+                    "--no-standard-images",
+                    "--filter=labels.managed-by=ra8-ci",
+                    "--format=json",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=CLI_TIMEOUT_SECONDS,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return out
         if proc.returncode != 0 or not proc.stdout.strip():
             return out
-        for item in json.loads(proc.stdout):
+        try:
+            parsed = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            return out
+        if not isinstance(parsed, list):
+            return out
+        for item in parsed:
             labels = item.get("labels") or {}
             channel = str(
                 labels.get("channel") or ("promoted" if item.get("family") else "candidate")
@@ -280,16 +318,20 @@ class LiveCLIGCDriver:
     def delete_image(self, record: ImageRecord) -> None:
         """Delete a stale Azure gallery version or GCP image via CLI."""
         if record.tier == "azure":
+            image_id = _validate_cli_identifier(record.image_id, "azure image_id")
             az_bin = shutil.which("az") or "az"
             subprocess.run(  # noqa: S603 -- fixed az CLI delete command
-                [az_bin, "sig", "image-version", "delete", "--ids", record.image_id],
+                [az_bin, "sig", "image-version", "delete", "--ids", image_id],
                 check=True,
+                timeout=CLI_TIMEOUT_SECONDS,
             )
         elif record.tier == "gcp":
+            name = _validate_cli_identifier(record.name, "gcp image name")
             gcloud_bin = shutil.which("gcloud") or "gcloud"
             subprocess.run(  # noqa: S603 -- fixed gcloud CLI delete command
-                [gcloud_bin, "compute", "images", "delete", record.name, "--quiet"],
+                [gcloud_bin, "compute", "images", "delete", "--quiet", "--", name],
                 check=True,
+                timeout=CLI_TIMEOUT_SECONDS,
             )
 
 
@@ -452,8 +494,41 @@ def _selftest() -> int:
         )
         return 1
 
+    if not _selftest_cli_guards(now):
+        return 1
     print("gc_images.py --selftest: PASS")
     return 0
+
+
+def _selftest_cli_guards(now: datetime) -> bool:
+    """Verify CLI delete option-injection refusal and timeout enforcement."""
+    live = LiveCLIGCDriver()
+    for bad_tier, bad_id, bad_name in (
+        ("azure", "-flag", "ok"),
+        ("azure", "bad id", "ok"),
+        ("gcp", "ok", "--project=evil"),
+        ("gcp", "ok", ""),
+    ):
+        rec = ImageRecord(bad_tier, "linux", bad_id, bad_name, "candidate", now)
+        try:
+            live.delete_image(rec)
+        except GCError:
+            continue
+        print(f"gc_images.py --selftest FAIL: accepted unsafe {bad_tier} id", file=sys.stderr)
+        return False
+
+    seen: list[tuple[list[str], object]] = []
+
+    def _fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append((argv, kwargs.get("timeout")))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    with patch.object(subprocess, "run", side_effect=_fake_run):
+        live.delete_image(ImageRecord("gcp", "linux", "self-1", "ra8-img-1", "candidate", now))
+    if not seen or seen[0][1] != CLI_TIMEOUT_SECONDS or "--" not in seen[0][0]:
+        print(f"gc_images.py --selftest FAIL: unexpected delete argv {seen!r}", file=sys.stderr)
+        return False
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:

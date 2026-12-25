@@ -29,10 +29,13 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 TABLE = "ra8ci_plane"
 DEFAULT_ENV = Path("/etc/ra8-ci/plane-network.env")
 NFT = "/usr/sbin/nft"
+NFT_TIMEOUT_SECONDS = 30
+NFT_TIMEOUT_RC = 124
 PRIVATE_RANGES = (
     "10.0.0.0/8",
     "172.16.0.0/12",
@@ -64,7 +67,11 @@ class ConfigError(ValueError):
 
 
 def _port(name: str, value: str) -> int:
-    port = int(value)
+    try:
+        port = int(value)
+    except ValueError as exc:
+        message = f"{name} is not a TCP port"
+        raise ConfigError(message) from exc
     if not MIN_PORT <= port <= MAX_PORT:
         message = f"{name} is not a TCP port"
         raise ConfigError(message)
@@ -230,10 +237,21 @@ table inet {TABLE} {{
 
 
 def nft(args: list[str], script: str | None = None) -> subprocess.CompletedProcess[str]:
-    """Run nft with a fixed absolute path and no shell."""
-    return subprocess.run(  # noqa: S603 -- fixed absolute nft path, arguments built here
-        [NFT, *args], input=script, text=True, capture_output=True, check=False
-    )
+    """Run nft with a fixed absolute path, bounded timeout, and no shell."""
+    argv = [NFT, *args]
+    try:
+        return subprocess.run(  # noqa: S603 -- fixed absolute nft path, arguments built here
+            argv,
+            input=script,
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=NFT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(
+            args=argv, returncode=NFT_TIMEOUT_RC, stdout="", stderr=str(exc)
+        )
 
 
 def _selftest_hil_upload() -> list[str]:
@@ -333,6 +351,19 @@ def selftest() -> int:
     elif rules.index(private_drop) > rules.index(public_tcp):
         failures.append("public TCP rule must follow PRIVATE_RANGES drop rule")
     failures += _selftest_hil_upload()
+    try:
+        _port("PLANE_PORT", "not-a-port")
+        failures.append("accepted non-numeric port")
+    except ConfigError:
+        pass
+    with patch.object(
+        subprocess,
+        "run",
+        side_effect=subprocess.TimeoutExpired([NFT, "-c"], NFT_TIMEOUT_SECONDS),
+    ):
+        timed = nft(["-c"])
+        if timed.returncode != NFT_TIMEOUT_RC or not timed.stderr:
+            failures.append("nft timeout must return non-zero CompletedProcess with diagnostic")
     if Path(NFT).exists() and os.geteuid() == 0:
         check = nft(["-c", "-f", "-"], rules)
         if check.returncode != 0:
