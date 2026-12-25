@@ -38,6 +38,8 @@ type Deployment struct {
 	DashboardCacheMetricsURL  string          `yaml:"-"`
 	DashboardCacheTokenFile   string          `yaml:"-"`
 	DashboardCacheCAFile      string          `yaml:"-"`
+	DashboardMCPHealthURL     string          `yaml:"-"`
+	DashboardMCPHealthCAFile  string          `yaml:"-"`
 }
 
 // loadBoardRepositories reads an optional versioned deployment declaration.
