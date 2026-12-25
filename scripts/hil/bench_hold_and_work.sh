@@ -134,7 +134,9 @@ EOF
   if rig_is_local_pi; then
     SCRIPT="$(mktemp /tmp/ra8-hold-work.XXXXXX.jlink)"
     LOG="$(mktemp /tmp/ra8-hold-work.XXXXXX.log)"
-    trap 'rm -f "$SCRIPT" "$LOG"' EXIT
+    # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap
+    cleanup_hold_tmp() { rm -f -- "${SCRIPT:-}" "${LOG:-}"; }
+    _ra8_bench_add_exit_trap cleanup_hold_tmp
     jlink_script >"$SCRIPT"
     run_session "$SCRIPT" "$LOG" || {
       echo "[hold-and-work] J-Link did not connect" >&2

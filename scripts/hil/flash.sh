@@ -150,7 +150,12 @@ if [[ "$-" == *p* ]]; then
   # communicate reliably.  Using 4000 kHz causes RAMCode timeout.
   OBJCOPY_BIN="$(ra8_hil_find_binutil arm-none-eabi-objcopy llvm-objcopy objcopy || true)"
   STRIPPED_HEX="$(mktemp "/tmp/hil_${APP}_mram.XXXXXX.hex")"
-  trap 'rm -f "$STRIPPED_HEX"' EXIT
+  TMP=""
+  # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap
+  cleanup_flash_tmp() {
+    rm -f -- "${STRIPPED_HEX:-}" "${TMP:-}"
+  }
+  _ra8_bench_add_exit_trap cleanup_flash_tmp
   OFS_ARGS=('--remove-section=.option_setting*')
   if [[ -f "$ELF" && -n "$OBJCOPY_BIN" ]]; then
     "$OBJCOPY_BIN" "${OFS_ARGS[@]}" -O ihex "$ELF" "$STRIPPED_HEX" 2>/dev/null ||
@@ -266,7 +271,6 @@ EOF
 
   if ((RUN_LOCAL)); then
     TMP=$(mktemp)
-    trap 'rm -f "$TMP"' EXIT
     flash_cmds >"$TMP"
     JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$TMP" >"$LOG" 2>&1 || true
     if ! post_check "$LOG"; then
