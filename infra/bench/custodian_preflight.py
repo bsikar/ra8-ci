@@ -26,6 +26,7 @@ JLINK_PRODUCT_ID = "1024"
 RENESAS_VENDOR_ID = "045b"
 DEFAULT_BOOT_PIDS = ("0261",)
 POSIX_ACL_XATTR = "system.posix_acl_access"
+MAX_DEPLOYMENT_BYTES = 64 * 1024
 
 StatFn = Callable[[Path], os.stat_result]
 AccessFn = Callable[[Path, int], bool]
@@ -202,11 +203,18 @@ def _matched_usb_devices(sys_usb_root: Path, vendor: str, product: str) -> list[
     """Return resolved sysfs directories matching vendor and product."""
     if not sys_usb_root.is_dir():
         return []
+    try:
+        entries = sorted(sys_usb_root.iterdir())
+    except OSError:
+        return []
     matches: list[Path] = []
-    for entry in sorted(sys_usb_root.iterdir()):
+    for entry in entries:
         if ":" in entry.name:
             continue
-        resolved = entry.resolve()
+        try:
+            resolved = entry.resolve()
+        except OSError:
+            continue
         if (
             _read_attr(resolved / "idVendor").lower() == vendor
             and _read_attr(resolved / "idProduct").lower() == product
@@ -358,16 +366,33 @@ def _extract_targets_lines(raw: str) -> list[tuple[int, str]] | None:
     return collected if in_targets else None
 
 
+def _read_deployment_text(path: Path) -> tuple[str | None, list[str]]:
+    """Read a bounded regular non-symlink deployment file as UTF-8."""
+    try:
+        info = path.lstat()
+    except OSError as exc:
+        return None, [f"cannot read deployment file {path}: {exc}"]
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        return None, [f"{path}: deployment file must be a regular non-symlink file"]
+    if info.st_size > MAX_DEPLOYMENT_BYTES:
+        return None, [f"{path}: deployment file exceeds {MAX_DEPLOYMENT_BYTES} bytes"]
+    try:
+        return path.read_text(encoding="utf-8"), []
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, [f"cannot read deployment file {path}: {exc}"]
+
+
 def _parse_deployment_target_probes(path: Path) -> tuple[dict[str, str], list[str]]:
     """Parse board-id -> probe_serial bindings from deployment.yml using stdlib."""
-    try:
-        target_lines = _extract_targets_lines(path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        return {}, [f"cannot read deployment file {path}: {exc}"]
+    raw_text, read_errors = _read_deployment_text(path)
+    if raw_text is None:
+        return {}, read_errors
+    target_lines = _extract_targets_lines(raw_text)
     if target_lines is None:
         return {}, [f"{path}: deployment file lacks a targets map"]
 
     bindings: dict[str, str] = {}
+    seen_boards: set[str] = set()
     seen_serials: dict[str, str] = {}
     board_indent = -1
     current_board = ""
@@ -375,8 +400,9 @@ def _parse_deployment_target_probes(path: Path) -> tuple[dict[str, str], list[st
         if board_indent == -1 or indent <= board_indent:
             board_indent = indent
             current_board = content[:-1].strip() if content.endswith(":") else ""
-            if not current_board:
-                return {}, [f"{path}: malformed targets entry {content!r}"]
+            if not current_board or current_board in seen_boards:
+                return {}, [f"{path}: malformed or duplicate targets entry {content!r}"]
+            seen_boards.add(current_board)
             continue
         key, sep, val = content.partition(":")
         if not sep:
@@ -635,6 +661,34 @@ def _selftest_deployment_cases(tmp: Path) -> list[str]:
     )
     if not check_custodian(pinned, hooks):
         failures.append("duplicate probe serial across boards was accepted")
+
+    dep.write_text(
+        "version: 1\n"
+        "targets:\n"
+        "  ek-ra8d2:\n"
+        '    probe_serial: "999999999999"\n'
+        "  ek-ra8d2:\n"
+        '    probe_serial: "123456789012"\n',
+        encoding="utf-8",
+    )
+    if not check_custodian(pinned, hooks):
+        failures.append("duplicate board entry in deployment was accepted")
+
+    link_dep = tmp / "deployment-link.yml"
+    link_dep.symlink_to(dep)
+    symlink_cfg = CheckConfig(
+        jlink_serial="123456789012",
+        probe_group="ra8probe",
+        custodian_user="ra8custodian",
+        state_file=pinned.state_file,
+        key_file=pinned.key_file,
+        deployment_file=link_dep,
+        board_id="ek-ra8d2",
+        sys_usb_root=pinned.sys_usb_root,
+        dev_root=pinned.dev_root,
+    )
+    if not check_custodian(symlink_cfg, hooks):
+        failures.append("symlinked deployment file was accepted")
     return failures
 
 

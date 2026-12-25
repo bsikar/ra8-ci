@@ -199,6 +199,19 @@ def _extract_exec_start(unit_text: str) -> str:
     return ""
 
 
+def _load_yaml_mapping(path: Path) -> tuple[dict[str, Any], str | None]:
+    """Load a YAML mapping file safely, returning an error string on parse/type failure."""
+    try:
+        loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        return {}, f"{path}: invalid YAML: {exc}"
+    if loaded is None:
+        return {}, None
+    if not isinstance(loaded, dict):
+        return {}, f"{path}: expected YAML mapping"
+    return loaded, None
+
+
 def check_systemd_template(unit_path: Path, defaults_path: Path) -> list[str]:
     """Validate systemd unit hardening and RA8EMU-1509 CLI contract."""
     if not unit_path.is_file():
@@ -231,24 +244,34 @@ def check_systemd_template(unit_path: Path, defaults_path: Path) -> list[str]:
         errors.append(f"{defaults_path}: missing file")
         return errors
 
-    defaults = yaml.safe_load(defaults_path.read_text(encoding="utf-8")) or {}
+    defaults, load_err = _load_yaml_mapping(defaults_path)
+    if load_err is not None:
+        errors.append(load_err)
+        return errors
     bind_host = str(defaults.get("ra8_mcp_bind_host") or "")
     if bind_host != "127.0.0.1":
         errors.append(
             f"{defaults_path}: ra8_mcp_bind_host must default to '127.0.0.1' (got {bind_host!r})"
         )
-    keepalive = int(defaults.get("ra8_mcp_sse_keepalive_ms") or 0)
-    if not (MIN_SSE_KEEPALIVE_MS <= keepalive <= MAX_SSE_KEEPALIVE_MS):
+    raw_keepalive = defaults.get("ra8_mcp_sse_keepalive_ms")
+    if isinstance(raw_keepalive, bool) or not isinstance(raw_keepalive, int):
+        errors.append(
+            f"{defaults_path}: ra8_mcp_sse_keepalive_ms must be an integer (got {raw_keepalive!r})"
+        )
+    elif not (MIN_SSE_KEEPALIVE_MS <= raw_keepalive <= MAX_SSE_KEEPALIVE_MS):
         errors.append(
             f"{defaults_path}: ra8_mcp_sse_keepalive_ms must be "
-            f"{MIN_SSE_KEEPALIVE_MS}..{MAX_SSE_KEEPALIVE_MS} (got {keepalive})"
+            f"{MIN_SSE_KEEPALIVE_MS}..{MAX_SSE_KEEPALIVE_MS} (got {raw_keepalive})"
         )
-    scopes = defaults.get("ra8_mcp_oauth_scopes") or []
-    errors.extend(
-        f"{defaults_path}: unknown OAuth scope {scope!r} (expected PR #2358 scopes)"
-        for scope in scopes
-        if str(scope) not in VALID_OAUTH_SCOPES
-    )
+    scopes = defaults.get("ra8_mcp_oauth_scopes")
+    if not isinstance(scopes, list) or not scopes:
+        errors.append(f"{defaults_path}: ra8_mcp_oauth_scopes must be a non-empty list")
+    else:
+        errors.extend(
+            f"{defaults_path}: unknown OAuth scope {scope!r} (expected PR #2358 scopes)"
+            for scope in scopes
+            if str(scope) not in VALID_OAUTH_SCOPES
+        )
     return errors
 
 
@@ -294,9 +317,11 @@ def check_repo(root: Path = REPO_ROOT) -> list[str]:
 
     expected_port: int | None = None
     if defaults.is_file():
-        loaded = yaml.safe_load(defaults.read_text(encoding="utf-8")) or {}
-        if loaded.get("ra8_mcp_port"):
-            expected_port = int(loaded["ra8_mcp_port"])
+        loaded, load_err = _load_yaml_mapping(defaults)
+        if load_err is None:
+            raw_port = loaded.get("ra8_mcp_port")
+            if isinstance(raw_port, int) and not isinstance(raw_port, bool):
+                expected_port = raw_port
 
     errors = (
         check_ingress(ingress, expected_port=expected_port)
@@ -315,6 +340,31 @@ def check_repo(root: Path = REPO_ROOT) -> list[str]:
         scan_files.append(doc)
     errors.extend(check_privacy(scan_files))
     return errors
+
+
+def _selftest_malformed_defaults(td: Path, bad_unit: Path) -> list[str]:
+    """Verify malformed YAML, boolean keepalive, and empty scopes report errors cleanly."""
+    failures: list[str] = []
+    malformed_def = td / "malformed-defaults.yml"
+    malformed_def.write_text("ra8_mcp_sse_keepalive_ms: [unclosed\n", encoding="utf-8")
+    mal_errs = check_systemd_template(bad_unit, malformed_def)
+    if not any("invalid YAML" in e for e in mal_errs):
+        failures.append(f"malformed YAML not reported: {mal_errs}")
+
+    empty_scopes_def = td / "empty-scopes.yml"
+    empty_scopes_def.write_text(
+        "ra8_mcp_bind_host: '127.0.0.1'\n"
+        "ra8_mcp_sse_keepalive_ms: true\n"
+        "ra8_mcp_oauth_scopes: []\n",
+        encoding="utf-8",
+    )
+    type_errs = check_systemd_template(bad_unit, empty_scopes_def)
+    if not (
+        any("must be an integer" in e for e in type_errs)
+        and any("non-empty list" in e for e in type_errs)
+    ):
+        failures.append(f"bool keepalive/empty scopes missed: {type_errs}")
+    return failures
 
 
 def run_selftest() -> int:
@@ -387,9 +437,9 @@ def run_selftest() -> int:
             print(f"selftest FAIL: bad policy missed errors: {pol_errs}", file=sys.stderr)
             return 1
 
-        live_errs = check_repo(REPO_ROOT)
+        live_errs = _selftest_malformed_defaults(td, bad_unit) + check_repo(REPO_ROOT)
         if live_errs:
-            print(f"selftest FAIL: live repo errors: {live_errs}", file=sys.stderr)
+            print(f"selftest FAIL: errors: {live_errs}", file=sys.stderr)
             return 1
 
     print("verify_mcp_hosting.py --selftest: PASS")
