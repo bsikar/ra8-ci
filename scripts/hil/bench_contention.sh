@@ -136,7 +136,7 @@ if [[ "$-" == *p* ]]; then
   readonly BC_STAGE='$HOME/.ra8-bench-contention'
 
   # The witness's home ON THE BENCH HOST.
-  readonly BC_WITNESS_DIR=/tmp/ra8-bench-witness
+  BC_WITNESS_DIR=""
 
   # Sampling period. A flash keeps JLinkExe alive for order-of-seconds, so 50 ms
   # brackets every end instant to a twentieth of a second and every start instant
@@ -367,19 +367,32 @@ PY
   # The witness
   # ---------------------------------------------------------------------------
 
+  # shellcheck disable=SC2329  # invoked via EXIT trap installed in bc_witness_start
+  bc_witness_cleanup() {
+    if [[ -n "${BC_WITNESS_DIR:-}" ]]; then
+      # shellcheck disable=SC2029  # $BC_WITNESS_DIR is validated before remote cleanup.
+      ssh -o BatchMode=yes -o ConnectTimeout=8 "$PI_HOST" "rm -rf -- '$BC_WITNESS_DIR'" >/dev/null 2>&1 || true
+    fi
+  }
+
   bc_witness_start() {
     local tag="$1" b64
+    if [[ -z "$BC_WITNESS_DIR" ]]; then
+      BC_WITNESS_DIR="$(ssh -o BatchMode=yes -o ConnectTimeout=8 "$PI_HOST" 'umask 077 && mktemp -d /tmp/ra8-bench-witness.XXXXXXXX')" || return "$BC_EXIT_UNKNOWN"
+      [[ "$BC_WITNESS_DIR" =~ ^/tmp/ra8-bench-witness\.[A-Za-z0-9]+$ ]] || return "$BC_EXIT_UNKNOWN"
+      trap bc_witness_cleanup EXIT
+    fi
     b64="$(base64 <"$_bc_dir/lib/bench_witness.py" | tr -d '\n')" || return "$BC_EXIT_UNKNOWN"
+    # shellcheck disable=SC2029  # $BC_WITNESS_DIR/$tag/$b64 are validated local inputs.
     ssh -o BatchMode=yes -o ConnectTimeout=8 "$PI_HOST" "
-    mkdir -p $BC_WITNESS_DIR
-    printf %s '$b64' | base64 -d > $BC_WITNESS_DIR/bench_witness.py
-    python3 $BC_WITNESS_DIR/bench_witness.py --selftest || exit 1
-    rm -f $BC_WITNESS_DIR/$tag.ndjson $BC_WITNESS_DIR/$tag.ndjson.stop
-    setsid nohup python3 $BC_WITNESS_DIR/bench_witness.py run \
-      --out $BC_WITNESS_DIR/$tag.ndjson --interval-ms $BC_WITNESS_MS \
-      --max-seconds 5400 >$BC_WITNESS_DIR/$tag.log 2>&1 </dev/null &
+    printf %s '$b64' | base64 -d > '$BC_WITNESS_DIR/bench_witness.py'
+    python3 -B -I '$BC_WITNESS_DIR/bench_witness.py' --selftest || exit 1
+    rm -f -- '$BC_WITNESS_DIR/$tag.ndjson' '$BC_WITNESS_DIR/$tag.ndjson.stop'
+    setsid nohup python3 -B -I '$BC_WITNESS_DIR/bench_witness.py' run \
+      --out '$BC_WITNESS_DIR/$tag.ndjson' --interval-ms $BC_WITNESS_MS \
+      --max-seconds 5400 >'$BC_WITNESS_DIR/$tag.log' 2>&1 </dev/null &
     sleep 1
-    test -s $BC_WITNESS_DIR/$tag.ndjson
+    test -s '$BC_WITNESS_DIR/$tag.ndjson'
   " >&2 || {
       bc_say "the witness did not start on the bench host -- refusing to run blind."
       return "$BC_EXIT_UNKNOWN"
@@ -389,8 +402,9 @@ PY
 
   bc_witness_stop() {
     local tag="$1" dest="$2"
+    # shellcheck disable=SC2029  # $BC_WITNESS_DIR and $tag are validated local inputs.
     ssh -o BatchMode=yes -o ConnectTimeout=8 "$PI_HOST" \
-      "touch $BC_WITNESS_DIR/$tag.ndjson.stop; sleep 1; cat $BC_WITNESS_DIR/$tag.ndjson" \
+      "touch '$BC_WITNESS_DIR/$tag.ndjson.stop'; sleep 1; cat '$BC_WITNESS_DIR/$tag.ndjson'" \
       >"$dest" 2>/dev/null
     [ -s "$dest" ]
   }

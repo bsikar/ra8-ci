@@ -621,7 +621,10 @@ if [[ "$-" == *p* ]]; then
     # Initialize command remains available. Preserve that destructive hook as a
     # separate manifest knob and require positive success before continuing.
     if [[ "${HIL_POST_INITIALIZE:-0}" == "1" ]]; then
-      init_log="/tmp/hil_all_post_init_${app}.$$.log"
+      if [[ -z "${INIT_LOG_DIR:-}" ]]; then
+        INIT_LOG_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/hil-all-init.XXXXXXXX")"
+      fi
+      init_log="${INIT_LOG_DIR}/${app}.log"
       echo -e "${CYAN}[hil_all]${NC} ${app}: running declared rfp-cli Initialize..."
       init_rc=0
       if ((LOCAL_PI)); then
@@ -633,6 +636,7 @@ if [[ "$-" == *p* ]]; then
           >"$init_log" 2>&1 || init_rc=$?
       fi
       if ((init_rc == 0)) && grep -q "Operation successful" "$init_log"; then
+        rm -f -- "$init_log"
         echo -e "${GREEN}[hil_all]${NC} ${app}: post-test Initialize OK"
       else
         echo -e "${RED}[hil_all]${NC} ${app}: post-test Initialize FAILED (rc=${init_rc}, log=${init_log})"

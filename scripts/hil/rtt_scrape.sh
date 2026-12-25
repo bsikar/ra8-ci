@@ -217,9 +217,27 @@ if [[ "$-" == *p* ]]; then
   BUF_ADDR="0x$BUF_ADDR_HEX"
 
   APP_NAME=$(basename "$HEX" .hex)
-  REMOTE_HEX="/tmp/${APP_NAME}.hex"
-  REMOTE_SCRIPT="/tmp/${APP_NAME}.rtt.jlink"
-  REMOTE_OUT="/tmp/${APP_NAME}.rtt.out"
+  LOCAL_TMP="$(umask 077 && mktemp -d)"
+  REMOTE_TMP=""
+  if ((LOCAL_PI == 0)); then
+    REMOTE_TMP="$(pi_run 'umask 077 && mktemp -d /tmp/hil-rtt.XXXXXXXX')"
+    [[ "$REMOTE_TMP" =~ ^/tmp/hil-rtt\.[A-Za-z0-9]+$ ]] || {
+      echo -e "${RED}[HIL-RTT]${NC} invalid remote staging directory" >&2
+      rm -rf -- "$LOCAL_TMP"
+      exit 2
+    }
+  fi
+  # shellcheck disable=SC2329  # invoked via _ra8_bench_add_exit_trap
+  cleanup_rtt_tmp() {
+    rm -rf -- "${LOCAL_TMP:-}"
+    if [[ -n "${REMOTE_TMP:-}" ]]; then
+      pi_run "rm -rf -- '${REMOTE_TMP}'" >/dev/null 2>&1 || true
+    fi
+  }
+  _ra8_bench_add_exit_trap cleanup_rtt_tmp
+  REMOTE_HEX="${REMOTE_TMP:-$LOCAL_TMP}/${APP_NAME}.hex"
+  REMOTE_SCRIPT="${REMOTE_TMP:-$LOCAL_TMP}/${APP_NAME}.rtt.jlink"
+  REMOTE_OUT="${LOCAL_TMP}/${APP_NAME}.rtt.out"
 
   echo -e "${YELLOW}[HIL-RTT]${NC} app=${APP_NAME}  expect='${EXPECT}'  buf=${BUF_SYM}@${BUF_ADDR}  timeout=${TIMEOUT_S}s"
 
@@ -247,7 +265,7 @@ mem $BUF_ADDR $BUF_BYTES
 q
 JL
 
-  pi_run "JLinkExe -if SWD -CommanderScript $REMOTE_SCRIPT" >"$REMOTE_OUT.local" 2>&1 || true
+  pi_run "JLinkExe -if SWD -CommanderScript '$REMOTE_SCRIPT'" >"$REMOTE_OUT.local" 2>&1 || true
 
   # Pull the ASCII column of the mem dump and concatenate it so a
   # multi-byte expect string can match across the mem-dump 16-byte
