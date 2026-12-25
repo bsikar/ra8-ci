@@ -81,6 +81,18 @@ func TestRepositoryCatalogManifestIsValidAndCoversReviewedTools(t *testing.T) {
 		t.Fatalf("unexpected multiarch-ports steps: %+v", multiarchTask.Steps)
 	}
 
+	// Verify compile-once eil-harness-build and emu-cli-canary tasks (RA8CI-377).
+	if tHarness, ok := cat.Task("eil-harness-build"); !ok || len(tHarness.Steps) != 1 ||
+		tHarness.Steps[0].Program != DispatchZig || len(tHarness.Steps[0].Args) != 2 ||
+		tHarness.Steps[0].Args[0] != "build" || tHarness.Steps[0].Args[1] != "eil-harness" {
+		t.Fatalf("unexpected eil-harness-build task: ok=%v task=%+v", ok, tHarness)
+	}
+	if tCanary, ok := cat.Task("emu-cli-canary"); !ok || len(tCanary.Steps) != 1 ||
+		tCanary.Steps[0].Program != DispatchZig || len(tCanary.Steps[0].Args) != 2 ||
+		tCanary.Steps[0].Args[0] != "build" || tCanary.Steps[0].Args[1] != "emu-cli-canary" {
+		t.Fatalf("unexpected emu-cli-canary task: ok=%v task=%+v", ok, tCanary)
+	}
+
 	// Pin that every reviewed ra8ci:* tool in ReviewedToolPrograms is wired in catalog/tasks.json.
 	usedTools := make(map[string]bool)
 	for _, name := range cat.Names() {

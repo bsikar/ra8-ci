@@ -1772,6 +1772,70 @@
     "max_attempts": 1
    },
    "resource_hints": {}
+  },
+  {
+   "name": "eil-harness-build",
+   "version": 1,
+   "tier": "optional",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 1800,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "build-eil-harness",
+     "program": "zig",
+     "args": [
+      "build",
+      "eil-harness"
+     ]
+    }
+   ],
+   "outputs": [
+    "tools/eil_harness/zig-out/bin/ra8_eil"
+   ],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
+   "name": "emu-cli-canary",
+   "version": 1,
+   "tier": "optional",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 1800,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "run-emu-cli-canary",
+     "program": "zig",
+     "args": [
+      "build",
+      "emu-cli-canary"
+     ]
+    }
+   ],
+   "outputs": [],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
   }
  ]
 }

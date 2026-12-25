@@ -113,6 +113,7 @@ type controllerConfig struct {
 	MaxRunners                    int                             `json:"max_runners,omitempty"`
 	MaxConcurrentVMs              int                             `json:"max_concurrent_vms,omitempty"`
 	MaxPerRepoVMs                 int                             `json:"max_per_repo_vms,omitempty"`
+	AllowNonCloudDispatchOverflow bool                            `json:"allow_non_cloud_dispatch_overflow,omitempty"`
 	MaxCloudVMs                   int                             `json:"max_cloud_vms,omitempty"`
 	HourlyCostUSD                 float64                         `json:"hourly_cost_usd,omitempty"`
 	DailySpendCapUSD              float64                         `json:"daily_spend_cap_usd,omitempty"`

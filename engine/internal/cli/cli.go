@@ -119,8 +119,11 @@ func topLevelCommands() []topLevelCommand {
 		{Name: "cache-server", Usage: "cache-server [--listen ADDR]", Run: func(ctx context.Context, args []string) int {
 			return reportError(cacheServerCommand(ctx, args))
 		}},
-		{Name: "cache", Usage: "cache <prefetch|sync|get|put|metrics|mint-token>", Run: func(ctx context.Context, args []string) int {
+		{Name: "cache", Usage: "cache <seed|prefetch|sync|pkg-get|pkg-put|artifact-get|artifact-put|get|put|metrics|mint-token>", Run: func(ctx context.Context, args []string) int {
 			return reportError(cacheCommand(ctx, args))
+		}},
+		{Name: "deps", Usage: "deps <materialize>", Run: func(ctx context.Context, args []string) int {
+			return reportError(depsCommand(ctx, args))
 		}},
 		{Name: "exec-gate", Usage: "exec-gate PROGRAM [ARG...]", Run: func(ctx context.Context, args []string) int {
 			if len(args) == 0 {

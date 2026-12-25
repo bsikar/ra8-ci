@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -572,5 +573,23 @@ func boundPrimaryAvailableSlots(
 			return 0, err
 		}
 		return min(dbFree, max(0, avail)), nil
+	}
+}
+
+// buildOverflowJobEligibility enforces both HIL branch isolation and the
+// RFC 0002 section 1.4 security boundary: workflow_dispatch (untrusted
+// --test-only candidate overrides) must never overflow from cloud tiers onto
+// home-lab non-cloud providers (Proxmox / Hyper-V).
+func buildOverflowJobEligibility(provider string, blockedHILRefs []string, restrictDispatchToCloud bool) func(github.Job) bool {
+	blocked := append([]string(nil), blockedHILRefs...)
+	isNonCloud := !store.IsCloudProvider(strings.ToLower(strings.TrimSpace(provider)))
+	return func(job github.Job) bool {
+		if len(blocked) > 0 && job.WorkflowRef != "" && slices.Contains(blocked, job.WorkflowRef) {
+			return false
+		}
+		if restrictDispatchToCloud && isNonCloud && strings.EqualFold(strings.TrimSpace(job.EventName), "workflow_dispatch") {
+			return false
+		}
+		return true
 	}
 }
