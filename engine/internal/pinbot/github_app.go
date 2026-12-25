@@ -99,6 +99,9 @@ func NewAppTokenSource(cfg AppConfig) (*AppTokenSource, error) {
 // requested repositories (short repo names, e.g. "ra8-emulator") and minimal
 // permissions map (e.g. {"contents":"write","pull_requests":"write"}).
 func (s *AppTokenSource) MintToken(ctx context.Context, repositories []string, permissions map[string]string) (string, time.Time, error) {
+	if s == nil || ctx == nil {
+		return "", time.Time{}, errors.New("GitHub App token source and context are required")
+	}
 	if len(repositories) == 0 {
 		return "", time.Time{}, errors.New("at least one target repository is required for installation token")
 	}
@@ -238,6 +241,9 @@ func (c *HTTPClientGitHub) bearerFor(ctx context.Context, repo string, perms map
 
 // FetchFileAtRef reads a single UTF-8 file from a repository at a commit or tag ref.
 func (c *HTTPClientGitHub) FetchFileAtRef(ctx context.Context, repo, filePath, ref string) (string, error) {
+	if c == nil || ctx == nil {
+		return "", errors.New("GitHub client and context are required")
+	}
 	if err := validateRepoSlug(repo); err != nil {
 		return "", err
 	}
@@ -290,6 +296,9 @@ func (c *HTTPClientGitHub) FetchFileAtRef(ctx context.Context, repo, filePath, r
 // UpsertRollingPR updates an existing open PR for req.Head -> req.Base or
 // opens a new PR via the GitHub App installation token so Actions CI triggers.
 func (c *HTTPClientGitHub) UpsertRollingPR(ctx context.Context, req RollingPRRequest) (RollingPRResult, error) {
+	if c == nil || ctx == nil {
+		return RollingPRResult{}, errors.New("GitHub client and context are required")
+	}
 	if err := validateRepoSlug(req.Repo); err != nil {
 		return RollingPRResult{}, err
 	}
@@ -326,13 +335,17 @@ func (c *HTTPClientGitHub) UpsertRollingPR(ctx context.Context, req RollingPRReq
 		HTMLURL string `json:"html_url"`
 	}
 	listStatus := listResp.StatusCode
+	var listDecodeErr error
 	if listStatus == http.StatusOK {
-		_ = json.NewDecoder(io.LimitReader(listResp.Body, maxGitHubResponseBytes)).Decode(&existing)
+		listDecodeErr = json.NewDecoder(io.LimitReader(listResp.Body, maxGitHubResponseBytes)).Decode(&existing)
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(listResp.Body, 4096))
 	_ = listResp.Body.Close()
 	if listStatus != http.StatusOK {
 		return RollingPRResult{}, fmt.Errorf("list open PRs on %s returned HTTP %d", req.Repo, listStatus)
+	}
+	if listDecodeErr != nil {
+		return RollingPRResult{}, fmt.Errorf("decode open PR list on %s: %w", req.Repo, listDecodeErr)
 	}
 
 	if len(existing) > 0 {
@@ -342,10 +355,13 @@ func (c *HTTPClientGitHub) UpsertRollingPR(ctx context.Context, req RollingPRReq
 }
 
 func (c *HTTPClientGitHub) patchRollingPR(ctx context.Context, tok, repo string, number int, htmlURL, title, body string) (RollingPRResult, error) {
-	patchBody, _ := json.Marshal(map[string]string{
+	patchBody, err := json.Marshal(map[string]string{
 		"title": title,
 		"body":  body,
 	})
+	if err != nil {
+		return RollingPRResult{}, err
+	}
 	patchURL := *c.apiURL
 	patchURL.Path = path.Join(patchURL.Path, "repos", repo, "pulls", fmt.Sprint(number))
 	patchReq, err := http.NewRequestWithContext(ctx, http.MethodPatch, patchURL.String(), bytes.NewReader(patchBody))
@@ -371,12 +387,15 @@ func (c *HTTPClientGitHub) patchRollingPR(ctx context.Context, tok, repo string,
 }
 
 func (c *HTTPClientGitHub) createRollingPR(ctx context.Context, tok string, req RollingPRRequest) (RollingPRResult, error) {
-	createBody, _ := json.Marshal(map[string]string{
+	createBody, err := json.Marshal(map[string]string{
 		"title": req.Title,
 		"head":  req.Head,
 		"base":  req.Base,
 		"body":  req.Body,
 	})
+	if err != nil {
+		return RollingPRResult{}, err
+	}
 	createURL := *c.apiURL
 	createURL.Path = path.Join(createURL.Path, "repos", req.Repo, "pulls")
 	createReq, err := http.NewRequestWithContext(ctx, http.MethodPost, createURL.String(), bytes.NewReader(createBody))
@@ -411,6 +430,9 @@ func (c *HTTPClientGitHub) createRollingPR(ctx context.Context, tok string, req 
 
 // DispatchWorkflow triggers a workflow_dispatch run on a target repository.
 func (c *HTTPClientGitHub) DispatchWorkflow(ctx context.Context, repo, workflowFile, ref string, inputs map[string]string) error {
+	if c == nil || ctx == nil {
+		return errors.New("GitHub client and context are required")
+	}
 	if err := validateRepoSlug(repo); err != nil {
 		return err
 	}
@@ -418,13 +440,16 @@ func (c *HTTPClientGitHub) DispatchWorkflow(ctx context.Context, repo, workflowF
 	if err != nil {
 		return err
 	}
-	body, _ := json.Marshal(struct {
+	body, err := json.Marshal(struct {
 		Ref    string            `json:"ref"`
 		Inputs map[string]string `json:"inputs,omitempty"`
 	}{
 		Ref:    ref,
 		Inputs: inputs,
 	})
+	if err != nil {
+		return err
+	}
 	endpoint := *c.apiURL
 	endpoint.Path = path.Join(endpoint.Path, "repos", repo, "actions", "workflows", workflowFile, "dispatches")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
@@ -474,7 +499,7 @@ func validateGitHubAPIURL(base string, allowCustom bool) (*url.URL, error) {
 }
 
 func loadPrivateKeyFile(filePath string) (*rsa.PrivateKey, error) {
-	info, err := os.Stat(filePath)
+	info, err := os.Lstat(filePath)
 	if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > maxGitHubPrivateKeyBytes || privatefile.Check(filePath) != nil {
 		return nil, errors.New("GitHub App private key must be a private bounded regular file")
 	}
@@ -523,6 +548,9 @@ func newSafeHTTPClient(seam *http.Client) *http.Client {
 		}
 	}
 	cp := *seam
+	if cp.Timeout <= 0 {
+		cp.Timeout = 30 * time.Second
+	}
 	cp.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}

@@ -53,27 +53,104 @@ type stalenessResolver struct {
 	goDevBaseURL  string
 }
 
-// newResolver constructs a Resolver configured for live production queries.
-func newResolver() *stalenessResolver {
-	return &stalenessResolver{
-		client: &http.Client{
-			Timeout: 10 * time.Second,
+const (
+	maxInventoryBytes     = 2 << 20
+	maxStalenessRespBytes = 4 << 20
+	maxBodyDrainBytes     = 4096
+	defaultHTTPTimeout    = 10 * time.Second
+)
+
+func newSafeHTTPClient(timeout time.Duration) *http.Client {
+	if timeout <= 0 {
+		timeout = defaultHTTPTimeout
+	}
+	return &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
 		},
-		now: time.Now,
 	}
 }
 
-// load reads the configured pin inventory.
+func (r *stalenessResolver) httpClient() *http.Client {
+	if r == nil || r.client == nil {
+		return newSafeHTTPClient(defaultHTTPTimeout)
+	}
+	cp := *r.client
+	if cp.Timeout <= 0 {
+		cp.Timeout = defaultHTTPTimeout
+	}
+	cp.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return &cp
+}
+
+func (r *stalenessResolver) nowTime() time.Time {
+	if r == nil || r.now == nil {
+		return time.Now()
+	}
+	return r.now()
+}
+
+func drainAndCloseBody(body io.ReadCloser) {
+	if body == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(body, maxBodyDrainBytes))
+	_ = body.Close()
+}
+
+func readBoundedBody(body io.Reader, limit int64) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > limit {
+		return nil, fmt.Errorf("upstream response exceeds %d byte limit", limit)
+	}
+	return raw, nil
+}
+
+// newResolver constructs a Resolver configured for live production queries.
+func newResolver() *stalenessResolver {
+	return &stalenessResolver{
+		client: newSafeHTTPClient(defaultHTTPTimeout),
+		now:    time.Now,
+	}
+}
+
+// load reads the configured pin inventory from a bounded regular file.
 func load(path string) (*inventory, error) {
-	var data []byte
-	if strings.TrimSpace(path) != "" {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return nil, fmt.Errorf("read inventory %q: %w", path, err)
-		}
-		data = b
-	} else {
+	cleanPath := strings.TrimSpace(path)
+	if cleanPath == "" {
 		return nil, errors.New("configure an explicit pin inventory with --inventory")
+	}
+	info, err := os.Lstat(cleanPath)
+	if err != nil {
+		return nil, fmt.Errorf("read inventory %q: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("inventory %q must be a regular file", path)
+	}
+	if info.Size() > maxInventoryBytes {
+		return nil, fmt.Errorf("inventory %q exceeds %d byte limit", path, maxInventoryBytes)
+	}
+	f, err := os.Open(cleanPath)
+	if err != nil {
+		return nil, fmt.Errorf("read inventory %q: %w", path, err)
+	}
+	defer f.Close()
+	openedInfo, err := f.Stat()
+	if err != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+		return nil, fmt.Errorf("inventory %q changed or is not a regular file", path)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxInventoryBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read inventory %q: %w", path, err)
+	}
+	if len(data) > maxInventoryBytes {
+		return nil, fmt.Errorf("inventory %q exceeds %d byte limit", path, maxInventoryBytes)
 	}
 
 	var inv inventory
@@ -91,6 +168,9 @@ func (r *stalenessResolver) Query(ctx context.Context, pin stalenessPin) queryRe
 		Latest: pin.Latest,
 		Age:    pin.Age,
 		Status: "snapshot",
+	}
+	if r == nil || ctx == nil {
+		return snapshot
 	}
 
 	upstream := strings.TrimSpace(pin.Upstream)
@@ -119,6 +199,7 @@ func (r *stalenessResolver) Query(ctx context.Context, pin stalenessPin) queryRe
 }
 
 func parseGitHubRepo(u string) (string, string, error) {
+	u = strings.TrimSpace(u)
 	u = strings.TrimSuffix(u, ".git")
 	idx := strings.Index(u, "github.com/")
 	if idx == -1 {
@@ -126,7 +207,9 @@ func parseGitHubRepo(u string) (string, string, error) {
 	}
 	sub := strings.TrimPrefix(u[idx+len("github.com/"):], "/")
 	parts := strings.Split(sub, "/")
-	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
+	if len(parts) < 2 || parts[0] == "" || parts[1] == "" ||
+		parts[0] == "." || parts[0] == ".." || parts[1] == "." || parts[1] == ".." ||
+		strings.ContainsAny(parts[0], " \t\r\n?#") || strings.ContainsAny(parts[1], " \t\r\n?#") {
 		return "", "", fmt.Errorf("invalid github repository path: %s", u)
 	}
 	return parts[0], parts[1], nil
@@ -155,9 +238,9 @@ func (r *stalenessResolver) queryGitHub(ctx context.Context, pin stalenessPin) (
 		return queryResult{}, err
 	}
 
-	endpoint := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", owner, repo)
+	endpoint := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", url.PathEscape(owner), url.PathEscape(repo))
 	if r.githubBaseURL != "" {
-		endpoint = fmt.Sprintf("%s/repos/%s/%s/releases/latest", strings.TrimRight(r.githubBaseURL, "/"), owner, repo)
+		endpoint = fmt.Sprintf("%s/repos/%s/%s/releases/latest", strings.TrimRight(r.githubBaseURL, "/"), url.PathEscape(owner), url.PathEscape(repo))
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -172,21 +255,25 @@ func (r *stalenessResolver) queryGitHub(ctx context.Context, pin stalenessPin) (
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
-	resp, err := r.client.Do(req)
+	resp, err := r.httpClient().Do(req)
 	if err != nil {
 		return queryResult{}, err
 	}
-	defer resp.Body.Close()
+	defer drainAndCloseBody(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		return queryResult{}, fmt.Errorf("github api status %s", resp.Status)
 	}
 
+	raw, err := readBoundedBody(resp.Body, maxStalenessRespBytes)
+	if err != nil {
+		return queryResult{}, err
+	}
 	var ghResp struct {
 		TagName     string `json:"tag_name"`
 		PublishedAt string `json:"published_at"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&ghResp); err != nil {
+	if err := json.Unmarshal(raw, &ghResp); err != nil {
 		return queryResult{}, err
 	}
 
@@ -194,7 +281,7 @@ func (r *stalenessResolver) queryGitHub(ctx context.Context, pin stalenessPin) (
 	age := pin.Age
 	if ghResp.PublishedAt != "" {
 		if t, err := time.Parse(time.RFC3339, ghResp.PublishedAt); err == nil {
-			d := int(r.now().Sub(t).Hours() / 24)
+			d := int(r.nowTime().Sub(t).Hours() / 24)
 			if d < 0 {
 				d = 0
 			}
@@ -247,16 +334,20 @@ func (r *stalenessResolver) queryPyPI(ctx context.Context, pin stalenessPin) (qu
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
 
-	resp, err := r.client.Do(req)
+	resp, err := r.httpClient().Do(req)
 	if err != nil {
 		return queryResult{}, err
 	}
-	defer resp.Body.Close()
+	defer drainAndCloseBody(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		return queryResult{}, fmt.Errorf("pypi api status %s", resp.Status)
 	}
 
+	raw, err := readBoundedBody(resp.Body, maxStalenessRespBytes)
+	if err != nil {
+		return queryResult{}, err
+	}
 	var pypiResp struct {
 		Info struct {
 			Version string `json:"version"`
@@ -266,7 +357,7 @@ func (r *stalenessResolver) queryPyPI(ctx context.Context, pin stalenessPin) (qu
 			UploadTime        string `json:"upload_time"`
 		} `json:"releases"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&pypiResp); err != nil {
+	if err := json.Unmarshal(raw, &pypiResp); err != nil {
 		return queryResult{}, err
 	}
 
@@ -282,13 +373,13 @@ func (r *stalenessResolver) queryPyPI(ctx context.Context, pin stalenessPin) (qu
 			iso = rels[0].UploadTime
 		}
 		if t, err := time.Parse(time.RFC3339, iso); err == nil {
-			d := int(r.now().Sub(t).Hours() / 24)
+			d := int(r.nowTime().Sub(t).Hours() / 24)
 			if d < 0 {
 				d = 0
 			}
 			age = fmt.Sprintf("%dd", d)
 		} else if t, err := time.Parse("2006-01-02T15:04:05", iso); err == nil {
-			d := int(r.now().Sub(t).Hours() / 24)
+			d := int(r.nowTime().Sub(t).Hours() / 24)
 			if d < 0 {
 				d = 0
 			}
@@ -321,21 +412,25 @@ func (r *stalenessResolver) queryGoDev(ctx context.Context, pin stalenessPin) (q
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
 
-	resp, err := r.client.Do(req)
+	resp, err := r.httpClient().Do(req)
 	if err != nil {
 		return queryResult{}, err
 	}
-	defer resp.Body.Close()
+	defer drainAndCloseBody(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		return queryResult{}, fmt.Errorf("go.dev status %s", resp.Status)
 	}
 
+	raw, err := readBoundedBody(resp.Body, maxStalenessRespBytes)
+	if err != nil {
+		return queryResult{}, err
+	}
 	var releases []struct {
 		Version string `json:"version"`
 		Stable  bool   `json:"stable"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
+	if err := json.Unmarshal(raw, &releases); err != nil {
 		return queryResult{}, err
 	}
 
@@ -370,40 +465,45 @@ func (r *stalenessResolver) queryGoDev(ctx context.Context, pin stalenessPin) (q
 }
 
 func (r *stalenessResolver) queryGenericHTTP(ctx context.Context, pin stalenessPin) (queryResult, error) {
-	targetURL := pin.Upstream
-	if !strings.HasPrefix(targetURL, "http://") && !strings.HasPrefix(targetURL, "https://") {
+	targetURL := strings.TrimSpace(pin.Upstream)
+	if !strings.Contains(targetURL, "://") {
 		targetURL = "https://" + targetURL
 	}
+	parsed, err := url.Parse(targetURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
+		return queryResult{}, fmt.Errorf("invalid generic upstream URL %q", pin.Upstream)
+	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, targetURL, nil)
+	client := r.httpClient()
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, parsed.String(), nil)
 	if err != nil {
 		return queryResult{}, err
 	}
 	req.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
 
-	resp, err := r.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		// Fallback to GET in case server rejects HEAD requests
-		req2, err2 := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+		req2, err2 := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 		if err2 != nil {
 			return queryResult{}, err
 		}
 		req2.Header.Set("User-Agent", "ra8-ci-staleness/1.0")
-		resp, err = r.client.Do(req2)
+		resp, err = client.Do(req2)
 		if err != nil {
 			return queryResult{}, err
 		}
 	}
-	defer resp.Body.Close()
+	defer drainAndCloseBody(resp.Body)
 
-	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return queryResult{}, fmt.Errorf("generic http status %s", resp.Status)
 	}
 
 	age := pin.Age
 	if lm := resp.Header.Get("Last-Modified"); lm != "" {
 		if t, err := http.ParseTime(lm); err == nil {
-			d := int(r.now().Sub(t).Hours() / 24)
+			d := int(r.nowTime().Sub(t).Hours() / 24)
 			if d >= 0 {
 				age = fmt.Sprintf("%dd", d)
 			}
@@ -421,12 +521,15 @@ func (r *stalenessResolver) queryGenericHTTP(ctx context.Context, pin stalenessP
 
 // ResolveInventory resolves the status of all pins concurrently using a bounded worker pool.
 func (r *stalenessResolver) ResolveInventory(ctx context.Context, inv *inventory) *inventory {
+	if inv == nil {
+		return &inventory{}
+	}
 	out := &inventory{
 		Pins: make([]stalenessPin, len(inv.Pins)),
 	}
 	copy(out.Pins, inv.Pins)
 
-	if len(out.Pins) == 0 {
+	if len(out.Pins) == 0 || r == nil || ctx == nil {
 		return out
 	}
 
@@ -481,6 +584,9 @@ func (r *stalenessResolver) ResolveInventory(ctx context.Context, inv *inventory
 
 // filterInventory filters pins by authority substring/equality and/or only-stale status.
 func filterInventory(inv *inventory, authorityFilter string, onlyStale bool) *inventory {
+	if inv == nil {
+		return &inventory{}
+	}
 	auth := strings.TrimSpace(authorityFilter)
 	var filtered []stalenessPin
 	for _, p := range inv.Pins {
@@ -501,17 +607,28 @@ func filterInventory(inv *inventory, authorityFilter string, onlyStale bool) *in
 
 // renderTable writes an aligned plain-text table to w.
 func renderTable(w io.Writer, inv *inventory) error {
+	if w == nil {
+		return errors.New("nil output writer")
+	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "AUTHORITY\tNAME\tPINNED\tLATEST\tAGE\tSTATUS")
-	for _, p := range inv.Pins {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
-			p.Authority, p.Name, p.Pinned, p.Latest, p.Age, p.Status)
+	if inv != nil {
+		for _, p := range inv.Pins {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
+				p.Authority, p.Name, p.Pinned, p.Latest, p.Age, p.Status)
+		}
 	}
 	return tw.Flush()
 }
 
 // renderJSON writes indented JSON to w.
 func renderJSON(w io.Writer, inv *inventory) error {
+	if w == nil {
+		return errors.New("nil output writer")
+	}
+	if inv == nil {
+		inv = &inventory{}
+	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(inv)
@@ -523,6 +640,12 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func runWithResolver(ctx context.Context, args []string, stdout, stderr io.Writer, resolver *stalenessResolver) int {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if resolver == nil {
+		resolver = newResolver()
+	}
 	fs := flag.NewFlagSet("staleness", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
@@ -574,7 +697,7 @@ func runWithResolver(ctx context.Context, args []string, stdout, stderr io.Write
 func runSelftest(stdout, stderr io.Writer) int {
 	nowFixed := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	resolver := &stalenessResolver{
-		client: &http.Client{Timeout: 5 * time.Second},
+		client: newSafeHTTPClient(5 * time.Second),
 		now:    func() time.Time { return nowFixed },
 	}
 

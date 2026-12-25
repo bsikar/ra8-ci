@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/catalog"
 	"github.com/bsikar/ra8-ci/engine/internal/spool"
@@ -26,9 +27,11 @@ type Report struct {
 // SyncPending sends schema-v2 terminal records over HTTPS. It writes a local
 // synced marker only after the server returns a matching durable receipt.
 // Redirects are forbidden so the outbox cannot be sent to another origin.
+const defaultSyncTimeout = 30 * time.Second
+
 func SyncPending(ctx context.Context, outbox *spool.Spool, baseURL string, client *http.Client) (Report, error) {
-	if outbox == nil || client == nil {
-		return Report{}, errors.New("offline sync requires outbox and HTTP client")
+	if ctx == nil || outbox == nil || client == nil {
+		return Report{}, errors.New("offline sync requires context, outbox, and HTTP client")
 	}
 	endpoint, err := syncEndpoint(baseURL)
 	if err != nil {
@@ -39,6 +42,9 @@ func SyncPending(ctx context.Context, outbox *spool.Spool, baseURL string, clien
 		return Report{}, err
 	}
 	safeClient := *client
+	if safeClient.Timeout <= 0 {
+		safeClient.Timeout = defaultSyncTimeout
+	}
 	safeClient.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
@@ -184,6 +190,9 @@ func SyncPending(ctx context.Context, outbox *spool.Spool, baseURL string, clien
 		}
 		limited := io.LimitReader(response.Body, 4097)
 		responseBody, readErr := io.ReadAll(limited)
+		if len(responseBody) > 4096 {
+			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		}
 		closeErr := response.Body.Close()
 		if readErr != nil || closeErr != nil || len(responseBody) > 4096 {
 			return report, fmt.Errorf("read local %s receipt: %v / %v", entry.ID, readErr, closeErr)

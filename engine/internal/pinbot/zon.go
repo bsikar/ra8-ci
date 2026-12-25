@@ -6,9 +6,15 @@ package pinbot
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
+)
+
+const (
+	maxZonFileBytes = 2 << 20
+	maxZonDepth     = 64
 )
 
 // ZonDependency represents one entry in a Zig build.zig.zon .dependencies table.
@@ -30,11 +36,33 @@ type ZonManifest struct {
 	Dependencies      map[string]ZonDependency `json:"dependencies"`
 }
 
-// ParseZonFile reads and parses a build.zig.zon file from disk.
+// ParseZonFile reads and parses a bounded regular build.zig.zon file from disk.
 func ParseZonFile(path string) (ZonManifest, error) {
-	data, err := os.ReadFile(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return ZonManifest{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return ZonManifest{}, fmt.Errorf("read %s: must be a regular file", path)
+	}
+	if info.Size() > maxZonFileBytes {
+		return ZonManifest{}, fmt.Errorf("read %s: exceeds %d byte limit", path, maxZonFileBytes)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ZonManifest{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	defer f.Close()
+	openedInfo, err := f.Stat()
+	if err != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+		return ZonManifest{}, fmt.Errorf("read %s: file changed or is not a regular file", path)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxZonFileBytes+1))
+	if err != nil {
+		return ZonManifest{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	if len(data) > maxZonFileBytes {
+		return ZonManifest{}, fmt.Errorf("read %s: exceeds %d byte limit", path, maxZonFileBytes)
 	}
 	manifest, err := ParseZon(string(data))
 	if err != nil {
@@ -337,6 +365,7 @@ func isIdentChar(b byte) bool {
 type zonParser struct {
 	tokens []zonToken
 	pos    int
+	depth  int
 	err    error
 }
 
@@ -375,6 +404,11 @@ func (p *zonParser) parseValue() (any, error) {
 }
 
 func (p *zonParser) parseBrace() (any, error) {
+	p.depth++
+	if p.depth > maxZonDepth {
+		return nil, fmt.Errorf("build.zig.zon nesting exceeds maximum depth %d", maxZonDepth)
+	}
+	defer func() { p.depth-- }()
 	p.pos++
 	if p.pos < len(p.tokens) && p.tokens[p.pos].kind == tokRBrace {
 		p.pos++
