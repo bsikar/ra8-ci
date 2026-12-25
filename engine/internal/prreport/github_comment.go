@@ -21,8 +21,38 @@ const (
 	defaultGitHubAPIBase  = "https://api.github.com"
 	githubAPIVersion      = "2022-11-28"
 	maxGitHubRespBytes    = 2 << 20
+	maxErrorBodyBytes     = 512
+	maxBodyDrainBytes     = 4096
+	defaultGitHubTimeout  = 30 * time.Second
 	maxCommentSearchPages = 10
 )
+
+func safeGitHubClient(seam *http.Client) *http.Client {
+	if seam == nil {
+		return &http.Client{
+			Timeout: defaultGitHubTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+	}
+	cp := *seam
+	if cp.Timeout <= 0 {
+		cp.Timeout = defaultGitHubTimeout
+	}
+	cp.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	return &cp
+}
+
+func truncateErrorBody(raw []byte) string {
+	s := strings.TrimSpace(string(raw))
+	if len(s) > maxErrorBodyBytes {
+		return s[:maxErrorBodyBytes] + "...(truncated)"
+	}
+	return s
+}
 
 // GitHubCommentConfig configures PR comment publishing via the GitHub REST API.
 type GitHubCommentConfig struct {
@@ -49,6 +79,9 @@ type githubIssueComment struct {
 // UpsertPRComment renders report and creates or updates the single bot-managed
 // comment on report.Repository PR #report.PRNumber.
 func UpsertPRComment(ctx context.Context, cfg GitHubCommentConfig, report Report) (CommentResult, error) {
+	if ctx == nil {
+		return CommentResult{}, errors.New("context is required")
+	}
 	owner, repo, err := splitRepoSlug(report.Repository)
 	if err != nil {
 		return CommentResult{}, err
@@ -71,22 +104,17 @@ func UpsertPRComment(ctx context.Context, cfg GitHubCommentConfig, report Report
 	if err != nil {
 		return CommentResult{}, err
 	}
-	client := cfg.HTTPClient
-	if client == nil {
-		client = &http.Client{
-			Timeout: 30 * time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		}
-	}
+	client := safeGitHubClient(cfg.HTTPClient)
 
 	existingID, err := findExistingComment(ctx, client, baseURL, cfg.Token, owner, repo, report.PRNumber)
 	if err != nil {
 		return CommentResult{}, err
 	}
 
-	payload, _ := json.Marshal(map[string]string{"body": body})
+	payload, err := json.Marshal(map[string]string{"body": body})
+	if err != nil {
+		return CommentResult{}, fmt.Errorf("marshal github comment payload: %w", err)
+	}
 	var method, endpoint, action string
 	if existingID > 0 {
 		method = http.MethodPatch
@@ -111,7 +139,10 @@ func UpsertPRComment(ctx context.Context, cfg GitHubCommentConfig, report Report
 	if err != nil {
 		return CommentResult{}, fmt.Errorf("publish github PR comment: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyDrainBytes))
+		_ = resp.Body.Close()
+	}()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxGitHubRespBytes+1))
 	if err != nil {
 		return CommentResult{}, err
@@ -120,7 +151,7 @@ func UpsertPRComment(ctx context.Context, cfg GitHubCommentConfig, report Report
 		return CommentResult{}, errors.New("github comment response exceeds size limit")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return CommentResult{}, fmt.Errorf("github comment API returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return CommentResult{}, fmt.Errorf("github comment API returned HTTP %d: %s", resp.StatusCode, truncateErrorBody(raw))
 	}
 	var saved githubIssueComment
 	if err := json.Unmarshal(raw, &saved); err != nil {
@@ -159,6 +190,7 @@ func findExistingComment(
 			return 0, fmt.Errorf("list PR comments: %w", err)
 		}
 		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxGitHubRespBytes+1))
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyDrainBytes))
 		_ = resp.Body.Close()
 		if readErr != nil {
 			return 0, readErr
@@ -167,7 +199,7 @@ func findExistingComment(
 			return 0, errors.New("github comment list exceeds size limit")
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return 0, fmt.Errorf("list PR comments returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+			return 0, fmt.Errorf("list PR comments returned HTTP %d: %s", resp.StatusCode, truncateErrorBody(raw))
 		}
 		var comments []githubIssueComment
 		if err := json.Unmarshal(raw, &comments); err != nil {
@@ -196,7 +228,8 @@ func setGitHubHeaders(req *http.Request, token string, hasJSON bool) {
 
 func splitRepoSlug(slug string) (string, string, error) {
 	parts := strings.Split(strings.TrimSpace(slug), "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" ||
+		parts[0] == "." || parts[0] == ".." || parts[1] == "." || parts[1] == ".." {
 		return "", "", fmt.Errorf("repository must be owner/repo, got %q", slug)
 	}
 	return parts[0], parts[1], nil

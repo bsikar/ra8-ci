@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"unicode/utf8"
@@ -418,10 +419,32 @@ func readRegularFile(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("spool record %q is not a regular file", path)
 	}
+	if info.Size() > maxRecordBytes {
+		return nil, fmt.Errorf("spool record %q exceeds %d byte limit", path, maxRecordBytes)
+	}
 	if err := privatefile.Check(path); err != nil {
 		return nil, fmt.Errorf("spool record %q is not private: %w", path, err)
 	}
-	return os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	openedInfo, err := f.Stat()
+	if err != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+		return nil, fmt.Errorf("spool record %q changed or is not a regular file", path)
+	}
+	if err := privatefile.CheckFile(f); err != nil {
+		return nil, fmt.Errorf("spool record %q is not private: %w", path, err)
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxRecordBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxRecordBytes {
+		return nil, fmt.Errorf("spool record %q exceeds %d byte limit", path, maxRecordBytes)
+	}
+	return raw, nil
 }
 
 // syncReceiptPresent reports whether the acknowledgement at path is on disk.

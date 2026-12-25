@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -350,9 +351,24 @@ func (s *Spool) readStarted(id string) (Entry, error) {
 	if !info.Mode().IsRegular() {
 		return Entry{}, errors.New("start record is not a regular file")
 	}
-	raw, err := os.ReadFile(path)
+	if info.Size() > maxRecordBytes {
+		return Entry{}, fmt.Errorf("start record exceeds %d byte limit", maxRecordBytes)
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		return Entry{}, fmt.Errorf("missing start record: %w", err)
+	}
+	defer f.Close()
+	openedInfo, err := f.Stat()
+	if err != nil || !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+		return Entry{}, errors.New("start record changed or is not a regular file")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxRecordBytes+1))
+	if err != nil {
+		return Entry{}, fmt.Errorf("missing start record: %w", err)
+	}
+	if len(raw) > maxRecordBytes {
+		return Entry{}, fmt.Errorf("start record exceeds %d byte limit", maxRecordBytes)
 	}
 	var started Entry
 	if err := json.Unmarshal(raw, &started); err != nil {
