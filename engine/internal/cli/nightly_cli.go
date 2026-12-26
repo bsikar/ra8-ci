@@ -76,7 +76,7 @@ func nightlyFuzzCommand(ctx context.Context, args []string, out io.Writer) error
 	duration := flags.Duration("duration", 30*time.Minute, "fuzz duration per target")
 	commitSHA := flags.String("commit", "", "commit SHA under test")
 	runID := flags.String("run-id", "", "nightly run identifier")
-	ytURL := flags.String("youtrack-url", "", "YouTrack base URL for automated crash filing")
+	ytURL := flags.String("youtrack-url", os.Getenv("RA8_CI_YOUTRACK_URL"), "YouTrack base URL for automated crash filing")
 	ytProject := flags.String("youtrack-project", "RA8EMU", "YouTrack project shortName")
 	ytTokenEnv := flags.String("youtrack-token-env", "YOUTRACK_TOKEN", "env var holding YouTrack token")
 	dryRun := flags.Bool("dry-run", false, "print planned fuzz targets and corpus commands without running")
@@ -178,7 +178,7 @@ func nightlyTriageCommand(ctx context.Context, args []string, out io.Writer) err
 	logPath := flags.String("log", "", "path to crash log file")
 	reproPath := flags.String("reproducer", "", "path to minimized reproducer file")
 	tracePath := flags.String("trace", "", "path to .ra8trace file")
-	ytURL := flags.String("youtrack-url", "https://youtrack.locked.cv", "YouTrack base URL")
+	ytURL := flags.String("youtrack-url", os.Getenv("RA8_CI_YOUTRACK_URL"), "YouTrack base URL")
 	project := flags.String("project", "RA8EMU", "YouTrack project shortName")
 	assignee := flags.String("assignee", "bsikar", "YouTrack assignee login")
 	tokenEnv := flags.String("token-env", "YOUTRACK_TOKEN", "env var holding YouTrack token")
@@ -211,8 +211,12 @@ func nightlyTriageCommand(ctx context.Context, args []string, out io.Writer) err
 	if !ok {
 		return errors.New("no crash indicators found in log")
 	}
+	baseURL := strings.TrimSpace(*ytURL)
+	if baseURL == "" && *dryRun {
+		baseURL = "https://youtrack.example.com"
+	}
 	ytClient, err := fuzz.NewYouTrackClient(fuzz.YouTrackConfig{
-		BaseURL:  strings.TrimSpace(*ytURL),
+		BaseURL:  baseURL,
 		Token:    strings.TrimSpace(os.Getenv(strings.TrimSpace(*tokenEnv))),
 		Project:  strings.TrimSpace(*project),
 		Assignee: strings.TrimSpace(*assignee),

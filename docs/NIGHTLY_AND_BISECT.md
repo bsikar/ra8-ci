@@ -16,7 +16,7 @@ ra8-ci nightly fuzz \
   --emulator-dir /path/to/ra8-emulator \
   --corpus-root /var/lib/ra8-ci/fuzz-corpus \
   --duration 45m \
-  --youtrack-url https://youtrack.locked.cv \
+  --youtrack-url https://youtrack.example.com \
   --youtrack-project RA8EMU
 ```
 
@@ -32,7 +32,7 @@ Standalone triage CLI:
 ra8-ci nightly triage \
   --target ra8_emulator --kind emulator --repo bsikar/ra8-emulator \
   --log crash.log --reproducer minimized.bin --trace fault.ra8trace \
-  --youtrack-url https://youtrack.locked.cv --project RA8EMU
+  --youtrack-url https://youtrack.example.com --project RA8EMU
 ```
 
 ## 3. Nightly Multi-Hour HIL Endurance Soak (`RA8CI-337`)

@@ -139,7 +139,7 @@ The CI profile requires:
 Proxmox is addressed only as the SSH alias `pve`; the Terraform API endpoint
 and guest SSH endpoint are created locally as 127.0.0.1 tunnels. Linux guest
 addresses are derived from their reserved VMID within the temporary
-10.250.19.0/24 lab network; no guest address is accepted as input.
+configured lab /24 network; no guest address is accepted as input.
 EOF
 }
 
@@ -675,8 +675,8 @@ selftest() {
   if linux_guest_ip 9000 >/dev/null 2>&1; then
     die "selftest accepted reserved VMID 9000"
   fi
-  [[ "$(linux_guest_ip 9002)" == "10.250.19.12" ]] || die "selftest failed VMID 9002 address mapping"
-  [[ "$(linux_guest_ip 9099)" == "10.250.19.109" ]] || die "selftest failed VMID 9099 address mapping"
+  [[ "$(linux_guest_ip 9002)" == "${RA8_LAB_CI_ADDRESS_PREFIX}12" ]] || die "selftest failed VMID 9002 address mapping"
+  [[ "$(linux_guest_ip 9099)" == "${RA8_LAB_CI_ADDRESS_PREFIX}109" ]] || die "selftest failed VMID 9099 address mapping"
   if linux_guest_ip 9001 >/dev/null 2>&1 || linux_guest_ip 9011 >/dev/null 2>&1 || linux_guest_ip 9012 >/dev/null 2>&1 || linux_guest_ip 9021 >/dev/null 2>&1 || linux_guest_ip 9100 >/dev/null 2>&1; then
     die "selftest accepted a protected or out-of-range VMID"
   fi

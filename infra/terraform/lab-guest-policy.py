@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -46,9 +47,9 @@ PROFILES = {
     },
 }
 LAB_CI_BRIDGE = "vmbr19"
-LAB_CI_SUBNET = "10.250.19.0/24"
-LAB_CI_GATEWAY = "10.250.19.1"
-LAB_CI_ADDRESS_PREFIX = "10.250.19."
+LAB_CI_SUBNET = os.environ.get("RA8_LAB_CI_SUBNET", "198.51.100.0/24")
+LAB_CI_GATEWAY = os.environ.get("RA8_LAB_CI_GATEWAY", "198.51.100.1")
+LAB_CI_ADDRESS_PREFIX = os.environ.get("RA8_LAB_CI_ADDRESS_PREFIX", "198.51.100.")
 LAB_CI_RESERVED_VMIDS = (9000, 9001, 9011, 9012, 9021)
 BRIDGE = LAB_CI_BRIDGE
 POOL = "ra8-tf-lab"
@@ -590,8 +591,8 @@ def _selftest_network(run_id: str) -> None:
         ("recipe bridge", "bridge", "vmbr0"),
         ("recipe run marker", "run_id", "fedcba9876543210"),
         ("recipe firewall table", "firewall_table", "ra8_lab_ci_other"),
-        ("recipe bridge address", "address", "198.51.100.1/24"),
-        ("recipe subnet marker", "saved_subnet", "198.51.100.0/24"),
+        ("recipe bridge address", "address", "203.0.113.1/24"),
+        ("recipe subnet marker", "saved_subnet", "203.0.113.0/24"),
     ):
         broken = dict(network)
         broken[field] = value

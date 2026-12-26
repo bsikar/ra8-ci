@@ -148,10 +148,14 @@ variable "datastore_id" {
 variable "ipv4_address" {
   description = "Static address derived from the selected VMID on the recipe-created lab bridge."
   type        = string
-  default     = "10.250.19.30/24"
+  default     = "198.51.100.30/24"
 
   validation {
-    condition     = var.ipv4_address == format("10.250.19.%d/24", var.vm_id - 8990)
+    condition = (
+      can(cidrhost(trimspace(var.ipv4_address), 0)) &&
+      endswith(trimspace(var.ipv4_address), "/24") &&
+      split("/", split(".", trimspace(var.ipv4_address))[3])[0] == tostring(var.vm_id - 8990)
+    )
     error_message = "The guest address must be derived from its reserved VMID on the temporary lab subnet."
   }
 }

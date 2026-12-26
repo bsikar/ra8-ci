@@ -834,9 +834,10 @@ selftest() {
     [[ "$bake_txt" == *"$req"* ]] || die "bake script missing expected token: $req"
   done
   [[ "$boot_txt" == *'administrators_authorized_keys'* ]] || die "bootstrap script missing authorized_keys target"
-  for forbidden in '10.250.' 'Ra8LabPasswd' 'Cloudbase' 'WinRM'; do
+  for forbidden in '198.51.100.' 'Ra8LabPasswd' 'Cloudbase' 'WinRM'; do
     [[ "$bake_txt$boot_txt" != *"$forbidden"* ]] || die "selftest found forbidden token: $forbidden"
   done
+  [[ ! "$bake_txt$boot_txt" =~ (^|[^0-9])10\.[0-9]+\.[0-9]+\. ]] || die "selftest found forbidden RFC1918 IPv4 token"
   printf '%s\n' 'prepare_proxmox_lab_windows_template.sh --selftest: PASS'
 }
 

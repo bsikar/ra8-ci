@@ -58,7 +58,7 @@ REQUIRED = (
 MIN_PORT = 1
 MAX_PORT = 65535
 IFACE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
-DEFAULT_HIL_UPLOAD_IP = "10.250.20.10"
+DEFAULT_HIL_UPLOAD_IP = "198.51.100.10"
 DEFAULT_HIL_UPLOAD_PORT = 8445
 
 
@@ -255,10 +255,10 @@ def nft(args: list[str], script: str | None = None) -> subprocess.CompletedProce
 
 
 def _selftest_hil_upload() -> list[str]:
-    """Verify the HIL artifact upload rule for the real 10.250.20.10:8445 endpoint."""
+    """Verify the HIL artifact upload rule for the configured HIL upload endpoint."""
     failures: list[str] = []
     base = (
-        "PLANE_BRIDGE=vmbr3999\nPLANE_SUBNET=10.250.20.0/24\n"
+        "PLANE_BRIDGE=vmbr3999\nPLANE_SUBNET=198.51.100.0/24\n"
         f"PLANE_IP={DEFAULT_HIL_UPLOAD_IP}\nPLANE_PORT=8443\n"
         "LAN_IF=vmbr1\nLAN_IP=192.0.2.5\nPUBLIC_PORT=8443\n"
         "API_CLIENTS=192.0.2.20 192.0.2.30\n"

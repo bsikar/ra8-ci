@@ -64,12 +64,12 @@ Run all three gates on a clean worktree before promotion:
    - Query `GET /dashboard/api/pipeline-health` (or `/dashboard/api/overview`
      `pipeline_health` / `mcp`) to inspect 14-day `eil-harness-build` and
      `emu-cli-canary` telemetry health and hosted MCP Streamable HTTP status.
-   - Configure `RA8_CI_DASHBOARD_MCP_URL` (e.g. `https://mcp.locked.cv`) on the
+   - Configure `RA8_CI_DASHBOARD_MCP_URL` (e.g. `https://mcp.example.com`) on the
      control plane to enable cached 30s read-only probing of RFC 9728 OAuth
      metadata, zero Authentik ForwardAuth interception, fail-closed `/mcp` auth,
      and Cloudflare orange-cloud SSE headers (`Cache-Control: no-cache`,
      `X-Accel-Buffering: no`).
-   - Run `ra8-ci doctor --mcp-url https://mcp.locked.cv` locally or on operators
+   - Run `ra8-ci doctor --mcp-url https://mcp.example.com` locally or on operators
      to verify both RFC 0002 catalog tasks (`eil-harness-build`, `emu-cli-canary`)
      and hosted MCP endpoint hygiene without mutating plane state.
 

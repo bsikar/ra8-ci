@@ -257,30 +257,30 @@ func TestHILReverseTunnelHelpersAndArgs(t *testing.T) {
 		}
 	}
 
-	host, port, err := parseHILServerHostPort("https://10.250.20.10:8445")
-	if err != nil || host != "10.250.20.10" || port != "8445" {
+	host, port, err := parseHILServerHostPort("https://192.0.2.10:8445")
+	if err != nil || host != "192.0.2.10" || port != "8445" {
 		t.Fatalf("parseHILServerHostPort(8445) = (%q, %q, %v)", host, port, err)
 	}
-	host, port, err = parseHILServerHostPort("https://10.250.20.10")
-	if err != nil || host != "10.250.20.10" || port != "443" {
+	host, port, err = parseHILServerHostPort("https://192.0.2.10")
+	if err != nil || host != "192.0.2.10" || port != "443" {
 		t.Fatalf("parseHILServerHostPort(default) = (%q, %q, %v)", host, port, err)
 	}
-	for _, bad := range []string{"http://10.250.20.10:8445", "https://:8445", "https://10.250.20.10:70000", "not-a-url"} {
+	for _, bad := range []string{"http://192.0.2.10:8445", "https://:8445", "https://192.0.2.10:70000", "not-a-url"} {
 		if _, _, err := parseHILServerHostPort(bad); err == nil {
 			t.Fatalf("parseHILServerHostPort(%q) unexpectedly succeeded", bad)
 		}
 	}
 
-	cmdIP := linuxHILTunnelGuestCmd("10.250.20.10")
+	cmdIP := linuxHILTunnelGuestCmd("192.0.2.10")
 	for _, want := range []string{
-		"ip addr add 10.250.20.10/32 dev lo",
+		"ip addr add 192.0.2.10/32 dev lo",
 		"GatewayPorts clientspecified",
 		"/etc/ssh/sshd_config.d/60-ra8-hil-tunnel.conf",
 		"/usr/sbin/sshd -t",
 		"systemctl reload ssh",
 	} {
 		if !strings.Contains(cmdIP, want) {
-			t.Fatalf("linuxHILTunnelGuestCmd(10.250.20.10) missing %q in %q", want, cmdIP)
+			t.Fatalf("linuxHILTunnelGuestCmd(192.0.2.10) missing %q in %q", want, cmdIP)
 		}
 	}
 	for _, skipAddr := range []string{"127.0.0.1", "hil.example.test"} {
@@ -289,13 +289,13 @@ func TestHILReverseTunnelHelpersAndArgs(t *testing.T) {
 		}
 	}
 
-	args := buildHILTunnelSSHArgs("ra8ci@203.0.113.10", 2222, "/rt/id_ed25519", "/rt/known_hosts", "10.250.20.10", "8445")
+	args := buildHILTunnelSSHArgs("ra8ci@203.0.113.10", 2222, "/rt/id_ed25519", "/rt/known_hosts", "192.0.2.10", "8445")
 	for _, want := range []string{
 		"-N", "-i", "/rt/id_ed25519", "-p", "2222",
 		"BatchMode=yes", "ExitOnForwardFailure=yes",
 		"ServerAliveInterval=30", "ServerAliveCountMax=3",
 		"UserKnownHostsFile=/rt/known_hosts", "StrictHostKeyChecking=accept-new",
-		"-R", "10.250.20.10:8445:10.250.20.10:8445", "ra8ci@203.0.113.10",
+		"-R", "192.0.2.10:8445:192.0.2.10:8445", "ra8ci@203.0.113.10",
 	} {
 		if !slices.Contains(args, want) {
 			t.Fatalf("buildHILTunnelSSHArgs missing %q in %v", want, args)
@@ -336,7 +336,7 @@ wait $!
 		return "", nil
 	}
 	vm1 := store.RunnerVM{ID: res1, RunnerVMInput: store.RunnerVMInput{InstanceID: "az-us-01"}}
-	if err := setupHILTunnel(context.Background(), runtimeDir, keys, vm1, "ra8ci@203.0.113.10", 22, knownHostsSrc, "10.250.20.10", "8445", fakeSSH, probeOK); err != nil {
+	if err := setupHILTunnel(context.Background(), runtimeDir, keys, vm1, "ra8ci@203.0.113.10", 22, knownHostsSrc, "192.0.2.10", "8445", fakeSSH, probeOK); err != nil {
 		t.Fatalf("setupHILTunnel(vm1) error = %v", err)
 	}
 	dir1 := filepath.Join(runtimeDir, "tunnels", res1)
@@ -352,12 +352,12 @@ wait $!
 	if !hilTunnelPIDAlive(dir1) {
 		t.Fatal("expected tunnel1 process to be alive")
 	}
-	if len(probeCmds) == 0 || !strings.Contains(probeCmds[0], "10.250.20.10:8445") {
-		t.Fatalf("expected guest listener probe for 10.250.20.10:8445, got %v", probeCmds)
+	if len(probeCmds) == 0 || !strings.Contains(probeCmds[0], "192.0.2.10:8445") {
+		t.Fatalf("expected guest listener probe for 192.0.2.10:8445, got %v", probeCmds)
 	}
 
 	vm2 := store.RunnerVM{ID: res2, RunnerVMInput: store.RunnerVMInput{InstanceID: "az-us-02"}}
-	if err := setupHILTunnel(context.Background(), runtimeDir, keys, vm2, "ra8ci@203.0.113.11", 22, knownHostsSrc, "10.250.20.10", "8445", fakeSSH, probeOK); err != nil {
+	if err := setupHILTunnel(context.Background(), runtimeDir, keys, vm2, "ra8ci@203.0.113.11", 22, knownHostsSrc, "192.0.2.10", "8445", fakeSSH, probeOK); err != nil {
 		t.Fatalf("setupHILTunnel(vm2) error = %v", err)
 	}
 	dir2 := filepath.Join(runtimeDir, "tunnels", res2)
@@ -367,7 +367,7 @@ wait $!
 
 	// Replacing az-us-01 with res3 must stop res1 without touching az-us-02.
 	vm3 := store.RunnerVM{ID: res3, RunnerVMInput: store.RunnerVMInput{InstanceID: "az-us-01"}}
-	if err := setupHILTunnel(context.Background(), runtimeDir, keys, vm3, "ra8ci@203.0.113.12", 22, knownHostsSrc, "10.250.20.10", "8445", fakeSSH, probeOK); err != nil {
+	if err := setupHILTunnel(context.Background(), runtimeDir, keys, vm3, "ra8ci@203.0.113.12", 22, knownHostsSrc, "192.0.2.10", "8445", fakeSSH, probeOK); err != nil {
 		t.Fatalf("setupHILTunnel(vm3) error = %v", err)
 	}
 	if _, err := os.Stat(dir1); !os.IsNotExist(err) {
@@ -423,7 +423,7 @@ func TestSetupHILTunnelEarlyExitFailureCleansUp(t *testing.T) {
 	}
 	failSSH := filepath.Join(writeFakeSSHScript(t, "echo 'Error: remote port forwarding failed' >&2; exit 255\n"), "ssh")
 	vm := store.RunnerVM{ID: res, RunnerVMInput: store.RunnerVMInput{InstanceID: "az-us-01"}}
-	err = setupHILTunnel(context.Background(), runtimeDir, keys, vm, "ra8ci@203.0.113.10", 22, kh, "10.250.20.10", "8445", failSSH,
+	err = setupHILTunnel(context.Background(), runtimeDir, keys, vm, "ra8ci@203.0.113.10", 22, kh, "192.0.2.10", "8445", failSSH,
 		func(ctx context.Context, _ string) (string, error) {
 			<-ctx.Done()
 			return "", ctx.Err()
@@ -478,7 +478,7 @@ exit 0
 			Provider:         "azure",
 			RuntimeDirectory: runtimeDir,
 			HILArtifactUpload: &controllerHILArtifactUploadCfg{
-				ServerURL: "https://10.250.20.10:8445",
+				ServerURL: "https://192.0.2.10:8445",
 			},
 		},
 		keys: keys,
@@ -494,7 +494,7 @@ exit 0
 	if err != nil {
 		t.Fatalf("configureLinuxHILUpload(azure main) error = %v", err)
 	}
-	if !strings.Contains(env, "RA8_CI_HIL_ARTIFACTS_URL=https://10.250.20.10:8445") {
+	if !strings.Contains(env, "RA8_CI_HIL_ARTIFACTS_URL=https://192.0.2.10:8445") {
 		t.Fatalf("missing HIL URL env: %q", env)
 	}
 	if !hilTunnelPIDAlive(filepath.Join(runtimeDir, "tunnels", mainRes)) {
@@ -506,9 +506,9 @@ exit 0
 	}
 	calls := string(callsRaw)
 	for _, want := range []string{
-		"ip addr add 10.250.20.10/32 dev lo",
+		"ip addr add 192.0.2.10/32 dev lo",
 		"GatewayPorts clientspecified",
-		"-R 10.250.20.10:8445:10.250.20.10:8445",
+		"-R 192.0.2.10:8445:192.0.2.10:8445",
 		"/run/ra8-ci-hil/upload.token",
 	} {
 		if !strings.Contains(calls, want) {
@@ -539,7 +539,7 @@ exit 0
 	if !strings.Contains(devCalls, "/bin/rm -rf /run/ra8-ci-hil") {
 		t.Fatalf("Azure dev/PR missing /run/ra8-ci-hil scrub:\n%s", devCalls)
 	}
-	for _, forbidden := range []string{"ip addr add", "GatewayPorts", "-R 10.250.20.10:8445"} {
+	for _, forbidden := range []string{"ip addr add", "GatewayPorts", "-R 192.0.2.10:8445"} {
 		if strings.Contains(devCalls, forbidden) {
 			t.Fatalf("Azure dev/PR unexpectedly ran %q:\n%s", forbidden, devCalls)
 		}
@@ -550,7 +550,7 @@ exit 0
 		t.Fatal(err)
 	}
 	boot.cfg.Provider = "proxmox"
-	if _, err := boot.configureLinuxHILUpload(context.Background(), mainVM, "ra8ci", "ra8ci@10.250.19.20", 22, idFile, khFile, true, "tok-pve", []byte("CA")); err != nil {
+	if _, err := boot.configureLinuxHILUpload(context.Background(), mainVM, "ra8ci", "ra8ci@198.51.100.20", 22, idFile, khFile, true, "tok-pve", []byte("CA")); err != nil {
 		t.Fatalf("configureLinuxHILUpload(proxmox main) error = %v", err)
 	}
 	pveCallsRaw, err := os.ReadFile(logFile)
@@ -558,7 +558,7 @@ exit 0
 		t.Fatal(err)
 	}
 	pveCalls := string(pveCallsRaw)
-	for _, forbidden := range []string{"ip addr add", "GatewayPorts", "-R 10.250.20.10:8445"} {
+	for _, forbidden := range []string{"ip addr add", "GatewayPorts", "-R 192.0.2.10:8445"} {
 		if strings.Contains(pveCalls, forbidden) {
 			t.Fatalf("Proxmox main unexpectedly ran %q:\n%s", forbidden, pveCalls)
 		}

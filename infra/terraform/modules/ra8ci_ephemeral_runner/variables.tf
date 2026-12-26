@@ -142,8 +142,8 @@ variable "ipv4_address" {
   type        = string
 
   validation {
-    condition     = can(regex("^10\\.250\\.19\\.[0-9]{1,3}/24$", trimspace(var.ipv4_address)))
-    error_message = "Runner VMs must use an address in 10.250.19.0/24."
+    condition     = can(cidrhost(trimspace(var.ipv4_address), 0)) && endswith(trimspace(var.ipv4_address), "/24")
+    error_message = "Runner VMs must use a valid /24 IPv4 CIDR address."
   }
 }
 
@@ -152,8 +152,8 @@ variable "ipv4_gateway" {
   type        = string
 
   validation {
-    condition     = var.ipv4_gateway == "10.250.19.1"
-    error_message = "Runner VMs must use the vmbr19 gateway."
+    condition     = can(cidrhost("${trimspace(var.ipv4_gateway)}/32", 0))
+    error_message = "Runner VMs must use a valid IPv4 gateway address."
   }
 }
 

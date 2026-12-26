@@ -18,10 +18,10 @@ spec:
   ingressClassName: traefik
   tls:
     - hosts:
-        - ci.home.arpa
+        - ci.example.internal
       secretName: ra8ci-dashboard-lan-tls
   rules:
-    - host: ci.home.arpa
+    - host: ci.example.internal
       http:
         paths:
           - path: /

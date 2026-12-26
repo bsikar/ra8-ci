@@ -44,6 +44,7 @@ func gatherProxmoxRuntime(ctx context.Context, in labsupply.GatherInput, topolog
 		_ = os.RemoveAll(tokenDir)
 	}
 	guestOS, node, bridge := normalizeGuestOS(pcfg.GuestOS), pcfg.Node, pcfg.Bridge
+	subnet, gateway := pcfg.IPv4Subnet, pcfg.IPv4Gateway
 	state := &proxmoxRuntimeState{}
 	return labsupply.Runtime{
 		Endpoint: endpoint, CAFile: caFile, TokenFile: tokenFile,
@@ -59,18 +60,18 @@ func gatherProxmoxRuntime(ctx context.Context, in labsupply.GatherInput, topolog
 			_, ok := topology.Profiles[id]
 			return ok
 		},
-		PrepareGuestSSH:              prepareProxmoxGuestSSH(in.RepositoryRoot),
+		PrepareGuestSSH:              prepareProxmoxGuestSSHWithNetwork(in.RepositoryRoot, subnet, gateway),
 		BuildTerraformVariables:      buildProxmoxTerraformVariables,
 		VerifyTerraformStateResource: verifyProxmoxTerraformStateResource,
 		Network: labsupply.NetworkLifecycle{
 			Present: func(ctx context.Context, runID, instanceID string) (bool, error) {
-				return checkLabRecipeBridge(ctx, in.RepositoryRoot, guestOS, bridge, runID, instanceID)
+				return checkLabRecipeBridgeWithNetwork(ctx, in.RepositoryRoot, guestOS, bridge, subnet, gateway, runID, instanceID)
 			},
 			Up: func(ctx context.Context, runID, instanceID string) error {
-				return ensureLabNetworkUp(ctx, in.RepositoryRoot, guestOS, node, bridge, runID, instanceID)
+				return ensureLabNetworkUpWithNetwork(ctx, in.RepositoryRoot, guestOS, node, bridge, subnet, gateway, runID, instanceID)
 			},
 			Down: func(ctx context.Context, runID, instanceID string) error {
-				return ensureLabNetworkDown(ctx, in.RepositoryRoot, guestOS, node, bridge, runID, instanceID)
+				return ensureLabNetworkDownWithNetwork(ctx, in.RepositoryRoot, guestOS, node, bridge, subnet, gateway, runID, instanceID)
 			},
 		},
 		Terraform: labsupply.TerraformLayout{

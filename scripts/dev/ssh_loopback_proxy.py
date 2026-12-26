@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import ipaddress
 import os
 import socket
 import socketserver
@@ -23,13 +24,30 @@ from typing import cast
 
 SSH_ALIAS = "pve"
 LOOPBACK = "127.0.0.1"
+# Linux guests take their address from their VMID inside the lab subnet.
+DEFAULT_GUEST_SUBNET_PREFIX = "198.51.100."
+
+
+def _load_subnet_prefix() -> str:
+    raw = os.environ.get("RA8_LAB_CI_ADDRESS_PREFIX", DEFAULT_GUEST_SUBNET_PREFIX).strip()
+    if not raw.endswith("."):
+        msg = f"invalid RA8_LAB_CI_ADDRESS_PREFIX: {raw!r}"
+        raise ValueError(msg)
+    ipaddress.IPv4Address(f"{raw}0")
+    return raw
+
+
+def _load_windows_host(prefix: str) -> str:
+    raw = os.environ.get("RA8_LAB_CI_WINDOWS_HOST", f"{prefix}31").strip()
+    return str(ipaddress.IPv4Address(raw))
+
+
+GUEST_SUBNET_PREFIX = _load_subnet_prefix()
+WINDOWS_GUEST_HOST = _load_windows_host(GUEST_SUBNET_PREFIX)
 FIXED_TARGETS = {
     "api": (LOOPBACK, "8006"),
-    "guest_windows": ("10.250.19.31", "22"),
+    "guest_windows": (WINDOWS_GUEST_HOST, "22"),
 }
-
-# Linux guests take their address from their VMID inside the lab subnet.
-GUEST_SUBNET_PREFIX = "10.250.19."
 GUEST_VMID_FIRST = 9000
 GUEST_VMID_LAST = 9099
 GUEST_HOST_OFFSET = 10
@@ -247,17 +265,17 @@ def _selftest_vmid_sweep(parser: argparse.ArgumentParser) -> None:
 def selftest(parser: argparse.ArgumentParser) -> None:
     """Check the VMID address mapping, fixed allowlist, and stream pumping."""
     expected = {
-        9002: ("10.250.19.12", "22"),
-        9010: ("10.250.19.20", "22"),
-        9020: ("10.250.19.30", "22"),
-        9099: ("10.250.19.109", "22"),
+        9002: (f"{GUEST_SUBNET_PREFIX}12", "22"),
+        9010: (f"{GUEST_SUBNET_PREFIX}20", "22"),
+        9020: (f"{GUEST_SUBNET_PREFIX}30", "22"),
+        9099: (f"{GUEST_SUBNET_PREFIX}109", "22"),
     }
     if any(resolve_target("guest", vmid) != address for vmid, address in expected.items()):
         parser.error("selftest failed VMID address mapping")
     _selftest_vmid_sweep(parser)
     if resolve_target("api", None) != (LOOPBACK, "8006"):
         parser.error("selftest changed API allowlist")
-    if resolve_target("guest_windows", None) != ("10.250.19.31", "22"):
+    if resolve_target("guest_windows", None) != (WINDOWS_GUEST_HOST, "22"):
         parser.error("selftest changed the Windows guest address")
     for fixed_target in ("api", "guest_windows"):
         try:

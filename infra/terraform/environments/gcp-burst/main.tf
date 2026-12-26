@@ -309,7 +309,7 @@ resource "google_storage_bucket" "ci_cache" {
 
 # --- HIL Artifact Upload Egress & Optional Overlay Route (RA8CI-364) ---
 # Zero-fixed-cost parity with infra/proxmox/plane/ra8ci_plane_firewall.py
-# (PLANE_IP=10.250.20.10, PLANE_HIL_UPLOAD_PORT=8445). No Cloud NAT, VPN GW,
+# (PLANE_IP=<plane-hil-ip>, PLANE_HIL_UPLOAD_PORT=8445). No Cloud NAT, VPN GW,
 # or static external IP is provisioned here.
 
 resource "google_compute_firewall" "hil_upload_egress" {

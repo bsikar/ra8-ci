@@ -37,8 +37,8 @@ func TestResolveConfigRA8AndAlternativeProxmoxTopologies(t *testing.T) {
 		"allowed_vmids": [9020, 9022],
 		"excluded_vmids": [9021],
 		"vm_name_prefix": "ra8-lab-ci-",
-		"ipv4_subnet": "10.250.19.0/24",
-		"ipv4_gateway": "10.250.19.1",
+		"ipv4_subnet": "172.31.19.0/24",
+		"ipv4_gateway": "172.31.19.1",
 		"ipv4_host_offset": -8990,
 		"user_name": "ra8ci",
 		"cores": 4,
@@ -57,7 +57,7 @@ func TestResolveConfigRA8AndAlternativeProxmoxTopologies(t *testing.T) {
 	p9020 := top.Profiles["9020"]
 	if top.GuestOS != "linux" || p9020.GuestOS != "linux" ||
 		p9020.Name != "ra8-lab-ci-9020" || p9020.RunnerName != "runner-9020" ||
-		p9020.IPv4Address != "10.250.19.30/24" || p9020.IPv4Gateway != "10.250.19.1" ||
+		p9020.IPv4Address != "172.31.19.30/24" || p9020.IPv4Gateway != "172.31.19.1" ||
 		p9020.UserName != "ra8ci" || p9020.Cores != 4 || p9020.MemoryMB != 8192 {
 		t.Fatalf("unexpected 9020 profile: %+v", p9020)
 	}
@@ -72,8 +72,8 @@ func TestResolveConfigRA8AndAlternativeProxmoxTopologies(t *testing.T) {
 		"template_name": "ra8-lab-windows-template",
 		"allowed_vmids": [9021],
 		"vm_name_prefix": "ra8-lab-ci-",
-		"ipv4_subnet": "10.250.19.0/24",
-		"ipv4_gateway": "10.250.19.1",
+		"ipv4_subnet": "172.31.19.0/24",
+		"ipv4_gateway": "172.31.19.1",
 		"ipv4_host_offset": -8990,
 		"user_name": "Administrator",
 		"cores": 4,
@@ -86,7 +86,7 @@ func TestResolveConfigRA8AndAlternativeProxmoxTopologies(t *testing.T) {
 	}
 	p9021 := winTop.Profiles["9021"]
 	if winTop.GuestOS != "windows" || p9021.GuestOS != "windows" || p9021.UserName != "Administrator" ||
-		p9021.IPv4Address != "10.250.19.31/24" {
+		p9021.IPv4Address != "172.31.19.31/24" {
 		t.Fatalf("unexpected 9021 windows profile: %+v", p9021)
 	}
 	tfVars, err := buildProxmoxTerraformVariables(labsupply.TerraformVariablesInput{
@@ -150,7 +150,7 @@ func TestResolveConfigRejectsUnsafeConfigs(t *testing.T) {
 		"template_vmid": 9001, "template_name": "ra8-lab-debian-template",
 		"allowed_vmids": []int{9020, 9022}, "excluded_vmids": []int{9021},
 		"vm_name_prefix": "ra8-lab-ci-",
-		"ipv4_subnet":    "10.250.19.0/24", "ipv4_gateway": "10.250.19.1", "ipv4_host_offset": -8990,
+		"ipv4_subnet":    "172.31.19.0/24", "ipv4_gateway": "172.31.19.1", "ipv4_host_offset": -8990,
 		"user_name": "ra8ci", "ssh_host": "pve",
 	}
 	withOverride := func(key string, val any) []byte {
@@ -170,7 +170,7 @@ func TestResolveConfigRejectsUnsafeConfigs(t *testing.T) {
 		"excluded in allowed":   withOverride("allowed_vmids", []int{9020, 9021}),
 		"public subnet refused": withOverride("ipv4_subnet", "192.0.2.0/24"),
 		"unknown field refused": withOverride("unexpected_key", true),
-		"duplicate override IP": withOverride("instances", map[string]any{"9020": map[string]any{"ipv4_address": "10.250.19.32/24"}}),
+		"duplicate override IP": withOverride("instances", map[string]any{"9020": map[string]any{"ipv4_address": "172.31.19.32/24"}}),
 		"unknown override VMID": withOverride("instances", map[string]any{"9099": map[string]any{"name": "ra8-lab-ci-9099"}}),
 		"tailscale ssh_host":    withOverride("ssh_host", "pve.tailnet.ts.net"),
 		"unsupported guest_os":  withOverride("guest_os", "solaris"),
