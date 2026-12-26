@@ -41,7 +41,6 @@ var reviewedToolPrograms = []string{
 	"ra8ci:final-newline",
 	"ra8ci:gnu-attribute",
 	"ra8ci:inclusive-terminology-commits",
-	"ra8ci:legacy-make",
 	"ra8ci:no-goto-setjmp",
 	"ra8ci:no-null",
 	"ra8ci:no-unsafe-python-install",

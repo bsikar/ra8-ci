@@ -299,7 +299,7 @@ if [[ "$-" == *p* ]]; then
   if ((LIST_ONLY)); then
     printf "%-40s %s\n" "APP" "MODE"
     for app in "${APPS[@]}"; do
-      conf="${HIL_DIR}/${app}/hil.conf"
+      conf="${HIL_DIR}/${app}/verify.zon"; [[ -f "$conf" ]] || conf="${HIL_DIR}/${app}/hil.conf"
       if [[ -f "$conf" ]]; then
         mode="$(grep -E '^HIL_MODE=' "$conf" | head -1 | cut -d= -f2 | tr -d '"' || true)"
         printf "%-40s %s\n" "$app" "${mode:-(unset)}"
@@ -330,7 +330,7 @@ if [[ "$-" == *p* ]]; then
       if ! app_is_selected "$app"; then
         continue
       fi
-      conf="${HIL_DIR}/${app}/hil.conf"
+      conf="${HIL_DIR}/${app}/verify.zon"; [[ -f "$conf" ]] || conf="${HIL_DIR}/${app}/hil.conf"
       if [[ -f "$conf" ]]; then
         hil_conf_load "$conf"
         if [[ "${HIL_POST_POWER_CYCLE_HALT:-0}" == "1" ]]; then
@@ -496,7 +496,7 @@ if [[ "$-" == *p* ]]; then
   for app in "${APPS[@]}"; do
     if ! app_is_selected "$app"; then continue; fi
 
-    conf="${HIL_DIR}/${app}/hil.conf"
+    conf="${HIL_DIR}/${app}/verify.zon"; [[ -f "$conf" ]] || conf="${HIL_DIR}/${app}/hil.conf"
     if [[ ! -f "$conf" ]]; then
       echo -e "${RED}[hil_all]${NC} ${app}: NO hil.conf (every app under hil/ must declare a HIL mode)"
       failed_apps+=("$app (missing hil.conf)")

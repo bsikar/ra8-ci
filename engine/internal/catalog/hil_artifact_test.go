@@ -86,7 +86,7 @@ func TestValidateReviewedHILTaskAdmitsJLinkMemprobe(t *testing.T) {
 		DeadlineSeconds: 7200,
 		BoardPolicy:     "none",
 		Steps: []Step{
-			{Name: "emu-smoke", Program: "bash", Args: []string{"scripts/emu/smoke.sh"}},
+			{Name: "eil-run", Program: "zig", Args: []string{"build", "eil", "-Dboard=ek-ra8d2"}},
 			{Name: "eil-digest", Program: "ra8ci:eil-digest", Args: []string{"examples/ek_ra8d2/*/*/build/*.elf"}},
 		},
 		Outputs: []string{"examples/ek_ra8d2/hw_validated/hil/blink/build/blink.elf"},
@@ -105,7 +105,7 @@ func TestValidateReviewedHILTaskAdmitsJLinkMemprobe(t *testing.T) {
 		HIL: &HILTask{
 			BoardID:                    "ek-ra8d2",
 			BoardModel:                 "EK-RA8D2",
-			ManifestPath:               "examples/ek_ra8d2/hw_validated/hil/blink/hil.conf",
+			ManifestPath:               "examples/ek_ra8d2/blink/verify.zon",
 			ProgramFamily:              "blink",
 			Mode:                       "jlink_memprobe",
 			ObservationStep:            "observe",
@@ -168,7 +168,7 @@ func TestValidateReviewedHILTaskAdmitsZigOutJLinkMemprobe(t *testing.T) {
 		DeadlineSeconds: 7200,
 		BoardPolicy:     "none",
 		Steps: []Step{
-			{Name: "emu-smoke", Program: "bash", Args: []string{"scripts/emu/smoke.sh"}},
+			{Name: "eil-run", Program: "zig", Args: []string{"build", "eil", "-Dboard=ek-ra8d2"}},
 			{Name: "eil-digest", Program: "ra8ci:eil-digest", Args: []string{"zig-out/arm/*.elf"}},
 		},
 		Outputs: []string{"zig-out/arm/*.elf"},
@@ -187,7 +187,7 @@ func TestValidateReviewedHILTaskAdmitsZigOutJLinkMemprobe(t *testing.T) {
 		HIL: &HILTask{
 			BoardID:                    "ek-ra8d2",
 			BoardModel:                 "EK-RA8D2",
-			ManifestPath:               "examples/ek_ra8d2/hw_validated/hil/blink/hil.conf",
+			ManifestPath:               "examples/ek_ra8d2/blink/verify.zon",
 			ProgramFamily:              "blink",
 			Mode:                       "jlink_memprobe",
 			ObservationStep:            "observe",

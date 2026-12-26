@@ -59,19 +59,10 @@ type controllerHILArtifactUploadCfg struct {
 type controllerPolicyCfg struct {
 	WorkflowRules []github.WorkflowRule `json:"workflow_rules"`
 	Repository    string                `json:"repository"`
-	WorkflowRefs  []string              `json:"workflow_refs"`
-	Events        []string              `json:"events"`
-	JobNames      []string              `json:"job_names"`
 	Labels        []string              `json:"labels"`
 }
 
 func (cfg controllerPolicyCfg) newPolicy(owner string) (*github.Policy, error) {
-	if cfg.WorkflowRules == nil {
-		return github.NewPolicy(owner, cfg.Repository, cfg.WorkflowRefs, cfg.Events, cfg.JobNames, cfg.Labels)
-	}
-	if cfg.WorkflowRefs != nil || cfg.Events != nil || cfg.JobNames != nil {
-		return nil, errors.New("workflow_rules cannot be combined with workflow_refs, events or job_names")
-	}
 	return github.NewWorkflowPolicy(owner, cfg.Repository, cfg.WorkflowRules, cfg.Labels)
 }
 

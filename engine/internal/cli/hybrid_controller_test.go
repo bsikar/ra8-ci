@@ -54,17 +54,20 @@ func TestHybridControllerRoutesPrimaryThenOverflowThenDefers(t *testing.T) {
 	var events []map[string]any
 
 	h := &hybridControllerHandler{
-		mu:               &mu,
-		primaryProvider:  "azure",
-		overflowProvider: "proxmox",
-		primary:          primary,
-		overflow:         overflow,
+		mu:              &mu,
+		primaryProvider: "azure",
+		primary:         primary,
 		primaryAvailableSlots: func(context.Context) (int, error) {
 			return int(primarySlots.Load()), nil
 		},
-		overflowAvailableSlots: func(context.Context) (int, error) {
-			return int(overflowSlots.Load()), nil
-		},
+		overflowTiers: []*overflowTier{{
+			provider: "proxmox",
+			priority: 1,
+			handler:  overflow,
+			availableSlots: func(context.Context) (int, error) {
+				return int(overflowSlots.Load()), nil
+			},
+		}},
 		encodeEvent: func(v any) {
 			if m, ok := v.(map[string]any); ok {
 				events = append(events, m)

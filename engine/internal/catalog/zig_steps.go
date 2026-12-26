@@ -32,6 +32,7 @@ const (
 var reviewedZigBuildSteps = []string{
 	"abi",
 	"arm",
+	"eil",
 	"eil-harness",
 	"emu-cli-canary",
 	"host-tests",
@@ -112,6 +113,14 @@ func validateZigStepDispatch(step Step) error {
 	}
 	if (target == "lint" || target == "lint-test") && len(step.Args) == 3 && step.Args[2] == "-j1" {
 		return nil
+	}
+	if target == "eil" {
+		if len(step.Args) == 3 && (step.Args[2] == "-Dboard=ek-ra8d2" ||
+			step.Args[2] == "-Dboard=fpb-ra8e1" || step.Args[2] == "-Dboard=fpb-ra4t1") {
+			return nil
+		}
+		return fmt.Errorf("%w: step %q runs %q with unreviewed EIL arguments %v: %w",
+			ErrInvalidCatalog, step.Name, DispatchZig+" build eil", step.Args[2:], ErrFrontDoorProgram)
 	}
 	if len(step.Args) > 2 {
 		return fmt.Errorf("%w: step %q passes extra argument %q to \"%s build %s\"; a reviewed zig step states only [\"build\", %q] and binds any -D options through args_schema.defines",

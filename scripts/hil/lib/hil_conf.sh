@@ -206,8 +206,23 @@ if [[ "$-" == *p* ]]; then
         set +a
         ;;
     esac
-    # shellcheck disable=SC1090  # path is a runtime argument.
-    . "$conf"
+    if [[ "$conf" == *.zon ]]; then
+      local _adapter="${REPO_ROOT:-.}/scripts/hil/verify_manifest_adapter.py"
+      if [[ ! -f "$_adapter" ]]; then
+        printf 'error: verify_manifest_adapter.py not found for %s
+' "$conf" >&2
+        return 1
+      fi
+      local _rendered
+      _rendered="$(mktemp "${TMPDIR:-/tmp}/ra8-verify-zon.XXXXXX")"
+      python3 "$_adapter" --zon "$conf" --format sh >"$_rendered" || { rm -f "$_rendered"; return 1; }
+      # shellcheck disable=SC1090  # rendered from canonical verify.zon via adapter.
+      . "$_rendered"
+      rm -f "$_rendered"
+    else
+      # shellcheck disable=SC1090  # path is a runtime argument.
+      . "$conf"
+    fi
     for v in $HIL_CONF_VARS; do
       export "${v?}"
     done

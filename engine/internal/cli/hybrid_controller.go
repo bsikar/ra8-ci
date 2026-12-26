@@ -72,18 +72,14 @@ func isTierCapacityError(err error) bool {
 // chain of providers: primary first (for example Azure), then each configured
 // overflow tier in priority order (for example Proxmox, then Hyper-V).
 type hybridControllerHandler struct {
-	mu                    *sync.RWMutex
-	routeMu               sync.Mutex
-	pendingPrimary        int
-	primaryProvider       string
-	primary               github.Handler
-	primaryAvailableSlots func(ctx context.Context) (int, error)
-	primaryEligibleForJob func(ctx context.Context, job github.Job) (bool, string)
-	overflowTiers         []*overflowTier
-	// Legacy single-tier fields kept for compatibility with existing callers/tests.
-	overflowProvider       string
-	overflow               github.Handler
-	overflowAvailableSlots func(ctx context.Context) (int, error)
+	mu                     *sync.RWMutex
+	routeMu                sync.Mutex
+	pendingPrimary         int
+	primaryProvider        string
+	primary                github.Handler
+	primaryAvailableSlots  func(ctx context.Context) (int, error)
+	primaryEligibleForJob  func(ctx context.Context, job github.Job) (bool, string)
+	overflowTiers          []*overflowTier
 	lookupExistingProvider func(ctx context.Context, job github.Job) (string, bool, error)
 	reapFailedReservation  func(ctx context.Context, provider string, job github.Job) error
 	hilAllowedRefs         []string
@@ -95,14 +91,6 @@ type hybridControllerHandler struct {
 }
 
 func (h *hybridControllerHandler) tiersLocked() []*overflowTier {
-	if len(h.overflowTiers) == 0 && h.overflow != nil {
-		h.overflowTiers = []*overflowTier{{
-			provider:       h.overflowProvider,
-			priority:       1,
-			handler:        h.overflow,
-			availableSlots: h.overflowAvailableSlots,
-		}}
-	}
 	return h.overflowTiers
 }
 

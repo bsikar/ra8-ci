@@ -157,19 +157,7 @@ func TestCLIReconcileSurveyRenderingAndValidationRaceW22(t *testing.T) {
 }
 
 func TestCLIControllerPolicyAndFallbackTiersRaceW22(t *testing.T) {
-	// Legacy policy
-	leg := controllerPolicyCfg{
-		Repository:   "ra8-ci",
-		WorkflowRefs: []string{"bsikar/ra8-ci/.github/workflows/ci.yml@refs/heads/main"},
-		Events:       []string{"pull_request"},
-		JobNames:     []string{"gate"},
-		Labels:       []string{"ra8-ci-linux"},
-	}
-	if _, err := leg.newPolicy("bsikar"); err != nil {
-		t.Fatalf("legacy newPolicy = %v", err)
-	}
-
-	// WorkflowRules policy + mixed-field refusal
+	// WorkflowRules policy + empty-rules refusal
 	rules := controllerPolicyCfg{
 		Repository: "ra8-ci",
 		WorkflowRules: []github.WorkflowRule{
@@ -180,10 +168,12 @@ func TestCLIControllerPolicyAndFallbackTiersRaceW22(t *testing.T) {
 	if _, err := rules.newPolicy("bsikar"); err != nil {
 		t.Fatalf("workflow rules newPolicy = %v", err)
 	}
-	mixed := rules
-	mixed.Events = []string{"push"}
-	if _, err := mixed.newPolicy("bsikar"); err == nil {
-		t.Fatal("mixed workflow_rules and events should fail")
+	emptyRules := controllerPolicyCfg{
+		Repository: "ra8-ci",
+		Labels:     []string{"ra8-ci-linux"},
+	}
+	if _, err := emptyRules.newPolicy("bsikar"); err == nil {
+		t.Fatal("policy without workflow_rules should fail")
 	}
 
 	// Fallback config tier resolution
@@ -210,7 +200,7 @@ func TestCLIControllerPolicyAndFallbackTiersRaceW22(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _ = leg.newPolicy("bsikar")
+			_, _ = rules.newPolicy("bsikar")
 			_ = multi.resolvedFallbackTiers()
 			_ = multi.fallbackConfigPaths()
 		}()

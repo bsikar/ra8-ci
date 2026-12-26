@@ -190,7 +190,7 @@ if [[ "$-" == *p* ]]; then
   ra8_preflash_guard "$HEX" || exit $?
 
   # ---- Load the per-app hil.conf ----------------------------------------------
-  CONF="${APP_DIR}/hil.conf"
+  CONF="${APP_DIR}/verify.zon"; [[ -f "$CONF" ]] || CONF="${APP_DIR}/hil.conf"
   [[ -f "$CONF" ]] || {
     echo -e "${RED}[local]${NC} no hil.conf in ${APP_DIR}"
     exit 2
