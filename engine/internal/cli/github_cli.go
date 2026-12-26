@@ -70,6 +70,7 @@ func githubSubcommands() []githubSubcommand {
 		{"reap-unclaimed", noArgGithubSubcommand(func(ctx context.Context, _ io.Reader, out io.Writer) error {
 			return githubReapUnclaimed(ctx, out)
 		})},
+		{"reap-orphans", githubReapOrphansCommand},
 		{"shadow", noArgGithubSubcommand(func(_ context.Context, _ io.Reader, out io.Writer) error {
 			return githubShadowConfig(out)
 		})},

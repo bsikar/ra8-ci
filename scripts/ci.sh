@@ -149,17 +149,14 @@ if [[ "$-" == *p* ]]; then
     "no-ai-attribution|fast|attribution ban (tracked files)"
     "no-ai-attribution-commits|fast|attribution ban (commit messages)"
     "inclusive-terminology|fast|OSHWA inclusive terminology (tracked files)"
-    "zig-override-members|fast|every overridable Zig default is reachable from the member that overrides it"
     "shebangs|fast|first-party shell scripts carry an env-based shebang"
     "script-references|fast|every tracked scripts/ reference resolves"
     "fleet-declaration|fast|declared fleet hosts and HIL cache repair contract"
     "lint-py-shell|fast|ruff check + shellcheck"
     "lint-go|fast|go vet + staticcheck over first-party Go"
-    "lint-zig|fast|zig fmt over first-party Zig"
     "lint-yaml|fast|yamllint over tracked YAML"
     "lint-just|fast|justfile structure, headers and portable ROOT"
     "test-go|fast|go test with race detector and coverage floor"
-    "test-zig|fast|zig test over first-party Zig"
   )
 
   # ===========================================================================

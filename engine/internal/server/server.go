@@ -29,6 +29,10 @@ type Authorizer interface {
 	Authorize(*http.Request, string, string) (string, error)
 }
 
+type peerVerifier interface {
+	VerifyPeer(*http.Request) error
+}
+
 type runLogReader interface {
 	LookupRunRepository(context.Context, string) (string, error)
 	AttemptLogs(context.Context, string, string, int64, int) (store.LogPage, error)
@@ -42,16 +46,23 @@ type runnerVMLookup interface {
 // PostgreSQL grant. A body field can never claim human or service identity.
 type mtlsAuthorizer struct{ Store *store.Store }
 
-func (a mtlsAuthorizer) Authorize(r *http.Request, repository, permission string) (string, error) {
+func (a mtlsAuthorizer) VerifyPeer(r *http.Request) error {
 	if a.Store == nil || r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.VerifiedChains[0]) == 0 || len(r.TLS.PeerCertificates) == 0 || len(r.TLS.PeerCertificates[0].Raw) == 0 {
-		return "", store.ErrDenied
+		return store.ErrDenied
 	}
 	leaf := r.TLS.PeerCertificates[0]
 	if r.TLS.VerifiedChains[0][0] == nil || !leaf.Equal(r.TLS.VerifiedChains[0][0]) ||
 		time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter) {
-		return "", store.ErrDenied
+		return store.ErrDenied
 	}
-	return a.Store.AuthorizeCertificate(r.Context(), leaf.Raw, repository, permission)
+	return nil
+}
+
+func (a mtlsAuthorizer) Authorize(r *http.Request, repository, permission string) (string, error) {
+	if err := a.VerifyPeer(r); err != nil {
+		return "", err
+	}
+	return a.Store.AuthorizeCertificate(r.Context(), r.TLS.PeerCertificates[0].Raw, repository, permission)
 }
 
 // denialAuditor records a refused request. It is the only part of the store a
@@ -394,14 +405,29 @@ func hasUniqueArtifactProducer(dependencies []string, taskNames map[string]strin
 	return count == 1
 }
 
+func (s *Server) verifyPeer(r *http.Request) error {
+	if pv, ok := s.auth.(peerVerifier); ok {
+		return pv.VerifyPeer(r)
+	}
+	return nil
+}
+
 func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !store.ValidID(id) {
 		problem(w, http.StatusBadRequest, "invalid_argument", "invalid run ID", false)
 		return
 	}
+	if err := s.verifyPeer(r); err != nil {
+		s.deny(w, r, "run.read", id, err)
+		return
+	}
 	repository, err := s.store.LookupRunRepository(r.Context(), id)
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			s.deny(w, r, "run.read", id, store.ErrDenied)
+			return
+		}
 		writeStoreError(w, err)
 		return
 	}

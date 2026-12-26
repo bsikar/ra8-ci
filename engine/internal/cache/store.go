@@ -76,10 +76,11 @@ type Store struct {
 	backend ObjectBackend
 	now     func() time.Time
 
-	mu      sync.Mutex
-	lru     *list.List
-	entries map[string]*blobEntry
-	repos   map[string]*repoStats
+	mu                   sync.Mutex
+	lru                  *list.List
+	entries              map[string]*blobEntry
+	repos                map[string]*repoStats
+	pendingDanglingRepos map[string]map[string]bool
 
 	totalBytes      int64
 	hits            uint64
@@ -140,12 +141,13 @@ func newStoreWithBackend(ctx context.Context, cfg Config, backend ObjectBackend)
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
 	s := &Store{
-		cfg:     cfg,
-		backend: backend,
-		now:     nowFn,
-		lru:     list.New(),
-		entries: make(map[string]*blobEntry),
-		repos:   make(map[string]*repoStats),
+		cfg:                  cfg,
+		backend:              backend,
+		now:                  nowFn,
+		lru:                  list.New(),
+		entries:              make(map[string]*blobEntry),
+		repos:                make(map[string]*repoStats),
+		pendingDanglingRepos: make(map[string]map[string]bool),
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -277,7 +279,7 @@ func (s *Store) PutBlob(ctx context.Context, owner, repo, expectedSHA string, r 
 	if err != nil {
 		return PutResult{}, err
 	}
-	tmp, err := os.CreateTemp("", "ra8-cache-put-*")
+	tmp, err := s.stageTempFile("ra8-cache-put-*")
 	if err != nil {
 		return PutResult{}, err
 	}
@@ -325,11 +327,22 @@ func (s *Store) PutBlob(ctx context.Context, owner, repo, expectedSHA string, r 
 		}
 	}
 
-	if err := s.backend.Put(ctx, bKey, tmp, n, shaHex); err != nil {
+	if lb, ok := s.backend.(*localBackend); ok {
+		if err := tmp.Close(); err != nil {
+			_ = os.Remove(tmpPath)
+			return PutResult{}, err
+		}
+		if err := lb.PutFile(ctx, bKey, tmpPath); err != nil {
+			_ = os.Remove(tmpPath)
+			return PutResult{}, err
+		}
+	} else {
+		if err := s.backend.Put(ctx, bKey, tmp, n, shaHex); err != nil {
+			cleanupTmp()
+			return PutResult{}, err
+		}
 		cleanupTmp()
-		return PutResult{}, err
 	}
-	cleanupTmp()
 
 	evictedCount, evictedBytes := s.recordPutAndEvict(ctx, repoSlug, id, bKey, "", shaHex, n, now)
 	return PutResult{
@@ -363,9 +376,31 @@ func (s *Store) GetBlob(ctx context.Context, owner, repo, expectedSHA string) (i
 		}
 		return nil, 0, err
 	}
+	if f, ok := rc.(*os.File); ok {
+		hasher := sha256.New()
+		n, copyErr := io.Copy(hasher, io.LimitReader(f, s.cfg.MaxObjectBytes+1))
+		if copyErr != nil {
+			_ = f.Close()
+			return nil, 0, copyErr
+		}
+		if n > s.cfg.MaxObjectBytes || hex.EncodeToString(hasher.Sum(nil)) != shaHex {
+			_ = f.Close()
+			_ = s.backend.Delete(ctx, bKey)
+			s.recordCorrupt(repoSlug, id)
+			return nil, 0, errCorruptObject
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			_ = f.Close()
+			return nil, 0, err
+		}
+		now := s.now().UTC()
+		_ = s.backend.Touch(ctx, bKey, now)
+		s.recordHitWithMeta(repoSlug, id, bKey, "", shaHex, n, now)
+		return f, n, nil
+	}
 	defer rc.Close()
 
-	tmp, err := os.CreateTemp("", "ra8-cache-get-*")
+	tmp, err := s.stageTempFile("ra8-cache-get-*")
 	if err != nil {
 		return nil, 0, err
 	}
@@ -645,10 +680,18 @@ func (s *Store) oldestEntryLocked(onlyRepo, protectID string) *blobEntry {
 	return nil
 }
 
-func (s *Store) executeEvictions(ctx context.Context, victims []*blobEntry) (int, int64) {
-	if len(victims) == 0 {
-		return 0, 0
+func (s *Store) stageTempFile(pattern string) (*os.File, error) {
+	dir := ""
+	if strings.TrimSpace(s.cfg.RootDir) != "" {
+		dir = filepath.Join(filepath.Clean(s.cfg.RootDir), ".tmp")
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return nil, err
+		}
 	}
+	return os.CreateTemp(dir, pattern)
+}
+
+func (s *Store) executeEvictions(ctx context.Context, victims []*blobEntry, pruneManifestsNow bool) (int, int64) {
 	var count int
 	var bytesRemoved int64
 	evictedByRepo := make(map[string]map[string]bool)
@@ -668,7 +711,39 @@ func (s *Store) executeEvictions(ctx context.Context, victims []*blobEntry) (int
 			set[v.sha256] = true
 		}
 	}
-	s.pruneDanglingManifests(ctx, evictedByRepo)
+	if !pruneManifestsNow {
+		if len(evictedByRepo) > 0 {
+			s.mu.Lock()
+			for repoSlug, shas := range evictedByRepo {
+				dst := s.pendingDanglingRepos[repoSlug]
+				if dst == nil {
+					dst = make(map[string]bool, len(shas))
+					s.pendingDanglingRepos[repoSlug] = dst
+				}
+				for sha := range shas {
+					dst[sha] = true
+				}
+			}
+			s.mu.Unlock()
+		}
+		return count, bytesRemoved
+	}
+	s.mu.Lock()
+	for repoSlug, shas := range s.pendingDanglingRepos {
+		dst := evictedByRepo[repoSlug]
+		if dst == nil {
+			dst = make(map[string]bool, len(shas))
+			evictedByRepo[repoSlug] = dst
+		}
+		for sha := range shas {
+			dst[sha] = true
+		}
+	}
+	clear(s.pendingDanglingRepos)
+	s.mu.Unlock()
+	if len(evictedByRepo) > 0 {
+		s.pruneDanglingManifests(ctx, evictedByRepo)
+	}
 	return count, bytesRemoved
 }
 
@@ -746,7 +821,7 @@ func (s *Store) Prune(ctx context.Context, now time.Time) (PruneStats, error) {
 	}
 	s.mu.Unlock()
 
-	removedObjs, removedBytes := s.executeEvictions(ctx, victims)
+	removedObjs, removedBytes := s.executeEvictions(ctx, victims, true)
 
 	s.mu.Lock()
 	remaining := s.totalBytes

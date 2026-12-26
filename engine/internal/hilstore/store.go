@@ -258,7 +258,6 @@ func (s *Store) Put(k Key, r io.Reader, expectedSHA256 string, now time.Time) (P
 	cleanupTmp = false
 	_ = os.Chtimes(dstPath, now, now)
 
-	_, _ = s.pruneLocked(now)
 	return PutResult{SHA256: actualSHA, SizeBytes: written, AlreadyExists: false}, nil
 }
 

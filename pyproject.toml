@@ -6,9 +6,9 @@
 # several independently resolved requirements files.
 
 [project]
-name = "ra8-firmware-tools"
+name = "ra8-ci-tools"
 version = "0.0.0"
-description = "Locked host tooling for the RA8 firmware repository"
+description = "Locked host tooling for the RA8 CI control-plane repository"
 requires-python = ">=3.11,<3.15"
 dependencies = []
 
@@ -39,13 +39,10 @@ infra = [
 k3s = [
   "kubernetes==35.0.0",
 ]
-vela = [
-  "ethos-u-vela==5.1.0",
-]
 
 [tool.uv]
 package = false
-default-groups = ["dev", "infra", "k3s", "vela"]
+default-groups = ["dev", "infra", "k3s"]
 
 # Ruff configuration for first-party Python (every tracked *.py in the tree).
 #
@@ -79,13 +76,8 @@ target-version = "py311"
 # and silently skipped. `_deps` and `__pycache__` stay slashless on purpose:
 # CMake and CPython reserve those names, so they cannot collide with source.
 extend-exclude = [
-  "libs/ra8_fonts", # generated font assets are checked by generation parity
-  "_deps", # CMake-fetched dependency worktrees are not first-party source
+  "_deps", # external dependency worktrees are not first-party source
   "__pycache__", # CPython bytecode caches are generated output
-  "/build", # repository-root CMake output is generated
-  "tests/build", # generated test build output
-  "tests/build-cov", # generated coverage build output
-  "tests/build-fuzz", # generated fuzz build output
 ]
 
 [tool.ruff.lint]
@@ -224,7 +216,6 @@ ignore = [
 "scripts/hil/tapo_control.py" = ["SLF001"]
 "infra/ansible/plugins/callback/lab_ci_reporter.py" = ["SLF001"]
 "infra/ansible/plugins/action/async_status.py" = ["SLF001"]
-"tools/vela/tests/test_vela_gen.py" = ["PT009", "PT027"]
 
 [tool.ruff.lint.pydocstyle]
 # MEASURED across all 143 first-party Python files before choosing, the same

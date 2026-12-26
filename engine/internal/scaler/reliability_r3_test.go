@@ -119,6 +119,55 @@ func (l *concurrencyLedger) GetRunnerVMOperation(_ context.Context, id string) (
 	return op, nil
 }
 
+func (l *concurrencyLedger) CloudSpendSummary(_ context.Context, now time.Time) (store.CloudSpendSummary, error) {
+	return store.CloudSpendSummary{MeasuredAt: now}, nil
+}
+
+func (l *concurrencyLedger) ReserveRunnerVMWithGuardrails(_ context.Context, _ string, input store.RunnerVMInput, lease time.Duration, guard store.CloudGuardrailOptions) (store.RunnerVM, bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	providerActive, repoActive := 0, 0
+	for _, vm := range l.vms {
+		if vm.State == "released" {
+			continue
+		}
+		if vm.ScaleSetID == input.ScaleSetID && vm.JobID == input.JobID {
+			return store.RunnerVM{}, false, store.ErrConflict
+		}
+		if vm.Provider == input.Provider && vm.Location == input.Location {
+			providerActive++
+		}
+		if vm.Repository == input.Repository && vm.ScaleSetID == input.ScaleSetID && vm.Provider == input.Provider {
+			repoActive++
+		}
+		if vm.Provider == input.Provider && vm.InstanceID == input.InstanceID {
+			return store.RunnerVM{}, false, store.ErrConflict
+		}
+	}
+	if guard.MaxConcurrentVMs > 0 && providerActive >= guard.MaxConcurrentVMs {
+		return store.RunnerVM{}, false, fmt.Errorf("%w: provider %s/%s active VMs (%d) reached max_concurrent_vms (%d)",
+			store.ErrCapacityReached, input.Provider, input.Location, providerActive, guard.MaxConcurrentVMs)
+	}
+	if guard.MaxRepoConcurrentVMs > 0 && input.Repository != "" && repoActive >= guard.MaxRepoConcurrentVMs {
+		return store.RunnerVM{}, false, fmt.Errorf("%w: repository %s provider %s active VMs (%d) reached max_per_repo_vms (%d)",
+			store.ErrCapacityReached, input.Repository, input.Provider, repoActive, guard.MaxRepoConcurrentVMs)
+	}
+	l.seq++
+	id, _ := store.NewID()
+	now := time.Now().UTC()
+	vm := store.RunnerVM{
+		ID:                id,
+		RunnerVMInput:     input,
+		State:             "reserved",
+		Generation:        1,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+		UnclaimedDeadline: now.Add(lease),
+	}
+	l.vms[id] = vm
+	return vm, true, nil
+}
+
 func (l *concurrencyLedger) ReserveRunnerVM(_ context.Context, _ string, input store.RunnerVMInput, lease time.Duration) (store.RunnerVM, bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -75,18 +75,6 @@ SOAK_CHECKS: tuple[CheckSpec, ...] = (
         command=("python3", "-B", "infra/gcp/killswitch/main_selftest.py"),
         env_overrides={},
     ),
-    CheckSpec(
-        name="gcp-orphan-reaper-selftest",
-        cwd=".",
-        command=("python3", "-B", "infra/gcp/reap_orphans_selftest.py"),
-        env_overrides={},
-    ),
-    CheckSpec(
-        name="azure-orphan-reaper-selftest",
-        cwd=".",
-        command=("python3", "-B", "infra/azure/reap_orphans.py", "--selftest"),
-        env_overrides={},
-    ),
 )
 
 

@@ -29,6 +29,7 @@ type RunnerVMInput struct {
 	WorkflowAttempt int
 	Repository      string
 	WorkflowRef     string
+	EventName       string
 	CommitSHA       string
 	Provider        string
 	InstanceID      string
@@ -242,7 +243,7 @@ func nullablePositive(value int64) any {
 }
 
 const runnerVMColumns = `id::text,scale_set_id,job_id,runner_request_id,workflow_run_id,
-	workflow_attempt,repository,workflow_ref,commit_sha,provider,instance_id,location,scope,storage,vm_name,
+	workflow_attempt,repository,workflow_ref,event_name,commit_sha,provider,instance_id,location,scope,storage,vm_name,
 	template_id,template_name,template_digest,creation_operation_id::text,state,generation,
 	unknown_outcome,cleanup_requested,current_operation_id::text,external_runner_id,external_runner_name,
 	unclaimed_deadline,claimed_at,hourly_cost_usd,estimated_cost_usd,created_at,updated_at,ended_at`
@@ -253,7 +254,7 @@ func scanRunnerVM(row pgx.Row) (RunnerVM, error) {
 	var runnerID sql.NullInt64
 	var ended, claimed sql.NullTime
 	err := row.Scan(&vm.ID, &vm.ScaleSetID, &vm.JobID, &vm.RunnerRequestID,
-		&vm.WorkflowRunID, &vm.WorkflowAttempt, &vm.Repository, &vm.WorkflowRef,
+		&vm.WorkflowRunID, &vm.WorkflowAttempt, &vm.Repository, &vm.WorkflowRef, &vm.EventName,
 		&vm.CommitSHA, &vm.Provider, &vm.InstanceID, &vm.Location, &vm.Scope, &vm.Storage, &vm.Name,
 		&vm.TemplateID, &vm.TemplateName, &templateDigest, &vm.CreationOperationID, &vm.State,
 		&vm.Generation, &vm.UnknownOutcome, &vm.CleanupRequested, &operation, &runnerID, &runnerName,
@@ -269,11 +270,22 @@ func scanRunnerVM(row pgx.Row) (RunnerVM, error) {
 	return vm, err
 }
 
+// SameRunnerVMInput reports whether candidate matches an existing immutable VM
+// reservation. Pre-migration rows with an empty EventName match any candidate
+// EventName so rolling upgrades do not reject replayed job deliveries.
+func SameRunnerVMInput(existing, candidate RunnerVMInput) bool {
+	if existing.EventName == "" {
+		candidate.EventName = ""
+	}
+	return existing == candidate
+}
+
 func validRunnerVMInput(in RunnerVMInput) bool {
 	return in.ScaleSetID > 0 && len(in.JobID) > 0 && len(in.JobID) <= 128 &&
 		in.RunnerRequestID >= 0 && in.WorkflowRunID > 0 && in.WorkflowAttempt > 0 &&
 		len(in.Repository) > 0 && len(in.Repository) <= 512 &&
 		len(in.WorkflowRef) > 0 && len(in.WorkflowRef) <= 1024 &&
+		len(in.EventName) <= 64 &&
 		commitSHA.MatchString(in.CommitSHA) && scaleset.ValidProviderName(in.Provider) &&
 		scaleset.ValidInstanceID(in.InstanceID) &&
 		scaleset.ValidInstanceID(in.TemplateID) && in.TemplateID != in.InstanceID &&
@@ -347,7 +359,7 @@ func (s *Store) reserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 	}
 	existing, err := scanRunnerVM(tx.QueryRow(ctx, reserveRunnerVMExistingActiveSQL, in.Repository, in.ScaleSetID, in.JobID))
 	if err == nil {
-		if existing.RunnerVMInput != in {
+		if !SameRunnerVMInput(existing.RunnerVMInput, in) {
 			return RunnerVM{}, false, fmt.Errorf("%w: job attempt reservation changed", ErrConflict)
 		}
 		return existing, false, nil
@@ -355,7 +367,7 @@ func (s *Store) reserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return RunnerVM{}, false, fmt.Errorf("%w: reservation lookup: %v", ErrUnavailable, err)
 	}
-	if guard.HasCaps() && IsCloudProvider(in.Provider) {
+	if guard.HasCloudCaps() && IsCloudProvider(in.Provider) {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, $2))", cloudGuardLockKey, cloudGuardLockSeed); err != nil {
 			return RunnerVM{}, false, fmt.Errorf("%w: cloud guardrail lock: %v", ErrUnavailable, err)
 		}
@@ -376,7 +388,11 @@ func (s *Store) reserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 				ErrCloudSpendCapReached, summary.Spend30dUSD, guard.MonthlySpendCapUSD)
 		}
 	}
-	if maxActive := s.maxActiveRunnerVMsLimit(); maxActive > 0 {
+	effectiveMaxActive := s.maxActiveRunnerVMsLimit()
+	if guard.MaxConcurrentVMs > 0 && (effectiveMaxActive == 0 || guard.MaxConcurrentVMs < effectiveMaxActive) {
+		effectiveMaxActive = guard.MaxConcurrentVMs
+	}
+	if effectiveMaxActive > 0 {
 		capKey := fmt.Sprintf("runner-vm-cap:%s:%s", in.Provider, in.Location)
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 10))", capKey); err != nil {
 			return RunnerVM{}, false, fmt.Errorf("%w: VM capacity lock: %v", ErrUnavailable, err)
@@ -386,9 +402,24 @@ func (s *Store) reserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 			in.Provider, in.Location).Scan(&active); err != nil {
 			return RunnerVM{}, false, fmt.Errorf("%w: count active runner VMs: %v", ErrUnavailable, err)
 		}
-		if active >= maxActive {
-			return RunnerVM{}, false, fmt.Errorf("%w: active=%d limit=%d on %s/%s",
-				ErrCapacityReached, active, maxActive, in.Provider, in.Location)
+		if active >= effectiveMaxActive {
+			return RunnerVM{}, false, fmt.Errorf("%w: provider %s/%s active VMs (%d) reached max_concurrent_vms (%d)",
+				ErrCapacityReached, in.Provider, in.Location, active, effectiveMaxActive)
+		}
+	}
+	if guard.MaxRepoConcurrentVMs > 0 && in.Repository != "" {
+		repoCapKey := fmt.Sprintf("runner-vm-repo-cap:%s:%d:%s", in.Repository, in.ScaleSetID, in.Provider)
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 12))", repoCapKey); err != nil {
+			return RunnerVM{}, false, fmt.Errorf("%w: repo VM capacity lock: %v", ErrUnavailable, err)
+		}
+		var repoActive int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM runner_vms WHERE repository=$1 AND scale_set_id=$2 AND provider=$3 AND state <> 'released'`,
+			in.Repository, in.ScaleSetID, in.Provider).Scan(&repoActive); err != nil {
+			return RunnerVM{}, false, fmt.Errorf("%w: count active repo runner VMs: %v", ErrUnavailable, err)
+		}
+		if repoActive >= guard.MaxRepoConcurrentVMs {
+			return RunnerVM{}, false, fmt.Errorf("%w: repository %s provider %s active VMs (%d) reached max_per_repo_vms (%d)",
+				ErrCapacityReached, in.Repository, in.Provider, repoActive, guard.MaxRepoConcurrentVMs)
 		}
 	}
 	id, err := NewID()
@@ -406,13 +437,13 @@ func (s *Store) reserveRunnerVM(ctx context.Context, actor string, in RunnerVMIn
 	var unclaimedDeadline time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO runner_vms
 		(id,scale_set_id,job_id,runner_request_id,workflow_run_id,workflow_attempt,
-		repository,workflow_ref,commit_sha,provider,instance_id,location,scope,storage,vm_name,
+		repository,workflow_ref,event_name,commit_sha,provider,instance_id,location,scope,storage,vm_name,
 		template_id,template_name,template_digest,creation_operation_id,state,hourly_cost_usd,created_at,unclaimed_deadline)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'reserved',$20,
-			statement_timestamp(), statement_timestamp() + $21::bigint * interval '1 microsecond')
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,'reserved',$21,
+			statement_timestamp(), statement_timestamp() + $22::bigint * interval '1 microsecond')
 		RETURNING unclaimed_deadline`,
 		id, in.ScaleSetID, in.JobID, in.RunnerRequestID, in.WorkflowRunID,
-		in.WorkflowAttempt, in.Repository, in.WorkflowRef, in.CommitSHA, in.Provider, in.InstanceID,
+		in.WorkflowAttempt, in.Repository, in.WorkflowRef, in.EventName, in.CommitSHA, in.Provider, in.InstanceID,
 		in.Location, in.Scope, in.Storage, in.Name, in.TemplateID, in.TemplateName, in.TemplateDigest,
 		creationID, hourlyCost, unclaimedLease.Microseconds()).Scan(&unclaimedDeadline)
 	if err != nil {

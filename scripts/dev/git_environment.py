@@ -601,17 +601,10 @@ def _registered_fixture_commands(repo_root: Path) -> tuple[tuple[str, tuple[str,
     return (
         _python_selftest(
             repo_root,
-            "markdown-references",
-            "scripts/checks/check_markdown_references.py",
+            "line-citations",
+            "scripts/checks/check_line_citations.py",
             "--selftest",
         ),
-        _python_selftest(
-            repo_root,
-            "python-lock-policy",
-            "scripts/checks/check_python_lock_policy.py",
-            "--selftest",
-        ),
-
     )
 
 

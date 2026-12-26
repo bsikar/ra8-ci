@@ -58,14 +58,6 @@
       no_log: true
       diff: false
 
-    - name: Install the Azure orphan reaper script
-      ansible.builtin.copy:
-        src: "{{ playbook_dir }}/../../azure/reap_orphans.py"
-        dest: /usr/local/sbin/ra8ci-azure-reap.py
-        owner: root
-        group: root
-        mode: '0755'
-
     - name: Install the Azure orphan reaper systemd service unit
       ansible.builtin.template:
         src: ra8ci-azure-reap.service.j2

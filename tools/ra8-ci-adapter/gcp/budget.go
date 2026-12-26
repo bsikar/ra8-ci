@@ -51,17 +51,16 @@ type activeVMUsage struct {
 }
 
 type budgetLedger struct {
-	Date             string                   `json:"date"`
-	PeriodStart      time.Time                `json:"period_start"`
-	PeriodEnd        time.Time                `json:"period_end"`
-	PeriodSpendUSD   float64                  `json:"period_spend_usd"`
-	DailyDate        string                   `json:"daily_date"`
-	DailySpendUSD    float64                  `json:"daily_spend_usd"`
-	DailySpendByDate map[string]float64       `json:"daily_spend_by_date,omitempty"`
-	BillingEnabled   *bool                    `json:"billing_enabled,omitempty"`
-	LastPollAt       time.Time                `json:"last_poll_at,omitempty"`
-	ActiveVMs        map[string]activeVMUsage `json:"active_vms,omitempty"`
-	LastUpdated      time.Time                `json:"last_updated,omitempty"`
+	Date           string                   `json:"date"`
+	PeriodStart    time.Time                `json:"period_start"`
+	PeriodEnd      time.Time                `json:"period_end"`
+	PeriodSpendUSD float64                  `json:"period_spend_usd"`
+	DailyDate      string                   `json:"daily_date"`
+	DailySpendUSD  float64                  `json:"daily_spend_usd"`
+	BillingEnabled *bool                    `json:"billing_enabled,omitempty"`
+	LastPollAt     time.Time                `json:"last_poll_at,omitempty"`
+	ActiveVMs      map[string]activeVMUsage `json:"active_vms,omitempty"`
+	LastUpdated    time.Time                `json:"last_updated,omitempty"`
 }
 
 type budgetTracker struct {
@@ -147,21 +146,28 @@ func (t *budgetTracker) ledgerPath() string {
 	return strings.TrimSpace(t.cfg.Budget.LocalLedgerFile)
 }
 
+func (t *budgetTracker) lockLedgerFile() (func(), error) {
+	unlock, err := privatefile.LockFile(t.ledgerPath())
+	if err != nil {
+		return nil, fmt.Errorf("%w: lock gcp budget ledger: %v", ErrUnavailable, err)
+	}
+	return unlock, nil
+}
+
 func (t *budgetTracker) loadLedgerLocked(now time.Time) error {
-	if t.ledgerLoaded {
+	path := t.ledgerPath()
+	if path == "" && t.ledgerLoaded {
 		return nil
 	}
 	pStart, pEnd := monthBounds(now)
 	dayKey, _, _ := dayBounds(now)
 	t.ledger = budgetLedger{
-		Date:             dayKey,
-		PeriodStart:      pStart,
-		PeriodEnd:        pEnd,
-		DailyDate:        dayKey,
-		DailySpendByDate: make(map[string]float64),
-		ActiveVMs:        make(map[string]activeVMUsage),
+		Date:        dayKey,
+		PeriodStart: pStart,
+		PeriodEnd:   pEnd,
+		DailyDate:   dayKey,
+		ActiveVMs:   make(map[string]activeVMUsage),
 	}
-	path := t.ledgerPath()
 	if path != "" {
 		if err := privatefile.Check(path); err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
@@ -187,9 +193,6 @@ func (t *budgetTracker) loadLedgerLocked(now time.Time) error {
 				}
 				if parsed.ActiveVMs == nil {
 					parsed.ActiveVMs = make(map[string]activeVMUsage)
-				}
-				if parsed.DailySpendByDate == nil {
-					parsed.DailySpendByDate = make(map[string]float64)
 				}
 				t.ledger = parsed
 			}
@@ -255,7 +258,7 @@ func (t *budgetTracker) saveLedgerLocked(updatedAt time.Time) error {
 func (t *budgetTracker) reconcileRolloversLocked(now time.Time) bool {
 	changed := false
 	pStart, pEnd := monthBounds(now)
-	dayKey, dayStart, dayEnd := dayBounds(now)
+	dayKey, _, _ := dayBounds(now)
 	if t.ledger.PeriodStart.IsZero() || !t.ledger.PeriodEnd.After(t.ledger.PeriodStart) {
 		t.ledger.PeriodStart, t.ledger.PeriodEnd = pStart, pEnd
 		changed = true
@@ -276,12 +279,6 @@ func (t *budgetTracker) reconcileRolloversLocked(now time.Time) bool {
 		t.ledger.Date = dayKey
 		t.ledger.DailySpendUSD = 0
 		changed = true
-		for _, v := range t.ledger.ActiveVMs {
-			if !v.StartedAt.Before(dayStart) {
-				continue
-			}
-			_ = overlapDuration(v.StartedAt, now, dayStart, dayEnd)
-		}
 	}
 	return changed
 }
@@ -308,6 +305,11 @@ func (t *budgetTracker) RecordVMStart(vmName, reservationID, zone, machineType s
 	startedAt = startedAt.UTC()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	unlock, err := t.lockLedgerFile()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := t.loadLedgerLocked(startedAt); err != nil {
 		return err
 	}
@@ -332,6 +334,11 @@ func (t *budgetTracker) RecordVMEnd(vmName, machineType string, createdAt, ended
 	endedAt = endedAt.UTC()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	unlock, err := t.lockLedgerFile()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := t.loadLedgerLocked(endedAt); err != nil {
 		return err
 	}
@@ -367,6 +374,11 @@ func (t *budgetTracker) FinalizeIfTrackedForReservation(vmName, reservationID st
 	endedAt = endedAt.UTC()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	unlock, err := t.lockLedgerFile()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := t.loadLedgerLocked(endedAt); err != nil {
 		return err
 	}
@@ -401,11 +413,15 @@ func (t *budgetTracker) MarkBillingDisabled(now time.Time) {
 	t.cachedBilling.BillingEnabled = false
 	t.hasCached = true
 	t.lastPollAt = now
-	if err := t.loadLedgerLocked(now); err == nil {
-		be := false
-		t.ledger.BillingEnabled = &be
-		t.ledger.LastPollAt = now
-		_ = t.saveLedgerLocked(now)
+	unlock, lockErr := t.lockLedgerFile()
+	if lockErr == nil {
+		defer unlock()
+		if err := t.loadLedgerLocked(now); err == nil {
+			be := false
+			t.ledger.BillingEnabled = &be
+			t.ledger.LastPollAt = now
+			_ = t.saveLedgerLocked(now)
+		}
 	}
 }
 
@@ -424,6 +440,12 @@ func (t *budgetTracker) CheckBillingAndBudget(ctx context.Context, forceBillingC
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
+	unlock, err := t.lockLedgerFile()
+	if err != nil {
+		return labsupply.BudgetSnapshot{}, err
+	}
+	defer unlock()
 
 	if err := t.loadLedgerLocked(now); err != nil {
 		return labsupply.BudgetSnapshot{}, err

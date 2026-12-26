@@ -158,6 +158,30 @@ def main() -> int:
         f"unexpected billing calls: {billing.projects_api.calls}",
     )
 
+    class _FailingInstances:
+        def aggregatedList(self, *, project: str) -> _Exec:  # noqa: N802
+            _ = project
+            msg = "simulated compute 503"
+            raise RuntimeError(msg)
+
+    class _FailingCompute:
+        def instances(self) -> _FailingInstances:
+            return _FailingInstances()
+
+    billing_after_fail = _FakeBilling()
+    res_kill_fail = ks.process_budget_payload(
+        {"costAmount": 0.50, "budgetAmount": 1.0},
+        "ra8-ci-burst-example",
+        compute_client=_FailingCompute(),
+        billing_client=billing_after_fail,
+    )
+    _expect(res_kill_fail == "killed", f"unexpected result on compute error: {res_kill_fail}")
+    _expect(
+        billing_after_fail.projects_api.calls
+        == [("projects/ra8-ci-burst-example", {"billingAccountName": ""})],
+        f"billing unlink failed after compute error: {billing_after_fail.projects_api.calls}",
+    )
+
     print("killswitch selftest: PASS")
     return 0
 

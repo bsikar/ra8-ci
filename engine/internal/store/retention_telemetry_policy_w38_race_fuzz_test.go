@@ -117,30 +117,42 @@ func TestStoreRetentionAndTelemetryPruneTxRaceW38(t *testing.T) {
 		t.Fatalf("execPruneBatch log_chunks err = nil")
 	}
 
+	var logTarget pruneTarget
+	for _, tgt := range pruneTargets {
+		if tgt.table == "log_chunks" {
+			logTarget = tgt
+			break
+		}
+	}
 	batchSeq := []string{"DELETE 5", "DELETE 5", "DELETE 2"}
 	batchIdx := 0
-	txMulti := &fakeTxW38{
-		execFn: func(context.Context, string, ...any) (pgconn.CommandTag, error) {
-			tag := pgconn.NewCommandTag(batchSeq[batchIdx])
-			batchIdx++
-			return tag, nil
-		},
-	}
+	txBegins := 0
+	beginnerMulti := fakeBeginnerW38(func(context.Context) (pgx.Tx, error) {
+		txBegins++
+		return &fakeTxW38{
+			execFn: func(context.Context, string, ...any) (pgconn.CommandTag, error) {
+				tag := pgconn.NewCommandTag(batchSeq[batchIdx])
+				batchIdx++
+				return tag, nil
+			},
+		}, nil
+	})
 	var hookCounts []int64
-	total, err := pruneTableBatches(ctx, txMulti, "log_chunks", "SQL", now, 5, func(_ string, n int64) {
+	total, err := pruneTargetBatched(ctx, beginnerMulti, logTarget, now, 5, func(_ string, n int64) {
 		hookCounts = append(hookCounts, n)
 	})
-	if err != nil || total != 12 || len(hookCounts) != 3 {
-		t.Fatalf("pruneTableBatches multi = (%d, %v, hooks=%v)", total, err, hookCounts)
+	if err != nil || total != 12 || len(hookCounts) != 3 || txBegins != 3 {
+		t.Fatalf("pruneTargetBatched multi = (%d, %v, hooks=%v, txBegins=%d)", total, err, hookCounts, txBegins)
 	}
 
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := pruneTableBatches(canceledCtx, txMulti, "log_chunks", "SQL", now, 5, nil); !errors.Is(err, context.Canceled) {
-		t.Fatalf("pruneTableBatches canceled = %v", err)
+	if _, err := pruneTargetBatched(canceledCtx, beginnerMulti, logTarget, now, 5, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("pruneTargetBatched canceled = %v", err)
 	}
-	if _, err := pruneTableBatches(ctx, txBatchErr, "log_chunks", "SQL", now, 5, nil); err == nil {
-		t.Fatalf("pruneTableBatches err = nil")
+	beginnerErr := fakeBeginnerW38(func(context.Context) (pgx.Tx, error) { return txBatchErr, nil })
+	if _, err := pruneTargetBatched(ctx, beginnerErr, logTarget, now, 5, nil); err == nil {
+		t.Fatalf("pruneTargetBatched err = nil")
 	}
 
 	var hilTarget pruneTarget
@@ -158,10 +170,10 @@ func TestStoreRetentionAndTelemetryPruneTxRaceW38(t *testing.T) {
 			return pgconn.NewCommandTag("SELECT 1"), nil
 		},
 	}
-	if n, err := pruneTargetTx(ctx, txHIL, hilTarget, now, 10, nil); err != nil || n != 3 || len(txHIL.execCalls) != 3 {
-		t.Fatalf("pruneTargetTx hil_observations = (%d, %v, calls=%d)", n, err, len(txHIL.execCalls))
+	if n, err := pruneTargetBatched(ctx, fakeBeginnerW38(func(context.Context) (pgx.Tx, error) { return txHIL, nil }), hilTarget, now, 10, nil); err != nil || n != 3 || len(txHIL.execCalls) != 2 {
+		t.Fatalf("pruneTargetBatched hil_observations = (%d, %v, calls=%d)", n, err, len(txHIL.execCalls))
 	}
-	for failAt := 1; failAt <= 3; failAt++ {
+	for failAt := 1; failAt <= 2; failAt++ {
 		callNo := 0
 		txFailAt := &fakeTxW38{
 			execFn: func(_ context.Context, sqlText string, _ ...any) (pgconn.CommandTag, error) {
@@ -175,8 +187,8 @@ func TestStoreRetentionAndTelemetryPruneTxRaceW38(t *testing.T) {
 				return pgconn.NewCommandTag("SELECT 1"), nil
 			},
 		}
-		if _, err := pruneTargetTx(ctx, txFailAt, hilTarget, now, 10, nil); err == nil {
-			t.Errorf("pruneTargetTx hil failAt=%d succeeded unexpectedly", failAt)
+		if _, err := pruneTargetBatched(ctx, fakeBeginnerW38(func(context.Context) (pgx.Tx, error) { return txFailAt, nil }), hilTarget, now, 10, nil); err == nil {
+			t.Errorf("pruneTargetBatched hil failAt=%d succeeded unexpectedly", failAt)
 		}
 	}
 
@@ -204,8 +216,8 @@ func TestStoreRetentionAndTelemetryPruneTxRaceW38(t *testing.T) {
 					},
 				}
 				tgt := pruneTargets[(idx+i)%len(pruneTargets)]
-				if _, err := pruneTargetTx(ctx, tx, tgt, tgt.cutoff(policy, now), 10, nil); err != nil {
-					t.Errorf("race pruneTargetTx(%s): %v", tgt.table, err)
+				if _, err := pruneTargetBatched(ctx, fakeBeginnerW38(func(context.Context) (pgx.Tx, error) { return tx, nil }), tgt, tgt.cutoff(policy, now), 10, nil); err != nil {
+					t.Errorf("race pruneTargetBatched(%s): %v", tgt.table, err)
 					return
 				}
 				if err := recordPruneAudit(ctx, tx, counts, policy, now); err != nil {
@@ -517,4 +529,10 @@ func FuzzStoreTelemetryRetentionAndArgsW38(f *testing.F) {
 		_ = TerminalRunState(fromState)
 		_ = KnownRunState(fromState)
 	})
+}
+
+type fakeBeginnerW38 func(context.Context) (pgx.Tx, error)
+
+func (f fakeBeginnerW38) Begin(ctx context.Context) (pgx.Tx, error) {
+	return f(ctx)
 }

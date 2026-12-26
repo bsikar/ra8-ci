@@ -512,26 +512,15 @@ if ! (dpkg -s libicu74 >/dev/null 2>&1 || dpkg -s libicu72 >/dev/null 2>&1) || !
   fi
   DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends "${icu_pkg}" ca-certificates git curl jq libfribidi0 libharfbuzz0b
 fi
-# test-suites fixtures build with the pinned Rust toolchain (see RA8FW docs/TOOLCHAIN.md).
-# Install the official rustup distribution matching infra/images/manifest.json, with real
-# binaries on PATH so no rustup shim environment is needed at task time.
+# test-suites fixtures require the pinned Rust toolchain pre-baked into golden
+# images (infra/images/manifest.json). Never pipe unverified remote installers
+# into sh as root during runner bootstrap; fail closed if the image is stale.
 if ! cargo --version 2>/dev/null | grep -q '^cargo 1\.89\.0 ' || \
-   ! /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustdoc --version >/dev/null 2>&1; then
-  export RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
-  # The test-suites fixtures run cargo doctests, so rustdoc must be present;
-  # the minimal profile omits the rust-docs component, so add it explicitly.
-  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain 1.89.0 --component rust-docs --target thumbv8m.main-none-eabihf
-  ln -sf /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/cargo /usr/local/bin/cargo
-  ln -sf /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustc /usr/local/bin/rustc
-  ln -sf /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustdoc /usr/local/bin/rustdoc
+   ! /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustdoc --version >/dev/null 2>&1 || \
+   [ ! -d /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/lib/rustlib/thumbv8m.main-none-eabihf ]; then
+  echo "ERROR: pre-baked Rust 1.89.0 toolchain (rustdoc + thumbv8m.main-none-eabihf) missing from golden image" >&2
+  exit 1
 fi
-if [ ! -d /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/lib/rustlib/thumbv8m.main-none-eabihf ]; then
-  RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo /usr/local/cargo/bin/rustup target add --toolchain 1.89.0 thumbv8m.main-none-eabihf
-  chmod -R a+rX /usr/local/rustup /usr/local/cargo
-fi
-cargo --version | grep -q '^cargo 1\.89\.0 '
-/usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustdoc --version >/dev/null
-test -d /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/lib/rustlib/thumbv8m.main-none-eabihf
 install -o root -g root -m 0755 /var/tmp/ra8-ci.bin /usr/local/bin/ra8-ci
 rm -f /var/tmp/ra8-ci.bin
 rm -rf /opt/ra8-ci-runner

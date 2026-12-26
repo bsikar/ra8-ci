@@ -432,41 +432,42 @@ func TestStoreRunnerVMsLifecycleScanAndOrphanUnclaimedRaceW38(t *testing.T) {
 			*(dest[5].(*int)) = 1
 			*(dest[6].(*string)) = "bsikar/ra8-ci"
 			*(dest[7].(*string)) = "refs/heads/main"
-			*(dest[8].(*string)) = commit
-			*(dest[9].(*string)) = "azure"
-			*(dest[10].(*string)) = "inst-1"
-			*(dest[11].(*string)) = "ukwest"
-			*(dest[12].(*string)) = "linux-vm"
-			*(dest[13].(*string)) = "nvme"
-			*(dest[14].(*string)) = "ra8-runner-01"
-			*(dest[15].(*string)) = "tmpl-1"
-			*(dest[16].(*string)) = "ra8-template-01"
+			*(dest[8].(*string)) = "push"
+			*(dest[9].(*string)) = commit
+			*(dest[10].(*string)) = "azure"
+			*(dest[11].(*string)) = "inst-1"
+			*(dest[12].(*string)) = "ukwest"
+			*(dest[13].(*string)) = "linux-vm"
+			*(dest[14].(*string)) = "nvme"
+			*(dest[15].(*string)) = "ra8-runner-01"
+			*(dest[16].(*string)) = "tmpl-1"
+			*(dest[17].(*string)) = "ra8-template-01"
 			if withOptional {
-				*(dest[17].(*sql.NullString)) = sql.NullString{String: commit, Valid: true}
+				*(dest[18].(*sql.NullString)) = sql.NullString{String: commit, Valid: true}
 			} else {
-				*(dest[17].(*sql.NullString)) = sql.NullString{}
+				*(dest[18].(*sql.NullString)) = sql.NullString{}
 			}
-			*(dest[18].(*string)) = creationID
-			*(dest[19].(*string)) = "running"
-			*(dest[20].(*int64)) = 3
-			*(dest[21].(*bool)) = false
+			*(dest[19].(*string)) = creationID
+			*(dest[20].(*string)) = "running"
+			*(dest[21].(*int64)) = 3
 			*(dest[22].(*bool)) = false
+			*(dest[23].(*bool)) = false
 			if withOptional {
-				*(dest[23].(*sql.NullString)) = sql.NullString{String: opID, Valid: true}
-				*(dest[24].(*sql.NullInt64)) = sql.NullInt64{Int64: 777, Valid: true}
-				*(dest[25].(*sql.NullString)) = sql.NullString{String: "ra8-runner-01", Valid: true}
+				*(dest[24].(*sql.NullString)) = sql.NullString{String: opID, Valid: true}
+				*(dest[25].(*sql.NullInt64)) = sql.NullInt64{Int64: 777, Valid: true}
+				*(dest[26].(*sql.NullString)) = sql.NullString{String: "ra8-runner-01", Valid: true}
 			} else {
-				*(dest[23].(*sql.NullString)) = sql.NullString{}
-				*(dest[24].(*sql.NullInt64)) = sql.NullInt64{}
-				*(dest[25].(*sql.NullString)) = sql.NullString{}
+				*(dest[24].(*sql.NullString)) = sql.NullString{}
+				*(dest[25].(*sql.NullInt64)) = sql.NullInt64{}
+				*(dest[26].(*sql.NullString)) = sql.NullString{}
 			}
-			*(dest[26].(*time.Time)) = now.Add(10 * time.Minute)
-			*(dest[27].(*sql.NullTime)) = sql.NullTime{Time: now, Valid: withOptional}
-			*(dest[28].(*float64)) = 0.25
-			*(dest[29].(*float64)) = 0.05
-			*(dest[30].(*time.Time)) = now.Add(-5 * time.Minute)
-			*(dest[31].(*time.Time)) = now
-			*(dest[32].(*sql.NullTime)) = sql.NullTime{Time: now.Add(time.Minute), Valid: withOptional}
+			*(dest[27].(*time.Time)) = now.Add(10 * time.Minute)
+			*(dest[28].(*sql.NullTime)) = sql.NullTime{Time: now, Valid: withOptional}
+			*(dest[29].(*float64)) = 0.25
+			*(dest[30].(*float64)) = 0.05
+			*(dest[31].(*time.Time)) = now.Add(-5 * time.Minute)
+			*(dest[32].(*time.Time)) = now
+			*(dest[33].(*sql.NullTime)) = sql.NullTime{Time: now.Add(time.Minute), Valid: withOptional}
 			return nil
 		}
 	}

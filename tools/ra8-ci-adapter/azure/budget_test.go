@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -697,5 +698,42 @@ func TestBudgetTrackerNilReceiverNoPanic(t *testing.T) {
 	}
 	if snap.CheckedAt.IsZero() {
 		t.Fatal("expected non-zero CheckedAt for nil tracker")
+	}
+}
+
+func TestAzureBudgetLedgerSharedAcrossTrackersNoClobber(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "azure-budget-ledger.json")
+	baseNow := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	cfg := ProviderConfig{
+		Budget: &BudgetConfig{
+			LocalLedgerFile: ledgerPath,
+			MaxSpendUSD:     100,
+			BudgetLimitUSD:  100,
+			SKUHourlyRatesUSD: map[string]float64{
+				"Standard_D4alds_v7": 0.10,
+			},
+		},
+	}
+	t1 := newBudgetTracker(cfg, nil, func() time.Time { return baseNow })
+	t2 := newBudgetTracker(cfg, nil, func() time.Time { return baseNow })
+
+	if err := t1.RecordVMStart("vm-alpha", "res-1", "eastus", "Standard_D4alds_v7", baseNow); err != nil {
+		t.Fatalf("t1 RecordVMStart: %v", err)
+	}
+	if err := t2.RecordVMStart("vm-beta", "res-2", "westus", "Standard_D4alds_v7", baseNow); err != nil {
+		t.Fatalf("t2 RecordVMStart: %v", err)
+	}
+	if err := t1.RecordVMEnd("vm-alpha", "Standard_D4alds_v7", baseNow, baseNow.Add(time.Hour)); err != nil {
+		t.Fatalf("t1 RecordVMEnd: %v", err)
+	}
+	if err := t2.RecordVMEnd("vm-beta", "Standard_D4alds_v7", baseNow, baseNow.Add(time.Hour)); err != nil {
+		t.Fatalf("t2 RecordVMEnd: %v", err)
+	}
+	snap, err := t1.CheckBudget(context.Background())
+	if err != nil {
+		t.Fatalf("CheckBudget: %v", err)
+	}
+	if math.Abs(snap.LocalTrackedUSD-0.20) > 1e-6 {
+		t.Fatalf("LocalTrackedUSD = %v, want 0.20 (no clobber between trackers)", snap.LocalTrackedUSD)
 	}
 }

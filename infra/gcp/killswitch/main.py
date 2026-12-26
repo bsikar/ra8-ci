@@ -91,14 +91,10 @@ class MissingProjectIdError(RuntimeError):
         super().__init__("TARGET_PROJECT_ID environment variable is not set")
 
 
-def delete_all_compute_instances(
-    compute: _ComputeClientProto, project_id: str
-) -> list[str]:
+def delete_all_compute_instances(compute: _ComputeClientProto, project_id: str) -> list[str]:
     """Delete all Compute Engine instances across all zones in ``project_id``."""
     deleted: list[str] = []
-    request: _RequestProto | None = compute.instances().aggregatedList(
-        project=project_id
-    )
+    request: _RequestProto | None = compute.instances().aggregatedList(project=project_id)
     while request is not None:
         response = request.execute()
         raw_items = response.get("items")
@@ -127,9 +123,7 @@ def delete_all_compute_instances(
     return deleted
 
 
-def disable_project_billing(
-    billing: _BillingClientProto, project_id: str
-) -> dict[str, object]:
+def disable_project_billing(billing: _BillingClientProto, project_id: str) -> dict[str, object]:
     """Unlink the billing account from ``project_id`` to hard-stop spend."""
     project_name = f"projects/{project_id}"
     return (
@@ -182,13 +176,20 @@ def process_budget_payload(
         f"net costAmount={cost_amount} > 0 (budgetAmount={budget_amount})"
     )
 
-    compute: _ComputeClientProto = (
-        compute_client
-        if compute_client is not None
-        else discovery.build("compute", "v1", cache_discovery=False)
-    )
-    deleted = delete_all_compute_instances(compute, project_id)
-    print(f"Deleted Compute Engine instances: {deleted}")
+    try:
+        compute: _ComputeClientProto = (
+            compute_client
+            if compute_client is not None
+            else discovery.build("compute", "v1", cache_discovery=False)
+        )
+        deleted = delete_all_compute_instances(compute, project_id)
+        print(f"Deleted Compute Engine instances: {deleted}")
+    except Exception as exc:  # noqa: BLE001 -- billing unlink must always execute
+        print(
+            f"WARNING: Compute Engine cleanup failed for {project_id} ({exc}); "
+            "proceeding to disable billing.",
+            file=sys.stderr,
+        )
 
     billing: _BillingClientProto = (
         billing_client

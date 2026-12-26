@@ -193,3 +193,70 @@ func TestBackendHTTPClientRefusesRedirectsAndBoundsTransport(t *testing.T) {
 		t.Fatalf("backend client followed redirect %d time(s)", got)
 	}
 }
+
+func TestAllowUnauthLocalEnforcesDirectLoopback(t *testing.T) {
+	ctx := context.Background()
+	st, err := NewStore(ctx, Config{
+		Backend:       "local",
+		RootDir:       t.TempDir(),
+		MaxTotalBytes: 1 << 20,
+	})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	key := make([]byte, MinKeyBytes)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+
+	hAllow, err := NewHandler(ServerConfig{
+		Store:            st,
+		AuthKey:          key,
+		AllowUnauthLocal: true,
+	})
+	if err != nil {
+		t.Fatalf("NewHandler(allow): %v", err)
+	}
+	hStrict, err := NewHandler(ServerConfig{
+		Store:            st,
+		AuthKey:          key,
+		AllowUnauthLocal: false,
+	})
+	if err != nil {
+		t.Fatalf("NewHandler(strict): %v", err)
+	}
+
+	cases := []struct {
+		name       string
+		handler    *Handler
+		method     string
+		path       string
+		remoteAddr string
+		headers    map[string]string
+		wantCode   int
+	}{
+		{"direct_ipv4_loopback_metrics", hAllow, http.MethodGet, "/v1/cache/metrics", "127.0.0.1:45123", nil, http.StatusOK},
+		{"direct_ipv6_loopback_prune", hAllow, http.MethodPost, "/v1/cache/prune", "[::1]:45124", nil, http.StatusOK},
+		{"remote_peer_rejected_metrics", hAllow, http.MethodGet, "/v1/cache/metrics", "10.0.0.5:45125", nil, http.StatusUnauthorized},
+		{"remote_peer_rejected_prune", hAllow, http.MethodPost, "/v1/cache/prune", "192.168.1.9:45126", nil, http.StatusUnauthorized},
+		{"proxied_xff_rejected_prune", hAllow, http.MethodPost, "/v1/cache/prune", "127.0.0.1:45127", map[string]string{"X-Forwarded-For": "10.0.0.8"}, http.StatusUnauthorized},
+		{"proxied_xrealip_rejected_metrics", hAllow, http.MethodGet, "/v1/cache/metrics", "127.0.0.1:45128", map[string]string{"X-Real-IP": "10.0.0.8"}, http.StatusUnauthorized},
+		{"strict_default_rejects_loopback", hStrict, http.MethodPost, "/v1/cache/prune", "127.0.0.1:45129", nil, http.StatusUnauthorized},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.RemoteAddr = tc.remoteAddr
+			for k, v := range tc.headers {
+				req.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			tc.handler.ServeHTTP(rec, req)
+			if rec.Code != tc.wantCode {
+				t.Fatalf("%s %s (remote=%s headers=%v) = %d, want %d (body=%s)",
+					tc.method, tc.path, tc.remoteAddr, tc.headers, rec.Code, tc.wantCode, rec.Body.String())
+			}
+		})
+	}
+}

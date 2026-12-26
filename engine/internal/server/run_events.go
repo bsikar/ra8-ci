@@ -4,6 +4,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -53,8 +54,16 @@ func (s *Server) getRunEvents(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "invalid_argument", "invalid run event query", false)
 		return
 	}
+	if err := s.verifyPeer(r); err != nil {
+		s.deny(w, r, "run.events", runID, err)
+		return
+	}
 	repository, err := s.store.LookupRunRepository(r.Context(), runID)
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			s.deny(w, r, "run.events", runID, store.ErrDenied)
+			return
+		}
 		writeStoreError(w, err)
 		return
 	}

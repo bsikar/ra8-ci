@@ -191,12 +191,31 @@ def parse_timestamp(raw: str) -> datetime:
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
+SUPPORTED_LIVE_TIERS = frozenset({"azure", "gcp"})
+
+
 class LiveCLIGCDriver:
     """Multi-tier image inventory and deletion driver using Azure/GCP CLIs."""
 
-    def __init__(self, *, tiers: set[str] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        tiers: set[str] | None = None,
+        gcp_project: str = "",
+        azure_rg: str = "rg-ra8ci-images",
+        azure_gallery: str = "ra8ci_gallery",
+    ) -> None:
         """Initialize the live CLI driver scoped to ``tiers``."""
-        self.tiers = tiers or {"azure", "gcp", "proxmox", "hyperv"}
+        self.tiers = tiers or {"azure", "gcp"}
+        unsupported = sorted(self.tiers - SUPPORTED_LIVE_TIERS)
+        if unsupported:
+            msg = f"unsupported live GC tier(s) (not implemented): {', '.join(unsupported)}"
+            raise GCError(msg)
+        self.gcp_project = gcp_project.strip()
+        if "gcp" in self.tiers:
+            self.gcp_project = _validate_cli_identifier(self.gcp_project, "gcp_project")
+        self.azure_rg = _validate_cli_identifier(azure_rg.strip(), "azure_rg")
+        self.azure_gallery = _validate_cli_identifier(azure_gallery.strip(), "azure_gallery")
 
     def list_images(self) -> list[ImageRecord]:
         """List Azure Compute Gallery and GCP Compute Engine golden/candidate images."""
@@ -224,9 +243,9 @@ class LiveCLIGCDriver:
                         "image-version",
                         "list",
                         "--resource-group",
-                        "rg-ra8ci-images",
+                        self.azure_rg,
                         "--gallery-name",
-                        "ra8ci_gallery",
+                        self.azure_gallery,
                         "--gallery-image-definition",
                         image_def,
                         "-o",
@@ -278,6 +297,7 @@ class LiveCLIGCDriver:
                     "compute",
                     "images",
                     "list",
+                    f"--project={self.gcp_project}",
                     "--no-standard-images",
                     "--filter=labels.managed-by=ra8-ci",
                     "--format=json",
@@ -326,13 +346,26 @@ class LiveCLIGCDriver:
                 timeout=CLI_TIMEOUT_SECONDS,
             )
         elif record.tier == "gcp":
+            project = _validate_cli_identifier(self.gcp_project, "gcp_project")
             name = _validate_cli_identifier(record.name, "gcp image name")
             gcloud_bin = shutil.which("gcloud") or "gcloud"
             subprocess.run(  # noqa: S603 -- fixed gcloud CLI delete command
-                [gcloud_bin, "compute", "images", "delete", "--quiet", "--", name],
+                [
+                    gcloud_bin,
+                    "compute",
+                    "images",
+                    "delete",
+                    f"--project={project}",
+                    "--quiet",
+                    "--",
+                    name,
+                ],
                 check=True,
                 timeout=CLI_TIMEOUT_SECONDS,
             )
+        else:
+            msg = f"unsupported live GC delete tier: {record.tier}"
+            raise GCError(msg)
 
 
 def run_gc(
@@ -501,8 +534,22 @@ def _selftest() -> int:
 
 
 def _selftest_cli_guards(now: datetime) -> bool:
-    """Verify CLI delete option-injection refusal and timeout enforcement."""
-    live = LiveCLIGCDriver()
+    """Verify CLI delete option-injection refusal, project scoping, and tier validation."""
+    for bad_kwargs in (
+        {"tiers": {"gcp"}, "gcp_project": ""},
+        {"tiers": {"proxmox"}},
+        {"tiers": {"hyperv"}},
+    ):
+        try:
+            LiveCLIGCDriver(**bad_kwargs)  # type: ignore[arg-type]
+        except GCError:
+            continue
+        print(
+            f"gc_images.py --selftest FAIL: accepted unsafe config {bad_kwargs!r}", file=sys.stderr
+        )
+        return False
+
+    live = LiveCLIGCDriver(gcp_project="ra8-ci-burst-example")
     for bad_tier, bad_id, bad_name in (
         ("azure", "-flag", "ok"),
         ("azure", "bad id", "ok"),
@@ -525,7 +572,12 @@ def _selftest_cli_guards(now: datetime) -> bool:
 
     with patch.object(subprocess, "run", side_effect=_fake_run):
         live.delete_image(ImageRecord("gcp", "linux", "self-1", "ra8-img-1", "candidate", now))
-    if not seen or seen[0][1] != CLI_TIMEOUT_SECONDS or "--" not in seen[0][0]:
+    if (
+        not seen
+        or seen[0][1] != CLI_TIMEOUT_SECONDS
+        or "--" not in seen[0][0]
+        or "--project=ra8-ci-burst-example" not in seen[0][0]
+    ):
         print(f"gc_images.py --selftest FAIL: unexpected delete argv {seen!r}", file=sys.stderr)
         return False
     return True
@@ -549,6 +601,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--tier", action="append", default=[], help="Restrict to tier(s)")
     parser.add_argument(
+        "--gcp-project",
+        default="",
+        help="Explicit GCP project ID (required when targeting the gcp tier)",
+    )
+    parser.add_argument(
+        "--azure-rg",
+        default="rg-ra8ci-images",
+        help="Azure resource group containing the Compute Gallery",
+    )
+    parser.add_argument(
+        "--azure-gallery",
+        default="ra8ci_gallery",
+        help="Azure Compute Gallery name",
+    )
+    parser.add_argument(
         "--apply",
         action="store_true",
         help="Delete matched stale images (default dry-run)",
@@ -565,7 +632,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     keep = args.keep_promoted or int(retention["keep_promoted_generations"])
     ttl = args.candidate_max_age_hours or int(retention["candidate_max_age_hours"])
-    driver = LiveCLIGCDriver(tiers=set(args.tier) if args.tier else None)
+    driver = LiveCLIGCDriver(
+        tiers=set(args.tier) if args.tier else None,
+        gcp_project=args.gcp_project,
+        azure_rg=args.azure_rg,
+        azure_gallery=args.azure_gallery,
+    )
     result = run_gc(driver, keep_promoted=keep, candidate_max_age_hours=ttl, apply=bool(args.apply))
     sys.stdout.write(json.dumps(result, indent=2) + "\n")
     return 0

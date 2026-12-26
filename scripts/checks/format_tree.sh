@@ -70,12 +70,10 @@ run_scope() {
     go) python3 "$SCRIPT_DIR/check_go.py" --list-files ;;
     python) python3 "$SCRIPT_DIR/check_ruff.py" --list-files ;;
     shell) python3 "$SCRIPT_DIR/check_shell.py" --list-files ;;
-    zig) python3 "$SCRIPT_DIR/check_zig.py" --list-files ;;
-    rust) python3 "$SCRIPT_DIR/check_rust.py" --list-files ;;
     cmake) python3 "$SCRIPT_DIR/lint_targets.py" cmake ;;
     just) python3 "$SCRIPT_DIR/check_justfiles.py" --list-files ;;
     *)
-      echo "format_tree: unknown language '$1' (expected go|python|shell|zig|rust|cmake|just)" >&2
+      echo "format_tree: unknown language '$1' (expected go|python|shell|cmake|just)" >&2
       exit 2
       ;;
   esac
@@ -251,25 +249,6 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
   run_check shell list shfmt -i 2 -ci -l "${shell_files[@]}" || exit 1
 else
   run_format shell shfmt -i 2 -ci -w "${shell_files[@]}"
-fi
-
-# --- Zig ------------------------------------------------------------------
-require_tool zig
-language_scope zig
-if [ "$CHECK_ONLY" -eq 1 ]; then
-  run_check zig exitcode python3 "$SCRIPT_DIR/check_zig.py" --require --lint || exit 1
-else
-  run_format zig python3 "$SCRIPT_DIR/check_zig.py" --require --format
-fi
-
-# --- Rust -----------------------------------------------------------------
-require_tool cargo
-require_tool rustfmt
-language_scope rust
-if [ "$CHECK_ONLY" -eq 1 ]; then
-  run_check rust exitcode python3 "$SCRIPT_DIR/check_rust.py" --require --check-format || exit 1
-else
-  run_format rust python3 "$SCRIPT_DIR/check_rust.py" --require --format
 fi
 
 # --- CMake ----------------------------------------------------------------

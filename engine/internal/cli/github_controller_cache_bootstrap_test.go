@@ -228,3 +228,52 @@ func TestExampleControllerConfigsCacheSpecNoPanic(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildCacheSpecForVMDowngradesBranchRefPullRequests(t *testing.T) {
+	key := make([]byte, cache.MinKeyBytes)
+	for i := range key {
+		key[i] = byte(i + 7)
+	}
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	cfg := &controllerCacheCfg{
+		ServerURL:   "https://cache.example.invalid",
+		ReadOnlyPRs: true,
+		authKey:     key,
+	}
+
+	cases := []struct {
+		name      string
+		ref       string
+		eventName string
+		wantScope string
+	}{
+		{"branch_ref_pull_request", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/feature-x", "pull_request", cache.ScopeRead},
+		{"branch_ref_pull_request_target", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main", "pull_request_target", cache.ScopeRead},
+		{"merge_ref_pull_request", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/pull/42/merge", "", cache.ScopeRead},
+		{"trusted_push_main", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main", "push", cache.ScopeReadWrite},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			vm := store.RunnerVM{
+				ID: "01950000-0000-7000-8000-000000000099",
+				RunnerVMInput: store.RunnerVMInput{
+					Repository:  "bsikar/ra8-firmware",
+					WorkflowRef: tc.ref,
+					EventName:   tc.eventName,
+				},
+			}
+			spec, enabled, err := buildCacheSpecForVM(cfg, "gcp", vm, now)
+			if err != nil || !enabled {
+				t.Fatalf("buildCacheSpecForVM = (%+v, %v, %v)", spec, enabled, err)
+			}
+			claims, err := cache.VerifyToken(key, spec.token, now)
+			if err != nil {
+				t.Fatalf("VerifyToken: %v", err)
+			}
+			if claims.Scope != tc.wantScope {
+				t.Fatalf("token scope = %q, want %q", claims.Scope, tc.wantScope)
+			}
+		})
+	}
+}

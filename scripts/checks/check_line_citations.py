@@ -38,6 +38,7 @@ Exemptions:
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -56,8 +57,9 @@ from line_citation_lex import (
 )
 from line_citation_lex import is_in_scope as _lex_in_scope
 from lint_targets import is_build_output_path
-from markdown_reference_policy import FENCE_RE
 from selftest_assert import expect, report
+
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 # Strict: cleanup wave landed; gate now blocks any new line-citation
 # violation. See docs/CITATION_POLICY.md for the rule and the

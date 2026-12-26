@@ -209,6 +209,7 @@ type Runtime struct {
 	ProviderRuntime              any
 	CheckBudget                  func(ctx context.Context) (BudgetSnapshot, error)
 	AvailableSlots               func(ctx context.Context) (int, error)
+	ReapOrphans                  func(ctx context.Context, maxAge time.Duration) (any, error)
 	BuildTerraformVariables      func(in TerraformVariablesInput) (map[string]any, error)
 	VerifyTerraformStateResource func(attributes map[string]json.RawMessage, in TerraformStateVerifyInput) error
 }

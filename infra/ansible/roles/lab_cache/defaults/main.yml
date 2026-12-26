@@ -3,13 +3,10 @@
 ---
 lab_cache_apt_port: 3142
 lab_cache_http_port: 8080
-lab_cache_artifact_port: 8081
 lab_cache_zig_cache_port: 8082
 lab_cache_dir: "/var/lib/ra8-lab/cache"
 lab_cache_sccache_dir: "/var/lib/ra8-lab/sccache"
-lab_cache_emu_dir: "/var/lib/ra8-lab/emu-cache"
 lab_cache_zig_p_dir: "/var/lib/ra8-lab/cache/zig-p"
-lab_cache_emu_quota_bytes: 4294967296
 lab_cache_bind_address: "0.0.0.0"
 
 # Pinned toolchains and packages to pre-seed into Nginx cache

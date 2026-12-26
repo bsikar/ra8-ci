@@ -131,8 +131,8 @@ func TestResolveConfigAutoSlotsFamilyWindowsAndFullPaths(t *testing.T) {
 	if cfg.assignExternalIPBool() {
 		t.Fatalf("expected assign_external_ip=false")
 	}
-	if len(cfg.ServiceAccountScopes) != 1 || cfg.ServiceAccountScopes[0] != defaultCloudPlatformScope {
-		t.Fatalf("ServiceAccountScopes = %v", cfg.ServiceAccountScopes)
+	if len(cfg.ServiceAccountScopes) != 1 || cfg.ServiceAccountScopes[0] != defaultRunnerSAScope {
+		t.Fatalf("ServiceAccountScopes = %v, want [%s]", cfg.ServiceAccountScopes, defaultRunnerSAScope)
 	}
 }
 
@@ -176,6 +176,7 @@ func TestConfigValidationRejectsInvalidInputs(t *testing.T) {
 		{"neither_image_nor_family", `{"project_id":"ra8-ci-burst-example","machine_type":"e2-standard-4","user_name":"ra8ci","guest_os":"linux","allowed_slots":["s1"]}`},
 		{"subnet_wrong_region", `{"project_id":"ra8-ci-burst-example","region":"us-central1","machine_type":"e2-standard-4","source_image":"img-1","subnetwork":"projects/ra8-ci-burst-example/regions/us-east1/subnetworks/sub1","user_name":"ra8ci","guest_os":"linux","allowed_slots":["s1"]}`},
 		{"bad_sa_email", `{"project_id":"ra8-ci-burst-example","machine_type":"e2-standard-4","source_image":"img-1","service_account_email":"not-an-email","user_name":"ra8ci","guest_os":"linux","allowed_slots":["s1"]}`},
+		{"disallowed_cloud_platform_scope", `{"project_id":"ra8-ci-burst-example","machine_type":"e2-standard-4","source_image":"img-1","service_account_email":"ra8-ci-runner-vm@ra8-ci-burst-example.iam.gserviceaccount.com","service_account_scopes":["https://www.googleapis.com/auth/cloud-platform"],"user_name":"ra8ci","guest_os":"linux","allowed_slots":["s1"]}`},
 		{"rel_creds_file", `{"project_id":"ra8-ci-burst-example","machine_type":"e2-standard-4","source_image":"img-1","credentials_file":"creds.json","user_name":"ra8ci","guest_os":"linux","allowed_slots":["s1"]}`},
 		{"bad_guest_os", `{"project_id":"ra8-ci-burst-example","machine_type":"e2-standard-4","source_image":"img-1","user_name":"ra8ci","guest_os":"macos","allowed_slots":["s1"]}`},
 		{"win_long_user", `{"project_id":"ra8-ci-burst-example","machine_type":"e2-standard-4","source_image":"img-1","user_name":"thisusernameiswaytoolong","guest_os":"windows","allowed_slots":["s1"]}`},

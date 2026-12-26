@@ -6,7 +6,6 @@
     name:
       - apt-cacher-ng
       - nginx
-      - libnginx-mod-http-dav-ext
       - curl
       - ca-certificates
       - python3
@@ -23,7 +22,7 @@
     mode: "0644"
   notify: Restart apt-cacher-ng
 
-- name: Ensure artifact, sccache, emu-cache, and zig-p directories exist
+- name: Ensure artifact, sccache, and zig-p directories exist
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -33,41 +32,7 @@
   loop:
     - "{{ lab_cache_dir }}"
     - "{{ lab_cache_sccache_dir }}"
-    - "{{ lab_cache_emu_dir }}"
     - "{{ lab_cache_zig_p_dir }}"
-
-- name: Install lab emulator cache server and prune tool
-  ansible.builtin.copy:
-    src: "{{ item.src }}"
-    dest: "{{ item.dest }}"
-    owner: root
-    group: root
-    mode: "0755"
-  loop:
-    - src: "{{ role_path }}/../../../proxmox/cache/lab_artifact_server.py"
-      dest: /usr/local/libexec/ra8-lab-artifact-server.py
-    - src: "{{ role_path }}/../../../proxmox/cache/lab_cache_prune.py"
-      dest: /usr/local/libexec/ra8-lab-cache-prune.py
-  notify:
-    - Restart lab artifact server
-
-- name: Install lab cache systemd units and prune timer
-  ansible.builtin.copy:
-    src: "{{ item.src }}"
-    dest: "{{ item.dest }}"
-    owner: root
-    group: root
-    mode: "0644"
-  loop:
-    - src: "{{ role_path }}/../../../proxmox/cache/ra8-lab-artifact-server.service"
-      dest: /etc/systemd/system/ra8-lab-artifact-server.service
-    - src: "{{ role_path }}/../../../proxmox/cache/ra8-lab-cache-prune.service"
-      dest: /etc/systemd/system/ra8-lab-cache-prune.service
-    - src: "{{ role_path }}/../../../proxmox/cache/ra8-lab-cache-prune.timer"
-      dest: /etc/systemd/system/ra8-lab-cache-prune.timer
-  notify:
-    - Reload systemd
-    - Restart lab artifact server
 
 - name: Deploy Nginx artifact cache configuration
   ansible.builtin.template:
@@ -85,7 +50,7 @@
     state: link
   notify: Restart nginx
 
-- name: Ensure services and prune timer are enabled and running
+- name: Ensure services are enabled and running
   ansible.builtin.systemd:
     name: "{{ item }}"
     state: started
@@ -93,8 +58,6 @@
     daemon_reload: true
   loop:
     - apt-cacher-ng
-    - ra8-lab-artifact-server.service
-    - ra8-lab-cache-prune.timer
     - nginx
 
 - name: Pre-seed pinned artifacts into local cache

@@ -4,6 +4,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -61,8 +62,16 @@ func (s *Server) getRunLogs(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusServiceUnavailable, "unavailable", "run log reader is not configured", true)
 		return
 	}
+	if err := s.verifyPeer(r); err != nil {
+		s.deny(w, r, "run.logs", runID, err)
+		return
+	}
 	repository, err := s.logReader.LookupRunRepository(r.Context(), runID)
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			s.deny(w, r, "run.logs", runID, store.ErrDenied)
+			return
+		}
 		writeStoreError(w, err)
 		return
 	}
