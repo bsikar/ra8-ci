@@ -250,7 +250,7 @@ func validateHILTimingEvidence(evidence HILTimingEvidence, definition catalog.HI
 		return false
 	}
 	switch decision.Source {
-	case "default", "hil.conf":
+	case "default", "verify.zon", "hil.conf":
 		return decision.Samples < 5
 	case "observed", "observed-capped":
 		return decision.Samples >= 5
@@ -261,7 +261,7 @@ func validateHILTimingEvidence(evidence HILTimingEvidence, definition catalog.HI
 
 func validHILWorkload(workload hilspec.Workload) bool {
 	if workload.ManifestPath == "" || path.Clean(workload.ManifestPath) != workload.ManifestPath ||
-		path.Base(workload.ManifestPath) != "hil.conf" || !strings.HasPrefix(workload.ManifestPath, "examples/") ||
+		(path.Base(workload.ManifestPath) != "verify.zon" && path.Base(workload.ManifestPath) != "hil.conf") || !strings.HasPrefix(workload.ManifestPath, "examples/") ||
 		strings.Contains(workload.ManifestPath, "..") || strings.Contains(workload.ManifestPath, "\\") ||
 		len(workload.ManifestPath) > 512 || workload.BoardModel == "" ||
 		strings.TrimSpace(workload.BoardModel) != workload.BoardModel || len(workload.BoardModel) > 128 ||

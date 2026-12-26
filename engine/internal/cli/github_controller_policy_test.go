@@ -49,29 +49,15 @@ func TestControllerPolicyKeepsJobsWithTheirTrigger(t *testing.T) {
 			}
 		})
 	}
-	cfg.Events = []string{"push"}
-	if _, err := cfg.newPolicy("example"); err == nil {
-		t.Fatal("mixed workflow rules and legacy events were accepted")
-	}
 }
 
-func TestControllerPolicyAcceptsLegacyAllowlists(t *testing.T) {
-	const ref = "example/sandbox/.github/workflows/acceptance.yml@refs/heads/main"
+func TestControllerPolicyRequiresWorkflowRules(t *testing.T) {
 	cfg := controllerPolicyCfg{
-		Repository: "sandbox", WorkflowRefs: []string{ref},
-		Events: []string{"workflow_dispatch"}, JobNames: []string{"Smoke"},
-		Labels: []string{"linux"},
+		Repository: "sandbox",
+		Labels:     []string{"linux"},
 	}
-	policy, err := cfg.newPolicy("example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	job := github.Job{
-		Owner: "example", Repository: "sandbox", WorkflowRef: ref, WorkflowRunID: 1,
-		JobID: "1", EventName: "workflow_dispatch", DisplayName: "Smoke", Labels: []string{"linux"},
-	}
-	if err := policy.Allow(t.Context(), job); err != nil {
-		t.Fatal(err)
+	if _, err := cfg.newPolicy("example"); err == nil {
+		t.Fatal("policy without workflow_rules was accepted")
 	}
 }
 

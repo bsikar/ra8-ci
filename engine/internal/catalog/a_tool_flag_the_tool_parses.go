@@ -22,7 +22,7 @@ import (
 // one refuses what it does not recognise: the flag-package tools (ascii,
 // runner-clock, tests-readme) return a usage error from flags.Parse, and the
 // rest compare argv against the exact forms they accept and print usage. All
-// of them then exit 2. So a reviewed step dispatching ra8ci:legacy-make --all,
+// of them then exit 2. So a reviewed step dispatching ra8ci:driver-asm-guard --all,
 // or the plain typo --sefltest, was admitted by review, digested into the
 // catalog, dispatched to a guest, and came back exit 2 with a usage line on
 // the step's stderr, once per attempt, on every runner, forever. The gate
@@ -57,7 +57,6 @@ var reviewedToolFlags = map[string][]string{
 	"ra8ci:final-newline":                 {"all", "selftest"},
 	"ra8ci:gnu-attribute":                 {"selftest"},
 	"ra8ci:inclusive-terminology-commits": {"selftest"},
-	"ra8ci:legacy-make":                   {"selftest"},
 	"ra8ci:no-goto-setjmp":                {"selftest"},
 	"ra8ci:no-null":                       {"all", "selftest"},
 	"ra8ci:no-unsafe-python-install":      {"selftest"},

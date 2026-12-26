@@ -15,7 +15,7 @@ import (
 // none. This one refuses the opposite mistake: a step handing NO scope at all
 // to one of the four that cannot derive one. The two are not symmetric and
 // neither implies the other, because an empty argv is a legitimate, intended
-// shape for fourteen of the eighteen: driver-asm-guard, legacy-make,
+// shape for fourteen of the eighteen: driver-asm-guard,
 // no-goto-setjmp, no-unsafe-python-install, nsc-veneer-defs,
 // pointer-boilerplate, stub-crypto-guard and wave-references each derive their
 // own scope from the checkout and REFUSE argv past --selftest;

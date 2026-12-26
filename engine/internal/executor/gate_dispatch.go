@@ -15,7 +15,6 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/eildigest"
 	"github.com/bsikar/ra8-ci/engine/internal/gnuattribute"
 	"github.com/bsikar/ra8-ci/engine/internal/gotosetjmp"
-	"github.com/bsikar/ra8-ci/engine/internal/legacymake"
 	"github.com/bsikar/ra8-ci/engine/internal/newlinegate"
 	"github.com/bsikar/ra8-ci/engine/internal/nscveneers"
 	"github.com/bsikar/ra8-ci/engine/internal/nullgate"
@@ -57,7 +56,6 @@ var gateDispatch = map[string]gateCall{
 	"ra8ci:inclusive-terminology-commits": func(ctx context.Context, _ string, args []string, stdout, stderr io.Writer) int {
 		return committerms.Run(ctx, args, os.Stdin, stdout, stderr)
 	},
-	"ra8ci:legacy-make":              legacymake.Run,
 	"ra8ci:no-goto-setjmp":           gotosetjmp.Run,
 	"ra8ci:no-null":                  nullgate.Run,
 	"ra8ci:no-unsafe-python-install": unsafeinstall.Run,

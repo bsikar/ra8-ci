@@ -120,7 +120,7 @@ func validHILTimingAssignment(evidence *store.HILTimingEvidence, definition cata
 		return false
 	}
 	switch decision.Source {
-	case "default", "hil.conf":
+	case "default", "verify.zon", "hil.conf":
 		return decision.Samples < 5
 	case "observed", "observed-capped":
 		return decision.Samples >= 5

@@ -37,9 +37,7 @@ import (
 // THE LIST IS THE REVIEW DECISION. The entries below are the firmware scripts
 // the catalog dispatches today: scripts/builders/build_host_tools.sh builds the
 // host tools, scripts/builders/all_examples.sh cross-builds the example set,
-// scripts/emu/smoke.sh boots the built firmware ELFs on the board emulator
-// (the EIL entry point: it owns the app list, the per-app build and the
-// summary), and tests/build_tests.sh with tests/run_tests.sh remain
+// and tests/build_tests.sh with tests/run_tests.sh remain
 // dispatchable for older checkouts while test-suites runs zig build directly. tools/validation/suites.sh,
 // tools/validation/windows_suites.sh, tools/validation/debug_conformance.sh,
 // and tools/validation/provisioning.sh run the emulator's validation,
@@ -53,7 +51,6 @@ var dispatchableScripts = []string{
 	"scripts/builders/all_examples.sh",
 	"scripts/checks/check_multiarch_ports.sh",
 	"scripts/checks/check_regen_drift.sh",
-	"scripts/emu/smoke.sh",
 	"scripts/hil/jlink_memprobe.sh",
 	"tests/build_tests.sh",
 	"tests/run_tests.sh",

@@ -169,7 +169,7 @@ if [[ "$-" == *p* ]]; then
   )
   for app in "${HIL_APPS[@]}"; do
     main_file="$UART_DIR/$app/src/main.c"
-    conf="$UART_DIR/$app/hil.conf"
+    conf="$UART_DIR/$app/verify.zon"; [[ -f "$conf" ]] || conf="$UART_DIR/$app/hil.conf"
     [[ -f "$ROOT/$main_file" ]] && STAGE_FILES+=("$main_file")
     [[ -f "$ROOT/$conf" ]] && STAGE_FILES+=("$conf")
     hex_abs="$(ra8_hil_resolve_artifact "$ROOT" "$ROOT/$UART_DIR/$app" "$app" hex)"

@@ -570,7 +570,7 @@ func validateHandoffBounds(hil HILTask) error {
 }
 
 func validHILManifestPath(manifest string) bool {
-	return strings.HasPrefix(manifest, "examples/") && strings.HasSuffix(manifest, "/hil.conf") &&
+	return strings.HasPrefix(manifest, "examples/") && (strings.HasSuffix(manifest, "/verify.zon") || strings.HasSuffix(manifest, "/hil.conf")) &&
 		!strings.Contains(manifest, "\\") && !strings.Contains(manifest, "..") &&
 		path.Clean(manifest) == manifest && len(manifest) <= 512
 }

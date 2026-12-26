@@ -97,6 +97,37 @@ func TestRepositoryCatalogManifestIsValidAndCoversReviewedTools(t *testing.T) {
 		t.Fatalf("unexpected emu-cli-canary task: ok=%v task=%+v", ok, tCanary)
 	}
 
+	// Verify dead C-era legacy-make task and tool are retired.
+	if _, ok := cat.Task("legacy-make"); ok {
+		t.Fatal("catalog still carries retired legacy-make task")
+	}
+
+	// Verify pure-Zig EIL tasks dispatch zig build eil -Dboard=... (zero smoke.sh).
+	for taskName, board := range map[string]string{
+		"eil-ek-ra8d2":  "ek-ra8d2",
+		"eil-fpb-ra8e1": "fpb-ra8e1",
+		"eil-fpb-ra4t1": "fpb-ra4t1",
+	} {
+		task, ok := cat.Task(taskName)
+		if !ok || len(task.Steps) < 2 || task.Steps[0].Program != DispatchZig ||
+			len(task.Steps[0].Args) != 3 || task.Steps[0].Args[0] != "build" ||
+			task.Steps[0].Args[1] != "eil" || task.Steps[0].Args[2] != "-Dboard="+board {
+			t.Fatalf("unexpected %s steps: ok=%v task=%+v", taskName, ok, task)
+		}
+	}
+
+	// Verify HIL tasks reference canonical verify.zon manifests.
+	for taskName, wantManifest := range map[string]string{
+		"hil-ek-ra8d2":  "examples/ek_ra8d2/blink/verify.zon",
+		"hil-fpb-ra8e1": "examples/fpb_ra8e1/blink_fpb_ra8e1/verify.zon",
+		"hil-fpb-ra4t1": "examples/fpb_ra4t1/blink_fpb_ra4t1/verify.zon",
+	} {
+		task, ok := cat.Task(taskName)
+		if !ok || task.HIL == nil || task.HIL.ManifestPath != wantManifest {
+			t.Fatalf("unexpected %s HIL manifest: ok=%v hil=%+v", taskName, ok, task.HIL)
+		}
+	}
+
 	// Pin that every reviewed ra8ci:* tool in ReviewedToolPrograms is wired in catalog/tasks.json.
 	usedTools := make(map[string]bool)
 	for _, name := range cat.Names() {

@@ -126,7 +126,7 @@ func TestResolveControllerTopologyUsesDriverRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfgPath := filepath.Join(dir, "ctrl.json")
-	if err := os.WriteFile(cfgPath, []byte(`{"actor":"a","legacy_vm_ids":[9020]}`), 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(`{"actor":"a","unknown_vm_ids":[9020]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := loadControllerConfig(cfgPath); err == nil {

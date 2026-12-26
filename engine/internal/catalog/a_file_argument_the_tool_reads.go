@@ -28,7 +28,7 @@ import (
 // tools (runner-clock, tests-readme) require flags.NArg() == 0 and print usage
 // otherwise. All exit 2.
 //
-// So a reviewed step dispatching ra8ci:legacy-make src/ra8_batt.c, or
+// So a reviewed step dispatching ra8ci:driver-asm-guard src/ra8_batt.c, or
 // ra8ci:tests-readme tests/, was admitted by review, digested into the
 // catalog, dispatched to a guest, and came back exit 2 with a usage line,
 // once per attempt, on every runner, forever. It is the same shape of failure

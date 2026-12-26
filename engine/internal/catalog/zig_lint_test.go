@@ -89,3 +89,23 @@ func TestReviewedZigSubpackageCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewedZigEILCommands(t *testing.T) {
+	for _, board := range []string{"ek-ra8d2", "fpb-ra8e1", "fpb-ra4t1"} {
+		step := Step{Name: "eil-run", Program: DispatchZig, Args: []string{"build", "eil", "-Dboard=" + board}}
+		if err := ValidateStepDispatch(step); err != nil {
+			t.Fatalf("reviewed EIL command for %s rejected: %v", board, err)
+		}
+	}
+	for _, args := range [][]string{
+		{"build", "eil"},
+		{"build", "eil", "-Dboard=unknown"},
+		{"build", "eil", "-Dboard=ek-ra8d2", "-j2"},
+	} {
+		step := Step{Name: "bad-eil", Program: DispatchZig, Args: args}
+		err := ValidateStepDispatch(step)
+		if !errors.Is(err, ErrInvalidCatalog) || !errors.Is(err, ErrFrontDoorProgram) {
+			t.Fatalf("unreviewed EIL args %v error = %v, want ErrInvalidCatalog + ErrFrontDoorProgram", args, err)
+		}
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"github.com/bsikar/ra8-ci/engine/internal/github"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -131,11 +132,13 @@ func writeValidTestControllerConfig(t *testing.T, dir, name, provider, repo, fal
 			ServerCABundleFile:    crtPath,
 		},
 		Policy: controllerPolicyCfg{
-			Repository:   repo,
-			WorkflowRefs: []string{"bsikar/" + repo + "/.github/workflows/ci.yml@refs/heads/main"},
-			Events:       []string{"push"},
-			JobNames:     []string{"build"},
-			Labels:       []string{"ra8-ci-linux"},
+			Repository: repo,
+			WorkflowRules: []github.WorkflowRule{{
+				WorkflowRef: "bsikar/" + repo + "/.github/workflows/ci.yml@refs/heads/main",
+				Events:      []string{"push"},
+				JobNames:    []string{"build"},
+			}},
+			Labels: []string{"ra8-ci-linux"},
 		},
 		RunnerPackage: controllerRunnerPackageCfg{
 			ArchivePath:     archivePath,
