@@ -82,8 +82,16 @@ func TestGuestSetupScriptInstallsBinaryAndAllowsSudo(t *testing.T) {
 	if strings.Contains(script, "NoNewPrivileges=true") {
 		t.Fatalf("guestSetupScript must not set NoNewPrivileges=true (blocks sudo unshare in workflows):\n%s", script)
 	}
-	if strings.Contains(script, "sh.rustup.rs") || strings.Contains(script, "rustup target add") {
-		t.Fatalf("guestSetupScript must not run unverified remote rustup installer at runtime:\n%s", script)
+	for _, forbidden := range []string{
+		"sh.rustup.rs",
+		"rustup target add",
+		"cargo --version",
+		"rustdoc",
+		"thumbv8m.main-none-eabihf",
+	} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("guestSetupScript must not require or install obsolete Rust toolchain (%q):\n%s", forbidden, script)
+		}
 	}
 	for _, want := range []string{
 		"dpkg -s ca-certificates git curl jq libfribidi0 libharfbuzz0b",
@@ -91,12 +99,9 @@ func TestGuestSetupScriptInstallsBinaryAndAllowsSudo(t *testing.T) {
 		"apt-get -o DPkg::Lock::Timeout=120 update",
 		"apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends",
 		"libfribidi0 libharfbuzz0b",
-		"cargo --version 2>/dev/null | grep -q '^cargo 1\\.89\\.0 '",
-		"/usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustdoc --version >/dev/null 2>&1",
-		"/usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/lib/rustlib/thumbv8m.main-none-eabihf",
 	} {
 		if !strings.Contains(script, want) {
-			t.Fatalf("guestSetupScript missing pre-baked Rust check %q:\n%s", want, script)
+			t.Fatalf("guestSetupScript missing expected setup command %q:\n%s", want, script)
 		}
 	}
 }

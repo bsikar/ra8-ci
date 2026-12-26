@@ -512,15 +512,6 @@ if ! (dpkg -s libicu74 >/dev/null 2>&1 || dpkg -s libicu72 >/dev/null 2>&1) || !
   fi
   DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends "${icu_pkg}" ca-certificates git curl jq libfribidi0 libharfbuzz0b
 fi
-# test-suites fixtures require the pinned Rust toolchain pre-baked into golden
-# images (infra/images/manifest.json). Never pipe unverified remote installers
-# into sh as root during runner bootstrap; fail closed if the image is stale.
-if ! cargo --version 2>/dev/null | grep -q '^cargo 1\.89\.0 ' || \
-   ! /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustdoc --version >/dev/null 2>&1 || \
-   [ ! -d /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/lib/rustlib/thumbv8m.main-none-eabihf ]; then
-  echo "ERROR: pre-baked Rust 1.89.0 toolchain (rustdoc + thumbv8m.main-none-eabihf) missing from golden image" >&2
-  exit 1
-fi
 install -o root -g root -m 0755 /var/tmp/ra8-ci.bin /usr/local/bin/ra8-ci
 rm -f /var/tmp/ra8-ci.bin
 rm -rf /opt/ra8-ci-runner
