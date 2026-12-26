@@ -204,14 +204,14 @@ func TestFuzzYouTrackAndHelpersW31(t *testing.T) {
 	if _, err := validateYouTrackURL("http://127.0.0.1:8080/yt/"); err != nil {
 		t.Fatalf("loopback HTTP should pass: %v", err)
 	}
-	if _, err := validateYouTrackURL("https://youtrack.locked.cv"); err != nil {
+	if _, err := validateYouTrackURL("https://youtrack.example.com"); err != nil {
 		t.Fatalf("HTTPS should pass: %v", err)
 	}
 
-	if _, err := NewYouTrackClient(YouTrackConfig{BaseURL: "https://youtrack.locked.cv"}); err == nil {
+	if _, err := NewYouTrackClient(YouTrackConfig{BaseURL: "https://youtrack.example.com"}); err == nil {
 		t.Fatal("expected missing project error")
 	}
-	if _, err := NewYouTrackClient(YouTrackConfig{BaseURL: "https://youtrack.locked.cv", Project: "RA8EMU"}); err == nil {
+	if _, err := NewYouTrackClient(YouTrackConfig{BaseURL: "https://youtrack.example.com", Project: "RA8EMU"}); err == nil {
 		t.Fatal("expected missing token error when not dry-run")
 	}
 
@@ -231,7 +231,7 @@ func TestFuzzYouTrackAndHelpersW31(t *testing.T) {
 	if _, err := nilClient.FileOrUpdateCrash(context.Background(), CrashArtifact{Signature: "abc"}); err == nil {
 		t.Fatal("expected nil client error")
 	}
-	dry, err := NewYouTrackClient(YouTrackConfig{BaseURL: "https://youtrack.locked.cv", Project: "RA8EMU", DryRun: true})
+	dry, err := NewYouTrackClient(YouTrackConfig{BaseURL: "https://youtrack.example.com", Project: "RA8EMU", DryRun: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestFuzzConcurrentRaceW31(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dry, err := NewYouTrackClient(YouTrackConfig{BaseURL: "https://youtrack.locked.cv", Project: "RA8EMU", DryRun: true})
+	dry, err := NewYouTrackClient(YouTrackConfig{BaseURL: "https://youtrack.example.com", Project: "RA8EMU", DryRun: true})
 	if err != nil {
 		t.Fatal(err)
 	}

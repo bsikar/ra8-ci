@@ -6,6 +6,7 @@ package proxmox
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,7 +22,52 @@ func normalizeGuestOS(guestOS string) string {
 	return guestOS
 }
 
+func labNetworkEnv(subnet, gateway string) []string {
+	subnet = strings.TrimSpace(subnet)
+	gateway = strings.TrimSpace(gateway)
+	var extra []string
+	if subnet != "" {
+		extra = append(extra, "RA8_LAB_CI_SUBNET="+subnet)
+		if pfx, err := netip.ParsePrefix(subnet); err == nil && pfx.Addr().Is4() && pfx.Bits() == 24 {
+			oct := pfx.Addr().As4()
+			addrPrefix := fmt.Sprintf("%d.%d.%d.", oct[0], oct[1], oct[2])
+			extra = append(extra,
+				"RA8_LAB_CI_ADDRESS_PREFIX="+addrPrefix,
+				"RA8_LAB_CI_WINDOWS_HOST="+addrPrefix+"31",
+			)
+		}
+	}
+	if gateway != "" {
+		extra = append(extra, "RA8_LAB_CI_GATEWAY="+gateway)
+	}
+	return extra
+}
+
+func mergeEnvOverrides(base, overrides []string) []string {
+	if len(overrides) == 0 {
+		return base
+	}
+	overrideKeys := make(map[string]struct{}, len(overrides))
+	for _, item := range overrides {
+		key, _, _ := strings.Cut(item, "=")
+		overrideKeys[key] = struct{}{}
+	}
+	out := make([]string, 0, len(base)+len(overrides))
+	for _, item := range base {
+		key, _, _ := strings.Cut(item, "=")
+		if _, drop := overrideKeys[key]; drop {
+			continue
+		}
+		out = append(out, item)
+	}
+	return append(out, overrides...)
+}
+
 func checkLabRecipeBridge(ctx context.Context, repositoryRoot, guestOS, bridge, runID, instanceID string) (bool, error) {
+	return checkLabRecipeBridgeWithNetwork(ctx, repositoryRoot, guestOS, bridge, "", "", runID, instanceID)
+}
+
+func checkLabRecipeBridgeWithNetwork(ctx context.Context, repositoryRoot, guestOS, bridge, subnet, gateway, runID, instanceID string) (bool, error) {
 	vmid, err := parseVMID(instanceID)
 	if err != nil {
 		return false, err
@@ -29,6 +75,9 @@ func checkLabRecipeBridge(ctx context.Context, repositoryRoot, guestOS, bridge, 
 	policyPath := filepath.Join(repositoryRoot, "infra", "terraform", "lab-guest-policy.py")
 	cmd := exec.CommandContext(ctx, "python3", policyPath, "--profile", normalizeGuestOS(guestOS),
 		"--vm-id", strconv.Itoa(vmid), "check-network", runID)
+	if netEnv := labNetworkEnv(subnet, gateway); len(netEnv) > 0 {
+		cmd.Env = mergeEnvOverrides(os.Environ(), netEnv)
+	}
 	output, err := cmd.CombinedOutput()
 	if err == nil {
 		return true, nil
@@ -40,7 +89,7 @@ func checkLabRecipeBridge(ctx context.Context, repositoryRoot, guestOS, bridge, 
 	return false, fmt.Errorf("verify temporary bridge %s: %w: %s", bridge, err, message)
 }
 
-func runLabGuestNetworkAction(ctx context.Context, repositoryRoot, guestOS, node, action, runID, instanceID string) (string, error) {
+func runLabGuestNetworkAction(ctx context.Context, repositoryRoot, guestOS, node, subnet, gateway, action, runID, instanceID string) (string, error) {
 	vmid, err := parseVMID(instanceID)
 	if err != nil {
 		return "", err
@@ -64,20 +113,24 @@ func runLabGuestNetworkAction(ctx context.Context, repositoryRoot, guestOS, node
 		"RA8_LAB_NETWORK_APPROVED=1",
 		"RA8_LAB_EGRESS_APPROVED=1",
 	)
-	cmd.Env = env
+	cmd.Env = mergeEnvOverrides(env, labNetworkEnv(subnet, gateway))
 	output, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(output)), err
 }
 
 func ensureLabNetworkUp(ctx context.Context, repositoryRoot, guestOS, node, bridge, runID, instanceID string) error {
-	present, err := checkLabRecipeBridge(ctx, repositoryRoot, guestOS, bridge, runID, instanceID)
+	return ensureLabNetworkUpWithNetwork(ctx, repositoryRoot, guestOS, node, bridge, "", "", runID, instanceID)
+}
+
+func ensureLabNetworkUpWithNetwork(ctx context.Context, repositoryRoot, guestOS, node, bridge, subnet, gateway, runID, instanceID string) error {
+	present, err := checkLabRecipeBridgeWithNetwork(ctx, repositoryRoot, guestOS, bridge, subnet, gateway, runID, instanceID)
 	if err != nil {
 		return err
 	}
 	if present {
 		return nil
 	}
-	out, err := runLabGuestNetworkAction(ctx, repositoryRoot, guestOS, node, "up", runID, instanceID)
+	out, err := runLabGuestNetworkAction(ctx, repositoryRoot, guestOS, node, subnet, gateway, "up", runID, instanceID)
 	if err != nil {
 		return fmt.Errorf("bring up temporary lab network for run %s: %w: %s", runID, err, out)
 	}
@@ -85,16 +138,20 @@ func ensureLabNetworkUp(ctx context.Context, repositoryRoot, guestOS, node, brid
 }
 
 func ensureLabNetworkDown(ctx context.Context, repositoryRoot, guestOS, node, bridge, runID, instanceID string) error {
+	return ensureLabNetworkDownWithNetwork(ctx, repositoryRoot, guestOS, node, bridge, "", "", runID, instanceID)
+}
+
+func ensureLabNetworkDownWithNetwork(ctx context.Context, repositoryRoot, guestOS, node, bridge, subnet, gateway, runID, instanceID string) error {
 	downCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	present, err := checkLabRecipeBridge(downCtx, repositoryRoot, guestOS, bridge, runID, instanceID)
+	present, err := checkLabRecipeBridgeWithNetwork(downCtx, repositoryRoot, guestOS, bridge, subnet, gateway, runID, instanceID)
 	if err != nil {
 		return err
 	}
 	if !present {
 		return nil
 	}
-	out, err := runLabGuestNetworkAction(downCtx, repositoryRoot, guestOS, node, "down", runID, instanceID)
+	out, err := runLabGuestNetworkAction(downCtx, repositoryRoot, guestOS, node, subnet, gateway, "down", runID, instanceID)
 	if err != nil {
 		return fmt.Errorf("tear down temporary lab network for run %s: %w: %s", runID, err, out)
 	}

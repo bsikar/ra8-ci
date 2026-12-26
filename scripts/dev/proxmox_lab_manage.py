@@ -44,9 +44,9 @@ SSH_TARGET_ARG_INDEX = 2
 SSH_COMMAND_ARG_INDEX = 3
 
 LAB_CI_BRIDGE = "vmbr19"
-LAB_CI_SUBNET = "10.250.19.0/24"
-LAB_CI_GATEWAY = "10.250.19.1"
-LAB_CI_ADDRESS_PREFIX = "10.250.19."
+LAB_CI_SUBNET = os.environ.get("RA8_LAB_CI_SUBNET", "198.51.100.0/24")
+LAB_CI_GATEWAY = os.environ.get("RA8_LAB_CI_GATEWAY", "198.51.100.1")
+LAB_CI_ADDRESS_PREFIX = os.environ.get("RA8_LAB_CI_ADDRESS_PREFIX", "198.51.100.")
 LAB_DEFAULT_LINUX_VM_ID = 9002
 DEV_VM_ID = 9000
 WINDOWS_VM_ID = 9021
@@ -189,7 +189,7 @@ def linux_run_cleanup_script(vmid: int, run_id: str) -> str:
         ' 0 && "$(stat -c %a "$state")" == 600 ]] || { echo \'refusing Linux lab cleanup without '
         "its trusted state marker' >&2; exit 1; }\nread -r old_forward saved_gateway saved_subnet "
         '<"$state"\n[[ ("$old_forward" == 0 || "$old_forward" == 1) && "$saved_gateway" == '
-        '10.250.19.1 && "$saved_subnet" == 10.250.19.0/24 ]] || {\n    echo \'refusing Linux lab '
+        '@GATEWAY@ && "$saved_subnet" == @SUBNET@ ]] || {\n    echo \'refusing Linux lab '
         'cleanup with a mismatched state marker\' >&2; exit 1; }\nif nft list table ip "$table" '
         '>/dev/null 2>&1; then\n    nft delete table ip "$table"\nfi\nother_tables=$(nft list '
         'tables | awk \'$1 == "table" && $2 == "ip" && '
@@ -197,13 +197,18 @@ def linux_run_cleanup_script(vmid: int, run_id: str) -> str:
         "children=$(ip -o link show master \"$bridge\" 2>/dev/null | awk -F': ' '{print $2}')\nif"
         ' [[ -n "$other_tables" || -n "$children" ]]; then\n    echo \'Preserving shared vmbr19; '
         "other run tables or guest ports remain.'\n    exit 0\nfi\n[[ \"$(ip -o -4 addr show dev "
-        '"$bridge" | awk \'NR == 1 {print $4}\')" == 10.250.19.1/24 &&\n   "$(ip -d link show dev '
+        '"$bridge" | awk \'NR == 1 {print $4}\')" == @GATEWAY@/24 &&\n   "$(ip -d link show dev '
         '"$bridge" | grep -c bridge)" -gt 0 ]] || {\n    echo \'refusing to remove an unexpected '
         'vmbr19\' >&2; exit 1; }\nip addr flush dev "$bridge" scope global\nip link set "$bridge" '
         'down\nip link delete "$bridge" type bridge\nsysctl -w "net.ipv4.ip_forward=$old_forward" '
         '>/dev/null\nrm -f -- "$state"\n'
     )
-    return script.replace("@VMID@", str(vmid)).replace("@TABLE@", f"ra8_lab_ci_{run_id}")
+    return (
+        script.replace("@VMID@", str(vmid))
+        .replace("@TABLE@", f"ra8_lab_ci_{run_id}")
+        .replace("@GATEWAY@", LAB_CI_GATEWAY)
+        .replace("@SUBNET@", LAB_CI_SUBNET)
+    )
 
 
 def find_run_key(run_id: str) -> str | None:
@@ -763,11 +768,11 @@ def _cleanup_lab_network() -> int:
         "cleanup without its trusted lifecycle marker' >&2; exit 1;\n            }\n            "
         'read -r restore_forward saved_gateway saved_subnet <"$state"\n            '
         '[[ ("$restore_forward" == 0 || "$restore_forward" == 1) && '
-        '"$saved_gateway" == 10.250.19.1 && "$saved_subnet" == 10.250.19.0/24 ]] || {\n'
+        '"$saved_gateway" == @GATEWAY@ && "$saved_subnet" == @SUBNET@ ]] || {\n'
         "                echo 'refusing vmbr19 cleanup with a mismatched lifecycle marker' >&2; "
         "exit 1;\n            }\n"
         '            [[ "$(ip -o -4 addr show dev vmbr19 | awk \'{print $4}\')" == '
-        '"10.250.19.1/24" &&\n'
+        '"@GATEWAY@/24" &&\n'
         '               "$(ip -d link show dev vmbr19 | grep -c bridge)" -gt 0 ]] || {\n'
         "                echo 'refusing vmbr19 cleanup because its address or link type changed' "
         ">&2; exit 1;\n            }"
@@ -784,7 +789,9 @@ def _cleanup_lab_network() -> int:
         '"$restore_forward" ]]; then\n            sysctl -w "net.ipv4.ip_forward=$restore_forward" '
         '>/dev/null\n            rm -f -- "$state"\n        fi\n        '
     )
-    cleanup_rc = _ssh_bash_script(net_cleanup)
+    cleanup_rc = _ssh_bash_script(
+        net_cleanup.replace("@GATEWAY@", LAB_CI_GATEWAY).replace("@SUBNET@", LAB_CI_SUBNET)
+    )
     if cleanup_rc != 0:
         sys.stderr.write(f"error: Proxmox lab network cleanup failed (exit {cleanup_rc})\n")
         return cleanup_rc

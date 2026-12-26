@@ -9,8 +9,9 @@ Wants=network-online.target
 Type=oneshot
 User=ra8ci
 Group=ra8ci
+# Set RA8_CI_YOUTRACK_URL in /etc/ra8-ci/nightly.env to enable automated crash filing.
 EnvironmentFile=-/etc/ra8-ci/nightly.env
-ExecStart=/usr/local/bin/ra8-ci nightly fuzz --firmware-dir /var/lib/ra8-ci/repos/ra8-firmware --emulator-dir /var/lib/ra8-ci/repos/ra8-emulator --corpus-root /var/lib/ra8-ci/fuzz-corpus --duration 45m --youtrack-url https://youtrack.locked.cv --youtrack-project RA8EMU --json
+ExecStart=/usr/local/bin/ra8-ci nightly fuzz --firmware-dir /var/lib/ra8-ci/repos/ra8-firmware --emulator-dir /var/lib/ra8-ci/repos/ra8-emulator --corpus-root /var/lib/ra8-ci/fuzz-corpus --duration 45m --youtrack-project RA8EMU --json
 TimeoutStartSec=90min
 UMask=0077
 NoNewPrivileges=yes

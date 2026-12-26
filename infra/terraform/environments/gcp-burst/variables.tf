@@ -114,11 +114,11 @@ variable "enable_hil_upload_egress" {
 variable "hil_upload_endpoint_cidr" {
   description = "IPv4 CIDR for the HIL artifact upload endpoint on ra8ci-plane (parity with PLANE_IP in ra8ci_plane_firewall.py)."
   type        = string
-  default     = "10.250.20.10/32"
+  default     = "198.51.100.10/32"
 
   validation {
     condition     = can(cidrhost(var.hil_upload_endpoint_cidr, 0))
-    error_message = "hil_upload_endpoint_cidr must be a valid IPv4 CIDR (e.g. 10.250.20.10/32)."
+    error_message = "hil_upload_endpoint_cidr must be a valid IPv4 CIDR (e.g. 198.51.100.10/32)."
   }
 }
 

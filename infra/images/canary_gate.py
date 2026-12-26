@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import shutil
 import socket
@@ -28,7 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MANIFEST = REPO_ROOT / "infra" / "images" / "manifest.json"
 CANARY_MANAGED_BY = "ra8-ci"
 EXPECTED_TARGET_COUNT = 6
-DEFAULT_HIL_UPLOAD_HOST = "10.250.20.10"
+DEFAULT_HIL_UPLOAD_HOST = os.environ.get("RA8_CI_HIL_UPLOAD_HOST", "192.0.2.10")
 DEFAULT_HIL_UPLOAD_PORT = 8445
 DEFAULT_HIL_UPLOAD_CA = "/etc/ra8-ci/hil-upload-ca.crt"
 MIN_TCP_PORT = 1
@@ -581,7 +582,10 @@ def _selftest_hil_probe() -> list[str]:
     failures: list[str] = []
     gcp_cmd = smoke_command_for("linux", tier="gcp")
     if DEFAULT_HIL_UPLOAD_HOST not in gcp_cmd or str(DEFAULT_HIL_UPLOAD_PORT) not in gcp_cmd:
-        failures.append("GCP Linux canary smoke command missing 10.250.20.10:8445 probe")
+        failures.append(
+            f"GCP Linux canary smoke command missing "
+            f"{DEFAULT_HIL_UPLOAD_HOST}:{DEFAULT_HIL_UPLOAD_PORT} probe"
+        )
     if "hil-probe-ok" in smoke_command_for("linux", tier="proxmox"):
         failures.append("Proxmox Linux canary smoke command should not add GCP HIL probe")
     if "hil-probe-ok" in smoke_command_for("windows", tier="gcp"):

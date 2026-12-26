@@ -191,7 +191,7 @@ func TestHostDevicesListedStatusVMIDAndPersonalNetwork(t *testing.T) {
 			t.Fatalf("personal network host %q was not refused", host)
 		}
 	}
-	for _, host := range []string{"127.0.0.1", "10.250.19.1", "pve1.lab.internal", "not-an-ip"} {
+	for _, host := range []string{"127.0.0.1", "172.31.19.1", "pve1.lab.internal", "not-an-ip"} {
 		if isPersonalNetworkHost(host) {
 			t.Fatalf("lab host %q was misclassified as personal", host)
 		}
@@ -468,7 +468,7 @@ with ctx.wrap_socket(srv, server_side=True) as tls_srv:
 		"node": "pve1", "pool": "ra8-tf-lab", "storage": "ra8-tf-lab", "bridge": "vmbr19",
 		"template_vmid": 9001, "template_name": "ra8-lab-debian-template",
 		"allowed_vmids": [9020], "vm_name_prefix": "ra8-lab-ci-",
-		"ipv4_subnet": "10.250.19.0/24", "ipv4_gateway": "10.250.19.1", "ipv4_host_offset": -8990,
+		"ipv4_subnet": "172.31.19.0/24", "ipv4_gateway": "172.31.19.1", "ipv4_host_offset": -8990,
 		"user_name": "ra8ci", "ssh_host": "pve"
 	}`))
 	if err != nil {
@@ -514,7 +514,7 @@ func TestProxmoxAllowedGuestOSGuard(t *testing.T) {
 		"node": "pve1", "pool": "ra8-tf-lab", "storage": "ra8-tf-lab", "bridge": "vmbr19",
 		"template_vmid": 9001, "template_name": "ra8-lab-debian-template",
 		"allowed_vmids": [9020], "vm_name_prefix": "ra8-lab-ci-",
-		"ipv4_subnet": "10.250.19.0/24", "ipv4_gateway": "10.250.19.1", "ipv4_host_offset": -8990,
+		"ipv4_subnet": "172.31.19.0/24", "ipv4_gateway": "172.31.19.1", "ipv4_host_offset": -8990,
 		"user_name": "ra8ci", "ssh_host": "pve", "guest_os": "windows", "allowed_guest_os": ["linux"]
 	}`
 	if _, err := (Driver{}).ResolveConfig([]byte(base)); !errors.Is(err, ErrInvalid) {

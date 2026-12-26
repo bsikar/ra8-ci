@@ -220,8 +220,8 @@ adopt_legacy_shared_linux_network() {
 
 runner_selftest() {
   runner_linux_guest_ip 9000 >/dev/null 2>&1 && return 1
-  [[ "$(runner_linux_guest_ip 9002)" == 10.250.19.12 ]] || return 1
-  [[ "$(runner_linux_guest_ip 9099)" == 10.250.19.109 ]] || return 1
+  [[ "$(runner_linux_guest_ip 9002)" == "${RA8_LAB_CI_ADDRESS_PREFIX}12" ]] || return 1
+  [[ "$(runner_linux_guest_ip 9099)" == "${RA8_LAB_CI_ADDRESS_PREFIX}109" ]] || return 1
   for vmid in 9000 9001 9010 9011 9012 9021 9100; do
     runner_linux_guest_ip "$vmid" >/dev/null 2>&1 && return 1
   done
@@ -235,20 +235,20 @@ runner_selftest() {
   marker_file="$marker_dir/vmbr19.state"
   owner="$(id -u)"
   chmod 700 "$marker_dir"
-  printf '0 10.250.19.1 10.250.19.0/24\n' >"$marker_file"
+  printf '0 %s %s\n' "$RA8_LAB_CI_GATEWAY" "$RA8_LAB_CI_SUBNET" >"$marker_file"
   chmod 600 "$marker_file"
-  [[ "$(validate_shared_linux_marker "$marker_dir" "$marker_file" "$owner" 10.250.19.1 10.250.19.0/24)" == 0 ]] || {
+  [[ "$(validate_shared_linux_marker "$marker_dir" "$marker_file" "$owner" "$RA8_LAB_CI_GATEWAY" "$RA8_LAB_CI_SUBNET")" == 0 ]] || {
     rm -rf -- "$marker_dir"
     return 1
   }
   chmod 620 "$marker_file"
-  if validate_shared_linux_marker "$marker_dir" "$marker_file" "$owner" 10.250.19.1 10.250.19.0/24 >/dev/null 2>&1; then
+  if validate_shared_linux_marker "$marker_dir" "$marker_file" "$owner" "$RA8_LAB_CI_GATEWAY" "$RA8_LAB_CI_SUBNET" >/dev/null 2>&1; then
     rm -rf -- "$marker_dir"
     return 1
   fi
   chmod 600 "$marker_file"
   chmod 720 "$marker_dir"
-  if validate_shared_linux_marker "$marker_dir" "$marker_file" "$owner" 10.250.19.1 10.250.19.0/24 >/dev/null 2>&1; then
+  if validate_shared_linux_marker "$marker_dir" "$marker_file" "$owner" "$RA8_LAB_CI_GATEWAY" "$RA8_LAB_CI_SUBNET" >/dev/null 2>&1; then
     rm -rf -- "$marker_dir"
     return 1
   fi
@@ -260,7 +260,7 @@ runner_selftest() {
     return 1
   }
   mkdir "$marker_dir/managed"
-  printf '1 10.250.19.1 10.250.19.0/24\n' >"$marker_dir/managed/vmbr19.state"
+  printf '1 %s %s\n' "$RA8_LAB_CI_GATEWAY" "$RA8_LAB_CI_SUBNET" >"$marker_dir/managed/vmbr19.state"
   [[ "$(shared_network_marker_action "$marker_dir/managed" "$marker_dir/managed/vmbr19.state")" == validate ]] || {
     rm -rf -- "$marker_dir"
     return 1
@@ -276,14 +276,14 @@ runner_selftest() {
     'Disposable RA8 lab VM; RA8_LAB_RUN=0d24d95baf22ff15' \
     'terraform;ra8-lab;run-0d24d95baf22ff15' ra8-tf-lab 0 \
     'virtio=02:00:00:00:00:01,bridge=vmbr19,firewall=0' \
-    10.250.19.1/24 'ip=10.250.19.12/24,gw=10.250.19.1' bridge \
+    "${RA8_LAB_CI_GATEWAY}/24" "ip=${RA8_LAB_CI_ADDRESS_PREFIX}12/24,gw=${RA8_LAB_CI_GATEWAY}" bridge \
     ra8_lab_ci_0d24d95baf22ff15 tap9002i0 1 || return 1
   if legacy_bridge_adoptable 9002 0d24d95baf22ff15 running \
     ra8-lab-linux-0d24d95baf22ff15 \
     'Disposable RA8 lab VM; RA8_LAB_RUN=0d24d95baf22ff15' \
     'terraform;ra8-lab;run-0d24d95baf22ff15' ra8-tf-lab 0 \
     'virtio=02:00:00:00:00:01,bridge=vmbr19,firewall=0' \
-    10.250.19.1/24 'ip=10.250.19.12/24,gw=10.250.19.1' bridge \
+    "${RA8_LAB_CI_GATEWAY}/24" "ip=${RA8_LAB_CI_ADDRESS_PREFIX}12/24,gw=${RA8_LAB_CI_GATEWAY}" bridge \
     ra8_lab_ci_0d24d95baf22ff15 'tap9002i0 tap9003i0' 1; then
     return 1
   fi
@@ -292,7 +292,7 @@ runner_selftest() {
     'Disposable RA8 lab VM; RA8_LAB_RUN=0d24d95baf22ff15' \
     'terraform;ra8-lab;run-0d24d95baf22ff15' ra8-tf-lab 0 \
     'virtio=02:00:00:00:00:01,bridge=vmbr19,firewall=0' \
-    10.250.19.1/24 'ip=10.250.19.11/24,gw=10.250.19.1' bridge \
+    "${RA8_LAB_CI_GATEWAY}/24" "ip=${RA8_LAB_CI_ADDRESS_PREFIX}11/24,gw=${RA8_LAB_CI_GATEWAY}" bridge \
     ra8_lab_ci_0d24d95baf22ff15 tap9002i0 1; then
     return 1
   fi
@@ -301,7 +301,7 @@ runner_selftest() {
     'Disposable RA8 lab VM; RA8_LAB_RUN=0d24d95baf22ff15' \
     'terraform;ra8-lab;run-0d24d95baf22ff15' ra8-tf-lab 0 \
     'virtio=02:00:00:00:00:01,bridge=vmbr19,firewall=0' \
-    10.250.19.2/24 'ip=10.250.19.12/24,gw=10.250.19.1' bridge \
+    "${RA8_LAB_CI_ADDRESS_PREFIX}2/24" "ip=${RA8_LAB_CI_ADDRESS_PREFIX}12/24,gw=${RA8_LAB_CI_GATEWAY}" bridge \
     ra8_lab_ci_0d24d95baf22ff15 tap9002i0 1; then
     return 1
   fi
@@ -385,16 +385,19 @@ if [[ "$PROFILE" == "linux" ]]; then
   GUEST_USER="terraform-lab"
 elif [[ "$PROFILE" == "windows" ]]; then
   REQUESTED_VM_ID="${REQUESTED_VM_ID:-9010}"
-  [[ "$REQUESTED_VM_ID" == 9010 && ( -z "$REQUESTED_GUEST_IP" || "$REQUESTED_GUEST_IP" == "10.250.8.20" ) ]] || {
-    echo "$(ts) error: Windows runner target must remain VMID 9010 at 10.250.8.20."
+  WIN_SUBNET="${RA8_LAB_WIN_SUBNET:-192.0.2.0/24}"
+  WIN_GATEWAY="${RA8_LAB_WIN_GATEWAY:-192.0.2.1}"
+  WIN_GUEST_IP="${RA8_LAB_WIN_GUEST_IP:-192.0.2.20}"
+  [[ "$REQUESTED_VM_ID" == 9010 && ( -z "$REQUESTED_GUEST_IP" || "$REQUESTED_GUEST_IP" == "$WIN_GUEST_IP" ) ]] || {
+    echo "$(ts) error: Windows runner target must remain VMID 9010 at $WIN_GUEST_IP."
     exit 2
   }
   VM_ID=9010
   TEMPLATE_ID=9012
   BRIDGE="vmbr8"
-  SUBNET="10.250.8.0/24"
-  GATEWAY="10.250.8.1"
-  GUEST_IP="10.250.8.20"
+  SUBNET="$WIN_SUBNET"
+  GATEWAY="$WIN_GATEWAY"
+  GUEST_IP="$WIN_GUEST_IP"
   GUEST_USER="Administrator"
   if [[ -n "${RA8_LAB_WINDOWS_PASSWORD:-}" ]]; then
     echo "$(ts) error: RA8_LAB_WINDOWS_PASSWORD is set in this runner's environment."
@@ -787,7 +790,7 @@ if [[ "$PROFILE" == "linux" ]]; then
   echo "$(ts) Preparing Linux guest CI substrate and dependencies..."
   ssh "${SSH_OPTS[@]}" "$GUEST_USER@$GUEST_IP" bash -s -- "$GATEWAY" "$remote_src_dir" <<'GUEST_SETUP'
 set -euo pipefail
-gateway="${1:-10.250.19.1}"
+gateway="${1:-198.51.100.1}"
 remote_src_dir="$2"
 trap 'rm -rf -- "${remote_src_dir:-}"' EXIT
 

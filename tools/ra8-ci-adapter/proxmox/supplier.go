@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -91,7 +92,12 @@ func (Driver) NewController(_ context.Context, rt labsupply.Runtime, topology la
 }
 
 func prepareProxmoxGuestSSH(repositoryRoot string) func(context.Context, string, labsupply.RunnerProfile) (labsupply.GuestSSHTarget, error) {
+	return prepareProxmoxGuestSSHWithNetwork(repositoryRoot, "", "")
+}
+
+func prepareProxmoxGuestSSHWithNetwork(repositoryRoot, subnet, gateway string) func(context.Context, string, labsupply.RunnerProfile) (labsupply.GuestSSHTarget, error) {
 	proxyPath := filepath.Join(repositoryRoot, "scripts", "dev", "ssh_loopback_proxy.py")
+	netEnv := labNetworkEnv(subnet, gateway)
 	return func(_ context.Context, instanceID string, profile labsupply.RunnerProfile) (labsupply.GuestSSHTarget, error) {
 		vmid, err := parseVMID(instanceID)
 		if err != nil {
@@ -108,6 +114,9 @@ func prepareProxmoxGuestSSH(repositoryRoot string) func(context.Context, string,
 			args = append(args, "--target", "guest", "--vmid", strconv.Itoa(vmid))
 		}
 		cmd := exec.Command("python3", args...)
+		if len(netEnv) > 0 {
+			cmd.Env = mergeEnvOverrides(os.Environ(), netEnv)
+		}
 		cmd.Stdout = io.Discard
 		cmd.Stderr = io.Discard
 		if err := cmd.Start(); err != nil {

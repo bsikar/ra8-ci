@@ -52,7 +52,7 @@ func TestLoadHILArtifactServerConfig(t *testing.T) {
 
 	clearAll()
 	t.Setenv("RA8_CI_HIL_ARTIFACT_DIR", dir)
-	t.Setenv("RA8_CI_HIL_UPLOAD_LISTEN_ADDR", "10.250.20.10:8445")
+	t.Setenv("RA8_CI_HIL_UPLOAD_LISTEN_ADDR", "192.0.2.10:8445")
 	t.Setenv("RA8_CI_HIL_UPLOAD_KEY_FILE", keyPath)
 	t.Setenv("RA8_CI_HIL_UPLOAD_ALLOWED_WORKFLOW_REFS", "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main")
 	t.Setenv("RA8_CI_HIL_ARTIFACT_MAX_BYTES", "1048576")
@@ -65,7 +65,7 @@ func TestLoadHILArtifactServerConfig(t *testing.T) {
 	if cfg == nil || cfg.RootDir != dir || cfg.MaxTotalBytes != 1048576 || cfg.TTL != 12*time.Hour {
 		t.Fatalf("unexpected hilstore cfg: %+v", cfg)
 	}
-	if listen != "10.250.20.10:8445" || !bytes.Equal(key, rawKey) || len(refs) != 1 {
+	if listen != "192.0.2.10:8445" || !bytes.Equal(key, rawKey) || len(refs) != 1 {
 		t.Fatalf("unexpected listen=%q refs=%v", listen, refs)
 	}
 }
@@ -79,7 +79,7 @@ func TestControllerHILUploadValidationAndWorkflowGating(t *testing.T) {
 
 	allowedRef := "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
 	cfg := &controllerHILArtifactUploadCfg{
-		ServerURL:           "https://10.250.20.10:8445",
+		ServerURL:           "https://192.0.2.10:8445",
 		ServerCABundleFile:  caPath,
 		UploadKeyFile:       keyPath,
 		AllowedWorkflowRefs: []string{allowedRef},

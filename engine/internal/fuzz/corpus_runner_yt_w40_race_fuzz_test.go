@@ -335,7 +335,7 @@ func TestFuzzFullPipelineConcurrentW40(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dry, err := NewYouTrackClient(YouTrackConfig{BaseURL: "https://youtrack.locked.cv", Project: "RA8EMU", DryRun: true})
+	dry, err := NewYouTrackClient(YouTrackConfig{BaseURL: "https://youtrack.example.com", Project: "RA8EMU", DryRun: true})
 	if err != nil {
 		t.Fatal(err)
 	}

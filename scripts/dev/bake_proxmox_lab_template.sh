@@ -241,7 +241,7 @@ subprocess.run(["git", "-C", sys.argv[1], "archive", "--format=tar", "-o", sys.a
   info "Baking pinned CI toolchains inside baker VM (using local apt and artifact caches)..."
   ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" bash -s -- "$GATEWAY" <<'GUEST_BAKE'
 set -euo pipefail
-gateway="${1:-10.250.19.1}"
+gateway="${1:-198.51.100.1}"
 BAKE_STAGE="$(mktemp -d)"
 trap 'rm -rf -- "${BAKE_STAGE:-}"' EXIT
 

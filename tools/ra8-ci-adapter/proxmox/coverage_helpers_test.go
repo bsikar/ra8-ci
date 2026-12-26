@@ -50,8 +50,8 @@ func TestCoverageHelpersEdgeCases(t *testing.T) {
 		}
 	}
 
-	subnet := netip.MustParsePrefix("10.250.19.0/24")
-	gateway := netip.MustParseAddr("10.250.19.1")
+	subnet := netip.MustParsePrefix("172.31.19.0/24")
+	gateway := netip.MustParseAddr("172.31.19.1")
 	for _, tc := range []struct {
 		name     string
 		offset   int
@@ -59,7 +59,7 @@ func TestCoverageHelpersEdgeCases(t *testing.T) {
 		override string
 	}{
 		{name: "bad override outside subnet", offset: -8990, vmid: 9020, override: "192.168.1.50/24"},
-		{name: "override hits gateway", offset: -8990, vmid: 9020, override: "10.250.19.1/24"},
+		{name: "override hits gateway", offset: -8990, vmid: 9020, override: "172.31.19.1/24"},
 		{name: "derived octet out of range", offset: -8990, vmid: 8990},
 		{name: "derived ip hits gateway", offset: -9019, vmid: 9020},
 	} {
