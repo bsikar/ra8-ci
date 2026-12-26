@@ -138,6 +138,23 @@ func (b *localBackend) Put(_ context.Context, key string, r io.Reader, _ int64, 
 	return nil
 }
 
+// PutFile commits a verified staged file on the same filesystem via atomic rename,
+// avoiding a redundant second disk write on the local backend.
+func (b *localBackend) PutFile(_ context.Context, key, stagedPath string) error {
+	path, err := b.resolveKey(key)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	if err := os.Chmod(stagedPath, 0o640); err != nil {
+		return err
+	}
+	return os.Rename(stagedPath, path)
+}
+
 func (b *localBackend) Delete(_ context.Context, key string) error {
 	path, err := b.resolveKey(key)
 	if err != nil {

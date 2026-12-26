@@ -28,28 +28,43 @@ const (
 // rolling 24h/30d spend caps plus per-VM hourly rate accounting enforced
 // atomically when reserving a runner VM. Zero disables each field.
 type CloudGuardrailOptions struct {
-	MaxCloudVMs        int
-	HourlyCostUSD      float64
-	DailySpendCapUSD   float64
-	MonthlySpendCapUSD float64
+	MaxCloudVMs          int
+	HourlyCostUSD        float64
+	DailySpendCapUSD     float64
+	MonthlySpendCapUSD   float64
+	MaxConcurrentVMs     int
+	MaxRepoConcurrentVMs int
 }
 
-// Valid reports whether all cloud guardrail values are finite and within bounds.
+// Valid reports whether all guardrail values are finite and within bounds.
 func (o CloudGuardrailOptions) Valid() bool {
 	return o.MaxCloudVMs >= 0 && o.MaxCloudVMs <= maxCloudVMsLimit &&
+		o.MaxConcurrentVMs >= 0 && o.MaxConcurrentVMs <= maxCloudVMsLimit &&
+		o.MaxRepoConcurrentVMs >= 0 && o.MaxRepoConcurrentVMs <= maxCloudVMsLimit &&
 		validNonNegativeMoney(o.HourlyCostUSD, maxHourlyCostUSD) &&
 		validNonNegativeMoney(o.DailySpendCapUSD, maxCloudSpendCapUSD) &&
 		validNonNegativeMoney(o.MonthlySpendCapUSD, maxCloudSpendCapUSD)
 }
 
-// Enabled reports whether any cloud guardrail or cost rate is configured.
+// Enabled reports whether any cloud or provider concurrency guardrail or cost rate is configured.
 func (o CloudGuardrailOptions) Enabled() bool {
-	return o.MaxCloudVMs > 0 || o.HourlyCostUSD > 0 || o.DailySpendCapUSD > 0 || o.MonthlySpendCapUSD > 0
+	return o.MaxCloudVMs > 0 || o.HourlyCostUSD > 0 || o.DailySpendCapUSD > 0 || o.MonthlySpendCapUSD > 0 ||
+		o.MaxConcurrentVMs > 0 || o.MaxRepoConcurrentVMs > 0
 }
 
-// HasCaps reports whether any blocking cloud concurrency or spend cap is enabled.
-func (o CloudGuardrailOptions) HasCaps() bool {
+// HasCloudCaps reports whether any blocking cloud concurrency or spend cap is enabled.
+func (o CloudGuardrailOptions) HasCloudCaps() bool {
 	return o.MaxCloudVMs > 0 || o.DailySpendCapUSD > 0 || o.MonthlySpendCapUSD > 0
+}
+
+// HasConcurrencyCaps reports whether any provider/location or per-repo VM concurrency cap is enabled.
+func (o CloudGuardrailOptions) HasConcurrencyCaps() bool {
+	return o.MaxConcurrentVMs > 0 || o.MaxRepoConcurrentVMs > 0
+}
+
+// HasCaps reports whether any blocking cloud, spend, or concurrency cap is enabled.
+func (o CloudGuardrailOptions) HasCaps() bool {
+	return o.HasCloudCaps() || o.HasConcurrencyCaps()
 }
 
 func validNonNegativeMoney(v, maxAllowed float64) bool {

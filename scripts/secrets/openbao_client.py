@@ -49,7 +49,7 @@ _ASCII_DEL = 127
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Refuse HTTP redirects so Vault tokens and AppRole secrets never leak."""
 
-    def redirect_request(  # noqa: PLR0913
+    def redirect_request(  # noqa: PLR0913, PLR0917 -- stdlib HTTPRedirectHandler override
         self,
         req: urllib.request.Request,
         fp: object,

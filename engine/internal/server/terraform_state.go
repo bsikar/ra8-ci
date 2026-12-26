@@ -16,8 +16,16 @@ func (s *Server) terraformState(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "invalid_argument", "invalid runner reservation ID", false)
 		return
 	}
+	if err := s.verifyPeer(r); err != nil {
+		s.deny(w, r, terraformStateAction(r.Method), reservationID, err)
+		return
+	}
 	repository, err := s.store.LookupRunnerVMRepository(r.Context(), reservationID)
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			s.deny(w, r, terraformStateAction(r.Method), reservationID, store.ErrDenied)
+			return
+		}
 		writeTerraformStateError(w, err)
 		return
 	}

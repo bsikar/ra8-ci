@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/github"
@@ -26,10 +27,12 @@ var _ cloudGuardrailLedger = (*store.Store)(nil)
 
 func (o Options) cloudGuardrailOptions() store.CloudGuardrailOptions {
 	return store.CloudGuardrailOptions{
-		MaxCloudVMs:        o.MaxCloudVMs,
-		HourlyCostUSD:      o.HourlyCostUSD,
-		DailySpendCapUSD:   o.DailySpendCapUSD,
-		MonthlySpendCapUSD: o.MonthlySpendCapUSD,
+		MaxCloudVMs:          o.MaxCloudVMs,
+		HourlyCostUSD:        o.HourlyCostUSD,
+		DailySpendCapUSD:     o.DailySpendCapUSD,
+		MonthlySpendCapUSD:   o.MonthlySpendCapUSD,
+		MaxConcurrentVMs:     o.MaxConcurrentVMs,
+		MaxRepoConcurrentVMs: o.MaxRepoConcurrentVMs,
 	}
 }
 
@@ -45,7 +48,7 @@ func (h *Handler) reserveWithGuardrails(
 	cgLedger, ok := h.ledger.(cloudGuardrailLedger)
 	if !ok {
 		if guard.HasCaps() {
-			return store.RunnerVM{}, false, errors.New("cloud guardrails require a ledger implementing CloudGuardrailLedger")
+			return store.RunnerVM{}, false, errors.New("reservation guardrails require a ledger implementing CloudGuardrailLedger")
 		}
 		return h.ledger.ReserveRunnerVM(ctx, h.config.Actor, input, h.config.unclaimedLease())
 	}
@@ -53,8 +56,15 @@ func (h *Handler) reserveWithGuardrails(
 	if err != nil {
 		if errors.Is(err, store.ErrCloudSpendCapReached) {
 			h.emitCloudGuardrailBlocked(job, "spend_cap_reached", err)
-		} else if errors.Is(err, store.ErrCapacityReached) && guard.MaxCloudVMs > 0 {
-			h.emitCloudGuardrailBlocked(job, "max_cloud_vms_reached", err)
+		} else if errors.Is(err, store.ErrCapacityReached) {
+			switch {
+			case guard.MaxRepoConcurrentVMs > 0 && strings.Contains(err.Error(), "max_per_repo_vms"):
+				h.emitConcurrencyGuardrailBlocked(job, "max_per_repo_vms_reached", guard.MaxRepoConcurrentVMs, err)
+			case guard.MaxConcurrentVMs > 0 && strings.Contains(err.Error(), "max_concurrent_vms"):
+				h.emitConcurrencyGuardrailBlocked(job, "max_concurrent_vms_reached", guard.MaxConcurrentVMs, err)
+			case guard.MaxCloudVMs > 0:
+				h.emitCloudGuardrailBlocked(job, "max_cloud_vms_reached", err)
+			}
 		}
 	}
 	return vm, created, err

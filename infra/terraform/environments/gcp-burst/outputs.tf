@@ -19,8 +19,13 @@ output "killswitch_function_url" {
 }
 
 output "ci_runner_service_account_email" {
-  description = "Least-privilege service account email for ra8-ci / Spot dev runners."
+  description = "Control-plane controller service account email (kept off runner VMs)."
   value       = google_service_account.ci_runner.email
+}
+
+output "ci_runner_vm_service_account_email" {
+  description = "Zero-IAM runtime service account email optionally attached to ephemeral Spot runner VMs."
+  value       = google_service_account.ci_runner_vm.email
 }
 
 output "cache_bucket_name" {

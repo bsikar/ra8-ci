@@ -14,9 +14,3 @@
   ansible.builtin.service:
     name: nginx
     state: restarted
-
-- name: Restart lab artifact server
-  ansible.builtin.systemd:
-    name: ra8-lab-artifact-server.service
-    state: restarted
-    daemon_reload: true

@@ -240,8 +240,21 @@ func TestHTTPServerAuthIsolationAndMetrics(t *testing.T) {
 	if snap.Puts != 1 || snap.StoredBytes != int64(len(payload)) {
 		t.Fatalf("unexpected metrics snapshot: %+v", snap)
 	}
+	if _, err := os.Stat(metricsFile); !os.IsNotExist(err) {
+		t.Fatalf("hot-path GET/PUT should not synchronously flush metricsFile, stat err=%v", err)
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/v1/cache/prune", nil)
+	req.Header.Set("Authorization", "Bearer "+metricsTok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST /v1/cache/prune: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /v1/cache/prune status = %d, want 200", resp.StatusCode)
+	}
 	if _, err := os.Stat(metricsFile); err != nil {
-		t.Fatalf("expected metrics file flushed: %v", err)
+		t.Fatalf("expected metrics file flushed on prune: %v", err)
 	}
 }
 

@@ -162,7 +162,7 @@ resource "google_cloudfunctions2_function" "billing_killswitch" {
     trigger_region        = var.region
     event_type            = "google.cloud.pubsub.topic.v1.messagePublished"
     pubsub_topic          = google_pubsub_topic.billing_killswitch[0].id
-    retry_policy          = "RETRY_POLICY_DO_NOT_RETRY"
+    retry_policy          = "RETRY_POLICY_RETRY"
     service_account_email = google_service_account.billing_killswitch[0].email
   }
 
@@ -274,7 +274,6 @@ resource "google_service_account" "ci_runner" {
 resource "google_project_iam_member" "ci_runner_roles" {
   for_each = toset([
     "roles/compute.instanceAdmin.v1",
-    "roles/iam.serviceAccountUser",
     "roles/storage.objectAdmin",
     "roles/viewer",
   ])
@@ -282,6 +281,23 @@ resource "google_project_iam_member" "ci_runner_roles" {
   project = local.resolved_project_id
   role    = each.value
   member  = "serviceAccount:${google_service_account.ci_runner.email}"
+}
+
+# Dedicated zero-IAM runtime identity for ephemeral Spot runner VMs (optional;
+# runner VMs default to no attached SA). Scoped actAs prevents the controller SA
+# from impersonating billing-killswitch-sa or any other project service account.
+resource "google_service_account" "ci_runner_vm" {
+  project      = local.resolved_project_id
+  account_id   = "ra8-ci-runner-vm"
+  display_name = "RA8 Ephemeral Spot Runner VM SA (No Project IAM)"
+
+  depends_on = [google_project_service.required["iam.googleapis.com"]]
+}
+
+resource "google_service_account_iam_member" "ci_runner_act_as_vm" {
+  service_account_id = google_service_account.ci_runner_vm.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${google_service_account.ci_runner.email}"
 }
 
 # --- Optional Same-Region Cache Bucket ---

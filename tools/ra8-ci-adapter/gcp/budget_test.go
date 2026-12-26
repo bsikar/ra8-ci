@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -415,5 +416,43 @@ func TestBudgetSaveLedgerAtomicTempNoLeakedTmp(t *testing.T) {
 		if strings.HasSuffix(e.Name(), ".tmp") {
 			t.Fatalf("leaked temp file: %s", e.Name())
 		}
+	}
+}
+
+func TestBudgetLedgerSharedAcrossTrackersNoClobber(t *testing.T) {
+	ledgerPath := filepath.Join(t.TempDir(), "gcp-budget-ledger.json")
+	baseNow := time.Date(2026, 6, 10, 12, 0, 0, 0, time.UTC)
+	cfg := ProviderConfig{
+		ProjectID: "ra8-ci-burst-example",
+		GuestOS:   "linux",
+		Budget: &BudgetConfig{
+			LocalLedgerFile: ledgerPath,
+			MaxSpendUSD:     100,
+			BudgetLimitUSD:  100,
+		},
+	}
+	t1 := newBudgetTracker(cfg, nil, func() time.Time { return baseNow })
+	t2 := newBudgetTracker(cfg, nil, func() time.Time { return baseNow })
+
+	if err := t1.RecordVMStart("vm-alpha", "res-1", "us-central1-a", "c3d-standard-4", baseNow); err != nil {
+		t.Fatalf("t1 RecordVMStart: %v", err)
+	}
+	if err := t2.RecordVMStart("vm-beta", "res-2", "us-central1-b", "c3d-standard-4", baseNow); err != nil {
+		t.Fatalf("t2 RecordVMStart: %v", err)
+	}
+	// Reload via t1 (which already loaded once) and verify vm-beta is preserved!
+	if err := t1.RecordVMEnd("vm-alpha", "c3d-standard-4", baseNow, baseNow.Add(time.Hour)); err != nil {
+		t.Fatalf("t1 RecordVMEnd: %v", err)
+	}
+	if err := t2.RecordVMEnd("vm-beta", "c3d-standard-4", baseNow, baseNow.Add(time.Hour)); err != nil {
+		t.Fatalf("t2 RecordVMEnd: %v", err)
+	}
+	snap, err := t1.CheckBudget(context.Background())
+	if err != nil {
+		t.Fatalf("CheckBudget: %v", err)
+	}
+	// Each c3d-standard-4 runs for 1h at $0.050/h -> combined $0.100.
+	if math.Abs(snap.LocalTrackedUSD-0.10) > 1e-6 {
+		t.Fatalf("LocalTrackedUSD = %v, want 0.10 (no clobber between trackers)", snap.LocalTrackedUSD)
 	}
 }

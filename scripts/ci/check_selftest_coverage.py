@@ -78,9 +78,7 @@ SHELL_CONTROL = frozenset({";", "&&", "||", "|", "&", "(", ")"})
 SELFTEST_ARGS = frozenset(
     {"--selftest", "--selftest-lint", "--selftest-test", "--selftest-offline", "selftest"}
 )
-MULTI_SELFTEST_REQUIREMENTS = {
-    "scripts/checks/check_zig.py": frozenset({"--selftest-lint", "--selftest-test"}),
-}
+MULTI_SELFTEST_REQUIREMENTS: dict[str, frozenset[str]] = {}
 
 # Directories whose scripts are DETECTORS and therefore owe a selftest under
 # Rule B. Derived from the scripts/ taxonomy documented in CLAUDE.md.
@@ -268,9 +266,13 @@ def collect() -> dict[str, bool]:
     return expand_helpers(direct, read)
 
 
-def multi_selftest_findings(texts: list[str]) -> list[str]:
+def multi_selftest_findings(
+    texts: list[str],
+    requirements: dict[str, frozenset[str]] | None = None,
+) -> list[str]:
     """Require every deliberately split selftest mode on its own invocation."""
-    observed = {rel: set() for rel in MULTI_SELFTEST_REQUIREMENTS}
+    reqs = MULTI_SELFTEST_REQUIREMENTS if requirements is None else requirements
+    observed: dict[str, set[str]] = {rel: set() for rel in reqs}
     for text in texts:
         for segment in _shell_segments(text):
             for index, token in enumerate(segment):
@@ -280,7 +282,7 @@ def multi_selftest_findings(texts: list[str]) -> list[str]:
                 observed[match.group(1)].update(SELFTEST_ARGS.intersection(segment[index + 1 :]))
     return [
         f"{rel}: missing required selftest mode(s): {', '.join(sorted(required - observed[rel]))}"
-        for rel, required in MULTI_SELFTEST_REQUIREMENTS.items()
+        for rel, required in reqs.items()
         if required - observed[rel]
     ]
 
@@ -448,13 +450,13 @@ def _selftest_cases() -> list[tuple[str, str, bool]]:
     return [
         (
             "a detector whose selftest the gate runs (flag form)",
-            "gate_x() (\n  set -e\n  python3 scripts/checks/check_asm.py --selftest\n"
-            "  python3 scripts/checks/check_asm.py\n)\n",
+            "gate_x() (\n  set -e\n  python3 scripts/checks/check_ruff.py --selftest\n"
+            "  python3 scripts/checks/check_ruff.py\n)\n",
             False,
         ),
         (
             "a detector whose selftest the gate SKIPS",
-            "gate_x() (\n  set -e\n  python3 scripts/checks/check_asm.py\n)\n",
+            "gate_x() (\n  set -e\n  python3 scripts/checks/check_ruff.py\n)\n",
             True,
         ),
         (
@@ -469,23 +471,23 @@ def _selftest_cases() -> list[tuple[str, str, bool]]:
         ),
         (
             "a commented-out invocation is not an invocation",
-            "gate_x() (\n  set -e\n  # python3 scripts/checks/check_asm.py\n  true\n)\n",
+            "gate_x() (\n  set -e\n  # python3 scripts/checks/check_ruff.py\n  true\n)\n",
             False,
         ),
         (
             "a selftest word in a later command does not confer credit",
-            "gate_x() (\n  python3 scripts/checks/check_asm.py; echo --selftest\n)\n",
+            "gate_x() (\n  python3 scripts/checks/check_ruff.py; echo --selftest\n)\n",
             True,
         ),
         (
             "a neighboring detector's selftest does not confer credit",
-            "gate_x() (\n  python3 scripts/checks/check_asm.py && "
+            "gate_x() (\n  python3 scripts/checks/check_ruff.py && "
             "python3 scripts/checks/check_shebangs.py --selftest\n)\n",
             True,
         ),
         (
             "quoted prose naming a detector is not an invocation",
-            'gate_x() (\n  echo "scripts/checks/check_asm.py --selftest"\n)\n',
+            'gate_x() (\n  echo "scripts/checks/check_ruff.py --selftest"\n)\n',
             False,
         ),
     ]
@@ -556,7 +558,10 @@ def _taxonomy_cases() -> list[tuple[str, bool]]:
         ``(label, held)`` per case.
     """
     return [
-        ("scripts/checks/ is classified as a detector", is_detector("scripts/checks/check_asm.py")),
+        (
+            "scripts/checks/ is classified as a detector",
+            is_detector("scripts/checks/check_ruff.py"),
+        ),
         (
             "scripts/ci/check_*.py is classified as a detector",
             is_detector("scripts/ci/check_gate_bodies.py"),
@@ -569,7 +574,7 @@ def _taxonomy_cases() -> list[tuple[str, bool]]:
             "scripts/report/ is NOT a detector",  # PATHREF-OK: fixture
             not is_detector("scripts/report/app_sizes.py"),  # PATHREF-OK: fixture
         ),
-        ("the flag selftest spelling is detected", has_selftest("scripts/checks/check_asm.py")),
+        ("the flag selftest spelling is detected", has_selftest("scripts/checks/check_ruff.py")),
         ("the subcommand selftest spelling is detected", has_selftest("scripts/hil/bench.sh")),
     ]
 
@@ -626,29 +631,26 @@ def _implementation_cases() -> list[tuple[str, bool]]:
 
 def _multi_mode_cases() -> list[tuple[str, bool]]:
     """Prove split selftest modes are exact, associated, and all required."""
+    reqs = {
+        "scripts/checks/check_go.py": frozenset({"--selftest-lint", "--selftest-test"}),
+    }
     both = [
-        "python3 scripts/checks/check_rust.py --selftest-lint\n"
-        "python3 scripts/checks/check_rust.py --selftest-test\n",
-        "python3 scripts/checks/check_zig.py --selftest-lint\n"
-        "python3 scripts/checks/check_zig.py --selftest-test\n",
+        "python3 scripts/checks/check_go.py --selftest-lint\n"
+        "python3 scripts/checks/check_go.py --selftest-test\n",
     ]
     missing = [
-        "python3 scripts/checks/check_rust.py --selftest-lint\n"
-        "python3 scripts/checks/check_rust.py --selftest-test\n",
-        "python3 scripts/checks/check_zig.py --selftest-lint\n",
+        "python3 scripts/checks/check_go.py --selftest-lint\n",
     ]
     neighboring = [
-        "python3 scripts/checks/check_rust.py --selftest-lint\n"
-        "python3 scripts/checks/check_rust.py --selftest-test\n",
-        "python3 scripts/checks/check_zig.py --selftest-lint\n"
-        "python3 scripts/checks/check_asm.py --selftest-test\n",
+        "python3 scripts/checks/check_go.py --selftest-lint\n"
+        "python3 scripts/checks/check_ruff.py --selftest-test\n",
     ]
     return [
-        ("all required split selftests stay quiet", not multi_selftest_findings(both)),
-        ("a missing split test selftest fires", bool(multi_selftest_findings(missing))),
+        ("all required split selftests stay quiet", not multi_selftest_findings(both, reqs)),
+        ("a missing split test selftest fires", bool(multi_selftest_findings(missing, reqs))),
         (
             "a neighboring script cannot supply the missing mode",
-            bool(multi_selftest_findings(neighboring)),
+            bool(multi_selftest_findings(neighboring, reqs)),
         ),
     ]
 

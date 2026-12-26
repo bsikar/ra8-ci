@@ -133,7 +133,7 @@ def check_specific_hardening(repo_root: Path = REPO_ROOT) -> None:
         msg="hil_runner.yml must use ansible.builtin.tempfile instead of predictable temp dest",
     )
 
-    for rel in ("infra/azure/reap_orphans.py", "infra/azure/bootstrap_regions.sh"):
+    for rel in ("infra/azure/bootstrap_regions.sh",):
         body = (repo_root / rel).read_text(encoding="utf-8")
         _expect(
             cond=PERSONAL_HOME_RE.search(body) is None,

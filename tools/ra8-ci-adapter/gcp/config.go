@@ -41,7 +41,8 @@ const (
 	defaultAllocationCooldownSeconds = 120
 	defaultOpTimeoutSeconds          = 600
 	defaultBudgetPollSeconds         = 60
-	defaultCloudPlatformScope        = "https://www.googleapis.com/auth/cloud-platform"
+	defaultRunnerSAScope             = "https://www.googleapis.com/auth/logging.write"
+	disallowedCloudPlatformScope     = "https://www.googleapis.com/auth/cloud-platform"
 )
 
 var (
@@ -401,8 +402,18 @@ func validateAndNormalizeConfig(cfg *ProviderConfig) error {
 	if cfg.ServiceAccountEmail != "" && !gcpEmailRegexp.MatchString(cfg.ServiceAccountEmail) {
 		return fmt.Errorf("%w: service_account_email %q is invalid", ErrInvalid, cfg.ServiceAccountEmail)
 	}
+	for i, scope := range cfg.ServiceAccountScopes {
+		trimmed := strings.TrimSpace(scope)
+		if trimmed == "" {
+			return fmt.Errorf("%w: service_account_scopes must not contain empty values", ErrInvalid)
+		}
+		if strings.EqualFold(trimmed, disallowedCloudPlatformScope) || strings.EqualFold(trimmed, "cloud-platform") {
+			return fmt.Errorf("%w: unrestricted cloud-platform scope is forbidden on ephemeral runner VMs", ErrInvalid)
+		}
+		cfg.ServiceAccountScopes[i] = trimmed
+	}
 	if cfg.ServiceAccountEmail != "" && len(cfg.ServiceAccountScopes) == 0 {
-		cfg.ServiceAccountScopes = []string{defaultCloudPlatformScope}
+		cfg.ServiceAccountScopes = []string{defaultRunnerSAScope}
 	}
 	cfg.CredentialsFile = strings.TrimSpace(cfg.CredentialsFile)
 	if cfg.CredentialsFile != "" && !filepath.IsAbs(cfg.CredentialsFile) {

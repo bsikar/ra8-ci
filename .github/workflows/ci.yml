@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+---
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go (engine + adapters)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: |
+            engine/go.sum
+            tools/ra8-ci-adapter/go.sum
+
+      - name: Check engine (gofmt, cross-OS vet, tests, build)
+        run: |
+          cd engine
+          export GOWORK=off
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            printf "gofmt needed:\n%s\n" "$unformatted" >&2
+            exit 1
+          fi
+          for os in linux windows darwin; do
+            GOOS="$os" go vet ./...
+          done
+          go test -count=1 ./...
+          go build -o /dev/null .
+
+      - name: Check provider adapters (gofmt, vet, tests, build)
+        run: |
+          cd tools/ra8-ci-adapter
+          export GOWORK=off
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            printf "gofmt needed:\n%s\n" "$unformatted" >&2
+            exit 1
+          fi
+          go vet -mod=readonly ./...
+          go test -mod=readonly -count=1 ./...
+          go build -mod=readonly -o /dev/null ./ra8-ci
+
+  scripts-and-lint:
+    name: Python, scripts, YAML & Ansible
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: extractions/setup-just@v2
+
+      - name: Install pinned shfmt
+        run: |
+          shfmt_ver="3.13.1"
+          shfmt_sha="fb096c5d1ac6beabbdbaa2874d025badb03ee07929f0c9ff67563ce8c75398b1"
+          base="https://github.com/mvdan/sh/releases/download/v${shfmt_ver}"
+          curl --proto '=https' --tlsv1.2 -fsSL \
+            "${base}/shfmt_v${shfmt_ver}_linux_amd64" -o /tmp/shfmt
+          printf '%s  /tmp/shfmt\n' "$shfmt_sha" | sha256sum -c -
+          sudo install -m 0755 /tmp/shfmt /usr/local/bin/shfmt
+
+      - name: Sync locked Python environment
+        run: |
+          uv sync --locked
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Run repository script checks and selftests
+        run: |
+          just check-scripts
+          python3 -B infra/verify_deploy_hardening.py
+          bash -p scripts/ci.sh --gate ci-parity
+
+      - name: Lint tracked YAML files
+        run: |
+          mapfile -t yaml_files < <(python3 scripts/checks/lint_targets.py yaml)
+          yamllint "${yaml_files[@]}"
+
+      - name: Syntax-check Ansible playbooks
+        run: |
+          just setup-ansible
+          cd infra/ansible
+          export ANSIBLE_CONFIG="$PWD/ansible.cfg"
+          for pb in playbooks/*.yml ra8ci-service/site.yml; do
+            ansible-playbook --syntax-check -i "localhost," "$pb"
+          done
+
+  terraform:
+    name: OpenTofu validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_wrapper: false
+
+      - name: Validate all OpenTofu environments
+        run: |
+          for dir in infra/terraform/environments/*; do
+            if [ -d "$dir" ] && ls "$dir"/*.tf >/dev/null 2>&1; then
+              echo "Validating $dir"
+              (
+                cd "$dir"
+                tofu init -backend=false -input=false -no-color >/dev/null
+                tofu validate -no-color
+              )
+            fi
+          done

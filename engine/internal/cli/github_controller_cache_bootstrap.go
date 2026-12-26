@@ -98,6 +98,14 @@ type cacheVMSpec struct {
 	seedDir       string
 }
 
+func isPullRequestVM(vm store.RunnerVM) bool {
+	ev := strings.ToLower(strings.TrimSpace(vm.EventName))
+	if ev == "pull_request" || ev == "pull_request_target" {
+		return true
+	}
+	return strings.Contains(vm.WorkflowRef, "/pull/")
+}
+
 func buildCacheSpecForVM(cfg *controllerCacheCfg, provider string, vm store.RunnerVM, now time.Time) (cacheVMSpec, bool, error) {
 	if cfg == nil || strings.TrimSpace(cfg.ServerURL) == "" {
 		return cacheVMSpec{}, false, nil
@@ -107,7 +115,7 @@ func buildCacheSpecForVM(cfg *controllerCacheCfg, provider string, vm store.Runn
 		return cacheVMSpec{}, false, errors.New("runner reservation lacks repository for cache token scoping")
 	}
 	scope := cache.ScopeReadWrite
-	if cfg.ReadOnlyPRs && strings.Contains(vm.WorkflowRef, "/pull/") {
+	if cfg.ReadOnlyPRs && isPullRequestVM(vm) {
 		scope = cache.ScopeRead
 	}
 	var token string

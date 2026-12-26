@@ -4,6 +4,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/bsikar/ra8-ci/engine/internal/store"
@@ -19,8 +20,16 @@ func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "invalid_argument", "run cancellation does not accept a request body", false)
 		return
 	}
+	if err := s.verifyPeer(r); err != nil {
+		s.deny(w, r, "run.cancel", id, err)
+		return
+	}
 	repository, err := s.store.LookupRunRepository(r.Context(), id)
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			s.deny(w, r, "run.cancel", id, store.ErrDenied)
+			return
+		}
 		writeStoreError(w, err)
 		return
 	}

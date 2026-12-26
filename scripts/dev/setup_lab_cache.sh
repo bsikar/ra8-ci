@@ -94,9 +94,7 @@ info "Staging lab cache server and firewall units on '$SSH_ALIAS'..."
 cache_pkg_dir="$REPO_ROOT/infra/proxmox/cache"
 remote_stage="$(ssh -n -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n mktemp -d /tmp/ra8-cache-pkg.XXXXXXXX)"
 tar -C "$cache_pkg_dir" -cf - \
-  lab_artifact_server.py lab_cache_prune.py ra8ci_cache_firewall.py \
-  ra8-lab-artifact-server.service ra8-lab-cache-prune.service \
-  ra8-lab-cache-prune.timer ra8ci-cache-firewall.service |
+  ra8ci_cache_firewall.py ra8ci-cache-firewall.service |
   ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n tar -C "$remote_stage" -xf -
 
 info "Configuring apt-cacher-ng and Nginx artifact cache on '$SSH_ALIAS'..."
@@ -107,10 +105,10 @@ stage_dir="$1"
 cleanup_stage() { rm -rf -- "$stage_dir"; }
 trap cleanup_stage EXIT
 
-# 1. Install apt-cacher-ng, nginx, WebDAV extension module, and python3
+# 1. Install apt-cacher-ng, nginx, and python3
 apt-get -o DPkg::Lock::Timeout=120 update -qq
 apt-get -o DPkg::Lock::Timeout=120 install -qq -y --no-install-recommends \
-  apt-cacher-ng nginx libnginx-mod-http-dav-ext curl ca-certificates python3 >/dev/null
+  apt-cacher-ng nginx curl ca-certificates python3 >/dev/null
 
 # 2. Configure apt-cacher-ng
 cat > /etc/apt-cacher-ng/acng.conf <<'EOF'
@@ -132,31 +130,22 @@ EOF
 systemctl enable apt-cacher-ng >/dev/null 2>&1 || true
 systemctl restart apt-cacher-ng
 
-# 3. Configure Artifact, sccache, emu-cache, and Zig package cache
+# 3. Configure Artifact, read-only sccache, and Zig package cache
 CACHE_DIR="/var/lib/ra8-lab/cache"
 SCCACHE_DIR="/var/lib/ra8-lab/sccache"
-EMU_DIR="/var/lib/ra8-lab/emu-cache"
 ZIG_P_DIR="$CACHE_DIR/zig-p"
-mkdir -p "$CACHE_DIR" "$SCCACHE_DIR" "$EMU_DIR" "$ZIG_P_DIR"
-chown -R www-data:www-data "$CACHE_DIR" "$SCCACHE_DIR" "$EMU_DIR" 2>/dev/null || true
-chmod 0755 "$CACHE_DIR" "$SCCACHE_DIR" "$EMU_DIR" "$ZIG_P_DIR"
-
-mkdir -p /usr/local/libexec
-install -m 0755 "$stage_dir/lab_artifact_server.py" /usr/local/libexec/ra8-lab-artifact-server.py
-install -m 0755 "$stage_dir/lab_cache_prune.py" /usr/local/libexec/ra8-lab-cache-prune.py
-install -m 0644 "$stage_dir/ra8-lab-artifact-server.service" /etc/systemd/system/ra8-lab-artifact-server.service
-install -m 0644 "$stage_dir/ra8-lab-cache-prune.service" /etc/systemd/system/ra8-lab-cache-prune.service
-install -m 0644 "$stage_dir/ra8-lab-cache-prune.timer" /etc/systemd/system/ra8-lab-cache-prune.timer
-systemctl daemon-reload
-systemctl enable ra8-lab-artifact-server.service ra8-lab-cache-prune.timer >/dev/null 2>&1 || true
-systemctl restart ra8-lab-artifact-server.service
-systemctl start ra8-lab-cache-prune.timer
+mkdir -p "$CACHE_DIR" "$SCCACHE_DIR" "$ZIG_P_DIR"
+chown -R www-data:www-data "$CACHE_DIR" "$SCCACHE_DIR" 2>/dev/null || true
+chmod 0755 "$CACHE_DIR" "$SCCACHE_DIR" "$ZIG_P_DIR"
 
 cat > /etc/nginx/sites-available/ra8-lab-cache <<EOF
 server {
     listen 8080 default_server;
     listen [::]:8080 default_server;
     server_name _;
+
+    server_tokens off;
+    add_header X-Content-Type-Options "nosniff" always;
 
     root $CACHE_DIR;
     autoindex on;
@@ -170,20 +159,18 @@ server {
 
     location /sccache/ {
         root /var/lib/ra8-lab;
-        dav_methods PUT DELETE MKCOL COPY MOVE;
-        dav_ext_methods PROPFIND OPTIONS;
-        create_full_put_path on;
-        dav_access user:rw group:rw all:r;
-        client_max_body_size 512m;
+        limit_except GET HEAD {
+            deny all;
+        }
         autoindex on;
     }
 
-    location /emu-cache/ {
-        client_max_body_size 256m;
-        proxy_http_version 1.1;
-        proxy_request_buffering off;
-        proxy_buffering off;
-        proxy_pass http://127.0.0.1:8081;
+    location = /metrics {
+        return 403;
+    }
+
+    location ~ ^/zig-cache/(v1/cache/(prune|metrics)|metrics)(/|$) {
+        return 403;
     }
 
     # Health check endpoint
@@ -303,33 +290,16 @@ else
   warn "Nginx artifact cache health check did not respond as expected."
 fi
 
-if ssh "$SSH_ALIAS" bash -s <<'DAVCHECK' >/dev/null 2>&1
+if ssh "$SSH_ALIAS" bash -s <<'CACHECHECK' >/dev/null 2>&1
 set -euo pipefail
-curl --connect-timeout 5 --max-time 15 -fsS -X PROPFIND -H "Depth: 0" http://127.0.0.1:8080/sccache/ >/dev/null
-printf '%s\n' ok | curl --connect-timeout 5 --max-time 15 -fsS -X PUT --data-binary @- http://127.0.0.1:8080/sccache/.healthcheck >/dev/null
-curl --connect-timeout 5 --max-time 15 -fsS http://127.0.0.1:8080/sccache/.healthcheck >/dev/null
-curl --connect-timeout 5 --max-time 15 -fsS -X DELETE http://127.0.0.1:8080/sccache/.healthcheck >/dev/null
-DAVCHECK
+curl --connect-timeout 5 --max-time 15 -fsS http://127.0.0.1:8080/health >/dev/null
+code="$(curl --connect-timeout 5 --max-time 15 -s -o /dev/null -w '%{http_code}' -X PUT --data-binary ok http://127.0.0.1:8080/sccache/.healthcheck)"
+[ "$code" = "403" ] || [ "$code" = "405" ]
+CACHECHECK
 then
-  success "Nginx sccache WebDAV endpoint is online and read/write verified."
+  success "Nginx cache endpoint is online and rejects unauthenticated writes."
 else
-  warn "Nginx sccache WebDAV check did not respond as expected."
-fi
-
-if ssh "$SSH_ALIAS" bash -s <<'ARTIFACTCHECK' >/dev/null 2>&1
-set -euo pipefail
-key="00000000-x86_64-0.17.0-health00"
-payload="ok"
-sha="$(printf '%s' "$payload" | sha256sum | awk '{print $1}')"
-printf '%s' "$payload" | curl --connect-timeout 5 --max-time 15 -fsS -X PUT -H "Content-Length: 2" --data-binary @- "http://127.0.0.1:8080/emu-cache/${key}.bin" >/dev/null
-printf '%s  %s.bin\n' "$sha" "$key" | curl --connect-timeout 5 --max-time 15 -fsS -X PUT --data-binary @- "http://127.0.0.1:8080/emu-cache/${key}.sha256" >/dev/null
-curl --connect-timeout 5 --max-time 15 -fsS "http://127.0.0.1:8080/emu-cache/${key}.bin" >/dev/null
-curl --connect-timeout 5 --max-time 15 -fsS -X DELETE "http://127.0.0.1:8080/emu-cache/${key}.bin" >/dev/null
-ARTIFACTCHECK
-then
-  success "Nginx /emu-cache/ endpoint is online and verified."
-else
-  warn "Nginx /emu-cache/ check did not respond as expected."
+  warn "Nginx cache check did not respond as expected."
 fi
 
 success "Proxmox lab cache setup complete."

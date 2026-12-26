@@ -296,6 +296,18 @@ func overlapDuration(aStart, aEnd, bStart, bEnd time.Time) time.Duration {
 	return end.Sub(start)
 }
 
+func (t *budgetTracker) lockLedgerFile() (func(), error) {
+	path := ""
+	if t.cfg.Budget != nil {
+		path = t.cfg.Budget.LocalLedgerFile
+	}
+	unlock, err := privatefile.LockFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("%w: lock budget ledger: %v", ErrUnavailable, err)
+	}
+	return unlock, nil
+}
+
 func (t *budgetTracker) loadLedgerLocked(now time.Time) error {
 	path := ""
 	if t.cfg.Budget != nil {
@@ -467,6 +479,11 @@ func (t *budgetTracker) RecordVMStart(vmName, reservationID, region, vmSize stri
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	unlock, err := t.lockLedgerFile()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := t.loadLedgerLocked(startedAt); err != nil {
 		return err
 	}
@@ -495,6 +512,11 @@ func (t *budgetTracker) RecordVMEnd(vmName, vmSize string, createdAtHint, endedA
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	unlock, err := t.lockLedgerFile()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := t.loadLedgerLocked(endedAt); err != nil {
 		return err
 	}
@@ -537,6 +559,11 @@ func (t *budgetTracker) FinalizeIfTrackedForReservation(vmName, reservationID st
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	unlock, err := t.lockLedgerFile()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := t.loadLedgerLocked(endedAt); err != nil {
 		return err
 	}
@@ -575,6 +602,12 @@ func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapsh
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
+	unlock, err := t.lockLedgerFile()
+	if err != nil {
+		return labsupply.BudgetSnapshot{}, err
+	}
+	defer unlock()
 
 	if err := t.loadLedgerLocked(now); err != nil {
 		return labsupply.BudgetSnapshot{}, err

@@ -125,7 +125,7 @@ func (s *Store) stageVerifiedUpload(r io.Reader, expectedSHA string) (tmp *os.Fi
 			return nil, "", "", 0, err
 		}
 	}
-	tmp, err = os.CreateTemp("", "ra8-cache-layer-put-*")
+	tmp, err = s.stageTempFile("ra8-cache-layer-put-*")
 	if err != nil {
 		return nil, "", "", 0, err
 	}
@@ -192,11 +192,22 @@ func (s *Store) PutSharedPkg(ctx context.Context, pkgParam, expectedSHA string, 
 		}
 	}
 
-	if err := s.backend.Put(ctx, bKey, tmp, n, gotSHA); err != nil {
+	if lb, ok := s.backend.(*localBackend); ok {
+		if err := tmp.Close(); err != nil {
+			_ = os.Remove(tmpPath)
+			return PutResult{}, err
+		}
+		if err := lb.PutFile(ctx, bKey, tmpPath); err != nil {
+			_ = os.Remove(tmpPath)
+			return PutResult{}, err
+		}
+	} else {
+		if err := s.backend.Put(ctx, bKey, tmp, n, gotSHA); err != nil {
+			cleanupTmp()
+			return PutResult{}, err
+		}
 		cleanupTmp()
-		return PutResult{}, err
 	}
-	cleanupTmp()
 	if err := s.writeObjectMeta(ctx, mKey, gotSHA, n, now); err != nil {
 		_ = s.backend.Delete(ctx, bKey)
 		return PutResult{}, err
@@ -285,11 +296,22 @@ func (s *Store) PutArtifact(ctx context.Context, owner, repo, name, contentKey, 
 		}
 	}
 
-	if err := s.backend.Put(ctx, bKey, tmp, n, gotSHA); err != nil {
+	if lb, ok := s.backend.(*localBackend); ok {
+		if err := tmp.Close(); err != nil {
+			_ = os.Remove(tmpPath)
+			return PutResult{}, err
+		}
+		if err := lb.PutFile(ctx, bKey, tmpPath); err != nil {
+			_ = os.Remove(tmpPath)
+			return PutResult{}, err
+		}
+	} else {
+		if err := s.backend.Put(ctx, bKey, tmp, n, gotSHA); err != nil {
+			cleanupTmp()
+			return PutResult{}, err
+		}
 		cleanupTmp()
-		return PutResult{}, err
 	}
-	cleanupTmp()
 	if err := s.writeObjectMeta(ctx, mKey, gotSHA, n, now); err != nil {
 		_ = s.backend.Delete(ctx, bKey)
 		return PutResult{}, err
@@ -401,11 +423,35 @@ func (s *Store) getVerifiedKeyedObject(ctx context.Context, repoSlug, id, bKey, 
 		}
 		return nil, 0, "", err
 	}
-	defer rc.Close()
-
 	meta, hasMeta := s.readObjectMeta(ctx, mKey)
 
-	tmp, err := os.CreateTemp("", "ra8-cache-layer-get-*")
+	if f, ok := rc.(*os.File); ok {
+		hasher := sha256.New()
+		n, copyErr := io.Copy(hasher, io.LimitReader(f, s.cfg.MaxObjectBytes+1))
+		if copyErr != nil {
+			_ = f.Close()
+			return nil, 0, "", copyErr
+		}
+		gotSHA := hex.EncodeToString(hasher.Sum(nil))
+		if n > s.cfg.MaxObjectBytes || (hasMeta && gotSHA != meta.SHA256) {
+			_ = f.Close()
+			_ = s.backend.Delete(ctx, bKey)
+			_ = s.backend.Delete(ctx, mKey)
+			s.recordCorrupt(repoSlug, id)
+			return nil, 0, "", errCorruptObject
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			_ = f.Close()
+			return nil, 0, "", err
+		}
+		now := s.now().UTC()
+		_ = s.backend.Touch(ctx, bKey, now)
+		s.recordHitWithMeta(repoSlug, id, bKey, mKey, gotSHA, n, now)
+		return f, n, gotSHA, nil
+	}
+	defer rc.Close()
+
+	tmp, err := s.stageTempFile("ra8-cache-layer-get-*")
 	if err != nil {
 		return nil, 0, "", err
 	}
@@ -484,7 +530,7 @@ func (s *Store) recordPutAndEvict(ctx context.Context, repoSlug, id, bKey, mKey,
 	evictList := s.planEvictionsLocked(repoSlug, id)
 	s.mu.Unlock()
 
-	return s.executeEvictions(ctx, evictList)
+	return s.executeEvictions(ctx, evictList, false)
 }
 
 func (s *Store) recordHitWithMeta(repoSlug, id, bKey, mKey, shaHex string, size int64, now time.Time) {

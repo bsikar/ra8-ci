@@ -104,6 +104,13 @@ func (d Driver) Gather(ctx context.Context, _ labsupply.GatherInput, topology la
 			}
 			return c.AvailableSlots(callCtx)
 		},
+		ReapOrphans: func(callCtx context.Context, maxAge time.Duration) (any, error) {
+			c := state.getClient()
+			if c == nil {
+				return nil, errors.New("gcp controller client not initialized")
+			}
+			return c.ReapOrphans(callCtx, maxAge)
+		},
 		InstanceAllowed: func(instanceID string) bool {
 			return allowed[instanceID]
 		},

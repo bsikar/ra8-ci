@@ -83,6 +83,6 @@
     "prefetch_timeout_seconds": {{ item.cache_prefetch_timeout_seconds | default(ra8_ci_cache_prefetch_timeout_seconds | default(45)) | int }},
     "sync_timeout_seconds": {{ item.cache_sync_timeout_seconds | default(ra8_ci_cache_sync_timeout_seconds | default(60)) | int }},
     "sync_on_exit": {{ 'true' if (item.cache_sync_on_exit | default(ra8_ci_cache_sync_on_exit | default(true)) | bool) else 'false' }},
-    "read_only_prs": {{ 'true' if (item.cache_read_only_prs | default(ra8_ci_cache_read_only_prs | default(false)) | bool) else 'false' }}
+    "read_only_prs": {{ 'true' if (item.cache_read_only_prs | default(ra8_ci_cache_read_only_prs | default(true)) | bool) else 'false' }}
   }{% endif %}
 }

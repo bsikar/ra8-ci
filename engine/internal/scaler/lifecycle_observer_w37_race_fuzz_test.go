@@ -6,6 +6,7 @@ package scaler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -522,9 +523,9 @@ func TestW37ScalerConcurrencyGuardrailsNewHandlerAndHelpers(t *testing.T) {
 		t.Fatalf("custom postBootIdleTimeout = %v, want 3m", got)
 	}
 
-	nonCounting := &Handler{config: Options{Provider: "azure", Location: "eastus", MaxConcurrentVMs: 2}, ledger: &w37ResolveLedger{}}
-	if err := nonCounting.checkConcurrencyGuardrails(context.Background(), "bsikar/ra8-ci", github.Job{JobID: "j1"}); !errors.Is(err, store.ErrUnavailable) {
-		t.Fatalf("non-counting ledger err = %v, want ErrUnavailable", err)
+	nonGuard := &Handler{config: Options{Provider: "azure", Location: "eastus", MaxConcurrentVMs: 2}, ledger: &w37ResolveLedger{}}
+	if _, _, err := nonGuard.reserveWithGuardrails(context.Background(), github.Job{JobID: "j1"}, store.RunnerVMInput{}); err == nil {
+		t.Fatalf("non-guardrail ledger expected error, got nil")
 	}
 
 	var blockedPayloads []map[string]any
@@ -539,32 +540,33 @@ func TestW37ScalerConcurrencyGuardrailsNewHandlerAndHelpers(t *testing.T) {
 		t.Fatalf("NewHandler valid err = %v", err)
 	}
 
+	sampleIn := store.RunnerVMInput{Repository: "bsikar/ra8-ci", Provider: "azure", Location: "eastus"}
 	l.providerErr = errors.New("count provider fail")
-	if err := h.checkConcurrencyGuardrails(context.Background(), "bsikar/ra8-ci", github.Job{JobID: "j1"}); !errors.Is(err, l.providerErr) {
+	if _, _, err := h.reserveWithGuardrails(context.Background(), github.Job{JobID: "j1"}, sampleIn); !errors.Is(err, l.providerErr) {
 		t.Fatalf("providerErr = %v", err)
 	}
 	l.providerErr = nil
 
 	l.providerActive = 2
-	if err := h.checkConcurrencyGuardrails(context.Background(), "bsikar/ra8-ci", github.Job{JobID: "j1"}); !errors.Is(err, store.ErrCapacityReached) {
+	if _, _, err := h.reserveWithGuardrails(context.Background(), github.Job{JobID: "j1"}, sampleIn); !errors.Is(err, store.ErrCapacityReached) {
 		t.Fatalf("provider cap err = %v, want ErrCapacityReached", err)
 	}
 	l.providerActive = 1
 	l.repoErr = errors.New("count repo fail")
-	if err := h.checkConcurrencyGuardrails(context.Background(), "bsikar/ra8-ci", github.Job{JobID: "j2"}); !errors.Is(err, l.repoErr) {
+	if _, _, err := h.reserveWithGuardrails(context.Background(), github.Job{JobID: "j2"}, sampleIn); !errors.Is(err, l.repoErr) {
 		t.Fatalf("repoErr = %v", err)
 	}
 	l.repoErr = nil
 	l.repoActive = 1
-	if err := h.checkConcurrencyGuardrails(context.Background(), "bsikar/ra8-ci", github.Job{JobID: "j2"}); !errors.Is(err, store.ErrCapacityReached) {
+	if _, _, err := h.reserveWithGuardrails(context.Background(), github.Job{JobID: "j2"}, sampleIn); !errors.Is(err, store.ErrCapacityReached) {
 		t.Fatalf("repo cap err = %v, want ErrCapacityReached", err)
 	}
 	if len(blockedPayloads) != 2 {
 		t.Fatalf("blockedPayloads len = %d, want 2", len(blockedPayloads))
 	}
 	l.repoActive = 0
-	if err := h.checkConcurrencyGuardrails(context.Background(), "bsikar/ra8-ci", github.Job{JobID: "j3"}); err != nil {
-		t.Fatalf("under-cap checkConcurrencyGuardrails err = %v", err)
+	if _, _, err := h.reserveWithGuardrails(context.Background(), github.Job{JobID: "j3"}, sampleIn); err != nil {
+		t.Fatalf("under-cap reserveWithGuardrails err = %v", err)
 	}
 
 	if err := h.Process(context.Background(), github.Message{ScaleSetID: 42}); err != nil {
@@ -669,7 +671,7 @@ func TestW37ScalerObserverAndResolveConcurrentRace(t *testing.T) {
 					errCh <- eErr
 					return
 				}
-				if cErr := h.checkConcurrencyGuardrails(context.Background(), "bsikar/ra8-ci", job); cErr != nil {
+				if _, _, cErr := h.reserveWithGuardrails(context.Background(), job, store.RunnerVMInput{Repository: "bsikar/ra8-ci", Provider: cfg.Provider, Location: cfg.Location}); cErr != nil {
 					errCh <- cErr
 					return
 				}
@@ -726,4 +728,26 @@ func FuzzScalerResolveVerifiedAndHelpersW37(f *testing.F) {
 			t.Fatalf("expected error for outcome=%q digest=%q", outcome, digest)
 		}
 	})
+}
+
+func (l *w37ConcurrencyLedger) CloudSpendSummary(_ context.Context, now time.Time) (store.CloudSpendSummary, error) {
+	return store.CloudSpendSummary{MeasuredAt: now}, nil
+}
+
+func (l *w37ConcurrencyLedger) ReserveRunnerVMWithGuardrails(_ context.Context, _ string, in store.RunnerVMInput, _ time.Duration, guard store.CloudGuardrailOptions) (store.RunnerVM, bool, error) {
+	if l.providerErr != nil {
+		return store.RunnerVM{}, false, l.providerErr
+	}
+	if guard.MaxConcurrentVMs > 0 && l.providerActive >= guard.MaxConcurrentVMs {
+		return store.RunnerVM{}, false, fmt.Errorf("%w: provider %s/%s active VMs (%d) reached max_concurrent_vms (%d)",
+			store.ErrCapacityReached, in.Provider, in.Location, l.providerActive, guard.MaxConcurrentVMs)
+	}
+	if l.repoErr != nil {
+		return store.RunnerVM{}, false, l.repoErr
+	}
+	if guard.MaxRepoConcurrentVMs > 0 && in.Repository != "" && l.repoActive >= guard.MaxRepoConcurrentVMs {
+		return store.RunnerVM{}, false, fmt.Errorf("%w: repository %s provider %s active VMs (%d) reached max_per_repo_vms (%d)",
+			store.ErrCapacityReached, in.Repository, in.Provider, l.repoActive, guard.MaxRepoConcurrentVMs)
+	}
+	return store.RunnerVM{ID: w37ValidID, RunnerVMInput: in}, true, nil
 }

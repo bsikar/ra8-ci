@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/bsikar/ra8-ci/engine/labsupply"
 	"github.com/bsikar/ra8-ci/engine/scaleset"
@@ -74,6 +75,13 @@ func (Driver) Gather(_ context.Context, _ labsupply.GatherInput, topology labsup
 				return 0, errors.New("hyperv controller client not initialized")
 			}
 			return c.AvailableSlots(ctx)
+		},
+		ReapOrphans: func(ctx context.Context, maxAge time.Duration) (any, error) {
+			c := state.getClient()
+			if c == nil {
+				return nil, errors.New("hyperv controller client not initialized")
+			}
+			return c.ReapOrphans(ctx, maxAge)
 		},
 		InstanceAllowed: func(instanceID string) bool {
 			return allowed[instanceID]

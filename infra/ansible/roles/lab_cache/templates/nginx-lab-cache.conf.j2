@@ -16,25 +16,22 @@ server {
         try_files $uri $uri/ =404;
     }
 
+    # Read-only static serving; unauthenticated WebDAV writes are disabled to
+    # prevent cache poisoning. Emulator artifacts use authenticated ra8-ci-cache.
     location /sccache/ {
         root {{ lab_cache_dir | dirname }};
-        dav_methods PUT DELETE MKCOL COPY MOVE;
-        dav_ext_methods PROPFIND OPTIONS;
-        create_full_put_path on;
-        dav_access user:rw group:rw all:r;
-        client_max_body_size 512m;
+        limit_except GET HEAD {
+            deny all;
+        }
         autoindex on;
     }
 
-    location /emu-cache/ {
-        client_max_body_size 256m;
-        proxy_http_version 1.1;
-        proxy_connect_timeout 10s;
-        proxy_send_timeout 300s;
-        proxy_read_timeout 300s;
-        proxy_request_buffering off;
-        proxy_buffering off;
-        proxy_pass http://127.0.0.1:{{ lab_cache_artifact_port }};
+    location = /metrics {
+        return 403;
+    }
+
+    location ~ ^/zig-cache/(v1/cache/(prune|metrics)|metrics)(/|$) {
+        return 403;
     }
 
     location /zig-cache/ {
@@ -45,6 +42,8 @@ server {
         proxy_read_timeout 300s;
         proxy_request_buffering off;
         proxy_buffering off;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Real-IP $remote_addr;
         rewrite ^/zig-cache/(.*)$ /$1 break;
         proxy_pass http://127.0.0.1:{{ lab_cache_zig_cache_port }};
     }

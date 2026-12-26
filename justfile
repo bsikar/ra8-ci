@@ -133,8 +133,6 @@ check-scripts:
     python3 -B -I infra/bench/post_run_check.py --selftest
     python3 -B -I scripts/dev/fleet_mutation_lock.py --selftest
     python3 -B -I infra/proxmox/plane/ra8ci_plane_firewall.py --selftest
-    python3 -B -I infra/proxmox/cache/lab_artifact_server.py --selftest
-    python3 -B -I infra/proxmox/cache/lab_cache_prune.py --selftest
     /bin/bash -p scripts/dev/prepare_proxmox_lab_windows_template.sh --selftest
     /bin/bash -p scripts/ci/zig_seed_cache.sh --selftest
     /bin/bash -p scripts/ci/hoisted_plan.sh --selftest
@@ -152,8 +150,6 @@ check-scripts:
     python3 -B infra/images/gc_images.py --selftest
     python3 -B scripts/dev/verify_4tier_soak.py --selftest
     python3 -B infra/gcp/killswitch/main_selftest.py
-    python3 -B infra/gcp/reap_orphans_selftest.py
-    python3 -B infra/azure/reap_orphans.py --selftest
     python3 -B infra/ansible/roles/dev_box/files/ra8-hil-runner-idle-stop.py --selftest
     python3 -B infra/terraform/lab-guest-policy.py --selftest
     python3 -B infra/k8s/mcp/verify_mcp_hosting.py --selftest

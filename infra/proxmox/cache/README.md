@@ -1,17 +1,11 @@
 # Proxmox Lab Cache Services
 
-This directory holds the host-side services backing `/emu-cache/` behind Nginx
-on the Proxmox host (`<cache-host>:8080`, reachable only from ephemeral CI VMs
-on `vmbr19`), plus the shared remote Zig build & artifact cache unit:
+This directory holds the systemd unit and example environment for the
+authenticated Go `ra8-ci cache-server` (`engine/internal/cache/`) running on
+`127.0.0.1:8082` behind Nginx `/zig-cache/` or controller SSH reverse tunnels.
 
-- `lab_artifact_server.py` -> `/usr/local/libexec/ra8-lab-artifact-server.py`
-  (`ra8-lab-artifact-server.service`). Loopback HTTP backend on
-  `127.0.0.1:8081` implementing `/emu-cache/<key>.bin|.sha256` with staged
-  atomic PUT/MOVE, sidecar digest verification, and hit-time LRU updates.
-- `lab_cache_prune.py` -> `/usr/local/libexec/ra8-lab-cache-prune.py`
-  (`ra8-lab-cache-prune.service` + `.timer`). Periodic bounded-quota LRU
-  cleanup on `/emu-cache/` (default 4 GiB quota).
-- `ra8-ci-cache.service` & `ra8-ci-cache.env.example` -> systemd unit for
-  `ra8-ci cache-server` (content-addressed Zig build & artifact cache with
-  HMAC-SHA256 repo-isolated auth, bounded LRU eviction, and local/MinIO/S3/Azure
-  Blob backing store). See `docs/CI_CACHE.md` for full deployment and sizing notes.
+All build caches—shared Zig packages (Layer 1), compiled emulator/tool
+artifacts (Layer 2), and repo-isolated CAS blobs/manifests (Layer 3)—are served
+exclusively by `ra8-ci cache-server` with HMAC-SHA256 bearer tokens. The legacy
+unauthenticated Python `/emu-cache/` server (`lab_artifact_server.py`) has been
+retired.

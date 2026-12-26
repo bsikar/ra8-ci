@@ -82,24 +82,21 @@ func TestGuestSetupScriptInstallsBinaryAndAllowsSudo(t *testing.T) {
 	if strings.Contains(script, "NoNewPrivileges=true") {
 		t.Fatalf("guestSetupScript must not set NoNewPrivileges=true (blocks sudo unshare in workflows):\n%s", script)
 	}
+	if strings.Contains(script, "sh.rustup.rs") || strings.Contains(script, "rustup target add") {
+		t.Fatalf("guestSetupScript must not run unverified remote rustup installer at runtime:\n%s", script)
+	}
 	for _, want := range []string{
 		"dpkg -s ca-certificates git curl jq libfribidi0 libharfbuzz0b",
 		"fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock",
 		"apt-get -o DPkg::Lock::Timeout=120 update",
 		"apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends",
 		"libfribidi0 libharfbuzz0b",
-		"--default-toolchain 1.89.0",
-		"--component rust-docs",
-		"--target thumbv8m.main-none-eabihf",
-		"rustup target add --toolchain 1.89.0 thumbv8m.main-none-eabihf",
-		"test -d /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/lib/rustlib/thumbv8m.main-none-eabihf",
-		"cargo --version | grep -q '^cargo 1\\.89\\.0 '",
-		"/usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustdoc --version >/dev/null",
-		"ln -sf /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/cargo /usr/local/bin/cargo",
-		"ln -sf /usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustdoc /usr/local/bin/rustdoc",
+		"cargo --version 2>/dev/null | grep -q '^cargo 1\\.89\\.0 '",
+		"/usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/bin/rustdoc --version >/dev/null 2>&1",
+		"/usr/local/rustup/toolchains/1.89.0-x86_64-unknown-linux-gnu/lib/rustlib/thumbv8m.main-none-eabihf",
 	} {
 		if !strings.Contains(script, want) {
-			t.Fatalf("guestSetupScript missing pinned Rust install %q:\n%s", want, script)
+			t.Fatalf("guestSetupScript missing pre-baked Rust check %q:\n%s", want, script)
 		}
 	}
 }

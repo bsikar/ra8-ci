@@ -166,10 +166,11 @@ WHERE c.recorded_at < $1`,
 	},
 }
 
-// Prune deletes expired history rows in bounded batches inside one transaction.
-// It runs as the migration role (the runtime role cannot delete). Running it
-// twice in a row deletes nothing the second time. When anything was deleted it
-// appends one audit row (action "db.prune") atomically in the same transaction.
+// Prune deletes expired history rows in bounded per-batch transactions so row
+// locks and WAL stay small while live controllers continue writing. It runs as
+// the migration role (the runtime role cannot delete). Running it twice in a
+// row deletes nothing the second time. When anything was deleted it appends one
+// audit row (action "db.prune") in a final short transaction.
 func Prune(ctx context.Context, pool *pgxpool.Pool, policy RetentionPolicy, now time.Time) ([]PruneCount, error) {
 	return pruneWithBatchHook(ctx, pool, policy, now, nil)
 }
@@ -181,17 +182,12 @@ func pruneWithBatchHook(ctx context.Context, pool *pgxpool.Pool, policy Retentio
 	if pool == nil {
 		return nil, fmt.Errorf("%w: database pool is nil", ErrInvalid)
 	}
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback(context.Background()) }()
 
 	counts := make([]PruneCount, 0, len(pruneTargets))
 	var totalDeleted int64
 	for _, target := range pruneTargets {
 		cutoff := target.cutoff(policy, now)
-		deleted, err := pruneTargetTx(ctx, tx, target, cutoff, policy.BatchSize, afterBatch)
+		deleted, err := pruneTargetBatched(ctx, pool, target, cutoff, policy.BatchSize, afterBatch)
 		if err != nil {
 			return nil, err
 		}
@@ -202,35 +198,70 @@ func pruneWithBatchHook(ctx context.Context, pool *pgxpool.Pool, policy Retentio
 		return nil, err
 	}
 	if totalDeleted > 0 {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
 		if err := recordPruneAudit(ctx, tx, counts, policy, now); err != nil {
 			return nil, err
 		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+		if err := tx.Commit(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return counts, nil
 }
 
-func pruneTargetTx(ctx context.Context, tx pgx.Tx, target pruneTarget, cutoff time.Time, batchSize int, afterBatch func(string, int64)) (int64, error) {
+type txBeginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+func pruneTargetBatched(ctx context.Context, pool txBeginner, target pruneTarget, cutoff time.Time, batchSize int, afterBatch func(string, int64)) (int64, error) {
 	if target.table == "hil_observations" {
 		// Align query cutoff and GUC cutoff text at Postgres microsecond resolution.
 		cutoff = cutoff.UTC().Truncate(time.Microsecond)
+	}
+	deleteSQL := telemetryPruneSQL(target)
+	var tableDeleted int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return tableDeleted, err
+		}
+		n, err := pruneSingleBatchTx(ctx, pool, target.table, deleteSQL, cutoff, batchSize)
+		if err != nil {
+			return tableDeleted, err
+		}
+		tableDeleted += n
+		if afterBatch != nil && n > 0 {
+			afterBatch(target.table, n)
+		}
+		if n < int64(batchSize) {
+			break
+		}
+	}
+	return tableDeleted, nil
+}
+
+func pruneSingleBatchTx(ctx context.Context, pool txBeginner, table, deleteSQL string, cutoff time.Time, batchSize int) (int64, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if table == "hil_observations" {
 		if err := setHILPruneScope(ctx, tx, true, cutoff); err != nil {
 			return 0, err
 		}
 	}
-	deleteSQL := telemetryPruneSQL(target)
-	deleted, err := pruneTableBatches(ctx, tx, target.table, deleteSQL, cutoff, batchSize, afterBatch)
+	n, err := execPruneBatch(ctx, tx, table, deleteSQL, cutoff, batchSize)
 	if err != nil {
-		return deleted, err
+		return 0, err
 	}
-	if target.table == "hil_observations" {
-		if err := setHILPruneScope(ctx, tx, false, time.Time{}); err != nil {
-			return deleted, err
-		}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
 	}
-	return deleted, nil
+	return n, nil
 }
 
 func setHILPruneScope(ctx context.Context, tx pgx.Tx, enabled bool, cutoff time.Time) error {
@@ -243,27 +274,6 @@ func setHILPruneScope(ctx context.Context, tx pgx.Tx, enabled bool, cutoff time.
 		"SELECT set_config('ra8ci.hil_observations_prune', $1, true), set_config('ra8ci.hil_observations_prune_before', $2, true)",
 		state, cutoffText)
 	return err
-}
-
-func pruneTableBatches(ctx context.Context, tx pgx.Tx, table, deleteSQL string, cutoff time.Time, batchSize int, afterBatch func(string, int64)) (int64, error) {
-	var tableDeleted int64
-	for {
-		if err := ctx.Err(); err != nil {
-			return tableDeleted, err
-		}
-		n, err := execPruneBatch(ctx, tx, table, deleteSQL, cutoff, batchSize)
-		if err != nil {
-			return tableDeleted, err
-		}
-		tableDeleted += n
-		if afterBatch != nil && n > 0 {
-			afterBatch(table, n)
-		}
-		if n < int64(batchSize) {
-			break
-		}
-	}
-	return tableDeleted, nil
 }
 
 func recordPruneAudit(ctx context.Context, tx pgx.Tx, counts []PruneCount, policy RetentionPolicy, now time.Time) error {

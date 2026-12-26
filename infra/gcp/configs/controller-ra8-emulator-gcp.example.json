@@ -26,7 +26,6 @@
     "boot_disk_type": "pd-balanced",
     "network": "default",
     "assign_external_ip": true,
-    "service_account_email": "ra8-ci-runner@ra8-ci-burst-example.iam.gserviceaccount.com",
     "credentials_file": "/etc/ra8-ci/gcp-sa.json",
     "max_concurrent_vms": 4,
     "max_total_vcpus": 16,

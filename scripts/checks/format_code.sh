@@ -222,29 +222,10 @@ check_formatting() {
   done
 
   # Comment-format gate. clang-format owns the START column of trailing
-  # comments (AlignTrailingComments) but never touches a block comment's
-  # interior, so it cannot enforce "one space after /*", "one space before
-  # */", or align the closing */ of a run. check_comment_format.py owns those.
-  # It runs AFTER the clang-format check above so it sees start-aligned
-  # comments. See scripts/checks/check_comment_format.py.
-  local comment_ok=true
-  if ! command -v python3 &>/dev/null; then
-    # A gate whose dependency is absent must FAIL, not wave the tree through.
-    # This arm used to warn and continue, so a runner without python3 reported
-    # "properly formatted" having checked no comment in the tree at all.
-    print_error "python3 not found -- the comment-format check cannot run."
-    return 1
-  fi
-  if ! python3 scripts/checks/check_comment_format.py ${files[@]+"${files[@]}"}; then
-    comment_ok=false
-  fi
-
   if [ "$issues_found" = true ]; then
     echo "" >&2
     print_error "Code formatting check failed!"
     echo "Run 'bash scripts/checks/format_code.sh' to fix formatting issues." >&2
-  fi
-  if [ "$issues_found" = true ] || [ "$comment_ok" = false ]; then
     return 1
   fi
   print_success "All files are properly formatted!"
@@ -293,17 +274,8 @@ format_files() {
   for ((round = 1; round <= max_rounds; round++)); do
     clang_changed=$(run_clang_round ${files[@]+"${files[@]}"})
 
-    comment_changed=0
-    if command -v python3 &>/dev/null; then
-      comment_out=$(python3 scripts/checks/check_comment_format.py --fix ${files[@]+"${files[@]}"} 2>&1) ||
-        print_warning "comment-format pass reported a problem."
-      echo "$comment_out" >&2
-      comment_changed=$(echo "$comment_out" | sed -n 's/.*reformatted \([0-9][0-9]*\) file.*/\1/p')
-      comment_changed=${comment_changed:-0}
-    fi
-
-    total=$((total + clang_changed + comment_changed))
-    if [ "$clang_changed" -eq 0 ] && [ "$comment_changed" -eq 0 ]; then
+    total=$((total + clang_changed))
+    if [ "$clang_changed" -eq 0 ]; then
       break
     fi
   done

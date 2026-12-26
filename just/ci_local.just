@@ -44,15 +44,6 @@ format-go:
     ((${#files[@]} > 0))
     gofmt -w "${files[@]}"
 
-lint-zig:
-    "{{ just_executable() }}" quality::local::gate lint-zig
-
-format-zig:
-    python3 scripts/checks/check_zig.py --require --format
-
-test-zig:
-    "{{ just_executable() }}" quality::local::gate test-zig
-
 # Run a specific CI gate natively by name
 gate name:
     #!/usr/bin/env bash

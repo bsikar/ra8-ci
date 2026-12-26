@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -177,8 +179,31 @@ func (h *Handler) authorizeShared(w http.ResponseWriter, r *http.Request, write 
 	return true
 }
 
+// isDirectLoopback reports whether r arrived directly from a loopback peer
+// without passing through a reverse proxy (which could otherwise spoof loopback
+// RemoteAddr while forwarding untrusted remote traffic).
+func isDirectLoopback(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if strings.TrimSpace(r.Header.Get("X-Forwarded-For")) != "" ||
+		strings.TrimSpace(r.Header.Get("X-Real-IP")) != "" ||
+		strings.TrimSpace(r.Header.Get("Forwarded")) != "" {
+		return false
+	}
+	host := strings.TrimSpace(r.RemoteAddr)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	return addr.Unmap().IsLoopback()
+}
+
 func (h *Handler) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	if !h.allowUnauthLocal {
+	if !(h.allowUnauthLocal && isDirectLoopback(r)) {
 		claims, err := h.authenticate(r)
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid cache bearer token")
@@ -193,7 +218,7 @@ func (h *Handler) handleMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handlePrune(w http.ResponseWriter, r *http.Request) {
-	if !h.allowUnauthLocal {
+	if !(h.allowUnauthLocal && isDirectLoopback(r)) {
 		claims, err := h.authenticate(r)
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid cache bearer token")
@@ -218,7 +243,6 @@ func (h *Handler) handleGetSharedPkg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rc, size, shaHex, err := h.store.GetSharedPkg(r.Context(), r.PathValue("pkg"))
-	h.flushMetrics()
 	if err != nil {
 		switch {
 		case errors.Is(err, errInvalid):
@@ -270,7 +294,6 @@ func (h *Handler) handlePutSharedPkg(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 
 	res, err := h.store.PutSharedPkg(r.Context(), r.PathValue("pkg"), expectedSHA, r.Body)
-	h.flushMetrics()
 	if err != nil {
 		h.writePutError(w, err)
 		return
@@ -288,7 +311,6 @@ func (h *Handler) handleGetArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rc, size, shaHex, err := h.store.GetArtifact(r.Context(), owner, repo, r.PathValue("name"), r.PathValue("key"))
-	h.flushMetrics()
 	if err != nil {
 		switch {
 		case errors.Is(err, errInvalid):
@@ -342,7 +364,6 @@ func (h *Handler) handlePutArtifact(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 
 	res, err := h.store.PutArtifact(r.Context(), owner, repo, r.PathValue("name"), r.PathValue("key"), expectedSHA, r.Body)
-	h.flushMetrics()
 	if err != nil {
 		h.writePutError(w, err)
 		return
@@ -387,7 +408,6 @@ func (h *Handler) handleGetBlob(w http.ResponseWriter, r *http.Request) {
 	}
 	shaHex := strings.ToLower(strings.TrimSpace(r.PathValue("sha256")))
 	rc, size, err := h.store.GetBlob(r.Context(), owner, repo, shaHex)
-	h.flushMetrics()
 	if err != nil {
 		switch {
 		case errors.Is(err, errInvalid):
@@ -443,7 +463,6 @@ func (h *Handler) handlePutBlob(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 
 	res, err := h.store.PutBlob(r.Context(), owner, repo, shaHex, r.Body)
-	h.flushMetrics()
 	if err != nil {
 		h.writePutError(w, err)
 		return
@@ -475,7 +494,6 @@ func (h *Handler) handleGetManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m, err := h.store.GetManifest(r.Context(), owner, repo, r.PathValue("key"))
-	h.flushMetrics()
 	if err != nil {
 		switch {
 		case errors.Is(err, errInvalid):
@@ -503,7 +521,6 @@ func (h *Handler) handlePutManifest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	saved, err := h.store.PutManifest(r.Context(), owner, repo, r.PathValue("key"), m)
-	h.flushMetrics()
 	if err != nil {
 		switch {
 		case errors.Is(err, errInvalid):

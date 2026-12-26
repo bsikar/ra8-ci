@@ -109,6 +109,13 @@ func (d Driver) Gather(_ context.Context, _ labsupply.GatherInput, topology labs
 			}
 			return c.AvailableSlots(ctx)
 		},
+		ReapOrphans: func(ctx context.Context, maxAge time.Duration) (any, error) {
+			c := state.getClient()
+			if c == nil {
+				return nil, errors.New("azure controller client not initialized")
+			}
+			return c.ReapOrphans(ctx, maxAge)
+		},
 		InstanceAllowed: func(instanceID string) bool {
 			return allowed[instanceID]
 		},

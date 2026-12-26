@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/github"
@@ -237,7 +236,6 @@ type Handler struct {
 	bootstrap Bootstrapper
 	runners   RunnerObserver
 	admission github.Admission
-	reserveMu sync.Mutex
 }
 
 var _ MetadataResolver = (*github.MetadataResolver)(nil)
@@ -694,7 +692,7 @@ func (h *Handler) jobInput(ctx context.Context, job github.Job, instanceID strin
 	}
 	return store.RunnerVMInput{ScaleSetID: h.config.ScaleSetID, JobID: job.JobID, RunnerRequestID: job.RunnerRequestID,
 		WorkflowRunID: job.WorkflowRunID, WorkflowAttempt: metadata.WorkflowAttempt,
-		Repository: metadata.Repository, WorkflowRef: job.WorkflowRef, CommitSHA: metadata.CommitSHA,
+		Repository: metadata.Repository, WorkflowRef: job.WorkflowRef, EventName: strings.TrimSpace(job.EventName), CommitSHA: metadata.CommitSHA,
 		Provider: h.config.Provider, InstanceID: instanceID, Location: h.config.Location, Scope: h.config.Scope, Storage: h.config.Storage,
 		Name: h.config.InstanceNames[instanceID], TemplateID: h.config.TemplateID,
 		TemplateName: h.config.TemplateName, TemplateDigest: h.config.TemplateDigest}, nil
@@ -719,7 +717,7 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 		}
 		if err == nil {
 			input, err := h.jobInput(ctx, job, existing.InstanceID)
-			if err != nil || input != existing.RunnerVMInput {
+			if err != nil || !store.SameRunnerVMInput(existing.RunnerVMInput, input) {
 				return store.RunnerVM{}, errors.New("replayed GitHub job changed immutable VM reservation")
 			}
 			_, err = h.identity(existing)
@@ -732,13 +730,7 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 	if err := h.checkBranchDispatchAdmission(ctx, repo, job); err != nil {
 		return store.RunnerVM{}, err
 	}
-	if h.hasConcurrencyCaps() {
-		h.reserveMu.Lock()
-		defer h.reserveMu.Unlock()
-		if err := h.checkConcurrencyGuardrails(ctx, repo, job); err != nil {
-			return store.RunnerVM{}, err
-		}
-	}
+
 	var capErr error
 	for _, instanceID := range h.config.InstanceIDs {
 		input, err := h.jobInput(ctx, job, instanceID)
@@ -763,7 +755,7 @@ func (h *Handler) reservation(ctx context.Context, job github.Job) (store.Runner
 				// Historical released unclaimed row on another provider; ErrConflict was on instanceID.
 				continue
 			}
-			if concurrent.RunnerVMInput != input {
+			if !store.SameRunnerVMInput(concurrent.RunnerVMInput, input) {
 				return store.RunnerVM{}, errors.New("concurrent reservation changed job identity")
 			}
 			return concurrent, nil
