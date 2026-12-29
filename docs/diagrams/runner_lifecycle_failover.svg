@@ -156,13 +156,13 @@
     <rect x="394" y="610" width="332" height="82" rx="5" fill="none" stroke="#0969da" stroke-width="1.1"/>
     <text x="560" y="630" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">ra8ci-gcp-reap.timer</text>
     <text x="560" y="646" text-anchor="middle" fill="#57606a" font-size="9">every 10m (OnBootSec=2m, jitter 30s)</text>
-    <text x="560" y="662" text-anchor="middle" fill="#1b1f24" font-size="9">ra8ci-gcp-reap.py --max-age-minutes 90</text>
-    <text x="560" y="678" text-anchor="middle" fill="#57606a" font-size="9">reaps Spot VMs + unattached disks (--apply)</text>
+    <text x="560" y="662" text-anchor="middle" fill="#1b1f24" font-size="9">ra8-ci github reap-orphans --max-age 90m</text>
+    <text x="560" y="678" text-anchor="middle" fill="#57606a" font-size="9">reaps Spot VMs + unattached disks</text>
 
     <rect x="750" y="610" width="332" height="82" rx="5" fill="none" stroke="#0969da" stroke-width="1.1"/>
     <text x="916" y="630" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">ra8ci-azure-reap.timer</text>
     <text x="916" y="646" text-anchor="middle" fill="#57606a" font-size="9">every 10m (as ra8ci_service)</text>
-    <text x="916" y="662" text-anchor="middle" fill="#1b1f24" font-size="9">ra8ci-azure-reap.py --max-age-minutes 90</text>
+    <text x="916" y="662" text-anchor="middle" fill="#1b1f24" font-size="9">ra8-ci github reap-orphans --max-age 90m</text>
     <text x="916" y="678" text-anchor="middle" fill="#57606a" font-size="9">reaps managed-by=ra8-ci VMs/NICs/PIPs/disks</text>
 
     <!-- ================= Footnotes ================= -->

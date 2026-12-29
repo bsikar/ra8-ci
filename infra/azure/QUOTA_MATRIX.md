@@ -58,7 +58,7 @@ Queried from Azure Compute SKU capabilities and Retail Prices API (`centralus`,
   (`Standard_D4ads_v7`): `~$0.14`.
 - `$200` Free Account credit funds `~1,050` Linux runner-hours; guarded by
   monthly budget `ra8ci-free-trial-200` (`25%`/`50%`/`75%`/`90%` alerts),
-  `spendingLimit: On`, and [`reap_orphans.py`](reap_orphans.py).
+  `spendingLimit: On`, and `ra8-ci github reap-orphans` (`ra8ci-azure-reap.timer`).
 
 ## Verified Next-Wave Expansion Regions (14 -> 22 Regions, Owner Provisioning)
 

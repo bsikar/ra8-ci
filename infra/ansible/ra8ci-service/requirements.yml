@@ -3,8 +3,14 @@
 ---
 collections:
   - name: ansible.posix
+    source: https://github.com/ansible-collections/ansible.posix.git
+    type: git
     version: 2.2.0
   - name: community.general
+    source: https://github.com/ansible-collections/community.general.git
+    type: git
     version: 6.6.2
   - name: community.postgresql
+    source: https://github.com/ansible-collections/community.postgresql.git
+    type: git
     version: 2.4.2

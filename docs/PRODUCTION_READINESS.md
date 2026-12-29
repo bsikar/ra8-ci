@@ -96,7 +96,9 @@ sudo -u ra8ci_service /usr/local/bin/ra8-ci github budget-status \
   --config /etc/ra8-ci/controller-ra8-firmware-azure.json
 just staleness
 
-# Dry-run cloud orphan reapers
-sudo /usr/local/sbin/ra8ci-azure-reap.py --sp-file /etc/ra8-ci/azure-sp.json --dry-run
-sudo /usr/local/sbin/ra8ci-gcp-reap.py --project <gcp-project-id> --credentials-file /etc/ra8-ci/gcp-sa.json --dry-run
+# Run cloud orphan reapers (Go CLI via provider adapter)
+sudo -u ra8ci_service /usr/local/bin/ra8-ci github reap-orphans \
+  --config /etc/ra8-ci/controller-ra8-firmware-azure.json --max-age 90m
+sudo -u ra8ci_service /usr/local/bin/ra8-ci github reap-orphans \
+  --config /etc/ra8-ci/controller-ra8-firmware-gcp.json --max-age 90m
 ```

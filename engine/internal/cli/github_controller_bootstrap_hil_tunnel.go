@@ -284,17 +284,32 @@ func hilTunnelPID(dir string) (int, bool) {
 	if err != nil || pid <= 1 {
 		return 0, false
 	}
-	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) && hilTunnelProcessAlive(pid) {
-			return pid, true
+	procCmdline := fmt.Sprintf("/proc/%d/cmdline", pid)
+	procStat := fmt.Sprintf("/proc/%d/stat", pid)
+	var cmdline []byte
+	for attempt := 0; ; attempt++ {
+		cmdline, err = os.ReadFile(procCmdline)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) && hilTunnelProcessAlive(pid) {
+				return pid, true
+			}
+			return 0, false
 		}
-		return 0, false
+		if stat, sErr := os.ReadFile(procStat); sErr == nil && bytes.Contains(stat, []byte(") Z ")) {
+			return 0, false
+		}
+		if len(cmdline) > 0 {
+			break
+		}
+		// On Linux, exec.Cmd.Start returns when O_CLOEXEC closes in
+		// begin_new_exec(), briefly before create_elf_tables() populates
+		// /proc/<pid>/cmdline. Retry while the process is live and non-zombie.
+		if attempt >= 100 {
+			return 0, false
+		}
+		time.Sleep(2 * time.Millisecond)
 	}
 	if !bytes.Contains(cmdline, []byte(dir)) {
-		return 0, false
-	}
-	if stat, sErr := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); sErr == nil && bytes.Contains(stat, []byte(") Z ")) {
 		return 0, false
 	}
 	return pid, true

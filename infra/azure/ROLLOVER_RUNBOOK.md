@@ -72,11 +72,12 @@ AZURE_BUILD_VM_SIZE=Standard_B4als_v2 \
 
 ## Step 4: Cut Over Controller Configs and Reaper
 
-1. Confirm zero active Azure runner VMs exist on the old subscription:
+1. Confirm zero active Azure runner VMs exist on the old subscription and reap
+   any lingering managed orphans:
    ```sh
-   python3 infra/azure/reap_orphans.py \
-     --sp-file ~/.config/ra8-ci/azure-sp.json \
-     --max-age-minutes 0 --unattached-age-minutes 0 --dry-run
+   ra8-ci github reap-orphans \
+     --config /etc/ra8-ci/controller-ra8-firmware-azure.json \
+     --max-age 1m
    ```
 2. Stage [`configs/controller-ra8-firmware-azure-students.example.json`](configs/controller-ra8-firmware-azure-students.example.json)
    to `/etc/ra8-ci/controller-ra8-firmware-azure-students.json` (`0600`),
@@ -100,7 +101,7 @@ AZURE_BUILD_VM_SIZE=Standard_B4als_v2 \
 
 Once `00000000-0000-0000-0000-000000000001` has zero active jobs:
 
-1. Run `reap_orphans.py --sp-file ~/.config/ra8-ci/azure-sp.freetrial.bak --max-age-minutes 0 --unattached-age-minutes 0 --apply`
-   and confirm `0` leftover VMs/NICs/disks/PIPs.
+1. Run `ra8-ci github reap-orphans --config /etc/ra8-ci/controller-ra8-firmware-azure.json --max-age 1m`
+   (pointing `service_principal_file` at the backed-up Free Trial SP) and confirm `0` leftover VMs/NICs/disks/PIPs.
 2. Delete `rg-ra8ci-images` and `rg-ra8ci-runners-*` on the retired subscription
    if no longer needed and remove `azure-sp.freetrial.bak`.
