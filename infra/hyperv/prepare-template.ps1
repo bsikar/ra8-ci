@@ -54,6 +54,9 @@ if ($GuestUser -notmatch '^[a-z_][a-z0-9_-]{0,31}$') {
 if ($BakeCores -lt 1 -or $BakeMemoryMB -lt 1024 -or $BakeTimeoutSeconds -lt 60) {
     throw "Invalid bake sizing: BakeCores=$BakeCores BakeMemoryMB=$BakeMemoryMB BakeTimeoutSeconds=$BakeTimeoutSeconds."
 }
+if ($PrebuiltVhdxUrl -and ($ExpectedSha256 -notmatch '^[0-9a-fA-F]{64}$')) {
+    throw "PrebuiltVhdxUrl requires -ExpectedSha256 (64 hex characters) for fail-closed integrity verification."
+}
 
 function Write-BEUInt16([byte[]]$buf, [int]$off, [uint16]$val) {
     $buf[$off] = [byte](($val -shr 8) -band 0xFF)
@@ -255,13 +258,14 @@ try {
     $workVhdx = Join-Path $stageDir 'template-work.vhdx'
 
     if ($PrebuiltVhdxUrl) {
+        if ($ExpectedSha256 -notmatch '^[0-9a-fA-F]{64}$') {
+            throw "PrebuiltVhdxUrl requires -ExpectedSha256 (64 hex characters) for fail-closed integrity verification."
+        }
         & curl.exe -fsSL $PrebuiltVhdxUrl -o $workVhdx
         if ($LASTEXITCODE -ne 0) { throw "Failed to download prebuilt VHDX ($LASTEXITCODE)" }
-        if ($ExpectedSha256) {
-            $got = (Get-FileHash -LiteralPath $workVhdx -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($got -ne $ExpectedSha256.ToLowerInvariant()) {
-                throw "Prebuilt VHDX SHA-256 mismatch: expected $($ExpectedSha256.ToLowerInvariant()), got $got"
-            }
+        $got = (Get-FileHash -LiteralPath $workVhdx -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($got -ne $ExpectedSha256.ToLowerInvariant()) {
+            throw "Prebuilt VHDX SHA-256 mismatch: expected $($ExpectedSha256.ToLowerInvariant()), got $got"
         }
     } else {
         $sumsPath = Join-Path $stageDir 'SHA512SUMS'

@@ -1,27 +1,41 @@
+{%- set is_students = (rendered_provider | default('azure')) == 'azure-students' -%}
+{%- set eff_sub_id = (item.azure_students_subscription_id | default(ra8_ci_azure_students_subscription_id | default(item.azure_subscription_id | default(ra8_ci_azure_subscription_id)))) if is_students else (item.azure_subscription_id | default(ra8_ci_azure_subscription_id)) -%}
+{%- set eff_sp_file = (item.azure_students_sp_file | default(ra8_ci_azure_students_sp_file | default(ra8_ci_azure_sp_file | default('/etc/ra8-ci/azure-sp.json')))) if is_students else (ra8_ci_azure_sp_file | default('/etc/ra8-ci/azure-sp.json')) -%}
+{%- set eff_max_vms = (item.azure_students_max_concurrent_vms | default(ra8_ci_azure_students_linux_max_concurrent_vms | default(3))) if is_students else (item.azure_max_concurrent_vms | default(ra8_ci_azure_linux_max_concurrent_vms | default(14))) -%}
+{%- set eff_max_vcpus = (item.azure_students_max_total_vcpus | default(ra8_ci_azure_students_linux_max_total_vcpus | default(12))) if is_students else (item.azure_max_total_vcpus | default(ra8_ci_azure_linux_max_total_vcpus | default(56))) -%}
+{%- set eff_name_prefix = (item.azure_students_name_prefix | default('ra8-az-stu-')) if is_students else (item.azure_name_prefix | default('ra8-az-')) -%}
+{%- set eff_cooldown = (item.azure_students_cooldown_seconds | default(ra8_ci_azure_students_cooldown_seconds | default(120))) if is_students else (item.azure_cooldown_seconds | default(ra8_ci_azure_cooldown_seconds | default(30))) -%}
+{%- set eff_regions = (item.azure_students_regions | default(ra8_ci_azure_students_effective_linux_regions)) if is_students else (item.azure_regions | default(ra8_ci_azure_effective_linux_regions)) -%}
+{%- set eff_budget_name = (item.azure_students_budget_name | default(ra8_ci_azure_students_budget_name | default('ra8ci-students-100'))) if is_students else (item.azure_budget_name | default(ra8_ci_azure_budget_name | default('ra8ci-free-trial-200'))) -%}
+{%- set eff_budget_limit = (item.azure_students_budget_limit_usd | default(ra8_ci_azure_students_budget_limit_usd | default(100.0))) if is_students else (item.azure_budget_limit_usd | default(ra8_ci_azure_budget_limit_usd | default(200.0))) -%}
+{%- set eff_max_spend = (item.azure_students_max_spend_usd | default(ra8_ci_azure_students_max_spend_usd | default(90.0))) if is_students else (item.azure_max_spend_usd | default(ra8_ci_azure_max_spend_usd | default(180.0))) -%}
+{%- set eff_max_pct = (item.azure_students_max_budget_percent | default(ra8_ci_azure_students_max_budget_percent | default(90.0))) if is_students else (item.azure_max_budget_percent | default(ra8_ci_azure_max_budget_percent | default(90.0))) -%}
+{%- set eff_daily_limit = (item.azure_students_daily_spend_limit_usd | default(ra8_ci_azure_students_daily_spend_limit_usd | default(15.0))) if is_students else (item.azure_daily_spend_limit_usd | default(ra8_ci_azure_daily_spend_limit_usd | default(0))) -%}
+{%- set eff_ledger_name = 'azure-students-budget-ledger.json' if is_students else 'azure-budget-ledger.json' -%}
 {
   "actor": "{{ ra8_ci_controller_actor | default('ra8-ci-controller') }}",
   "repository_root": "{{ ra8_ci_controller_repository_root }}",
   "runtime_directory": "{{ item.runtime_directory | default(ra8_ci_controller_runtime_directory | default('/var/lib/ra8-ci/controller-ra8-emulator')) }}",
   "provider": "azure",
   "provider_config": {
-    "subscription_id": "{{ item.azure_subscription_id | default(ra8_ci_azure_subscription_id) }}",
+    "subscription_id": "{{ eff_sub_id }}",
     "tenant_id": "{{ item.azure_tenant_id | default(ra8_ci_azure_tenant_id) }}",
-    "sp_credentials_file": "{{ ra8_ci_azure_sp_file | default('/etc/ra8-ci/azure-sp.json') }}",
-    "gallery_image_id": "{{ item.azure_gallery_image_id | default('/subscriptions/' ~ (item.azure_subscription_id | default(ra8_ci_azure_subscription_id)) ~ '/resourceGroups/' ~ (ra8_ci_azure_image_rg | default('rg-ra8ci-images')) ~ '/providers/Microsoft.Compute/galleries/' ~ (ra8_ci_azure_gallery_name | default('ra8ci_gallery')) ~ '/images/' ~ (item.azure_image_name | default('ra8ci-linux-ubuntu2404')) ~ '/versions/' ~ (item.azure_image_version | default('0.1.0'))) }}",
+    "sp_credentials_file": "{{ eff_sp_file }}",
+    "gallery_image_id": "{{ (item.azure_students_gallery_image_id if (is_students and item.azure_students_gallery_image_id is defined) else item.azure_gallery_image_id) | default('/subscriptions/' ~ eff_sub_id ~ '/resourceGroups/' ~ (ra8_ci_azure_image_rg | default('rg-ra8ci-images')) ~ '/providers/Microsoft.Compute/galleries/' ~ (ra8_ci_azure_gallery_name | default('ra8ci_gallery')) ~ '/images/' ~ (item.azure_image_name | default('ra8ci-linux-ubuntu2404')) ~ '/versions/' ~ (item.azure_image_version | default('0.1.0'))) }}",
     "template_name": "{{ item.azure_image_name | default('ra8ci-linux-ubuntu2404') }}",
     "user_name": "{{ item.azure_user_name | default('ra8ci') }}",
     "guest_os": "linux",
 {% if item.azure_allowed_guest_os is defined or ra8_ci_azure_allowed_guest_os is defined %}
     "allowed_guest_os": {{ (item.azure_allowed_guest_os | default(ra8_ci_azure_allowed_guest_os)) | to_json }},
 {% endif %}
-    "max_concurrent_vms": {{ item.azure_max_concurrent_vms | default(ra8_ci_azure_linux_max_concurrent_vms | default(14)) | int }},
-    "max_total_vcpus": {{ item.azure_max_total_vcpus | default(ra8_ci_azure_linux_max_total_vcpus | default(56)) | int }},
-    "name_prefix": "{{ item.azure_name_prefix | default('ra8-az-') }}",
+    "max_concurrent_vms": {{ eff_max_vms | int }},
+    "max_total_vcpus": {{ eff_max_vcpus | int }},
+    "name_prefix": "{{ eff_name_prefix }}",
     "scale_set": "{{ item.azure_scale_set | default('ra8-ci-linux') }}",
     "cores": {{ item.azure_cores | default(4) | int }},
     "memory_mb": {{ item.azure_memory_mb | default(8192) | int }},
     "ssh_port": 22,
-    "cooldown_seconds": {{ item.azure_cooldown_seconds | default(ra8_ci_azure_cooldown_seconds | default(30)) | int }},
+    "cooldown_seconds": {{ eff_cooldown | int }},
     "allocation_cooldown_seconds": {{ item.azure_allocation_cooldown_seconds | default(ra8_ci_azure_allocation_cooldown_seconds | default(120)) | int }},
     "operation_timeout_seconds": {{ item.azure_operation_timeout_seconds | default(600) | int }},
     "use_spot": false,
@@ -30,25 +44,29 @@
 {% endif %}
     "labels": {
       "managed-by": "ra8-ci",
-      "provider": "azure"
+      "provider": "azure"{% if is_students %},
+      "subscription": "students"{% endif %}
     },
-    "regions": {{ (item.azure_regions | default(ra8_ci_azure_effective_linux_regions)) | to_json }},
+    "regions": {{ eff_regions | to_json }},
 {% if item.azure_allowed_slots is defined %}
     "allowed_slots": {{ item.azure_allowed_slots | to_json }},
 {% else %}
     "auto_slots": true,
-    "slot_prefix": "{{ item.azure_slot_prefix | default('az-emu-') }}",
+    "slot_prefix": "{{ (item.azure_students_slot_prefix | default('az-stu-emu-')) if is_students else (item.azure_slot_prefix | default('az-emu-')) }}",
 {% endif %}
     "budget": {
-      "budget_name": "{{ item.azure_budget_name | default(ra8_ci_azure_budget_name | default('ra8ci-free-trial-200')) }}",
-      "budget_limit_usd": {{ item.azure_budget_limit_usd | default(ra8_ci_azure_budget_limit_usd | default(200.0)) | float }},
-      "max_spend_usd": {{ item.azure_max_spend_usd | default(ra8_ci_azure_max_spend_usd | default(180.0)) | float }},
-      "max_budget_percent": {{ item.azure_max_budget_percent | default(ra8_ci_azure_max_budget_percent | default(90.0)) | float }},
-{% if (item.azure_daily_spend_limit_usd | default(ra8_ci_azure_daily_spend_limit_usd | default(0)) | float) > 0 %}
-      "daily_spend_limit_usd": {{ item.azure_daily_spend_limit_usd | default(ra8_ci_azure_daily_spend_limit_usd) | float }},
+      "budget_name": "{{ eff_budget_name }}",
+      "budget_limit_usd": {{ eff_budget_limit | float }},
+      "max_spend_usd": {{ eff_max_spend | float }},
+      "max_budget_percent": {{ eff_max_pct | float }},
+{% if (eff_daily_limit | float) > 0 %}
+      "daily_spend_limit_usd": {{ eff_daily_limit | float }},
 {% endif %}
       "poll_interval_seconds": {{ item.azure_budget_poll_seconds | default(ra8_ci_azure_budget_poll_seconds | default(300)) | int }},
-      "local_ledger_file": "{{ item.runtime_directory | default('/var/lib/ra8-ci/controller-ra8-emulator') }}/azure-budget-ledger.json"
+{% if item.azure_sku_hourly_rates_usd is defined or ra8_ci_azure_sku_hourly_rates_usd is defined %}
+      "sku_hourly_rates_usd": {{ (item.azure_sku_hourly_rates_usd | default(ra8_ci_azure_sku_hourly_rates_usd)) | to_json }},
+{% endif %}
+      "local_ledger_file": "{{ item.runtime_directory | default('/var/lib/ra8-ci/controller-ra8-emulator') }}/{{ eff_ledger_name }}"
     }
   },
   "cleanup_approval_id": "{{ ra8_ci_controller_cleanup_approval_id }}",
@@ -60,8 +78,8 @@
   "wrapper_home": "{{ ra8_ci_controller_wrapper_home }}",
   "unclaimed_lease_seconds": {{ item.azure_unclaimed_lease_seconds | default(ra8_ci_azure_unclaimed_lease_seconds | default(900)) | int }},
   "post_boot_idle_timeout_seconds": {{ item.post_boot_idle_timeout_seconds | default(ra8_ci_controller_post_boot_idle_timeout_seconds | default(120)) | int }},
-  "max_runners": {{ item.max_runners | default(item.azure_max_concurrent_vms | default(ra8_ci_azure_linux_max_concurrent_vms | default(14))) | int }},
-  "max_concurrent_vms": {{ item.max_concurrent_vms | default(item.azure_max_concurrent_vms | default(ra8_ci_azure_linux_max_concurrent_vms | default(14))) | int }},
+  "max_runners": {{ item.max_runners | default(eff_max_vms) | int }},
+  "max_concurrent_vms": {{ item.max_concurrent_vms | default(eff_max_vms) | int }},
 {% if item.max_cloud_vms is defined or ra8_ci_max_cloud_vms is defined %}
   "max_cloud_vms": {{ item.max_cloud_vms | default(ra8_ci_max_cloud_vms) | int }},
 {% endif %}

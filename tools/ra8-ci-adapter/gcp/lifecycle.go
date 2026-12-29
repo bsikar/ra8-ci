@@ -287,7 +287,7 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 	attempts := 0
 	for {
 		now := c.now()
-		zone, capErr := c.reserveNextCandidateZone(zoneUsage, measuredNames, snapGen, totalVMs, totalVCPUs, tried, now, attempts > 0)
+		zone, token, capErr := c.reserveNextCandidateZone(spec.Target.Name, zoneUsage, measuredNames, snapGen, totalVMs, totalVCPUs, tried, now, attempts > 0)
 		if capErr != nil {
 			if lastQuotaErr != nil {
 				return scaleset.Result{}, fmt.Errorf("%w (%w): all eligible GCP zones failed quota/stockout: %v",
@@ -300,7 +300,7 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 
 		created, createErr := c.provisionInZone(ctx, zone, spec.Target, profile, sourceImage, sshPubKey, now)
 		if createErr == nil {
-			c.commitPendingZone(spec.Target.Name, zone)
+			c.commitPendingZone(token, spec.Target.Name, zone)
 			_ = c.budget.RecordVMStart(spec.Target.Name, spec.Target.ReservationID, zone, c.cfg.MachineType, now)
 			if stopErr := c.stopAndWait(ctx, zone, spec.Target.Name); stopErr != nil {
 				if isBillingDisabledError(stopErr) {
@@ -322,7 +322,7 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 			}
 			return scaleset.Result{VM: &obs, ProviderTaskID: taskID}, nil
 		}
-		c.releasePendingZone(zone)
+		c.releasePendingZone(token)
 		if isBillingDisabledError(createErr) {
 			c.markBillingDisabled()
 			return scaleset.Result{}, classifyGCPError(createErr)
@@ -355,8 +355,20 @@ func (c *Client) effectiveUsageLocked(
 	for z, used := range zoneUsage {
 		effZone[z] = used
 	}
-	effVMs := totalVMs + c.pendingVMs
-	effVCPUs := totalVCPUs + c.pendingVCPUs
+	effVMs := totalVMs
+	effVCPUs := totalVCPUs
+	counted := make(map[string]bool, len(c.pendingTokens)+len(c.activeLocalVMs))
+	for _, p := range c.pendingTokens {
+		if p.vmName != "" && (measuredNames[p.vmName] || counted[p.vmName]) {
+			continue
+		}
+		if p.vmName != "" {
+			counted[p.vmName] = true
+		}
+		effZone[p.zone] += p.vcpus
+		effVMs++
+		effVCPUs += p.vcpus
+	}
 	for name, rec := range c.activeLocalVMs {
 		if measuredNames[name] {
 			continue
@@ -365,6 +377,10 @@ func (c *Client) effectiveUsageLocked(
 			delete(c.activeLocalVMs, name)
 			continue
 		}
+		if counted[name] {
+			continue
+		}
+		counted[name] = true
 		effZone[rec.zone] += rec.vcpus
 		effVMs++
 		effVCPUs += rec.vcpus
@@ -373,6 +389,7 @@ func (c *Client) effectiveUsageLocked(
 }
 
 func (c *Client) reserveNextCandidateZone(
+	vmName string,
 	zoneUsage map[string]int,
 	measuredNames map[string]bool,
 	snapGen uint64,
@@ -381,17 +398,25 @@ func (c *Client) reserveNextCandidateZone(
 	tried map[string]bool,
 	now time.Time,
 	alreadyAttempted bool,
-) (string, error) {
+) (string, uint64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if vmName != "" {
+		for _, p := range c.pendingTokens {
+			if p.vmName == vmName {
+				return "", 0, fmt.Errorf("%w: VM %q already has a clone in progress", ErrConflict, vmName)
+			}
+		}
+	}
+
 	effZoneUsage, effectiveVMs, effectiveTotalVCPUs := c.effectiveUsageLocked(zoneUsage, measuredNames, snapGen, totalVMs, totalVCPUs)
 	if !alreadyAttempted && c.cfg.MaxConcurrentVMs > 0 && effectiveVMs >= c.cfg.MaxConcurrentVMs {
-		return "", fmt.Errorf("%w: max_concurrent_vms (%d) reached (%d active)",
+		return "", 0, fmt.Errorf("%w: max_concurrent_vms (%d) reached (%d active)",
 			ErrUnavailable, c.cfg.MaxConcurrentVMs, effectiveVMs)
 	}
 	if c.cfg.MaxTotalVCPUs > 0 && effectiveTotalVCPUs+c.cfg.Cores > c.cfg.MaxTotalVCPUs {
-		return "", fmt.Errorf("%w: max_total_vcpus (%d) reached (active=%d)",
+		return "", 0, fmt.Errorf("%w: max_total_vcpus (%d) reached (active=%d)",
 			ErrUnavailable, c.cfg.MaxTotalVCPUs, effectiveTotalVCPUs)
 	}
 	// Pick the eligible zone with fewest active vCPUs to spread Spot load across zones.
@@ -401,7 +426,7 @@ func (c *Client) reserveNextCandidateZone(
 		if tried[z] || c.inCooldownLocked(z, now) {
 			continue
 		}
-		used := effZoneUsage[z] + c.pendingZoneVCPUs[z]
+		used := effZoneUsage[z]
 		if bestZone == "" || used < bestUsed {
 			bestZone = z
 			bestUsed = used
@@ -409,37 +434,25 @@ func (c *Client) reserveNextCandidateZone(
 	}
 	if bestZone == "" {
 		if alreadyAttempted {
-			return "", ErrQuotaExhausted
+			return "", 0, ErrQuotaExhausted
 		}
-		return "", fmt.Errorf("%w (%w): all GCP zones are in quota/stockout cooldown",
+		return "", 0, fmt.Errorf("%w (%w): all GCP zones are in quota/stockout cooldown",
 			ErrUnavailable, ErrQuotaExhausted)
 	}
-	c.pendingZoneVCPUs[bestZone] += c.cfg.Cores
-	c.pendingVMs++
-	c.pendingVCPUs += c.cfg.Cores
-	return bestZone, nil
+	c.nextPendingToken++
+	token := c.nextPendingToken
+	c.pendingTokens[token] = pendingVMUsage{
+		vmName: vmName,
+		zone:   bestZone,
+		vcpus:  c.cfg.Cores,
+	}
+	return bestZone, token, nil
 }
 
-func (c *Client) releasePendingZone(zone string) {
+func (c *Client) releasePendingZone(token uint64) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.releasePendingZoneLocked(zone)
-}
-
-func (c *Client) releasePendingZoneLocked(zone string) {
-	if cur := c.pendingZoneVCPUs[zone]; cur <= c.cfg.Cores {
-		delete(c.pendingZoneVCPUs, zone)
-	} else {
-		c.pendingZoneVCPUs[zone] = cur - c.cfg.Cores
-	}
-	if c.pendingVMs > 0 {
-		c.pendingVMs--
-	}
-	if c.pendingVCPUs <= c.cfg.Cores {
-		c.pendingVCPUs = 0
-	} else {
-		c.pendingVCPUs -= c.cfg.Cores
-	}
+	delete(c.pendingTokens, token)
+	c.mu.Unlock()
 }
 
 // AvailableSlots returns how many additional runner VMs can currently be
@@ -448,7 +461,7 @@ func (c *Client) AvailableSlots(ctx context.Context) (int, error) {
 	if c == nil || ctx == nil {
 		return 0, fmt.Errorf("%w: invalid client or context", ErrInvalid)
 	}
-	_, _, snapGen, totalVMs, totalVCPUs, err := c.measureClusterUsage(ctx)
+	zoneUsage, measuredNames, snapGen, totalVMs, totalVCPUs, err := c.measureClusterUsage(ctx)
 	if err != nil {
 		if isBillingDisabledError(err) {
 			c.markBillingDisabled()
@@ -459,7 +472,7 @@ func (c *Client) AvailableSlots(ctx context.Context) (int, error) {
 	now := c.now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, effectiveVMs, effectiveVCPUs := c.effectiveUsageLocked(nil, nil, snapGen, totalVMs, totalVCPUs)
+	_, effectiveVMs, effectiveVCPUs := c.effectiveUsageLocked(zoneUsage, measuredNames, snapGen, totalVMs, totalVCPUs)
 	hasEligibleZone := false
 	for _, z := range c.cfg.Zones {
 		if !c.inCooldownLocked(z, now) {
@@ -758,6 +771,13 @@ func (c *Client) Start(ctx context.Context, action scaleset.Action, identity sca
 	}
 	zone, inst, err := c.findVM(ctx, identity.Name)
 	if err != nil {
+		if isNotFoundError(err) || isBillingDisabledError(err) {
+			if isBillingDisabledError(err) {
+				c.markBillingDisabled()
+			}
+			_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+			c.clearVMZone(identity.Name)
+		}
 		return scaleset.Result{}, err
 	}
 	if err := checkReservationMarkers(inst, identity); err != nil {
@@ -774,6 +794,10 @@ func (c *Client) Start(ctx context.Context, action scaleset.Action, identity sca
 			_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
 			c.clearVMZone(identity.Name)
 			return scaleset.Result{}, classifyGCPError(err)
+		}
+		if isNotFoundError(err) {
+			_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+			c.clearVMZone(identity.Name)
 		}
 		return scaleset.Result{}, &scaleset.UnknownOutcomeError{
 			OperationID:    action.ID,

@@ -62,7 +62,7 @@
 
     - name: Stop and disable the old PostgreSQL cluster
       ansible.builtin.systemd:
-        name: "postgresql@{{ ra8ci_postgres_major }}-ra8-ci.service"
+        name: "postgresql@{{ ra8ci_postgres_major }}-ra8ci.service"
         state: stopped
         enabled: false
 
@@ -109,7 +109,7 @@
 
     - name: Restart the legacy cluster when the original layout is intact
       ansible.builtin.systemd:
-        name: "postgresql@{{ ra8ci_postgres_major }}-ra8-ci.service"
+        name: "postgresql@{{ ra8ci_postgres_major }}-ra8ci.service"
         daemon_reload: true
         state: started
         enabled: true

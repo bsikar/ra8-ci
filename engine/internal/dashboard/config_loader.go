@@ -685,6 +685,7 @@ func loadSanitizedBudgetAndKillSwitch(cfgPath string, cfg rawControllerConfig, p
 	}
 	if (view.DailyLimitUSD > 0 && view.DailySpendUSD >= view.DailyLimitUSD) ||
 		(view.MaxSpendUSD > 0 && view.EffectiveSpendUSD >= view.MaxSpendUSD) ||
+		(b != nil && b.MaxBudgetPercent > 0 && view.BudgetLimitUSD > 0 && view.PercentUsed >= b.MaxBudgetPercent) ||
 		(view.BudgetLimitUSD > 0 && view.EffectiveSpendUSD >= view.BudgetLimitUSD) {
 		view.LimitReached = true
 	}

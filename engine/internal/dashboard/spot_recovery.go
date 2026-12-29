@@ -107,8 +107,27 @@ func computeSpotRecovery(activeRows, recentRows []store.DashboardVM, now time.Ti
 	}
 
 	all := make([]store.DashboardVM, 0, len(activeRows)+len(recentRows))
-	all = append(all, activeRows...)
-	all = append(all, recentRows...)
+	seenIDs := make(map[string]int, len(activeRows)+len(recentRows))
+	// Deduplicate VMs that transition from active to completed between the two
+	// queries, preferring the completed (recentRows) snapshot.
+	for _, row := range recentRows {
+		if id := strings.TrimSpace(row.ID); id != "" {
+			if _, exists := seenIDs[id]; exists {
+				continue
+			}
+			seenIDs[id] = len(all)
+		}
+		all = append(all, row)
+	}
+	for _, row := range activeRows {
+		if id := strings.TrimSpace(row.ID); id != "" {
+			if _, exists := seenIDs[id]; exists {
+				continue
+			}
+			seenIDs[id] = len(all)
+		}
+		all = append(all, row)
+	}
 
 	byKey := make(map[string][]store.DashboardVM)
 	var interrupted []store.DashboardVM
@@ -149,7 +168,12 @@ func computeSpotRecovery(activeRows, recentRows []store.DashboardVM, now time.Ti
 				continue
 			}
 			candState := strings.ToLower(strings.TrimSpace(cand.State))
-			if candState == "failed" || candState == "evicted" || candState == "abandoned" {
+			if candState == "failed" || candState == "evicted" || candState == "preempted" ||
+				candState == "interrupted" || candState == "abandoned" {
+				continue
+			}
+			if (cand.UnknownOutcome && cand.EndedAt != nil) ||
+				(cand.CleanupRequested && !cand.Claimed && cand.EndedAt != nil) {
 				continue
 			}
 			if bestReplacement == nil || cand.CreatedAt.Before(bestReplacement.CreatedAt) {

@@ -250,7 +250,8 @@ func runControllerWithFailover(
 		return err
 	}
 
-	activePrimary := true
+	// activeTier == -1 runs primaryCfg; activeTier >= 0 runs fallbackTiers[activeTier].
+	activeTier := -1
 	var (
 		failoverAt      time.Time
 		failoverByQuota bool
@@ -262,7 +263,7 @@ func runControllerWithFailover(
 			return nil
 		}
 
-		if activePrimary {
+		if activeTier < 0 {
 			if reloaded, err := deps.loadConfig(primaryPath); err == nil && reloaded.hasFallbackConfig() {
 				primaryCfg = reloaded
 			}
@@ -282,7 +283,7 @@ func runControllerWithFailover(
 				})
 				failoverAt = deps.now()
 				failoverByQuota = false
-				activePrimary = false
+				activeTier = 0
 				continue
 			}
 
@@ -329,33 +330,69 @@ func runControllerWithFailover(
 				})
 				failoverAt = deps.now()
 				failoverByQuota = byQ
-				activePrimary = false
+				activeTier = 0
 				continue
 			}
 			return runErr
 		}
 
 		fallbackTiers := primaryCfg.resolvedFallbackTiers()
-		fallbackCfg, err := deps.loadConfig(fallbackTiers[0].ConfigFile)
+		if activeTier >= len(fallbackTiers) {
+			activeTier = len(fallbackTiers) - 1
+		}
+		tierSpec := fallbackTiers[activeTier]
+		fallbackCfg, err := deps.loadConfig(tierSpec.ConfigFile)
 		if err != nil {
 			return err
 		}
-		if fallbackTiers[0].MaxConcurrentVMs > 0 && (fallbackCfg.MaxConcurrentVMs == 0 || fallbackTiers[0].MaxConcurrentVMs < fallbackCfg.MaxConcurrentVMs) {
-			fallbackCfg.MaxConcurrentVMs = fallbackTiers[0].MaxConcurrentVMs
+		if tierSpec.MaxConcurrentVMs > 0 && (fallbackCfg.MaxConcurrentVMs == 0 || tierSpec.MaxConcurrentVMs < fallbackCfg.MaxConcurrentVMs) {
+			fallbackCfg.MaxConcurrentVMs = tierSpec.MaxConcurrentVMs
 		}
-		if fallbackTiers[0].MaxPerRepoVMs > 0 && (fallbackCfg.MaxPerRepoVMs == 0 || fallbackTiers[0].MaxPerRepoVMs < fallbackCfg.MaxPerRepoVMs) {
-			fallbackCfg.MaxPerRepoVMs = fallbackTiers[0].MaxPerRepoVMs
+		if tierSpec.MaxPerRepoVMs > 0 && (fallbackCfg.MaxPerRepoVMs == 0 || tierSpec.MaxPerRepoVMs < fallbackCfg.MaxPerRepoVMs) {
+			fallbackCfg.MaxPerRepoVMs = tierSpec.MaxPerRepoVMs
 		}
-		if len(fallbackTiers) > 1 {
-			fallbackCfg.OverflowTiers = append([]controllerOverflowTierCfg(nil), fallbackTiers[1:]...)
+		hasNextTier := activeTier+1 < len(fallbackTiers)
+		fallbackIsCloud := store.IsCloudProvider(strings.ToLower(strings.TrimSpace(fallbackCfg.Provider)))
+		if hasNextTier {
+			fallbackCfg.OverflowTiers = append([]controllerOverflowTierCfg(nil), fallbackTiers[activeTier+1:]...)
+			if fallbackIsCloud {
+				if fbSnap, bErr := deps.checkBudget(ctx, fallbackCfg); bErr == nil && fbSnap.LimitReached {
+					nextCfg, nErr := deps.loadConfig(fallbackTiers[activeTier+1].ConfigFile)
+					if nErr != nil {
+						return nErr
+					}
+					encodeEvent(map[string]any{
+						"event":    "provider_failover",
+						"from":     fallbackCfg.Provider,
+						"to":       nextCfg.Provider,
+						"reason":   fbSnap.LimitReason,
+						"snapshot": fbSnap,
+					})
+					activeTier++
+					continue
+				}
+			}
 		}
-		var recoveredSnap labsupply.BudgetSnapshot
-		var recoveredMu sync.Mutex
+		var (
+			recoveredSnap labsupply.BudgetSnapshot
+			advanceNext   bool
+			advanceReason failoverReason
+			recoveredMu   sync.Mutex
+		)
 		monitor := &controllerMonitor{
 			interval:   deps.recoveryCheckInterval,
 			drainPoll:  deps.drainPollInterval,
 			drainLimit: deps.drainTimeout,
 			check: func(checkCtx context.Context) (bool, error) {
+				if hasNextTier && fallbackIsCloud {
+					if fbSnap, fbErr := deps.checkBudget(checkCtx, fallbackCfg); fbErr == nil && fbSnap.LimitReached {
+						advanceReason.set(fbSnap.LimitReason, fbSnap, false)
+						recoveredMu.Lock()
+						advanceNext = true
+						recoveredMu.Unlock()
+						return true, nil
+					}
+				}
 				if failoverByQuota && deps.now().Sub(failoverAt) < deps.quotaBackoff {
 					return false, nil
 				}
@@ -369,6 +406,7 @@ func runControllerWithFailover(
 				}
 				recoveredMu.Lock()
 				recoveredSnap = s
+				advanceNext = false
 				recoveredMu.Unlock()
 				return true, nil
 			},
@@ -382,14 +420,54 @@ func runControllerWithFailover(
 		if errors.Is(runErr, errControllerSwitch) {
 			recoveredMu.Lock()
 			s := recoveredSnap
+			next := advanceNext
 			recoveredMu.Unlock()
+			if next && hasNextTier {
+				r, advSnap, _ := advanceReason.get()
+				nextCfg, nErr := deps.loadConfig(fallbackTiers[activeTier+1].ConfigFile)
+				if nErr != nil {
+					return nErr
+				}
+				encodeEvent(map[string]any{
+					"event":    "provider_failover",
+					"from":     fallbackCfg.Provider,
+					"to":       nextCfg.Provider,
+					"reason":   r,
+					"snapshot": advSnap,
+				})
+				activeTier++
+				continue
+			}
 			encodeEvent(map[string]any{
 				"event":    "provider_failback",
 				"from":     fallbackCfg.Provider,
 				"to":       primaryCfg.Provider,
 				"snapshot": s,
 			})
-			activePrimary = true
+			activeTier = -1
+			continue
+		}
+		if hasNextTier && isFailoverTriggerError(runErr) {
+			nextCfg, nErr := deps.loadConfig(fallbackTiers[activeTier+1].ConfigFile)
+			if nErr != nil {
+				return nErr
+			}
+			r := runErr.Error()
+			var s labsupply.BudgetSnapshot
+			if curSnap, cErr := deps.checkBudget(ctx, fallbackCfg); cErr == nil {
+				s = curSnap
+				if curSnap.LimitReached {
+					r = curSnap.LimitReason
+				}
+			}
+			encodeEvent(map[string]any{
+				"event":    "provider_failover",
+				"from":     fallbackCfg.Provider,
+				"to":       nextCfg.Provider,
+				"reason":   r,
+				"snapshot": s,
+			})
+			activeTier++
 			continue
 		}
 		return runErr

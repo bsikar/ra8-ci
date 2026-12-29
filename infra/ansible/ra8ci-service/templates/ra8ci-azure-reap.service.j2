@@ -16,6 +16,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectSystem=strict
+ReadWritePaths={{ ra8_ci_azure_reap_read_write_paths | default('/var/lib/ra8-ci') }}
 ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes

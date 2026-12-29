@@ -149,7 +149,16 @@ if not isinstance(data, dict):
 provider = data.get("provider", "")
 if not isinstance(provider, str) or not provider:
     raise SystemExit("missing provider field")
-fallback = data.get("fallback_config_file", "") or ""
+fallbacks = []
+if data.get("fallback_config_file"):
+    fallbacks.append(str(data["fallback_config_file"]))
+elif isinstance(data.get("fallback_config_files"), list):
+    fallbacks.extend(str(p) for p in data["fallback_config_files"] if p)
+elif isinstance(data.get("overflow_tiers"), list):
+    for tier in data["overflow_tiers"]:
+        if isinstance(tier, dict) and tier.get("config_file"):
+            fallbacks.append(str(tier["config_file"]))
+fallback = ",".join(fallbacks)
 pc = data.get("provider_config") or {}
 sp_file = ""
 if isinstance(pc, dict):
@@ -168,7 +177,80 @@ validate_target_config() {
 import json, os, sys
 
 json_path, expected_provider, dry_run_flag = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
-valid_suffixes = ("-proxmox.json", "-azure.json", "-azure-students.json", "-gcp.json")
+valid_suffixes = (
+    "-proxmox.json",
+    "-azure.json",
+    "-azure-students.json",
+    "-gcp.json",
+    "-hyperv.json",
+)
+max_chain_depth = 8
+
+
+def extract_fallback_paths(src_path, cfg):
+    has_single = bool(cfg.get("fallback_config_file"))
+    has_list = "fallback_config_files" in cfg and cfg["fallback_config_files"] not in (None, [])
+    has_tiers = "overflow_tiers" in cfg and cfg["overflow_tiers"] not in (None, [])
+    declared = sum((has_single, has_list, has_tiers))
+    if declared > 1:
+        raise SystemExit(
+            f"{src_path}: may set only one of fallback_config_file, fallback_config_files, or overflow_tiers"
+        )
+    paths = []
+    if has_single:
+        fb = cfg["fallback_config_file"]
+        if not isinstance(fb, str):
+            raise SystemExit(f"{src_path}: fallback_config_file must be a string")
+        paths.append(("fallback_config_file", fb))
+    elif has_list:
+        raw_list = cfg["fallback_config_files"]
+        if not isinstance(raw_list, list):
+            raise SystemExit(f"{src_path}: fallback_config_files must be a list")
+        for idx, fb in enumerate(raw_list):
+            if not isinstance(fb, str) or not fb:
+                raise SystemExit(f"{src_path}: fallback_config_files[{idx}] must be a non-empty string")
+            paths.append((f"fallback_config_files[{idx}]", fb))
+    elif has_tiers:
+        raw_tiers = cfg["overflow_tiers"]
+        if not isinstance(raw_tiers, list):
+            raise SystemExit(f"{src_path}: overflow_tiers must be a list")
+        for idx, tier in enumerate(raw_tiers):
+            if not isinstance(tier, dict) or not isinstance(tier.get("config_file"), str) or not tier["config_file"]:
+                raise SystemExit(f"{src_path}: overflow_tiers[{idx}].config_file must be a non-empty string")
+            paths.append((f"overflow_tiers[{idx}].config_file", tier["config_file"]))
+    return paths
+
+
+def validate_chain(cur_path, cur_data, stack):
+    if len(stack) > max_chain_depth:
+        raise SystemExit(f"{cur_path}: fallback chain exceeds maximum depth of {max_chain_depth}")
+    seen_targets = set()
+    for field, target in extract_fallback_paths(cur_path, cur_data):
+        if target.strip() != target or not os.path.isabs(target):
+            raise SystemExit(f"{cur_path}: {field} must be a clean absolute path: {target!r}")
+        if os.path.normpath(target) != target:
+            raise SystemExit(f"{cur_path}: {field} is not normalized: {target!r}")
+        if not target.endswith(valid_suffixes):
+            raise SystemExit(
+                f"{cur_path}: {field} {target!r} must use an explicit provider suffix {valid_suffixes}"
+            )
+        abs_target = os.path.abspath(target)
+        if abs_target in stack:
+            raise SystemExit(f"{cur_path}: {field} forms a cycle to {target!r}")
+        if abs_target in seen_targets:
+            raise SystemExit(f"{cur_path}: duplicate fallback target {target!r}")
+        seen_targets.add(abs_target)
+        if not os.path.isfile(target):
+            if dry_run_flag:
+                print(f"[dry-run] warning: {field} missing: {target}", file=sys.stderr)
+                continue
+            raise SystemExit(f"{cur_path}: {field} missing: {target}")
+        with open(target, "r", encoding="utf-8") as fbh:
+            fb_data = json.load(fbh)
+        if not isinstance(fb_data, dict) or not isinstance(fb_data.get("provider"), str) or not fb_data.get("provider"):
+            raise SystemExit(f"{cur_path}: {field} {target} lacks a valid provider field")
+        validate_chain(target, fb_data, stack | {abs_target})
+
 
 with open(json_path, "r", encoding="utf-8") as fh:
     data = json.load(fh)
@@ -179,30 +261,7 @@ provider = data.get("provider", "")
 if provider != expected_provider:
     raise SystemExit(f"{json_path}: has provider={provider!r}, want {expected_provider!r}")
 
-fallback = data.get("fallback_config_file", "")
-if fallback:
-    if not isinstance(fallback, str) or fallback.strip() != fallback or not os.path.isabs(fallback):
-        raise SystemExit(f"{json_path}: fallback_config_file must be a clean absolute path: {fallback!r}")
-    if os.path.normpath(fallback) != fallback:
-        raise SystemExit(f"{json_path}: fallback_config_file is not normalized: {fallback!r}")
-    if not fallback.endswith(valid_suffixes):
-        raise SystemExit(
-            f"{json_path}: fallback_config_file {fallback!r} must use an explicit provider suffix {valid_suffixes}"
-        )
-    if os.path.abspath(fallback) == os.path.abspath(json_path):
-        raise SystemExit(f"{json_path}: fallback_config_file cannot point to itself")
-    if not os.path.isfile(fallback):
-        if dry_run_flag:
-            print(f"[dry-run] warning: fallback_config_file missing: {fallback}", file=sys.stderr)
-        else:
-            raise SystemExit(f"{json_path}: fallback_config_file missing: {fallback}")
-    else:
-        with open(fallback, "r", encoding="utf-8") as fbh:
-            fb_data = json.load(fbh)
-        if not isinstance(fb_data, dict) or not isinstance(fb_data.get("provider"), str) or not fb_data.get("provider"):
-            raise SystemExit(f"{json_path}: fallback_config_file {fallback} lacks a valid provider field")
-        if fb_data.get("fallback_config_file"):
-            raise SystemExit(f"{json_path}: fallback_config_file {fallback} cannot chain another fallback_config_file")
+validate_chain(json_path, data, {os.path.abspath(json_path)})
 PY
 }
 
@@ -493,6 +552,50 @@ JSON
     die "selftest: accepted 0644 azure-sp.json"
   fi
   chmod 0600 "$sp_file"
+
+  # Allow valid multi-hop fallback_config_file chain (azure -> azure-students -> proxmox).
+  cat >"${tmp_dir}/controller-ra8-firmware-azure.json" <<JSON
+{"provider":"azure","provider_config":{"sp_credentials_file":"${sp_file}"},"fallback_config_file":"${tmp_dir}/controller-ra8-firmware-azure-students.json"}
+JSON
+  "$self" --config-dir "$tmp_dir" --controller ra8-firmware --provider azure --no-restart >/dev/null 2>&1 ||
+    die "selftest: rejected valid multi-hop fallback_config_file chain"
+
+  # Allow valid fallback_config_files list.
+  cat >"${tmp_dir}/controller-ra8-firmware-azure.json" <<JSON
+{"provider":"azure","provider_config":{"sp_credentials_file":"${sp_file}"},"fallback_config_files":["${tmp_dir}/controller-ra8-firmware-azure-students.json","${tmp_dir}/controller-ra8-firmware-proxmox.json"]}
+JSON
+  "$self" --config-dir "$tmp_dir" --controller ra8-firmware --provider azure --no-restart >/dev/null 2>&1 ||
+    die "selftest: rejected valid fallback_config_files"
+
+  # Allow valid overflow_tiers list (including chained gcp -> proxmox and hyperv).
+  cat >"${tmp_dir}/controller-ra8-firmware-hyperv.json" <<'JSON'
+{"provider":"hyperv"}
+JSON
+  chmod 0600 "${tmp_dir}/controller-ra8-firmware-hyperv.json"
+  cat >"${tmp_dir}/controller-ra8-firmware-azure.json" <<JSON
+{"provider":"azure","provider_config":{"sp_credentials_file":"${sp_file}"},"overflow_tiers":[{"config_file":"${tmp_dir}/controller-ra8-firmware-gcp.json","priority":5},{"config_file":"${tmp_dir}/controller-ra8-firmware-proxmox.json","priority":10},{"config_file":"${tmp_dir}/controller-ra8-firmware-hyperv.json","priority":20}]}
+JSON
+  "$self" --config-dir "$tmp_dir" --controller ra8-firmware --provider azure --no-restart >/dev/null 2>&1 ||
+    die "selftest: rejected valid overflow_tiers"
+
+  # Reject cyclic fallback chains (azure -> gcp -> azure).
+  cat >"${tmp_dir}/controller-ra8-firmware-gcp.json" <<JSON
+{"provider":"gcp","fallback_config_file":"${tmp_dir}/controller-ra8-firmware-azure.json"}
+JSON
+  if "$self" --config-dir "$tmp_dir" --controller ra8-firmware --provider azure --no-restart >/dev/null 2>&1; then
+    die "selftest: accepted cyclic fallback chain"
+  fi
+  cat >"${tmp_dir}/controller-ra8-firmware-gcp.json" <<JSON
+{"provider":"gcp","fallback_config_file":"${tmp_dir}/controller-ra8-firmware-proxmox.json"}
+JSON
+
+  # Reject conflicting fallback_config_file + overflow_tiers.
+  cat >"${tmp_dir}/controller-ra8-firmware-azure.json" <<JSON
+{"provider":"azure","provider_config":{"sp_credentials_file":"${sp_file}"},"fallback_config_file":"${tmp_dir}/controller-ra8-firmware-proxmox.json","overflow_tiers":[{"config_file":"${tmp_dir}/controller-ra8-firmware-hyperv.json"}]}
+JSON
+  if "$self" --config-dir "$tmp_dir" --controller ra8-firmware --provider azure --no-restart >/dev/null 2>&1; then
+    die "selftest: accepted conflicting fallback_config_file and overflow_tiers"
+  fi
 
   # Reject unsuffixed fallback_config_file.
   cat >"${tmp_dir}/controller-ra8-firmware-azure.json" <<JSON

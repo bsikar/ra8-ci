@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v6"
 )
 
 // ReapReport summarizes Azure orphan cleanup across configured runner regions.
@@ -35,26 +37,37 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s list VMs: %v", r.Location, err))
 		} else {
+			liveManagedVMs := make(map[string]bool, len(vms))
 			for _, vm := range vms {
 				if !isManagedTag(vm.Tags) {
 					continue
 				}
+				vmName := ptrStr(vm.Name)
 				if !tagOlderThan(vm.Tags, now, maxAge) {
+					if vmName != "" {
+						liveManagedVMs[vmName] = true
+					}
 					continue
 				}
 				if delErr := c.destroyVMAndAttachments(ctx, r.ResourceGroup, vm); delErr != nil {
-					errs = append(errs, fmt.Sprintf("%s delete VM %s: %v", r.Location, ptrStr(vm.Name), delErr))
+					errs = append(errs, fmt.Sprintf("%s delete VM %s: %v", r.Location, vmName, delErr))
+					if vmName != "" {
+						liveManagedVMs[vmName] = true
+					}
 					continue
 				}
 				vmSize := r.VMSize
 				if vm.Properties != nil && vm.Properties.HardwareProfile != nil && vm.Properties.HardwareProfile.VMSize != nil {
 					vmSize = string(*vm.Properties.HardwareProfile.VMSize)
 				}
-				_ = c.budget.RecordVMEnd(ptrStr(vm.Name), vmSize, tagCreatedAtTime(vm.Tags), now)
-				c.clearVMRegion(ptrStr(vm.Name))
+				_ = c.budget.RecordVMEnd(vmName, vmSize, tagCreatedAtTime(vm.Tags), now)
+				c.clearVMRegion(vmName)
 				report.VMsDeleted++
-				report.DeletedResources = append(report.DeletedResources, r.ResourceGroup+"/vm/"+ptrStr(vm.Name))
+				report.DeletedResources = append(report.DeletedResources, r.ResourceGroup+"/vm/"+vmName)
 			}
+			// Reconcile any tracked active_vms in this region that disappeared
+			// (e.g. Spot eviction or external deletion) so phantom spend stops.
+			_, _ = c.budget.FinalizeAbsentVMsInRegion(r.Location, liveManagedVMs, 2*time.Minute, now)
 		}
 
 		nics, err := c.network.ListNICs(ctx, r.ResourceGroup)
@@ -108,13 +121,13 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 			errs = append(errs, fmt.Sprintf("%s list disks: %v", r.Location, err))
 		} else {
 			for _, d := range disks {
-				if !isManagedTag(d.Tags) {
+				if !c.isManagedOrRunnerOSDisk(d) {
 					continue
 				}
 				if ptrStr(d.ManagedBy) != "" {
 					continue
 				}
-				if !tagOlderThan(d.Tags, now, maxAge) {
+				if !diskOlderThan(d, now, maxAge) {
 					continue
 				}
 				if delErr := ignoreNotFound(c.compute.DeleteDisk(ctx, r.ResourceGroup, ptrStr(d.Name))); delErr != nil {
@@ -144,6 +157,40 @@ func tagCreatedAtTime(tags map[string]*string) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// isManagedOrRunnerOSDisk matches managed-by=ra8-ci disks and untagged
+// implicitly created runner OS disks (for example 32 GiB managed OS disks on
+// Standard_B4als_v2 where Azure Compute does not propagate VM tags onto the
+// OS disk). Disks tagged by any other owner are never touched.
+func (c *Client) isManagedOrRunnerOSDisk(d armcompute.Disk) bool {
+	if isManagedTag(d.Tags) {
+		return true
+	}
+	if tagValue(d.Tags, tagManagedBy) != "" {
+		return false
+	}
+	name := ptrStr(d.Name)
+	if !strings.HasSuffix(name, "-osdisk") {
+		return false
+	}
+	for _, prof := range c.topology.Profiles {
+		if prof.Name != "" && name == prof.Name+"-osdisk" {
+			return true
+		}
+	}
+	prefix := strings.ToLower(strings.TrimSpace(c.cfg.NamePrefix))
+	return prefix != "" && strings.HasPrefix(strings.ToLower(name), prefix)
+}
+
+func diskOlderThan(d armcompute.Disk, now time.Time, maxAge time.Duration) bool {
+	if ts := tagCreatedAtTime(d.Tags); !ts.IsZero() {
+		return now.Sub(ts) > maxAge
+	}
+	if d.Properties != nil && d.Properties.TimeCreated != nil && !d.Properties.TimeCreated.IsZero() {
+		return now.Sub(d.Properties.TimeCreated.UTC()) > maxAge
+	}
+	return tagOlderThan(d.Tags, now, maxAge)
 }
 
 func tagOlderThan(tags map[string]*string, now time.Time, maxAge time.Duration) bool {

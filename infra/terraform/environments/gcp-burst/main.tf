@@ -70,6 +70,7 @@ resource "google_project_iam_member" "killswitch_roles" {
   for_each = var.enable_killswitch ? toset([
     "roles/billing.projectManager",
     "roles/compute.instanceAdmin.v1",
+    "roles/compute.networkAdmin",
     "roles/eventarc.eventReceiver",
     "roles/logging.logWriter",
     "roles/run.invoker",
@@ -91,9 +92,15 @@ resource "google_storage_bucket" "killswitch_source" {
   force_destroy               = true
   labels                      = var.common_labels
 
+  versioning {
+    enabled = true
+  }
+
   lifecycle_rule {
     condition {
-      age = 7
+      days_since_noncurrent_time = 7
+      num_newer_versions         = 3
+      with_state                 = "ARCHIVED"
     }
     action {
       type = "Delete"
@@ -273,6 +280,7 @@ resource "google_service_account" "ci_runner" {
 
 resource "google_project_iam_member" "ci_runner_roles" {
   for_each = toset([
+    "roles/billing.viewer",
     "roles/compute.instanceAdmin.v1",
     "roles/storage.objectAdmin",
     "roles/viewer",

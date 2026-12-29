@@ -14,15 +14,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SETUP_SCRIPT="${SCRIPT_DIR}/setup_linux_image.sh"
 
 SUBSCRIPTION_ID="${AZURE_SUBSCRIPTION_ID:-00000000-0000-0000-0000-000000000001}"
-RESOURCE_GROUP="${RA8_AZURE_IMAGES_RG:-rg-ra8ci-images}"
-LOCATION="${RA8_AZURE_IMAGES_LOCATION:-centralus}"
+RESOURCE_GROUP="${RA8_AZURE_IMAGES_RG:-${AZURE_IMAGE_RG:-rg-ra8ci-images}}"
+LOCATION="${RA8_AZURE_IMAGES_LOCATION:-${AZURE_IMAGE_REGION:-centralus}}"
 GALLERY_NAME="${RA8_AZURE_GALLERY_NAME:-ra8ci_gallery}"
 IMAGE_DEF="${RA8_AZURE_LINUX_IMAGE_DEF:-ra8ci-linux-ubuntu2404}"
 IMAGE_VERSION="${RA8_AZURE_IMAGE_VERSION:-0.1.0}"
-VM_SIZE="${RA8_AZURE_LINUX_BUILDER_SIZE:-Standard_D4alds_v7}"
+VM_SIZE="${RA8_AZURE_LINUX_BUILDER_SIZE:-${AZURE_BUILD_VM_SIZE:-Standard_D4alds_v7}}"
 BASE_IMAGE="${RA8_AZURE_LINUX_BASE_IMAGE:-Canonical:ubuntu-24_04-lts:server:latest}"
 OS_DISK_SIZE_GB="${RA8_AZURE_LINUX_DISK_GB:-32}"
-TARGET_REGIONS_CSV="${RA8_AZURE_IMAGE_REGIONS:-centralus,eastus2}"
+TARGET_REGIONS_CSV="${RA8_AZURE_IMAGE_REGIONS:-${AZURE_REPLICA_REGIONS:-centralus,eastus2}}"
 SSH_SOURCE_CIDR="${RA8_AZURE_BUILDER_SSH_CIDR:-}"
 ADMIN_USER="ra8build"
 CANDIDATE_MODE="0"
@@ -156,12 +156,12 @@ detect_ssh_cidr() {
 
 verify_zero_leftovers() {
   local leftover_vms leftover_disks leftover_nics leftover_pips leftover_nsgs leftover_vnets
-  leftover_vms="$(az vm list -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
-  leftover_disks="$(az disk list -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
-  leftover_nics="$(az network nic list -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
-  leftover_pips="$(az network public-ip list -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
-  leftover_nsgs="$(az network nsg list -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
-  leftover_vnets="$(az network vnet list -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
+  leftover_vms="$(az vm list --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
+  leftover_disks="$(az disk list --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
+  leftover_nics="$(az network nic list --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
+  leftover_pips="$(az network public-ip list --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
+  leftover_nsgs="$(az network nsg list --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
+  leftover_vnets="$(az network vnet list --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
 
   if [ -n "${leftover_vms}${leftover_disks}${leftover_nics}${leftover_pips}${leftover_nsgs}${leftover_vnets}" ]; then
     log "ERROR: leftover builder resources detected in ${RESOURCE_GROUP}:"
@@ -179,12 +179,12 @@ cleanup() {
   CLEANED_UP=1
   set +e
   log "cleaning up ephemeral builder resources (${BUILD_ID})"
-  az vm delete -g "${RESOURCE_GROUP}" -n "${VM_NAME}" --yes --force-deletion true --only-show-errors >/dev/null 2>&1 || true
-  az network nic delete -g "${RESOURCE_GROUP}" -n "${NIC_NAME}" --only-show-errors >/dev/null 2>&1 || true
-  az disk delete -g "${RESOURCE_GROUP}" -n "${OSDISK_NAME}" --yes --only-show-errors >/dev/null 2>&1 || true
-  az network public-ip delete -g "${RESOURCE_GROUP}" -n "${PIP_NAME}" --only-show-errors >/dev/null 2>&1 || true
-  az network vnet delete -g "${RESOURCE_GROUP}" -n "${VNET_NAME}" --only-show-errors >/dev/null 2>&1 || true
-  az network nsg delete -g "${RESOURCE_GROUP}" -n "${NSG_NAME}" --only-show-errors >/dev/null 2>&1 || true
+  az vm delete --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${VM_NAME}" --yes --force-deletion true --only-show-errors >/dev/null 2>&1 || true
+  az network nic delete --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${NIC_NAME}" --only-show-errors >/dev/null 2>&1 || true
+  az disk delete --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${OSDISK_NAME}" --yes --only-show-errors >/dev/null 2>&1 || true
+  az network public-ip delete --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${PIP_NAME}" --only-show-errors >/dev/null 2>&1 || true
+  az network vnet delete --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${VNET_NAME}" --only-show-errors >/dev/null 2>&1 || true
+  az network nsg delete --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${NSG_NAME}" --only-show-errors >/dev/null 2>&1 || true
   if [ -n "${TMP_DIR}" ] && [ -d "${TMP_DIR}" ]; then
     rm -rf "${TMP_DIR}"
   fi
@@ -290,7 +290,7 @@ main() {
     --storage-sku StandardSSD_LRS \
     --os-disk-delete-option Delete \
     --nics "${NIC_NAME}" \
-    --nic-delete-option Delete \
+    --nic-delete-option Detach \
     --admin-username "${ADMIN_USER}" \
     --authentication-type ssh \
     --ssh-key-values "${ssh_key}.pub" \
@@ -324,11 +324,15 @@ main() {
   az vm generalize -g "${RESOURCE_GROUP}" -n "${VM_NAME}" >/dev/null
 
   local -a region_args=()
-  IFS=',' read -r -a raw_regions <<<"${TARGET_REGIONS_CSV}"
-  for region in "${raw_regions[@]}"; do
-    region="${region// /}"
+  local normalized_regions="${TARGET_REGIONS_CSV//,/ }"
+  local region
+  for region in ${normalized_regions}; do
     if [ -n "${region}" ]; then
-      region_args+=("${region}=1=Standard_LRS")
+      if [[ "${region}" == *=* ]]; then
+        region_args+=("${region}")
+      else
+        region_args+=("${region}=1=Standard_LRS")
+      fi
     fi
   done
 

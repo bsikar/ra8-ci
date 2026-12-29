@@ -79,24 +79,40 @@ type pendingHostUsage struct {
 	memoryMB int
 }
 
+type pendingHostReservation struct {
+	vmName   string
+	hostName string
+	cores    int
+	memoryMB int
+}
+
+type localVMUsage struct {
+	hostName string
+	cores    int
+	memoryMB int
+	gen      uint64
+}
+
 // Client implements scaleset.Controller, multi-host placement with desktop
 // drain preemption, and orphan/job_id reaping for Windows Hyper-V pools.
 type Client struct {
-	cfg            ProviderConfig
-	topology       labsupply.ResolvedTopology
-	executors      map[string]HostExecutor
-	sshKeys        *reservationSSHKeyStore
-	now            func() time.Time
-	ipPollInterval time.Duration
-	ipPollTimeout  time.Duration
-	openTunnel     func(ctx context.Context, host HostConfig, guestIP string, guestPort int) (int, func(), error)
+	cfg             ProviderConfig
+	topology        labsupply.ResolvedTopology
+	executors       map[string]HostExecutor
+	sshKeys         *reservationSSHKeyStore
+	now             func() time.Time
+	ipPollInterval  time.Duration
+	ipPollTimeout   time.Duration
+	rollbackTimeout time.Duration
+	openTunnel      func(ctx context.Context, host HostConfig, guestIP string, guestPort int) (int, func(), error)
 
-	mu           sync.Mutex
-	hostCooldown map[string]time.Time
-	vmHost       map[string]string
-	pendingHost  map[string]pendingHostUsage
-	pendingVMs   int
-	pendingVCPUs int
+	mu               sync.Mutex
+	hostCooldown     map[string]time.Time
+	vmHost           map[string]string
+	commitGen        uint64
+	nextPendingToken uint64
+	pendingTokens    map[uint64]pendingHostReservation
+	activeLocalVMs   map[string]localVMUsage
 }
 
 var _ scaleset.Controller = (*Client)(nil)
@@ -136,7 +152,8 @@ func New(cfg ProviderConfig, topology labsupply.ResolvedTopology, factory Execut
 		ipPollTimeout:  defaultIPPollTimeout,
 		hostCooldown:   make(map[string]time.Time),
 		vmHost:         make(map[string]string),
-		pendingHost:    make(map[string]pendingHostUsage),
+		pendingTokens:  make(map[uint64]pendingHostReservation),
+		activeLocalVMs: make(map[string]localVMUsage),
 	}, nil
 }
 
@@ -204,7 +221,38 @@ func (c *Client) setVMHost(vmName, hostName string) {
 func (c *Client) clearVMHost(vmName string) {
 	c.mu.Lock()
 	delete(c.vmHost, vmName)
+	delete(c.activeLocalVMs, vmName)
 	c.mu.Unlock()
+}
+
+func (c *Client) currentCommitGen() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.commitGen
+}
+
+func (c *Client) commitPendingHost(token uint64, vmName, hostName string, cores, memoryMB int) {
+	c.mu.Lock()
+	delete(c.pendingTokens, token)
+	c.vmHost[vmName] = hostName
+	c.commitGen++
+	c.activeLocalVMs[vmName] = localVMUsage{
+		hostName: hostName,
+		cores:    cores,
+		memoryMB: memoryMB,
+		gen:      c.commitGen,
+	}
+	c.mu.Unlock()
+}
+
+func (c *Client) rollbackTimeoutDuration() time.Duration {
+	if c.rollbackTimeout > 0 {
+		return c.rollbackTimeout
+	}
+	if opTimeout := c.cfg.operationTimeout(); opTimeout > 0 && opTimeout < 2*time.Minute {
+		return opTimeout
+	}
+	return 2 * time.Minute
 }
 
 func (c *Client) getVMHost(vmName string) (HostConfig, bool) {

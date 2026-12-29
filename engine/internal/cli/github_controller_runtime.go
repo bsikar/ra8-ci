@@ -358,6 +358,20 @@ func runSingleControllerSession(
 						return nil, err
 					}
 					ovPolicy.SetPullRequestBaseResolver(deps.metadata.ResolvePullRequestBaseBranch)
+					ovMaxCloudVMs := ovCfg.MaxCloudVMs
+					ovDailySpendCap := ovCfg.DailySpendCapUSD
+					ovMonthlySpendCap := ovCfg.MonthlySpendCapUSD
+					if store.IsCloudProvider(strings.ToLower(strings.TrimSpace(ovCfg.Provider))) {
+						if ovMaxCloudVMs == 0 {
+							ovMaxCloudVMs = ctrlCfg.MaxCloudVMs
+						}
+						if ovDailySpendCap == 0 {
+							ovDailySpendCap = ctrlCfg.DailySpendCapUSD
+						}
+						if ovMonthlySpendCap == 0 {
+							ovMonthlySpendCap = ctrlCfg.MonthlySpendCapUSD
+						}
+					}
 					ovHandler, err := scaler.NewHandler(scaler.Options{
 						Actor:                         ovCfg.Actor,
 						ScaleSetID:                    scaleSetID,
@@ -375,10 +389,15 @@ func runSingleControllerSession(
 						CleanupApprovalID:             ovCfg.CleanupApprovalID,
 						UnclaimedLease:                time.Duration(ovCfg.UnclaimedLeaseSeconds) * time.Second,
 						PostBootIdleTimeout:           time.Duration(ovCfg.PostBootIdleTimeoutSeconds) * time.Second,
+						MaxCloudVMs:                   ovMaxCloudVMs,
 						MaxConcurrentVMs:              nonCloudMaxConcurrentVMs(ovCfg.Provider, ovCfg.MaxConcurrentVMs),
 						MaxRepoConcurrentVMs:          ovCfg.MaxPerRepoVMs,
+						HourlyCostUSD:                 ovCfg.HourlyCostUSD,
+						DailySpendCapUSD:              ovDailySpendCap,
+						MonthlySpendCapUSD:            ovMonthlySpendCap,
 						HILAllowedWorkflowRefs:        ovHILRefs,
 						OnUnclaimedExpired:            wakeReaper,
+						OnCloudGuardrailBlocked:       func(ev map[string]any) { encodeEvent(ev) },
 						OnConcurrencyGuardrailBlocked: func(ev map[string]any) { encodeEvent(ev) },
 						OnBranchIsolationEvent:        func(ev map[string]any) { encodeEvent(ev) },
 						OnTerraformQuarantined:        func(ev map[string]any) { encodeEvent(ev) },
@@ -460,6 +479,15 @@ func runSingleControllerSession(
 							return nil
 						}
 						if store.UnclaimedReservation(vm) && !vm.UnknownOutcome {
+							if !store.UnclaimedGuestExists(vm) && vm.ExternalRunnerID <= 0 {
+								releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(callCtx), 10*time.Second)
+								_, relErr := st.ReleaseUnclaimedRunnerVM(releaseCtx, ctrlCfg.Actor, vm.ID)
+								cancel()
+								if relErr != nil && !errors.Is(relErr, store.ErrConflict) && !errors.Is(relErr, store.ErrNotFound) {
+									return relErr
+								}
+								return nil
+							}
 							expireCtx, cancel := context.WithTimeout(context.WithoutCancel(callCtx), 10*time.Second)
 							_, expired, expireErr := st.ExpireUnclaimedRunnerVM(expireCtx, ctrlCfg.Actor, vm.ID)
 							cancel()

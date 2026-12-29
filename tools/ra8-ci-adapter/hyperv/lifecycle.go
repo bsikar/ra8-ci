@@ -275,7 +275,7 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 	attempts := 0
 	for {
 		now := c.now()
-		host, capErr := c.reserveNextCandidateHost(usage, profile.Cores, profile.MemoryMB, tried, now, attempts > 0)
+		host, token, capErr := c.reserveNextCandidateHost(spec.Target.Name, usage, profile.Cores, profile.MemoryMB, tried, now, attempts > 0)
 		if capErr != nil {
 			if lastHostErr != nil {
 				return scaleset.Result{}, fmt.Errorf("%w (%w): all eligible Hyper-V hosts failed provisioning: %v",
@@ -288,7 +288,7 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 
 		exec, execErr := c.executorFor(host)
 		if execErr != nil {
-			c.releasePendingHost(host, profile.Cores, profile.MemoryMB)
+			c.releasePendingHost(token)
 			c.setCooldown(host.Name)
 			lastHostErr = execErr
 			continue
@@ -297,7 +297,7 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 		expectedSHA := c.cfg.expectedTemplateSHA256(host)
 		tplInfo, tplErr := exec.VerifyTemplate(ctx, host, expectedSHA)
 		if tplErr != nil || !tplInfo.Exists || !tplInfo.ReadOnly || !strings.EqualFold(strings.TrimSpace(tplInfo.SHA256), expectedSHA) {
-			c.releasePendingHost(host, profile.Cores, profile.MemoryMB)
+			c.releasePendingHost(token)
 			c.setCooldown(host.Name)
 			if tplErr != nil {
 				lastHostErr = tplErr
@@ -309,7 +309,7 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 
 		notesJSON, notesErr := c.buildNotesJSON(spec.Target, profile, host, expectedSHA, now)
 		if notesErr != nil {
-			c.releasePendingHost(host, profile.Cores, profile.MemoryMB)
+			c.releasePendingHost(token)
 			return scaleset.Result{}, notesErr
 		}
 		artifacts := artifactsForVM(host, spec.Target.Name)
@@ -326,13 +326,13 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 			GuestOS:            c.cfg.GuestOS,
 			UserName:           profile.UserName,
 			SSHPublicKey:       sshPubKey,
+			GuestSSHPort:       c.cfg.GuestSSHPort,
 			SecureBootTemplate: c.cfg.SecureBootTemplate,
 			NotesJSON:          notesJSON,
 		}
 		created, createErr := exec.CreateDiffVM(ctx, host, req)
-		c.releasePendingHost(host, profile.Cores, profile.MemoryMB)
 		if createErr == nil {
-			c.setVMHost(spec.Target.Name, host.Name)
+			c.commitPendingHost(token, spec.Target.Name, host.Name, profile.Cores, profile.MemoryMB)
 			if created.NormalizedState() == "running" {
 				if _, stopErr := exec.StopVM(ctx, host, spec.Target.Name, true); stopErr != nil {
 					return scaleset.Result{}, &scaleset.UnknownOutcomeError{
@@ -346,9 +346,12 @@ func (c *Client) Clone(ctx context.Context, action scaleset.Action, spec scalese
 			obs := c.toScalesetVM(spec.Target, host, created)
 			return scaleset.Result{VM: &obs, ProviderTaskID: taskID}, nil
 		}
+		c.releasePendingHost(token)
 
 		// Roll back any partial VM, differencing VHDX, or seed ISO on failure/cancellation.
-		_ = exec.DestroyVM(context.WithoutCancel(ctx), host, spec.Target.Name, artifacts)
+		rollbackCtx, rollbackCancel := context.WithTimeout(context.WithoutCancel(ctx), c.rollbackTimeoutDuration())
+		_ = exec.DestroyVM(rollbackCtx, host, spec.Target.Name, artifacts)
+		rollbackCancel()
 		if ctx.Err() != nil {
 			return scaleset.Result{}, &scaleset.UnknownOutcomeError{
 				OperationID:    action.ID,

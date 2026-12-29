@@ -46,8 +46,11 @@ Run [`bootstrap_regions.sh`](bootstrap_regions.sh) against
 `00000000-0000-0000-0000-000000000002` for
 `northcentralus,denmarkeast,swedencentral` (`--image-region northcentralus
 --skip-sp --budget-name ra8ci-students-100 --budget-amount 100 --budget-end
-2027-12-31`). Passing `--skip-sp` avoids rotating the live Free Trial SP secret
-(use `--sp-file ~/.config/ra8-ci/azure-sp-students.json` for a
+2027-12-31`). Passing `--skip-sp` avoids creating or rotating the live Free Trial SP secret
+while still assigning `Virtual Machine Contributor`, `Network Contributor`,
+image RG `Reader`, and subscription-scoped `Cost Management Reader` RBAC to the
+existing SP (pass `--sp-object-id <object-id>` if Graph lookup is unavailable,
+or omit `--skip-sp` with `--sp-file /etc/ra8-ci/azure-sp-students.json` for a
 separate credential file).
 
 If an offer-specific billing API rejects programmatic budget updates, create a
@@ -64,10 +67,11 @@ Populate `00000000-0000-0000-0000-000000000002`'s own gallery in
 ```sh
 export AZURE_CONFIG_DIR=/tmp/az-students-cfg
 az account set --subscription 00000000-0000-0000-0000-000000000002
-AZURE_IMAGE_REGION=northcentralus \
-AZURE_REPLICA_REGIONS="northcentralus=1=Standard_LRS denmarkeast=1=Standard_LRS swedencentral=1=Standard_LRS" \
-AZURE_BUILD_VM_SIZE=Standard_B4als_v2 \
-  infra/azure/images/build_linux_image.sh
+infra/azure/images/build_linux_image.sh \
+  --subscription 00000000-0000-0000-0000-000000000002 \
+  --location northcentralus \
+  --regions northcentralus,denmarkeast,swedencentral \
+  --vm-size Standard_B4als_v2
 ```
 
 ## Step 4: Cut Over Controller Configs and Reaper
@@ -102,6 +106,6 @@ AZURE_BUILD_VM_SIZE=Standard_B4als_v2 \
 Once `00000000-0000-0000-0000-000000000001` has zero active jobs:
 
 1. Run `ra8-ci github reap-orphans --config /etc/ra8-ci/controller-ra8-firmware-azure.json --max-age 1m`
-   (pointing `service_principal_file` at the backed-up Free Trial SP) and confirm `0` leftover VMs/NICs/disks/PIPs.
+   (pointing `sp_credentials_file` at the backed-up Free Trial SP) and confirm `0` leftover VMs/NICs/disks/PIPs.
 2. Delete `rg-ra8ci-images` and `rg-ra8ci-runners-*` on the retired subscription
    if no longer needed and remove `azure-sp.freetrial.bak`.

@@ -22,6 +22,8 @@ type hostSnapshot struct {
 
 type poolUsage struct {
 	hosts         map[string]hostSnapshot
+	measuredVMs   map[string]bool
+	snapGen       uint64
 	scaleSetVMs   int
 	scaleSetVCPUs int
 	reachable     int
@@ -31,9 +33,12 @@ type poolUsage struct {
 // and active managed VMs. Unreachable hosts are placed in cooldown and skipped
 // so one offline desktop does not take down the rest of the Hyper-V pool.
 func (c *Client) measurePoolUsage(ctx context.Context) (poolUsage, error) {
+	snapGen := c.currentCommitGen()
 	hosts := c.enabledHosts()
 	usage := poolUsage{
-		hosts: make(map[string]hostSnapshot, len(hosts)),
+		hosts:       make(map[string]hostSnapshot, len(hosts)),
+		measuredVMs: make(map[string]bool),
+		snapGen:     snapGen,
 	}
 	targetSS := c.targetScaleSet()
 	var lastErr error
@@ -71,6 +76,9 @@ func (c *Client) measurePoolUsage(ctx context.Context) (poolUsage, error) {
 			notes := vm.ParsedNotes()
 			if !notes.IsManaged() {
 				continue
+			}
+			if vm.Name != "" {
+				usage.measuredVMs[vm.Name] = true
 			}
 			vcpus := vm.ProcessorCount
 			if vcpus <= 0 {
@@ -135,25 +143,80 @@ func hostHasHeadroom(snap hostSnapshot, pending pendingHostUsage, reqCores, reqM
 	return true
 }
 
+func (c *Client) effectiveUsageLocked(usage poolUsage) (map[string]pendingHostUsage, int, int) {
+	hostExtra := make(map[string]pendingHostUsage, len(usage.hosts))
+	effVMs := usage.scaleSetVMs
+	effVCPUs := usage.scaleSetVCPUs
+	counted := make(map[string]bool, len(c.pendingTokens)+len(c.activeLocalVMs))
+
+	for _, p := range c.pendingTokens {
+		if p.vmName != "" && (usage.measuredVMs[p.vmName] || counted[p.vmName]) {
+			continue
+		}
+		if p.vmName != "" {
+			counted[p.vmName] = true
+		}
+		u := hostExtra[p.hostName]
+		u.vms++
+		u.vcpus += p.cores
+		u.memoryMB += p.memoryMB
+		hostExtra[p.hostName] = u
+		effVMs++
+		effVCPUs += p.cores
+	}
+	for name, rec := range c.activeLocalVMs {
+		if usage.measuredVMs[name] {
+			continue
+		}
+		if rec.gen <= usage.snapGen {
+			delete(c.activeLocalVMs, name)
+			continue
+		}
+		if counted[name] {
+			continue
+		}
+		counted[name] = true
+		u := hostExtra[rec.hostName]
+		u.vms++
+		u.vcpus += rec.cores
+		u.memoryMB += rec.memoryMB
+		hostExtra[rec.hostName] = u
+		effVMs++
+		effVCPUs += rec.cores
+	}
+	return hostExtra, effVMs, effVCPUs
+}
+
 func (c *Client) reserveNextCandidateHost(
+	vmName string,
 	usage poolUsage,
 	reqCores int,
 	reqMemoryMB int,
 	tried map[string]bool,
 	now time.Time,
 	alreadyAttempted bool,
-) (HostConfig, error) {
+) (HostConfig, uint64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	effectiveVMs := usage.scaleSetVMs + c.pendingVMs
+	if vmName != "" {
+		for _, p := range c.pendingTokens {
+			if p.vmName == vmName {
+				return HostConfig{}, 0, fmt.Errorf("%w: VM %q already has a clone in progress", ErrConflict, vmName)
+			}
+		}
+		if rec, ok := c.activeLocalVMs[vmName]; ok && rec.gen > usage.snapGen {
+			return HostConfig{}, 0, fmt.Errorf("%w: VM %q was already provisioned concurrently", ErrConflict, vmName)
+		}
+	}
+
+	hostExtra, effectiveVMs, effectiveTotalVCPUs := c.effectiveUsageLocked(usage)
 	if !alreadyAttempted && c.cfg.MaxConcurrentVMs > 0 && effectiveVMs >= c.cfg.MaxConcurrentVMs {
-		return HostConfig{}, fmt.Errorf("%w: max_concurrent_vms (%d) reached (%d active)",
+		return HostConfig{}, 0, fmt.Errorf("%w: max_concurrent_vms (%d) reached (%d active)",
 			ErrUnavailable, c.cfg.MaxConcurrentVMs, effectiveVMs)
 	}
-	effectiveTotalVCPUs := usage.scaleSetVCPUs + c.pendingVCPUs
 	if !alreadyAttempted && c.cfg.MaxTotalVCPUs > 0 && effectiveTotalVCPUs+reqCores > c.cfg.MaxTotalVCPUs {
-		return HostConfig{}, fmt.Errorf("%w: max_total_vcpus (%d) reached (%d active, need %d)",
+		return HostConfig{}, 0, fmt.Errorf("%w: max_total_vcpus (%d) reached (%d active, need %d)",
 			ErrUnavailable, c.cfg.MaxTotalVCPUs, effectiveTotalVCPUs, reqCores)
 	}
 
@@ -181,7 +244,7 @@ func (c *Client) reserveNextCandidateHost(
 			cooldownCount++
 			continue
 		}
-		pending := c.pendingHost[h.Name]
+		pending := hostExtra[h.Name]
 		if !hostHasHeadroom(snap, pending, reqCores, reqMemoryMB) {
 			continue
 		}
@@ -191,17 +254,17 @@ func (c *Client) reserveNextCandidateHost(
 
 	if len(candidates) == 0 {
 		if alreadyAttempted {
-			return HostConfig{}, ErrQuotaExhausted
+			return HostConfig{}, 0, ErrQuotaExhausted
 		}
 		if drainingCount > 0 && drainingCount == usage.reachable {
-			return HostConfig{}, fmt.Errorf("%w (%w): all reachable Hyper-V hosts are draining",
+			return HostConfig{}, 0, fmt.Errorf("%w (%w): all reachable Hyper-V hosts are draining",
 				ErrUnavailable, ErrQuotaExhausted)
 		}
 		if cooldownCount > 0 && cooldownCount+drainingCount >= usage.reachable {
-			return HostConfig{}, fmt.Errorf("%w (%w): all reachable Hyper-V hosts are draining or in cooldown",
+			return HostConfig{}, 0, fmt.Errorf("%w (%w): all reachable Hyper-V hosts are draining or in cooldown",
 				ErrUnavailable, ErrQuotaExhausted)
 		}
-		return HostConfig{}, fmt.Errorf("%w (%w): no Hyper-V host has available capacity for %d vCPU / %d MB",
+		return HostConfig{}, 0, fmt.Errorf("%w (%w): no Hyper-V host has available capacity for %d vCPU / %d MB",
 			ErrUnavailable, ErrQuotaExhausted, reqCores, reqMemoryMB)
 	}
 
@@ -216,46 +279,21 @@ func (c *Client) reserveNextCandidateHost(
 	})
 
 	chosen := candidates[0].host
-	p := c.pendingHost[chosen.Name]
-	p.vms++
-	p.vcpus += reqCores
-	p.memoryMB += reqMemoryMB
-	c.pendingHost[chosen.Name] = p
-	c.pendingVMs++
-	c.pendingVCPUs += reqCores
-	return chosen, nil
+	c.nextPendingToken++
+	token := c.nextPendingToken
+	c.pendingTokens[token] = pendingHostReservation{
+		vmName:   vmName,
+		hostName: chosen.Name,
+		cores:    reqCores,
+		memoryMB: reqMemoryMB,
+	}
+	return chosen, token, nil
 }
 
-func (c *Client) releasePendingHost(host HostConfig, reqCores, reqMemoryMB int) {
+func (c *Client) releasePendingHost(token uint64) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	p := c.pendingHost[host.Name]
-	if p.vms > 0 {
-		p.vms--
-	}
-	if p.vcpus <= reqCores {
-		p.vcpus = 0
-	} else {
-		p.vcpus -= reqCores
-	}
-	if p.memoryMB <= reqMemoryMB {
-		p.memoryMB = 0
-	} else {
-		p.memoryMB -= reqMemoryMB
-	}
-	if p.vms == 0 && p.vcpus == 0 && p.memoryMB == 0 {
-		delete(c.pendingHost, host.Name)
-	} else {
-		c.pendingHost[host.Name] = p
-	}
-	if c.pendingVMs > 0 {
-		c.pendingVMs--
-	}
-	if c.pendingVCPUs <= reqCores {
-		c.pendingVCPUs = 0
-	} else {
-		c.pendingVCPUs -= reqCores
-	}
+	delete(c.pendingTokens, token)
+	c.mu.Unlock()
 }
 
 // AvailableSlots reports how many additional runner VMs can currently be placed
@@ -273,8 +311,7 @@ func (c *Client) AvailableSlots(ctx context.Context) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	effectiveVMs := usage.scaleSetVMs + c.pendingVMs
-	effectiveVCPUs := usage.scaleSetVCPUs + c.pendingVCPUs
+	hostExtra, effectiveVMs, effectiveVCPUs := c.effectiveUsageLocked(usage)
 	avail := 0
 	for _, h := range c.enabledHosts() {
 		snap, ok := usage.hosts[h.Name]
@@ -284,7 +321,7 @@ func (c *Client) AvailableSlots(ctx context.Context) (int, error) {
 		if snap.status.FreeDiskGB < h.MaxDiskGB {
 			continue
 		}
-		pending := c.pendingHost[h.Name]
+		pending := hostExtra[h.Name]
 		usedVMs := snap.activeVMs + pending.vms
 		usedVCPUs := snap.activeVCPUs + pending.vcpus
 		usedMem := snap.activeMemoryMB + pending.memoryMB

@@ -27,8 +27,9 @@ enable_dashboard           = true
 dashboard_name             = "ra8-ci-command-center"
 dashboard_title            = "RA8-CI Command Center (Students)"
 dashboard_subtitle         = "Azure for Students ($100) Runner Fleet"
-dashboard_spend_tile_title = "Accumulated Spend (Students $100)"
-max_vcpus_per_region       = 6
+dashboard_spend_tile_title          = "Accumulated Spend (Students $100)"
+dashboard_warning_threshold_percent = 90
+max_vcpus_per_region                = 4
 
 # Policy-allowed Students regions (sys.regionrestriction).
 regions = {

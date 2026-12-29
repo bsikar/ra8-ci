@@ -275,7 +275,7 @@ PS1
     --storage-sku StandardSSD_LRS \
     --os-disk-delete-option Delete \
     --nics "${NIC_NAME}" \
-    --nic-delete-option Delete \
+    --nic-delete-option Detach \
     --admin-username "${ADMIN_USER}" \
     --admin-password "${admin_password}" \
     --tags "${tags[@]}" >/dev/null

@@ -31,7 +31,7 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0077
-ReadWritePaths=/srv/ra8ci-data/ra8ci
+ReadWritePaths=/srv/ra8ci-data/ra8ci{% if ra8ci_hil_artifact_dir | default('') | length > 0 %} {{ ra8ci_hil_artifact_dir }}{% endif %}
 
 [Install]
 WantedBy=multi-user.target

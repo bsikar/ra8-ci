@@ -16,6 +16,7 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectSystem=strict
+ReadWritePaths=/var/lib/ra8-ci
 ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes

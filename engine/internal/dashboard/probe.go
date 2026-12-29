@@ -100,6 +100,46 @@ func (p *cachedHostProber) Probe(ctx context.Context, target hostProbeTarget) Ho
 	return res
 }
 
+func buildSSHDrainProbeArgs(target hostProbeTarget) ([]string, bool) {
+	host := strings.TrimSpace(target.SSHHost)
+	user := strings.TrimSpace(target.SSHUser)
+	script := strings.TrimSpace(target.DrainCheckScript)
+	if host == "" || strings.HasPrefix(host, "-") || strings.ContainsAny(host, " \t\r\n\x00") {
+		return nil, false
+	}
+	if strings.HasPrefix(user, "-") || strings.ContainsAny(user, " \t\r\n\x00@") {
+		return nil, false
+	}
+	if script == "" || strings.ContainsAny(script, "\r\n\x00") {
+		return nil, false
+	}
+	args := []string{
+		"-T", "-n",
+		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=3",
+		"-o", "StrictHostKeyChecking=yes",
+	}
+	if target.SSHPort > 0 && target.SSHPort != 22 {
+		args = append(args, "-p", strconv.Itoa(target.SSHPort))
+	}
+	if target.SSHIdentityFile != "" {
+		args = append(args, "-i", target.SSHIdentityFile, "-o", "IdentitiesOnly=yes")
+	}
+	if target.SSHKnownHostsFile != "" {
+		args = append(args, "-o", "UserKnownHostsFile="+target.SSHKnownHostsFile)
+	}
+	dest := host
+	if user != "" {
+		dest = user + "@" + host
+	}
+	quotedScript := "'" + strings.ReplaceAll(script, "'", "''") + "'"
+	args = append(args, "--", dest,
+		"powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+		"-File", quotedScript,
+	)
+	return args, true
+}
+
 type sshDrainProber struct{}
 
 func (sshDrainProber) Probe(ctx context.Context, target hostProbeTarget) HostProbeResult {
@@ -111,28 +151,11 @@ func (sshDrainProber) Probe(ctx context.Context, target hostProbeTarget) HostPro
 	if strings.ToLower(target.Transport) != "ssh" || target.SSHHost == "" || target.DrainCheckScript == "" {
 		return res
 	}
-	args := []string{
-		"-T", "-n",
-		"-o", "BatchMode=yes",
-		"-o", "ConnectTimeout=3",
+	args, ok := buildSSHDrainProbeArgs(target)
+	if !ok {
+		res.ProbeError = "invalid drain probe target"
+		return res
 	}
-	if target.SSHPort > 0 && target.SSHPort != 22 {
-		args = append(args, "-p", strconv.Itoa(target.SSHPort))
-	}
-	if target.SSHIdentityFile != "" {
-		args = append(args, "-i", target.SSHIdentityFile, "-o", "IdentitiesOnly=yes")
-	}
-	if target.SSHKnownHostsFile != "" {
-		args = append(args, "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile="+target.SSHKnownHostsFile)
-	}
-	dest := target.SSHHost
-	if target.SSHUser != "" {
-		dest = target.SSHUser + "@" + target.SSHHost
-	}
-	args = append(args, dest,
-		"powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-		"-File", target.DrainCheckScript,
-	)
 
 	cmd := exec.CommandContext(ctx, "ssh", args...)
 	var stdout, stderr bytes.Buffer

@@ -167,7 +167,7 @@ func (s *Server) authorizeActiveUploadVM(ctx context.Context, w http.ResponseWri
 		s.denyAuditAction(w, r, actor, "hil_artifact.upload", target, http.StatusForbidden, "denied", "runner VM reservation is no longer eligible to upload")
 		return false
 	}
-	if len(s.hilUploadAllowedRefs) > 0 && !slices.Contains(s.hilUploadAllowedRefs, vm.WorkflowRef) {
+	if len(s.hilUploadAllowedRefs) == 0 || !slices.Contains(s.hilUploadAllowedRefs, vm.WorkflowRef) {
 		s.denyAuditAction(w, r, actor, "hil_artifact.upload", target, http.StatusForbidden, "denied", "workflow ref is not allowlisted for HIL artifact upload")
 		return false
 	}

@@ -68,6 +68,11 @@ func countAvailableOverflowSlots(
 	if ovCap <= 0 {
 		return 0, nil
 	}
+	if ovStack != nil && ovStack.checkBudget != nil {
+		if snap, bErr := ovStack.checkBudget(ctx); bErr == nil && snap.LimitReached {
+			return 0, nil
+		}
+	}
 	dbFree := ovCap
 	if st != nil {
 		active, err := st.CountActiveRunnerVMs(ctx, ovProv, ovLoc)
@@ -343,13 +348,14 @@ func startOverflowBudgetRefresher(
 		interval = defaultBudgetCheckInterval
 	}
 	failures := make([]int, len(active))
+	limitAlerted := make([]bool, len(active))
 	refreshAll := func() {
 		for i, entry := range active {
 			if ctx.Err() != nil {
 				return
 			}
 			callCtx, cancel := context.WithTimeout(ctx, defaultOverflowBudgetCheckTimeout)
-			_, err := entry.check(callCtx)
+			snap, err := entry.check(callCtx)
 			cancel()
 			if err != nil {
 				if ctx.Err() != nil && errors.Is(err, context.Canceled) {
@@ -375,6 +381,19 @@ func startOverflowBudgetRefresher(
 					})
 				}
 				failures[i] = 0
+			}
+			if snap.LimitReached && !limitAlerted[i] {
+				limitAlerted[i] = true
+				if encodeEvent != nil {
+					encodeEvent(map[string]any{
+						"event":    "overflow_budget_limit_reached",
+						"provider": entry.provider,
+						"reason":   snap.LimitReason,
+						"snapshot": snap,
+					})
+				}
+			} else if !snap.LimitReached {
+				limitAlerted[i] = false
 			}
 		}
 	}

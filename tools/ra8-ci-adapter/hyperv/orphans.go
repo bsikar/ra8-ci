@@ -15,6 +15,7 @@ type ReapReport struct {
 	VMsDeleted       int
 	VHDsDeleted      int
 	SeedISOsDeleted  int
+	VMDirsDeleted    int
 	DeletedResources []string
 }
 
@@ -37,16 +38,19 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 		}
 
 		activeFiles := make(map[string]bool)
+		activeVMDirs := make(map[string]bool)
 		vms, err := exec.ListManagedVMs(ctx, h)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("%s list VMs: %v", h.Name, err))
-			// Never reap unattached VHDX/ISO files when VM enumeration failed,
+			// Never reap unattached VHDX/ISO/VMDir artifacts when VM enumeration failed,
 			// since we cannot prove which files are attached to active VMs.
 			continue
 		}
 		for i := range vms {
 			vm := &vms[i]
 			recordActiveFiles(activeFiles, vm)
+			vmArtifacts := artifactsForVM(h, vm.Name)
+			activeVMDirs[strings.ToLower(strings.TrimRight(vmArtifacts.VMDir, `\`))] = true
 			notes := vm.ParsedNotes()
 			if !notes.IsManaged() {
 				continue
@@ -60,13 +64,13 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 					continue
 				}
 			}
-			artifacts := artifactsForVM(h, vm.Name)
-			if delErr := exec.DestroyVM(ctx, h, vm.Name, artifacts); delErr != nil && !isNotFoundError(delErr) {
+			if delErr := exec.DestroyVM(ctx, h, vm.Name, vmArtifacts); delErr != nil && !isNotFoundError(delErr) {
 				errs = append(errs, fmt.Sprintf("%s destroy VM %s: %v", h.Name, vm.Name, delErr))
 				continue
 			}
-			delete(activeFiles, strings.ToLower(artifacts.DiffVHDPath))
-			delete(activeFiles, strings.ToLower(artifacts.SeedISOPath))
+			delete(activeFiles, strings.ToLower(vmArtifacts.DiffVHDPath))
+			delete(activeFiles, strings.ToLower(vmArtifacts.SeedISOPath))
+			delete(activeVMDirs, strings.ToLower(strings.TrimRight(vmArtifacts.VMDir, `\`)))
 			c.clearVMHost(vm.Name)
 			if notes.ReservationID != "" {
 				c.sshKeys.Delete(notes.ReservationID)
@@ -82,17 +86,19 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 			templateLower := strings.ToLower(strings.TrimSpace(h.TemplatePath))
 			prefixLower := strings.ToLower(c.cfg.NamePrefix)
 			for _, f := range orphans {
-				pathLower := strings.ToLower(strings.TrimSpace(f.Path))
-				if pathLower == "" || pathLower == templateLower || activeFiles[pathLower] {
+				trimmedPath := strings.TrimRight(strings.TrimSpace(f.Path), `\`)
+				pathLower := strings.ToLower(trimmedPath)
+				if pathLower == "" || pathLower == templateLower || activeFiles[pathLower] || activeVMDirs[pathLower] {
 					continue
 				}
 				base := windowsBaseName(pathLower)
 				if !strings.HasPrefix(base, prefixLower) {
 					continue
 				}
-				isVHD := strings.HasSuffix(base, ".vhdx")
-				isISO := strings.HasSuffix(base, "-seed.iso")
-				if !isVHD && !isISO {
+				isVHD := !f.IsDir && strings.HasSuffix(base, ".vhdx")
+				isISO := !f.IsDir && strings.HasSuffix(base, "-seed.iso")
+				isVMDir := h.VMDir != "" && isStrictChildWindowsPath(trimmedPath, h.VMDir) && (f.IsDir || (!isVHD && !isISO))
+				if !isVHD && !isISO && !isVMDir {
 					continue
 				}
 				if !f.ModifiedAt.IsZero() && now.Sub(f.ModifiedAt) <= maxAge {
@@ -104,10 +110,14 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 				}
 				if isVHD {
 					report.VHDsDeleted++
-				} else {
+					report.DeletedResources = append(report.DeletedResources, h.Name+"/file/"+f.Path)
+				} else if isISO {
 					report.SeedISOsDeleted++
+					report.DeletedResources = append(report.DeletedResources, h.Name+"/file/"+f.Path)
+				} else {
+					report.VMDirsDeleted++
+					report.DeletedResources = append(report.DeletedResources, h.Name+"/vmdir/"+f.Path)
 				}
-				report.DeletedResources = append(report.DeletedResources, h.Name+"/file/"+f.Path)
 			}
 		}
 	}

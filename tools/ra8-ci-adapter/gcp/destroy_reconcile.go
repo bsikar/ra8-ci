@@ -244,6 +244,13 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 	case "clone":
 		zone, inst, err := c.findVM(ctx, identity.Name)
 		if err != nil {
+			if isNotFoundError(err) || isBillingDisabledError(err) {
+				if isBillingDisabledError(err) {
+					c.markBillingDisabled()
+				}
+				_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+				c.clearVMZone(identity.Name)
+			}
 			return scaleset.Result{}, err
 		}
 		if err := checkReservationMarkers(inst, identity); err != nil {
@@ -251,6 +258,13 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 		}
 		if resolveVMStatus(inst) == "running" {
 			if stopErr := c.stopAndWait(ctx, zone, identity.Name); stopErr != nil {
+				if isNotFoundError(stopErr) || isBillingDisabledError(stopErr) {
+					if isBillingDisabledError(stopErr) {
+						c.markBillingDisabled()
+					}
+					_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+					c.clearVMZone(identity.Name)
+				}
 				return scaleset.Result{}, classifyGCPError(stopErr)
 			}
 			if obs, getErr := c.Get(ctx, identity); getErr == nil {
@@ -262,6 +276,13 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 	case "start":
 		zone, inst, err := c.findVM(ctx, identity.Name)
 		if err != nil {
+			if isNotFoundError(err) || isBillingDisabledError(err) {
+				if isBillingDisabledError(err) {
+					c.markBillingDisabled()
+				}
+				_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+				c.clearVMZone(identity.Name)
+			}
 			return scaleset.Result{}, err
 		}
 		if err := checkReservationMarkers(inst, identity); err != nil {
@@ -270,6 +291,13 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 		obs := c.toScalesetVM(identity, zone, inst)
 		if obs.Status == "stopped" {
 			if startErr := c.startAndWait(ctx, zone, identity.Name); startErr != nil {
+				if isNotFoundError(startErr) || isBillingDisabledError(startErr) {
+					if isBillingDisabledError(startErr) {
+						c.markBillingDisabled()
+					}
+					_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+					c.clearVMZone(identity.Name)
+				}
 				return scaleset.Result{}, classifyGCPError(startErr)
 			}
 			if refreshed, getErr := c.Get(ctx, identity); getErr == nil {

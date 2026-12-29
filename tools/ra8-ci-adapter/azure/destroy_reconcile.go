@@ -5,6 +5,7 @@ package azure
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -58,6 +59,8 @@ func (c *Client) Stop(ctx context.Context, action scaleset.Action, identity scal
 	taskID := "az-stop-" + action.ID
 	if err != nil {
 		if isNotFoundError(err) {
+			_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+			c.clearVMRegion(identity.Name)
 			return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
 		}
 		return scaleset.Result{}, err
@@ -218,61 +221,73 @@ func vmAttachmentNames(vm armcompute.VirtualMachine) ([]string, []string) {
 }
 
 func (c *Client) cleanupLeftoversAcrossRegions(ctx context.Context, identity scaleset.Identity) error {
+	var errs []error
 	for _, r := range c.cfg.Regions {
 		nics, err := c.network.ListNICs(ctx, r.ResourceGroup)
 		if err != nil {
-			return classifyAzureError(err)
-		}
-		for _, nic := range nics {
-			if !isManagedTag(nic.Tags) {
-				continue
-			}
-			if ptrStr(nic.Name) == identity.Name+"-nic" || (identity.ReservationID != "" && tagValue(nic.Tags, tagReservationID) == identity.ReservationID) {
-				if nic.Properties != nil {
-					for _, ipCfg := range nic.Properties.IPConfigurations {
-						if ipCfg != nil && ipCfg.Properties != nil && ipCfg.Properties.PublicIPAddress != nil {
-							pipName := resourceNameFromID(ptrStr(ipCfg.Properties.PublicIPAddress.ID))
-							if err := ignoreNotFound(c.network.DeletePublicIP(ctx, r.ResourceGroup, pipName)); err != nil {
-								return classifyAzureError(err)
+			errs = append(errs, classifyAzureError(err))
+		} else {
+			for _, nic := range nics {
+				if !isManagedTag(nic.Tags) {
+					continue
+				}
+				if ptrStr(nic.Name) == identity.Name+"-nic" || (identity.ReservationID != "" && tagValue(nic.Tags, tagReservationID) == identity.ReservationID) {
+					var attachedPIPs []string
+					if nic.Properties != nil {
+						for _, ipCfg := range nic.Properties.IPConfigurations {
+							if ipCfg != nil && ipCfg.Properties != nil && ipCfg.Properties.PublicIPAddress != nil {
+								if pipName := resourceNameFromID(ptrStr(ipCfg.Properties.PublicIPAddress.ID)); pipName != "" {
+									attachedPIPs = append(attachedPIPs, pipName)
+								}
 							}
 						}
 					}
-				}
-				if err := ignoreNotFound(c.network.DeleteNIC(ctx, r.ResourceGroup, ptrStr(nic.Name))); err != nil {
-					return classifyAzureError(err)
+					// Delete the NIC before any attached Public IP so Azure does not reject
+					// PublicIPAddressCannotBeDeletedWhileAttached.
+					if delErr := ignoreNotFound(c.network.DeleteNIC(ctx, r.ResourceGroup, ptrStr(nic.Name))); delErr != nil {
+						errs = append(errs, classifyAzureError(delErr))
+						continue
+					}
+					for _, pipName := range attachedPIPs {
+						if delErr := ignoreNotFound(c.network.DeletePublicIP(ctx, r.ResourceGroup, pipName)); delErr != nil {
+							errs = append(errs, classifyAzureError(delErr))
+						}
+					}
 				}
 			}
 		}
 		pips, err := c.network.ListPublicIPs(ctx, r.ResourceGroup)
 		if err != nil {
-			return classifyAzureError(err)
-		}
-		for _, pip := range pips {
-			if !isManagedTag(pip.Tags) {
-				continue
-			}
-			if ptrStr(pip.Name) == identity.Name+"-pip" || (identity.ReservationID != "" && tagValue(pip.Tags, tagReservationID) == identity.ReservationID) {
-				if err := ignoreNotFound(c.network.DeletePublicIP(ctx, r.ResourceGroup, ptrStr(pip.Name))); err != nil {
-					return classifyAzureError(err)
+			errs = append(errs, classifyAzureError(err))
+		} else {
+			for _, pip := range pips {
+				if !isManagedTag(pip.Tags) {
+					continue
+				}
+				if ptrStr(pip.Name) == identity.Name+"-pip" || (identity.ReservationID != "" && tagValue(pip.Tags, tagReservationID) == identity.ReservationID) {
+					if delErr := ignoreNotFound(c.network.DeletePublicIP(ctx, r.ResourceGroup, ptrStr(pip.Name))); delErr != nil {
+						errs = append(errs, classifyAzureError(delErr))
+					}
 				}
 			}
 		}
 		disks, err := c.compute.ListDisks(ctx, r.ResourceGroup)
 		if err != nil {
-			return classifyAzureError(err)
-		}
-		for _, d := range disks {
-			if ptrStr(d.ManagedBy) != "" {
-				continue
-			}
-			if ptrStr(d.Name) == identity.Name+"-osdisk" || (isManagedTag(d.Tags) && identity.ReservationID != "" && tagValue(d.Tags, tagReservationID) == identity.ReservationID) {
-				if err := ignoreNotFound(c.compute.DeleteDisk(ctx, r.ResourceGroup, ptrStr(d.Name))); err != nil {
-					return classifyAzureError(err)
+			errs = append(errs, classifyAzureError(err))
+		} else {
+			for _, d := range disks {
+				if ptrStr(d.ManagedBy) != "" {
+					continue
+				}
+				if ptrStr(d.Name) == identity.Name+"-osdisk" || (isManagedTag(d.Tags) && identity.ReservationID != "" && tagValue(d.Tags, tagReservationID) == identity.ReservationID) {
+					if delErr := ignoreNotFound(c.compute.DeleteDisk(ctx, r.ResourceGroup, ptrStr(d.Name))); delErr != nil {
+						errs = append(errs, classifyAzureError(delErr))
+					}
 				}
 			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // Reconcile resolves an interrupted/unknown-outcome operation against Azure state.
@@ -332,6 +347,8 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 		region, vm, err := c.findVM(ctx, identity.Name)
 		if err != nil {
 			if isNotFoundError(err) {
+				_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+				c.clearVMRegion(identity.Name)
 				return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
 			}
 			return scaleset.Result{}, err
@@ -366,6 +383,7 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 		if cleanErr := c.cleanupLeftoversAcrossRegions(ctx, identity); cleanErr != nil {
 			return scaleset.Result{}, cleanErr
 		}
+		_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
 		c.clearVMRegion(identity.Name)
 		c.sshKeys.Delete(identity.ReservationID)
 		return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
