@@ -95,10 +95,7 @@ func (b *sshGuestBootstrapper) configureLinuxHILUpload(ctx context.Context, vm s
 	if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, strings.NewReader(hilUploadToken+"\n"), tokCmd); err != nil {
 		return "", fmt.Errorf("deliver HIL upload token to instance %s: %w: %s", vm.InstanceID, err, out)
 	}
-	return "RA8_CI_HIL_ARTIFACTS_URL=" + strings.TrimRight(b.cfg.HILArtifactUpload.ServerURL, "/") + "\n" +
-		"RA8_CI_HIL_ARTIFACTS_CACERT=/etc/ra8-ci/hil-upload-ca.crt\n" +
-		"RA8_CI_HIL_ARTIFACTS_TOKEN_FILE=/run/ra8-ci-hil/upload.token\n" +
-		"RA8_CI_HIL_ARTIFACTS_REPO=" + vm.Repository + "\n", nil
+	return linuxHILCredentialsEnv(b.cfg.HILArtifactUpload.ServerURL, vm.Repository), nil
 }
 
 func hilUploadNeedsTunnel(provider string) bool {
@@ -251,10 +248,18 @@ func startHILTunnelProcess(tunnelDir, sshBin string, args []string) (<-chan erro
 }
 
 func cleanupStaleHILTunnels(runtimeDir, instanceID, currentResID string) {
+	cleanupStaleTunnelsIn(runtimeDir, "tunnels", instanceID, currentResID)
+}
+
+func cleanupStaleCacheTunnels(runtimeDir, instanceID, currentResID string) {
+	cleanupStaleTunnelsIn(runtimeDir, "cache-tunnels", instanceID, currentResID)
+}
+
+func cleanupStaleTunnelsIn(runtimeDir, subdir, instanceID, currentResID string) {
 	if strings.TrimSpace(runtimeDir) == "" {
 		return
 	}
-	entries, err := os.ReadDir(filepath.Join(runtimeDir, "tunnels"))
+	entries, err := os.ReadDir(filepath.Join(runtimeDir, subdir))
 	if err != nil {
 		return
 	}
@@ -262,7 +267,7 @@ func cleanupStaleHILTunnels(runtimeDir, instanceID, currentResID string) {
 		if !e.IsDir() {
 			continue
 		}
-		dir := filepath.Join(runtimeDir, "tunnels", e.Name())
+		dir := filepath.Join(runtimeDir, subdir, e.Name())
 		inst, _ := os.ReadFile(filepath.Join(dir, "instance_id"))
 		if e.Name() == currentResID || (instanceID != "" && strings.TrimSpace(string(inst)) == instanceID) || !hilTunnelPIDAlive(dir) {
 			stopHILTunnelDir(dir)

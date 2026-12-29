@@ -419,6 +419,7 @@ func (h *Handler) reconcileOne(ctx context.Context, vm store.RunnerVM) (store.Ru
 func isDefinitivePreCreationCloneError(err error) bool {
 	return errors.Is(err, scaleset.ErrUnavailable) ||
 		errors.Is(err, scaleset.ErrBillingDisabled) ||
+		errors.Is(err, scaleset.ErrDenied) ||
 		errors.Is(err, scaleset.ErrInvalid) ||
 		errors.Is(err, scaleset.ErrConflict)
 }
@@ -453,8 +454,9 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 	result, err := h.vms.Reconcile(ctx, op.ID, identity, op.Kind, op.ProviderTaskID)
 	if err != nil {
 		if op.ProviderKind == store.ProviderKindDirect &&
-			(op.Kind == "clone" || op.Kind == "start") &&
-			(errors.Is(err, scaleset.ErrNotFound) || errors.Is(err, scaleset.ErrBillingDisabled)) {
+			(((op.Kind == "clone" || op.Kind == "start") &&
+				(errors.Is(err, scaleset.ErrNotFound) || errors.Is(err, scaleset.ErrBillingDisabled))) ||
+				(op.Kind == "clone" && op.ProviderTaskID == "" && errors.Is(err, scaleset.ErrDenied))) {
 			if op.ProviderTaskID == "" {
 				return h.resolveDirectPreCreationCloneFailure(ctx, vm, op)
 			}

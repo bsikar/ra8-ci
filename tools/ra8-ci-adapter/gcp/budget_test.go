@@ -11,17 +11,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
 type fakeBillingAPI struct {
+	mu   sync.Mutex
 	info ProjectBillingInfo
 	err  error
 	hits int
 }
 
 func (f *fakeBillingAPI) GetProjectBillingInfo(_ context.Context, projectID string) (ProjectBillingInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.hits++
 	if f.err != nil {
 		return ProjectBillingInfo{}, f.err

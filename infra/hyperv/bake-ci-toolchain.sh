@@ -266,7 +266,7 @@ install_llvm() {
   chmod 0644 "${keyring}"
   rm -f "${tmp_key}"
 
-  printf 'deb [signed-by=%s] http://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-%s main\n' \
+  printf 'deb [signed-by=%s] https://apt.llvm.org/bookworm/ llvm-toolchain-bookworm-%s main\n' \
     "${keyring}" "${LLVM_VERSION}" >"${list_file}"
   chmod 0644 "${list_file}"
 

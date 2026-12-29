@@ -39,49 +39,118 @@ def _install_google_stubs() -> None:
 
 
 class _Exec:
-    def __init__(self, result: dict[str, object]) -> None:
+    def __init__(self, result: dict[str, object], page_idx: int = 0) -> None:
         self._result = result
+        self.page_idx = page_idx
 
     def execute(self) -> dict[str, object]:
         return self._result
 
 
-class _FakeInstances:
-    def __init__(self) -> None:
-        self.deleted: list[tuple[str, str, str]] = []
+class _PaginatedApi:
+    def __init__(self, pages: list[dict[str, object]]) -> None:
+        self._pages = pages
 
     def aggregatedList(self, *, project: str) -> _Exec:  # noqa: N802
         _ = project
-        return _Exec(
-            {
-                "items": {
-                    "zones/us-central1-a": {
-                        "instances": [{"name": "runner-1"}, {"name": "runner-2"}]
-                    },
-                    "zones/us-central1-b": {"instances": []},
-                }
-            }
-        )
+        return _Exec(self._pages[0], page_idx=0)
 
     def aggregatedList_next(  # noqa: N802
         self,
         *,
         previous_request: _Exec,
         previous_response: dict[str, object],
-    ) -> None:
-        _ = (previous_request, previous_response)
+    ) -> _Exec | None:
+        _ = previous_response
+        next_idx = previous_request.page_idx + 1
+        if next_idx < len(self._pages):
+            return _Exec(self._pages[next_idx], page_idx=next_idx)
+        return None
+
+
+class _FakeInstances(_PaginatedApi):
+    def __init__(self) -> None:
+        super().__init__(
+            [
+                {
+                    "items": {
+                        "zones/us-central1-a": {
+                            "instances": [{"name": "runner-1"}, {"name": "runner-2"}]
+                        },
+                        "zones/us-central1-b": {"instances": []},
+                    },
+                    "nextPageToken": "page-2",
+                },
+                {"items": {"zones/us-central1-c": {"instances": [{"name": "runner-3"}]}}},
+            ]
+        )
+        self.deleted: list[tuple[str, str, str]] = []
 
     def delete(self, *, project: str, zone: str, instance: str) -> _Exec:
         self.deleted.append((project, zone, instance))
         return _Exec({"status": "DONE"})
 
 
+class _FakeDisks(_PaginatedApi):
+    def __init__(self) -> None:
+        super().__init__(
+            [
+                {
+                    "items": {
+                        "zones/us-central1-a": {
+                            "disks": [
+                                {"name": "in-use-disk", "users": ["vm-1"]},
+                                {"name": "orphan-disk"},
+                            ]
+                        }
+                    }
+                }
+            ]
+        )
+        self.deleted: list[tuple[str, str, str]] = []
+
+    def delete(self, *, project: str, zone: str, disk: str) -> _Exec:
+        self.deleted.append((project, zone, disk))
+        return _Exec({"status": "DONE"})
+
+
+class _FakeAddresses(_PaginatedApi):
+    def __init__(self) -> None:
+        super().__init__(
+            [
+                {
+                    "items": {
+                        "regions/us-central1": {
+                            "addresses": [
+                                {"name": "in-use-ip", "status": "IN_USE", "users": ["vm-1"]},
+                                {"name": "orphan-ip", "status": "RESERVED"},
+                            ]
+                        }
+                    }
+                }
+            ]
+        )
+        self.deleted: list[tuple[str, str, str]] = []
+
+    def delete(self, *, project: str, region: str, address: str) -> _Exec:
+        self.deleted.append((project, region, address))
+        return _Exec({"status": "DONE"})
+
+
 class _FakeCompute:
     def __init__(self) -> None:
         self.instances_api = _FakeInstances()
+        self.disks_api = _FakeDisks()
+        self.addresses_api = _FakeAddresses()
 
     def instances(self) -> _FakeInstances:
         return self.instances_api
+
+    def disks(self) -> _FakeDisks:
+        return self.disks_api
+
+    def addresses(self) -> _FakeAddresses:
+        return self.addresses_api
 
 
 class _FakeBillingProjects:
@@ -125,6 +194,8 @@ def main() -> int:
     )
     _expect(res_dry == "dry_run", f"unexpected dryRun result: {res_dry}")
     _expect(compute.instances_api.deleted == [], "dryRun should not delete VMs")
+    _expect(compute.disks_api.deleted == [], "dryRun should not delete disks")
+    _expect(compute.addresses_api.deleted == [], "dryRun should not delete IPs")
     _expect(billing.projects_api.calls == [], "dryRun should not disable billing")
 
     res_ok = ks.process_budget_payload(
@@ -149,8 +220,17 @@ def main() -> int:
         == [
             ("ra8-ci-burst-example", "us-central1-a", "runner-1"),
             ("ra8-ci-burst-example", "us-central1-a", "runner-2"),
+            ("ra8-ci-burst-example", "us-central1-c", "runner-3"),
         ],
         f"unexpected deleted instances: {compute.instances_api.deleted}",
+    )
+    _expect(
+        compute.disks_api.deleted == [("ra8-ci-burst-example", "us-central1-a", "orphan-disk")],
+        f"unexpected deleted disks: {compute.disks_api.deleted}",
+    )
+    _expect(
+        compute.addresses_api.deleted == [("ra8-ci-burst-example", "us-central1", "orphan-ip")],
+        f"unexpected deleted addresses: {compute.addresses_api.deleted}",
     )
     _expect(
         billing.projects_api.calls

@@ -21,9 +21,10 @@ import (
 )
 
 const (
-	maxBudgetLedgerBytes         = 1 << 20
-	defaultLinuxSpotVCPUHourly   = 0.015
-	defaultWindowsSpotVCPUHourly = 0.060
+	maxBudgetLedgerBytes            = 1 << 20
+	defaultLinuxSpotVCPUHourly      = 0.015
+	defaultWindowsSpotVCPUHourly    = 0.060
+	maxConsecutiveBillingPollErrors = 3
 )
 
 var defaultLinuxSpotRatesUSD = map[string]float64{
@@ -64,15 +65,17 @@ type budgetLedger struct {
 }
 
 type budgetTracker struct {
-	cfg           ProviderConfig
-	api           BillingAPI
-	now           func() time.Time
-	mu            sync.Mutex
-	lastPollAt    time.Time
-	hasCached     bool
-	cachedBilling ProjectBillingInfo
-	ledgerLoaded  bool
-	ledger        budgetLedger
+	cfg                   ProviderConfig
+	api                   BillingAPI
+	now                   func() time.Time
+	mu                    sync.Mutex
+	lastPollAt            time.Time
+	hasCached             bool
+	cachedBilling         ProjectBillingInfo
+	billingGen            uint64
+	consecutivePollErrors int
+	ledgerLoaded          bool
+	ledger                budgetLedger
 }
 
 func newBudgetTracker(cfg ProviderConfig, api BillingAPI, nowFn func() time.Time) *budgetTracker {
@@ -413,6 +416,8 @@ func (t *budgetTracker) MarkBillingDisabled(now time.Time) {
 	t.cachedBilling.BillingEnabled = false
 	t.hasCached = true
 	t.lastPollAt = now
+	t.consecutivePollErrors = 0
+	t.billingGen++
 	unlock, lockErr := t.lockLedgerFile()
 	if lockErr == nil {
 		defer unlock()
@@ -436,8 +441,26 @@ func (t *budgetTracker) CheckBillingAndBudget(ctx context.Context, forceBillingC
 	if ctx == nil {
 		return labsupply.BudgetSnapshot{}, fmt.Errorf("%w: nil context", ErrInvalid)
 	}
-	now := t.now().UTC()
+	pollInterval := time.Duration(defaultBudgetPollSeconds) * time.Second
+	if t.cfg.Budget != nil && t.cfg.Budget.PollIntervalSeconds > 0 {
+		pollInterval = time.Duration(t.cfg.Budget.PollIntervalSeconds) * time.Second
+	}
 
+	pollStart := t.now().UTC()
+	t.mu.Lock()
+	needPoll := t.api != nil && (forceBillingCheck || !t.hasCached || pollStart.Sub(t.lastPollAt) >= pollInterval)
+	pollGen := t.billingGen
+	t.mu.Unlock()
+
+	var (
+		pollInfo ProjectBillingInfo
+		pollErr  error
+	)
+	if needPoll {
+		pollInfo, pollErr = t.api.GetProjectBillingInfo(ctx, t.cfg.ProjectID)
+	}
+
+	now := t.now().UTC()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -451,37 +474,42 @@ func (t *budgetTracker) CheckBillingAndBudget(ctx context.Context, forceBillingC
 		return labsupply.BudgetSnapshot{}, err
 	}
 
-	pollInterval := time.Duration(defaultBudgetPollSeconds) * time.Second
-	if t.cfg.Budget != nil && t.cfg.Budget.PollIntervalSeconds > 0 {
-		pollInterval = time.Duration(t.cfg.Budget.PollIntervalSeconds) * time.Second
-	}
 	var apiErr error
 	polled := false
-	if t.api != nil && (forceBillingCheck || !t.hasCached || now.Sub(t.lastPollAt) >= pollInterval) {
-		info, err := t.api.GetProjectBillingInfo(ctx, t.cfg.ProjectID)
-		if err != nil {
-			if isBillingDisabledError(err) {
-				t.cachedBilling = ProjectBillingInfo{
-					ProjectID:      t.cfg.ProjectID,
-					BillingEnabled: false,
+	if needPoll {
+		if pollErr != nil {
+			if isBillingDisabledError(pollErr) {
+				if t.billingGen == pollGen {
+					t.cachedBilling = ProjectBillingInfo{
+						ProjectID:      t.cfg.ProjectID,
+						BillingEnabled: false,
+					}
+					t.hasCached = true
+					t.lastPollAt = now
+					t.consecutivePollErrors = 0
+					t.billingGen++
+					be := false
+					t.ledger.BillingEnabled = &be
+					t.ledger.LastPollAt = now
+					polled = true
 				}
-				t.hasCached = true
-				t.lastPollAt = now
-				be := false
-				t.ledger.BillingEnabled = &be
-				t.ledger.LastPollAt = now
-				polled = true
-			} else {
-				apiErr = err
-				if t.cfg.requireBillingEnabledBool() && (forceBillingCheck || !t.hasCached) {
-					return labsupply.BudgetSnapshot{}, err
+			} else if t.billingGen == pollGen {
+				apiErr = pollErr
+				t.consecutivePollErrors++
+				maxStale := time.Duration(maxConsecutiveBillingPollErrors) * pollInterval
+				cacheStale := !t.hasCached || now.Sub(t.lastPollAt) >= maxStale
+				persistent := t.consecutivePollErrors >= maxConsecutiveBillingPollErrors || cacheStale
+				if t.cfg.requireBillingEnabledBool() && (forceBillingCheck || persistent) {
+					return labsupply.BudgetSnapshot{}, pollErr
 				}
 			}
-		} else {
-			t.cachedBilling = info
+		} else if t.billingGen == pollGen {
+			t.cachedBilling = pollInfo
 			t.hasCached = true
 			t.lastPollAt = now
-			be := info.BillingEnabled
+			t.consecutivePollErrors = 0
+			t.billingGen++
+			be := pollInfo.BillingEnabled
 			t.ledger.BillingEnabled = &be
 			t.ledger.LastPollAt = now
 			polled = true

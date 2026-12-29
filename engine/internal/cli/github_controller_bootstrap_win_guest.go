@@ -376,6 +376,11 @@ if (-not ((Test-Path (Join-Path $mingitRoot 'cmd\git.exe')) -and (Test-Path (Joi
   New-Item -ItemType Directory -Force -Path $mingitRoot | Out-Null
   $gitExe = 'C:\Windows\Temp\portablegit-2.55.0.3.7z.exe'
   Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/git-for-windows/git/releases/download/v2.55.0.windows.3/PortableGit-2.55.0.3-64-bit.7z.exe' -OutFile $gitExe
+  $gitHash = (Get-FileHash -Algorithm SHA256 -Path $gitExe).Hash.ToLowerInvariant()
+  if ($gitHash -ne 'ab00566336b5472120f9a52d34f2e79c5406535792acb0548001ffd0bd090e5d') {
+    Remove-Item -Force $gitExe -ErrorAction SilentlyContinue
+    throw "Unexpected PortableGit SHA256: $gitHash"
+  }
   $proc = Start-Process -FilePath $gitExe -ArgumentList '-y', "-o$mingitRoot" -Wait -PassThru
   Remove-Item -Force $gitExe -ErrorAction SilentlyContinue
   if ($proc.ExitCode -ne 0) {

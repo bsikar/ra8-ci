@@ -63,9 +63,9 @@
 {% if item.gcp_billing_account_name is defined or ra8_ci_gcp_billing_account_name is defined %}
       "billing_account_name": "{{ item.gcp_billing_account_name | default(ra8_ci_gcp_billing_account_name) }}",
 {% endif %}
-      "budget_name": "{{ item.gcp_budget_name | default(ra8_ci_gcp_budget_name | default('ra8-ci-burst-net-zero-killswitch')) }}",
-      "budget_limit_usd": {{ item.gcp_budget_limit_usd | default(ra8_ci_gcp_budget_limit_usd | default(100.0)) | float }},
-      "max_spend_usd": {{ item.gcp_max_spend_usd | default(ra8_ci_gcp_max_spend_usd | default(80.0)) | float }},
+      "budget_name": "{{ item.gcp_budget_name | default(ra8_ci_gcp_budget_name | default('ra8-ci-burst-gross-warning')) }}",
+      "budget_limit_usd": {{ item.gcp_budget_limit_usd | default(ra8_ci_gcp_budget_limit_usd | default(80.0)) | float }},
+      "max_spend_usd": {{ item.gcp_max_spend_usd | default(ra8_ci_gcp_max_spend_usd | default(64.0)) | float }},
       "max_budget_percent": {{ item.gcp_max_budget_percent | default(ra8_ci_gcp_max_budget_percent | default(80.0)) | float }},
 {% if (item.gcp_daily_spend_limit_usd | default(ra8_ci_gcp_daily_spend_limit_usd | default(0)) | float) > 0 %}
       "daily_spend_limit_usd": {{ item.gcp_daily_spend_limit_usd | default(ra8_ci_gcp_daily_spend_limit_usd) | float }},

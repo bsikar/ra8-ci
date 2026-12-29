@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/store"
+	"github.com/bsikar/ra8-ci/engine/scaleset"
 )
 
 func TestReconcileDirectStartNotFoundResolvesFailedAndExpiresUnclaimed(t *testing.T) {
@@ -79,5 +80,11 @@ func TestReconcileDirectStartNotFoundResolvesFailedAndExpiresUnclaimed(t *testin
 	}
 	if ledger.vms[0].UnclaimedDeadline.After(time.Now().UTC().Add(time.Second)) {
 		t.Fatalf("expected evicted unclaimed reservation deadline expired immediately, got %v", ledger.vms[0].UnclaimedDeadline)
+	}
+}
+
+func TestIsDefinitivePreCreationCloneErrorIncludesErrDenied(t *testing.T) {
+	if !isDefinitivePreCreationCloneError(scaleset.ErrDenied) {
+		t.Fatal("expected scaleset.ErrDenied to be treated as definitive pre-creation clone failure")
 	}
 }

@@ -5,8 +5,9 @@
 Triggered by Pub/Sub messages from a Cloud Billing budget configured with
 ``INCLUDE_ALL_CREDITS`` (net out-of-pocket spend). When ``costAmount > 0`` (i.e.
 promotional/subscription credits have been exhausted and real spend began),
-all Compute Engine instances across all zones in the target project are
-deleted and the billing account is unlinked from the project to hard-stop
+all Compute Engine instances, unattached persistent disks, and unattached
+reserved external IP addresses across all zones/regions in the target project
+are deleted and the billing account is unlinked from the project to hard-stop
 any further charges.
 """
 
@@ -64,6 +65,28 @@ class _InstancesApiProto(Protocol):
     def delete(self, *, project: str, zone: str, instance: str) -> _RequestProto: ...
 
 
+class _DisksApiProto(Protocol):
+    def aggregatedList(self, *, project: str) -> _RequestProto: ...  # noqa: N802
+    def aggregatedList_next(  # noqa: N802
+        self,
+        *,
+        previous_request: _RequestProto,
+        previous_response: dict[str, object],
+    ) -> _RequestProto | None: ...
+    def delete(self, *, project: str, zone: str, disk: str) -> _RequestProto: ...
+
+
+class _AddressesApiProto(Protocol):
+    def aggregatedList(self, *, project: str) -> _RequestProto: ...  # noqa: N802
+    def aggregatedList_next(  # noqa: N802
+        self,
+        *,
+        previous_request: _RequestProto,
+        previous_response: dict[str, object],
+    ) -> _RequestProto | None: ...
+    def delete(self, *, project: str, region: str, address: str) -> _RequestProto: ...
+
+
 class _ComputeClientProto(Protocol):
     def instances(self) -> _InstancesApiProto: ...
 
@@ -91,35 +114,101 @@ class MissingProjectIdError(RuntimeError):
         super().__init__("TARGET_PROJECT_ID environment variable is not set")
 
 
-def delete_all_compute_instances(compute: _ComputeClientProto, project_id: str) -> list[str]:
-    """Delete all Compute Engine instances across all zones in ``project_id``."""
-    deleted: list[str] = []
-    request: _RequestProto | None = compute.instances().aggregatedList(project=project_id)
+def _iter_aggregated_pages(
+    api: _InstancesApiProto | _DisksApiProto | _AddressesApiProto,
+    project_id: str,
+) -> list[tuple[str, dict[str, object]]]:
+    """Iterate every page of a Compute Engine ``aggregatedList`` response."""
+    scoped_entries: list[tuple[str, dict[str, object]]] = []
+    request: _RequestProto | None = api.aggregatedList(project=project_id)
     while request is not None:
         response = request.execute()
         raw_items = response.get("items")
         items = raw_items if isinstance(raw_items, dict) else {}
-        for zone_path, scoped in items.items():
-            if not isinstance(scoped, dict):
+        for scope_path, scoped in items.items():
+            if isinstance(scoped, dict):
+                scoped_entries.append((str(scope_path), scoped))
+        request = api.aggregatedList_next(previous_request=request, previous_response=response)
+    return scoped_entries
+
+
+def delete_all_compute_instances(compute: _ComputeClientProto, project_id: str) -> list[str]:
+    """Delete all Compute Engine instances across all zones in ``project_id``."""
+    deleted: list[str] = []
+    instances_api = compute.instances()
+    for zone_path, scoped in _iter_aggregated_pages(instances_api, project_id):
+        instances = scoped.get("instances")
+        if not isinstance(instances, list) or not instances:
+            continue
+        zone = zone_path.rsplit("/", 1)[-1]
+        for inst in instances:
+            if not isinstance(inst, dict) or "name" not in inst:
                 continue
-            instances = scoped.get("instances")
-            if not isinstance(instances, list) or not instances:
+            name = str(inst["name"])
+            try:
+                instances_api.delete(project=project_id, zone=zone, instance=name).execute()
+                deleted.append(f"{zone}/{name}")
+            except HttpError as err:
+                print(f"ERROR deleting instance {zone}/{name}: {err}")
+    return deleted
+
+
+def delete_unattached_disks(compute: object, project_id: str) -> list[str]:
+    """Delete unattached Compute Engine persistent disks across all zones."""
+    disks_fn = getattr(compute, "disks", None)
+    if not callable(disks_fn):
+        return []
+    disks_api: _DisksApiProto = disks_fn()
+    deleted: list[str] = []
+    for zone_path, scoped in _iter_aggregated_pages(disks_api, project_id):
+        disks = scoped.get("disks")
+        if not isinstance(disks, list) or not disks:
+            continue
+        if not zone_path.startswith("zones/"):
+            continue
+        zone = zone_path.rsplit("/", 1)[-1]
+        for disk in disks:
+            if not isinstance(disk, dict) or "name" not in disk:
                 continue
-            zone = str(zone_path).rsplit("/", 1)[-1]
-            for inst in instances:
-                if not isinstance(inst, dict) or "name" not in inst:
-                    continue
-                name = str(inst["name"])
-                try:
-                    compute.instances().delete(
-                        project=project_id, zone=zone, instance=name
-                    ).execute()
-                    deleted.append(f"{zone}/{name}")
-                except HttpError as err:
-                    print(f"ERROR deleting {zone}/{name}: {err}")
-        request = compute.instances().aggregatedList_next(
-            previous_request=request, previous_response=response
-        )
+            users = disk.get("users")
+            if isinstance(users, list) and len(users) > 0:
+                continue
+            name = str(disk["name"])
+            try:
+                disks_api.delete(project=project_id, zone=zone, disk=name).execute()
+                deleted.append(f"{zone}/{name}")
+            except HttpError as err:
+                print(f"ERROR deleting unattached disk {zone}/{name}: {err}")
+    return deleted
+
+
+def delete_unattached_addresses(compute: object, project_id: str) -> list[str]:
+    """Delete unattached reserved external IP addresses across all regions."""
+    addresses_fn = getattr(compute, "addresses", None)
+    if not callable(addresses_fn):
+        return []
+    addresses_api: _AddressesApiProto = addresses_fn()
+    deleted: list[str] = []
+    for region_path, scoped in _iter_aggregated_pages(addresses_api, project_id):
+        addresses = scoped.get("addresses")
+        if not isinstance(addresses, list) or not addresses:
+            continue
+        if not region_path.startswith("regions/"):
+            continue
+        region = region_path.rsplit("/", 1)[-1]
+        for addr in addresses:
+            if not isinstance(addr, dict) or "name" not in addr:
+                continue
+            users = addr.get("users")
+            status = str(addr.get("status", "")).upper()
+            if (isinstance(users, list) and len(users) > 0) or status == "IN_USE":
+                continue
+            name = str(addr["name"])
+            try:
+                addresses_api.delete(project=project_id, region=region, address=name).execute()
+                deleted.append(f"{region}/{name}")
+            except HttpError as err:
+                print(f"ERROR deleting unattached address {region}/{name}: {err}")
     return deleted
 
 
@@ -176,8 +265,9 @@ def process_budget_payload(
         f"net costAmount={cost_amount} > 0 (budgetAmount={budget_amount})"
     )
 
+    compute: _ComputeClientProto | None = None
     try:
-        compute: _ComputeClientProto = (
+        compute = (
             compute_client
             if compute_client is not None
             else discovery.build("compute", "v1", cache_discovery=False)
@@ -186,10 +276,31 @@ def process_budget_payload(
         print(f"Deleted Compute Engine instances: {deleted}")
     except Exception as exc:  # noqa: BLE001 -- billing unlink must always execute
         print(
-            f"WARNING: Compute Engine cleanup failed for {project_id} ({exc}); "
-            "proceeding to disable billing.",
+            f"WARNING: Compute Engine instance cleanup failed for {project_id} ({exc}); "
+            "continuing kill-switch sequence.",
             file=sys.stderr,
         )
+
+    if compute is not None:
+        try:
+            deleted_disks = delete_unattached_disks(compute, project_id)
+            print(f"Deleted unattached Compute Engine disks: {deleted_disks}")
+        except Exception as exc:  # noqa: BLE001 -- billing unlink must always execute
+            print(
+                f"WARNING: Unattached disk cleanup failed for {project_id} ({exc}); "
+                "continuing kill-switch sequence.",
+                file=sys.stderr,
+            )
+
+        try:
+            deleted_addrs = delete_unattached_addresses(compute, project_id)
+            print(f"Deleted unattached reserved IP addresses: {deleted_addrs}")
+        except Exception as exc:  # noqa: BLE001 -- billing unlink must always execute
+            print(
+                f"WARNING: Unattached IP cleanup failed for {project_id} ({exc}); "
+                "proceeding to disable billing.",
+                file=sys.stderr,
+            )
 
     billing: _BillingClientProto = (
         billing_client
@@ -240,9 +351,15 @@ def _expect(condition: bool, message: str) -> None:
 
 
 class _FakeExec:
-    def __init__(self, result: dict[str, object], error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        result: dict[str, object],
+        error: Exception | None = None,
+        page_idx: int = 0,
+    ) -> None:
         self._result = result
         self._error = error
+        self.page_idx = page_idx
 
     def execute(self) -> dict[str, object]:
         if self._error is not None:
@@ -250,30 +367,44 @@ class _FakeExec:
         return self._result
 
 
-class _FakeInstances:
-    def __init__(self, *, fail_first: bool = False) -> None:
-        self.deleted: list[tuple[str, str, str]] = []
-        self._fail_first = fail_first
+class _FakePaginatedList:
+    def __init__(self, pages: list[dict[str, object]]) -> None:
+        self._pages = pages
 
     def aggregatedList(self, *, project: str) -> _FakeExec:  # noqa: N802
         _ = project
-        return _FakeExec(
-            {
-                "items": {
-                    "zones/us-central1-a": {
-                        "instances": [{"name": "runner-1"}, {"name": "runner-2"}]
-                    }
-                }
-            }
-        )
+        return _FakeExec(self._pages[0], page_idx=0)
 
     def aggregatedList_next(  # noqa: N802
         self,
         *,
         previous_request: _RequestProto,
         previous_response: dict[str, object],
-    ) -> None:
-        _ = (previous_request, previous_response)
+    ) -> _FakeExec | None:
+        _ = previous_response
+        next_idx = getattr(previous_request, "page_idx", 0) + 1
+        if next_idx < len(self._pages):
+            return _FakeExec(self._pages[next_idx], page_idx=next_idx)
+        return None
+
+
+class _FakeInstances(_FakePaginatedList):
+    def __init__(self, *, fail_first: bool = False) -> None:
+        super().__init__(
+            [
+                {
+                    "items": {
+                        "zones/us-central1-a": {
+                            "instances": [{"name": "runner-1"}, {"name": "runner-2"}]
+                        }
+                    },
+                    "nextPageToken": "p2",
+                },
+                {"items": {"zones/us-central1-b": {"instances": [{"name": "runner-3"}]}}},
+            ]
+        )
+        self.deleted: list[tuple[str, str, str]] = []
+        self._fail_first = fail_first
 
     def delete(self, *, project: str, zone: str, instance: str) -> _FakeExec:
         if self._fail_first and instance == "runner-1":
@@ -282,12 +413,80 @@ class _FakeInstances:
         return _FakeExec({"status": "DONE"})
 
 
+class _FakeDisks(_FakePaginatedList):
+    def __init__(self) -> None:
+        super().__init__(
+            [
+                {
+                    "items": {
+                        "zones/us-central1-a": {
+                            "disks": [
+                                {"name": "attached-disk", "users": ["vm-1"]},
+                                {"name": "orphan-disk-1"},
+                            ]
+                        }
+                    },
+                    "nextPageToken": "p2",
+                },
+                {
+                    "items": {
+                        "zones/us-central1-b": {"disks": [{"name": "orphan-disk-2", "users": []}]}
+                    }
+                },
+            ]
+        )
+        self.deleted: list[tuple[str, str, str]] = []
+
+    def delete(self, *, project: str, zone: str, disk: str) -> _FakeExec:
+        self.deleted.append((project, zone, disk))
+        return _FakeExec({"status": "DONE"})
+
+
+class _FakeAddresses(_FakePaginatedList):
+    def __init__(self) -> None:
+        super().__init__(
+            [
+                {
+                    "items": {
+                        "regions/us-central1": {
+                            "addresses": [
+                                {"name": "active-ip", "status": "IN_USE", "users": ["vm-1"]},
+                                {"name": "unused-ip-1", "status": "RESERVED"},
+                            ]
+                        }
+                    },
+                    "nextPageToken": "p2",
+                },
+                {
+                    "items": {
+                        "regions/us-east1": {
+                            "addresses": [{"name": "unused-ip-2", "status": "RESERVED"}]
+                        }
+                    }
+                },
+            ]
+        )
+        self.deleted: list[tuple[str, str, str]] = []
+
+    def delete(self, *, project: str, region: str, address: str) -> _FakeExec:
+        self.deleted.append((project, region, address))
+        return _FakeExec({"status": "DONE"})
+
+
 class _FakeCompute:
     def __init__(self, *, fail_first: bool = False) -> None:
         self.instances_api = _FakeInstances(fail_first=fail_first)
+        self.disks_api = _FakeDisks()
+        self.addresses_api = _FakeAddresses()
 
     def instances(self) -> _FakeInstances:
         return self.instances_api
+
+    def disks(self) -> _FakeDisks:
+        return self.disks_api
+
+    def addresses(self) -> _FakeAddresses:
+        return self.addresses_api
 
 
 class _FakeBillingProjects:
@@ -317,7 +516,7 @@ class _FakeCloudEvent:
 
 
 def _test_amounts_and_payloads() -> None:
-    """Verify safe finite amount parsing and fail-safe kill-switch thresholds."""
+    """Verify safe finite amount parsing, pagination, and resource cleanup."""
     for bad in (True, False, None, "nan", "NaN", "inf", "-inf", "not-a-num", [1]):
         _expect(_parse_finite_amount(bad) == 0.0, f"expected 0.0 for {bad!r}")
     expected_amount = 0.25
@@ -344,8 +543,28 @@ def _test_amounts_and_payloads() -> None:
     )
     _expect(res_kill == "killed", "positive spend must trigger kill-switch")
     _expect(
-        partial_compute.instances_api.deleted == [("ra8-ci-example", "us-central1-a", "runner-2")],
-        "HttpError on one VM must not block deleting remaining VMs",
+        partial_compute.instances_api.deleted
+        == [
+            ("ra8-ci-example", "us-central1-a", "runner-2"),
+            ("ra8-ci-example", "us-central1-b", "runner-3"),
+        ],
+        "HttpError on one VM must not block deleting remaining paginated VMs",
+    )
+    _expect(
+        partial_compute.disks_api.deleted
+        == [
+            ("ra8-ci-example", "us-central1-a", "orphan-disk-1"),
+            ("ra8-ci-example", "us-central1-b", "orphan-disk-2"),
+        ],
+        "unattached disks across paginated zones must be deleted",
+    )
+    _expect(
+        partial_compute.addresses_api.deleted
+        == [
+            ("ra8-ci-example", "us-central1", "unused-ip-1"),
+            ("ra8-ci-example", "us-east1", "unused-ip-2"),
+        ],
+        "unattached reserved IPs across paginated regions must be deleted",
     )
     _expect(
         billing.projects_api.calls == [("projects/ra8-ci-example", {"billingAccountName": ""})],

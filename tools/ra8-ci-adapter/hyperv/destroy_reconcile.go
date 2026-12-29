@@ -207,6 +207,16 @@ func (c *Client) cleanupVMArtifactsAcrossHosts(ctx context.Context, vmName strin
 			}
 			return err
 		}
+		if artifacts.VMDir != "" {
+			if err := exec.RemoveFile(ctx, h, artifacts.VMDir); err != nil && !isNotFoundError(err) {
+				if errors.Is(err, ErrUnavailable) {
+					c.setCooldown(h.Name)
+					lastUnavailableErr = err
+					continue
+				}
+				return err
+			}
+		}
 		reachable++
 	}
 	if reachable == 0 && lastUnavailableErr != nil {

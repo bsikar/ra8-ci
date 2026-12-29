@@ -182,6 +182,23 @@ variable "dashboard_spend_tile_title" {
   default     = "Accumulated Spend (Free Account $200)"
 }
 
+variable "dashboard_warning_threshold_percent" {
+  description = "Percentage of var.budget_amount used for the dashboard AI/spend cutoff cap display."
+  type        = number
+  default     = 85
+
+  validation {
+    condition     = var.dashboard_warning_threshold_percent > 0 && var.dashboard_warning_threshold_percent <= 100
+    error_message = "dashboard_warning_threshold_percent must be in (0, 100]."
+  }
+}
+
+variable "dashboard_budget_kpi_id" {
+  description = "Budget resource name shown as the KPI line on the Cost Analysis spend tile (defaults to var.budget_name)."
+  type        = string
+  default     = ""
+}
+
 variable "max_vcpus_per_region" {
   description = "Per-region vCPU quota ceiling displayed on the Runner VNets & Capacity dashboard tile."
   type        = number

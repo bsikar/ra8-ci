@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -157,5 +158,45 @@ func TestDashboardStudentsBudgetPercentCapAlert(t *testing.T) {
 	}
 	if !sawLimitAlert {
 		t.Fatalf("expected budget_limit alert at 90%% Students cap, got %+v", ov.Alerts)
+	}
+}
+
+func TestBuildSSHDrainProbeArgsHardening(t *testing.T) {
+	args, ok := buildSSHDrainProbeArgs(hostProbeTarget{
+		Transport:        "ssh",
+		SSHHost:          "192.0.2.25",
+		SSHUser:          "ra8ci",
+		DrainCheckScript: `C:\Program Files\ra8 ci\check-drain.ps1`,
+	})
+	if !ok {
+		t.Fatal("expected valid ssh drain probe args")
+	}
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "-o StrictHostKeyChecking=yes") {
+		t.Fatalf("expected StrictHostKeyChecking=yes even without known_hosts file: %v", args)
+	}
+	sepIdx := -1
+	for i, a := range args {
+		if a == "--" {
+			sepIdx = i
+			break
+		}
+	}
+	if sepIdx < 0 || sepIdx+1 >= len(args) || args[sepIdx+1] != "ra8ci@192.0.2.25" {
+		t.Fatalf("expected '--' immediately before destination: %v", args)
+	}
+	if args[len(args)-1] != `'C:\Program Files\ra8 ci\check-drain.ps1'` {
+		t.Fatalf("expected single-quoted PowerShell -File script path, got %q", args[len(args)-1])
+	}
+
+	// Reject option-injection hostnames/users and control-char script paths.
+	for _, bad := range []hostProbeTarget{
+		{Transport: "ssh", SSHHost: "-oProxyCommand=evil", DrainCheckScript: "C:\\drain.ps1"},
+		{Transport: "ssh", SSHHost: "192.0.2.25", SSHUser: "-evil", DrainCheckScript: "C:\\drain.ps1"},
+		{Transport: "ssh", SSHHost: "192.0.2.25", DrainCheckScript: "C:\\drain.ps1\nwhoami"},
+	} {
+		if _, ok := buildSSHDrainProbeArgs(bad); ok {
+			t.Errorf("expected rejection of unsafe probe target %+v", bad)
+		}
 	}
 }

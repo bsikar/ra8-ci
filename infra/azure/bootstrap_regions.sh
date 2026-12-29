@@ -20,12 +20,14 @@ CIDR_PREFIX="${AZURE_CIDR_PREFIX:-10.241}"
 CIDR_START_OCTET="${AZURE_CIDR_START_OCTET:-0}"
 SSH_SOURCE_CIDRS="${AZURE_SSH_SOURCE_CIDRS:-auto}"
 SP_NAME="${AZURE_SP_NAME:-ra8-ci-azure-runner}"
+SP_OBJECT_ID="${AZURE_SP_OBJECT_ID:-}"
 SP_FILE="${AZURE_SP_FILE:-/etc/ra8-ci/azure-sp.json}"
 BUDGET_NAME="${AZURE_BUDGET_NAME:-ra8ci-free-trial-200}"
 BUDGET_AMOUNT="${AZURE_BUDGET_AMOUNT:-200}"
 BUDGET_START="${AZURE_BUDGET_START:-$(date -u +%Y-%m-01)}"
 BUDGET_END="${AZURE_BUDGET_END:-2027-01-31}"
 SKIP_SP=0
+SKIP_RBAC=0
 SKIP_BUDGET=0
 DRY_RUN=0
 
@@ -41,8 +43,10 @@ Options:
   --cidr-start-octet <n>     Starting third octet for /24 subnets (default: 0)
   --ssh-source-cidrs <csv>   Comma-separated CIDRs for inbound 22/TCP, 'auto', or 'none'
   --sp-name <name>           Service principal display name (default: ra8-ci-azure-runner)
+  --sp-object-id <id>        Existing SP object ID for RBAC assignment (optional with --skip-sp)
   --sp-file <path>           Mode-0600 output path for SP credentials JSON
-  --skip-sp                  Do not create/rotate SP credentials or RBAC
+  --skip-sp                  Reuse existing SP without creating/rotating credentials (still assigns RBAC)
+  --skip-rbac                Skip all Azure RBAC role assignments
   --budget-name <name>       Consumption budget resource name
   --budget-amount <dollars>  Monthly budget ceiling in USD (default: 200)
   --budget-start <date>      Budget start date YYYY-MM-DD
@@ -83,12 +87,20 @@ while (($# > 0)); do
       SP_NAME="${2:?missing value for --sp-name}"
       shift 2
       ;;
+    --sp-object-id)
+      SP_OBJECT_ID="${2:?missing value for --sp-object-id}"
+      shift 2
+      ;;
     --sp-file)
       SP_FILE="${2:?missing value for --sp-file}"
       shift 2
       ;;
     --skip-sp)
       SKIP_SP=1
+      shift
+      ;;
+    --skip-rbac)
+      SKIP_RBAC=1
       shift
       ;;
     --budget-name)
@@ -217,65 +229,11 @@ PY
       --body @- -o none
 }
 
-ensure_sp_and_rbac() {
+assign_rbac() {
   local sub="$1"
-  shift
+  local sp_obj_id="$2"
+  shift 2
   local runner_rgs=("$@")
-  local sp_dir
-  sp_dir="$(dirname "$SP_FILE")"
-  if ((DRY_RUN)); then
-    printf '[dry-run] ensure SP %s, write %s (0600), assign VM/Network Contributor on %d runner RGs and Reader on %s\n' \
-      "$SP_NAME" "$SP_FILE" "${#runner_rgs[@]}" "$IMAGE_RG"
-    return 0
-  fi
-
-  mkdir -p "$sp_dir"
-  chmod 700 "$sp_dir"
-
-  local app_id
-  app_id="$(az ad app list --display-name "$SP_NAME" --query '[0].appId' -o tsv 2>/dev/null || true)"
-  if [[ -z "$app_id" ]]; then
-    app_id="$(az ad app create --display-name "$SP_NAME" --query appId -o tsv)"
-  fi
-  local sp_obj_id
-  sp_obj_id="$(az ad sp list --filter "appId eq '$app_id'" --query '[0].id' -o tsv 2>/dev/null || true)"
-  if [[ -z "$sp_obj_id" ]]; then
-    sp_obj_id="$(az ad sp create --id "$app_id" --query id -o tsv)"
-  fi
-
-  if [[ ! -s "$SP_FILE" ]]; then
-    local tenant_id
-    tenant_id="$(az account show --query tenantId -o tsv)"
-    (
-      umask 077
-      tmp_file="$(mktemp "${sp_dir}/.azure-sp.XXXXXX")"
-      trap 'rm -f -- "$tmp_file"' EXIT
-      secret="$(az ad app credential reset --id "$app_id" --display-name "ra8-ci-controller" --years 2 --query password -o tsv)"
-      printf '%s' "$secret" | python3 -B -I -c '
-import json
-import sys
-
-tenant_id, sub_id, client_id = sys.argv[1:4]
-print(
-    json.dumps(
-        {
-            "tenant_id": tenant_id,
-            "subscription_id": sub_id,
-            "client_id": client_id,
-            "client_secret": sys.stdin.read(),
-        },
-        indent=2,
-    )
-)
-' "$tenant_id" "$sub" "$app_id" >"$tmp_file"
-      chmod 600 "$tmp_file"
-      mv -f "$tmp_file" "$SP_FILE"
-    )
-    printf 'Wrote service principal credentials to %s (mode 0600, client_id=%s)\n' "$SP_FILE" "$app_id"
-  else
-    printf 'Service principal credentials already exist at %s (client_id=%s); skipping secret reset\n' "$SP_FILE" "$app_id"
-  fi
-
   local rg role scope
   for rg in "${runner_rgs[@]}"; do
     scope="/subscriptions/${sub}/resourceGroups/${rg}"
@@ -292,6 +250,125 @@ print(
     --assignee-principal-type ServicePrincipal \
     --role "Reader" \
     --scope "/subscriptions/${sub}/resourceGroups/${IMAGE_RG}" -o none
+  az role assignment create \
+    --assignee-object-id "$sp_obj_id" \
+    --assignee-principal-type ServicePrincipal \
+    --role "Cost Management Reader" \
+    --scope "/subscriptions/${sub}" -o none
+}
+
+resolve_existing_sp_object_id() {
+  if [[ -n "$SP_OBJECT_ID" ]]; then
+    printf '%s' "$SP_OBJECT_ID"
+    return 0
+  fi
+  local app_id=""
+  if [[ -s "$SP_FILE" ]]; then
+    app_id="$(
+      python3 -B -I - "$SP_FILE" <<'PY' 2>/dev/null || true
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    data = json.load(fh)
+for k in ("client_id", "clientId", "appId"):
+    val = str(data.get(k, "")).strip()
+    if val:
+        print(val)
+        break
+PY
+    )"
+  fi
+  if [[ -z "$app_id" ]]; then
+    app_id="$(az ad app list --display-name "$SP_NAME" --query '[0].appId' -o tsv 2>/dev/null || true)"
+  fi
+  if [[ -n "$app_id" ]]; then
+    az ad sp list --filter "appId eq '$app_id'" --query '[0].id' -o tsv 2>/dev/null || true
+    return 0
+  fi
+  az ad sp list --display-name "$SP_NAME" --query '[0].id' -o tsv 2>/dev/null || true
+}
+
+ensure_sp_and_rbac() {
+  local sub="$1"
+  shift
+  local runner_rgs=("$@")
+  local sp_dir
+  sp_dir="$(dirname "$SP_FILE")"
+  if ((DRY_RUN)); then
+    if ((SKIP_SP)); then
+      printf '[dry-run] reuse existing SP %s (no credential rotation)' "${SP_OBJECT_ID:-$SP_NAME}"
+    else
+      printf '[dry-run] ensure SP %s, write %s (0600)' "$SP_NAME" "$SP_FILE"
+    fi
+    if ((!SKIP_RBAC)); then
+      printf ', assign VM/Network Contributor on %d runner RGs, Reader on %s, and Cost Management Reader on /subscriptions/%s' \
+        "${#runner_rgs[@]}" "$IMAGE_RG" "$sub"
+    fi
+    printf '\n'
+    return 0
+  fi
+
+  local sp_obj_id=""
+  if ((SKIP_SP)); then
+    if ((SKIP_RBAC)); then
+      return 0
+    fi
+    sp_obj_id="$(resolve_existing_sp_object_id)"
+    if [[ -z "$sp_obj_id" ]]; then
+      printf 'error: --skip-sp could not resolve existing service principal (name=%s, sp_file=%s); pass --sp-object-id <id> or --skip-rbac\n' \
+        "$SP_NAME" "$SP_FILE" >&2
+      exit 1
+    fi
+  else
+    mkdir -p "$sp_dir"
+    chmod 700 "$sp_dir"
+
+    local app_id
+    app_id="$(az ad app list --display-name "$SP_NAME" --query '[0].appId' -o tsv 2>/dev/null || true)"
+    if [[ -z "$app_id" ]]; then
+      app_id="$(az ad app create --display-name "$SP_NAME" --query appId -o tsv)"
+    fi
+    sp_obj_id="$(az ad sp list --filter "appId eq '$app_id'" --query '[0].id' -o tsv 2>/dev/null || true)"
+    if [[ -z "$sp_obj_id" ]]; then
+      sp_obj_id="$(az ad sp create --id "$app_id" --query id -o tsv)"
+    fi
+
+    if [[ ! -s "$SP_FILE" ]]; then
+      local tenant_id
+      tenant_id="$(az account show --query tenantId -o tsv)"
+      (
+        umask 077
+        tmp_file="$(mktemp "${sp_dir}/.azure-sp.XXXXXX")"
+        trap 'rm -f -- "$tmp_file"' EXIT
+        secret="$(az ad app credential reset --id "$app_id" --display-name "ra8-ci-controller" --years 2 --query password -o tsv)"
+        printf '%s' "$secret" | python3 -B -I -c '
+import json
+import sys
+
+tenant_id, sub_id, client_id = sys.argv[1:4]
+print(
+    json.dumps(
+        {
+            "tenant_id": tenant_id,
+            "subscription_id": sub_id,
+            "client_id": client_id,
+            "client_secret": sys.stdin.read(),
+        },
+        indent=2,
+    )
+)
+' "$tenant_id" "$sub" "$app_id" >"$tmp_file"
+        chmod 600 "$tmp_file"
+        mv -f "$tmp_file" "$SP_FILE"
+      )
+      printf 'Wrote service principal credentials to %s (mode 0600, client_id=%s)\n' "$SP_FILE" "$app_id"
+    else
+      printf 'Service principal credentials already exist at %s (client_id=%s); skipping secret reset\n' "$SP_FILE" "$app_id"
+    fi
+  fi
+
+  if ((!SKIP_RBAC)); then
+    assign_rbac "$sub" "$sp_obj_id" "${runner_rgs[@]}"
+  fi
 }
 
 IFS=',' read -r -a REGIONS <<<"$REGIONS_CSV"
@@ -380,7 +457,7 @@ for idx in "${!REGIONS[@]}"; do
   fi
 done
 
-if ((!SKIP_SP)); then
+if ((!SKIP_SP || !SKIP_RBAC)); then
   ensure_sp_and_rbac "$SUBSCRIPTION_ID" "${RUNNER_RGS[@]}"
 fi
 

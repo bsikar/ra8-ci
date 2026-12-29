@@ -146,6 +146,7 @@ type CreateVMRequest struct {
 	GuestOS            string
 	UserName           string
 	SSHPublicKey       string
+	GuestSSHPort       int
 	SecureBootTemplate string
 	NotesJSON          string
 }
@@ -162,6 +163,7 @@ type OrphanFile struct {
 	Path       string    `json:"path"`
 	ModifiedAt time.Time `json:"modified_at"`
 	SizeBytes  int64     `json:"size_bytes"`
+	IsDir      bool      `json:"is_dir,omitempty"`
 }
 
 // HostExecutor abstracts transport and host-side Hyper-V operations so the

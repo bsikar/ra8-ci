@@ -81,6 +81,12 @@ func (s *reservationSSHKeyStore) Delete(reservationID string) {
 	delete(s.keys, reservationID)
 }
 
+type pendingVMUsage struct {
+	vmName string
+	zone   string
+	vcpus  int
+}
+
 type localVMUsage struct {
 	zone  string
 	vcpus int
@@ -101,9 +107,8 @@ type Client struct {
 	mu               sync.Mutex
 	zoneCooldown     map[string]time.Time
 	vmZone           map[string]string
-	pendingZoneVCPUs map[string]int
-	pendingVMs       int
-	pendingVCPUs     int
+	pendingTokens    map[uint64]pendingVMUsage
+	nextPendingToken uint64
 	commitGen        uint64
 	activeLocalVMs   map[string]localVMUsage
 }
@@ -122,17 +127,17 @@ func New(cfg ProviderConfig, topology labsupply.ResolvedTopology, computeAPI Com
 		sshKeys = newReservationSSHKeyStore()
 	}
 	c := &Client{
-		cfg:              cfg,
-		topology:         topology,
-		compute:          computeAPI,
-		billing:          billingAPI,
-		sshKeys:          sshKeys,
-		now:              func() time.Time { return time.Now().UTC() },
-		passwordGen:      generateEphemeralWindowsPassword,
-		zoneCooldown:     make(map[string]time.Time),
-		vmZone:           make(map[string]string),
-		pendingZoneVCPUs: make(map[string]int),
-		activeLocalVMs:   make(map[string]localVMUsage),
+		cfg:            cfg,
+		topology:       topology,
+		compute:        computeAPI,
+		billing:        billingAPI,
+		sshKeys:        sshKeys,
+		now:            func() time.Time { return time.Now().UTC() },
+		passwordGen:    generateEphemeralWindowsPassword,
+		zoneCooldown:   make(map[string]time.Time),
+		vmZone:         make(map[string]string),
+		pendingTokens:  make(map[uint64]pendingVMUsage),
+		activeLocalVMs: make(map[string]localVMUsage),
 	}
 	c.setBudgetTracker(newBudgetTracker(cfg, billingAPI, c.now))
 	return c, nil
@@ -402,9 +407,9 @@ func (c *Client) currentCommitGen() uint64 {
 	return c.commitGen
 }
 
-func (c *Client) commitPendingZone(vmName, zone string) {
+func (c *Client) commitPendingZone(token uint64, vmName, zone string) {
 	c.mu.Lock()
-	c.releasePendingZoneLocked(zone)
+	delete(c.pendingTokens, token)
 	c.vmZone[vmName] = zone
 	c.commitGen++
 	c.activeLocalVMs[vmName] = localVMUsage{

@@ -18,8 +18,9 @@ See [`infra/gcp/README.md`](../../../gcp/README.md) for sizing and quota rules.
 - **Cloud Billing Budgets**:
   - `net_zero_killswitch` (`$1`, `INCLUDE_ALL_CREDITS`) publishing to Pub/Sub
   - `gross_warning` (`$80`, `EXCLUDE_ALL_CREDITS`) for email alerts only
-- **Least-Privilege Runner SA**: `ra8-ci-runner` (`compute.instanceAdmin.v1`,
-  `iam.serviceAccountUser`, `storage.objectAdmin`, `viewer`)
+- **Least-Privilege Runner SA**: `ra8-ci-runner` (`billing.viewer`,
+  `compute.instanceAdmin.v1`, `iam.serviceAccountUser`, `storage.objectAdmin`,
+  `viewer`)
 - **Optional Cache Bucket**: Regional GCS bucket (`var.enable_cache_bucket`)
 - **HIL Artifact Upload Egress (`<plane-ip>:8445`)**: Zero-cost VPC egress
   firewall rule (`ra8-ci-allow-hil-upload-egress`) and optional overlay peer

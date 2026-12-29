@@ -447,6 +447,7 @@ func (t *budgetTracker) reconcileRolloversLocked(now time.Time) bool {
 	if !t.ledger.PeriodEnd.IsZero() && !now.Before(t.ledger.PeriodEnd) {
 		t.ledger.PeriodStart, t.ledger.PeriodEnd = monthPeriodBounds(now)
 		t.ledger.PeriodSpendUSD = 0
+		t.ledger.AzureReportedUSD = 0
 		changed = true
 	}
 	if t.hasCached && !t.cachedInfo.PeriodStart.IsZero() && t.cachedInfo.PeriodEnd.After(t.cachedInfo.PeriodStart) {
@@ -454,6 +455,7 @@ func (t *budgetTracker) reconcileRolloversLocked(now time.Time) bool {
 			t.ledger.PeriodStart = t.cachedInfo.PeriodStart
 			t.ledger.PeriodEnd = t.cachedInfo.PeriodEnd
 			t.ledger.PeriodSpendUSD = 0
+			t.ledger.AzureReportedUSD = roundCents6(t.cachedInfo.CurrentSpend)
 			changed = true
 		} else if !t.cachedInfo.PeriodStart.Equal(t.ledger.PeriodStart) || !t.cachedInfo.PeriodEnd.Equal(t.ledger.PeriodEnd) {
 			t.ledger.PeriodStart = t.cachedInfo.PeriodStart
@@ -682,6 +684,32 @@ func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapsh
 	}
 	bCfg := t.cfg.Budget
 
+	pollInterval := time.Duration(bCfg.PollIntervalSeconds) * time.Second
+	if pollInterval <= 0 {
+		pollInterval = time.Duration(defaultBudgetPollSeconds) * time.Second
+	}
+
+	// Decide whether an ARM Consumption Budgets HTTP poll is due without holding
+	// t.mu or the ledger file lock across the potentially 20s network round-trip.
+	t.mu.Lock()
+	needPoll := bCfg.BudgetName != "" && t.api != nil && (t.lastPollAt.IsZero() || now.Sub(t.lastPollAt) >= pollInterval)
+	t.mu.Unlock()
+
+	var (
+		polledInfo AzureBudgetInfo
+		apiErr     error
+		polled     bool
+	)
+	if needPoll {
+		info, err := t.api.GetBudget(ctx, t.cfg.SubscriptionID, bCfg.BudgetName)
+		if err == nil {
+			polledInfo = info
+			polled = true
+		} else {
+			apiErr = err
+		}
+	}
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -694,25 +722,12 @@ func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapsh
 	if err := t.loadLedgerLocked(now); err != nil {
 		return labsupply.BudgetSnapshot{}, err
 	}
-
-	pollInterval := time.Duration(bCfg.PollIntervalSeconds) * time.Second
-	if pollInterval <= 0 {
-		pollInterval = time.Duration(defaultBudgetPollSeconds) * time.Second
-	}
-	var apiErr error
-	polled := false
-	if bCfg.BudgetName != "" && t.api != nil && (t.lastPollAt.IsZero() || now.Sub(t.lastPollAt) >= pollInterval) {
-		info, err := t.api.GetBudget(ctx, t.cfg.SubscriptionID, bCfg.BudgetName)
-		if err == nil {
-			t.cachedInfo = info
-			t.hasCached = true
-			t.lastPollAt = now
-			t.ledger.AzureReportedUSD = roundCents6(info.CurrentSpend)
-			t.ledger.LastPollAt = now
-			polled = true
-		} else {
-			apiErr = err
-		}
+	if polled {
+		t.cachedInfo = polledInfo
+		t.hasCached = true
+		t.lastPollAt = now
+		t.ledger.AzureReportedUSD = roundCents6(polledInfo.CurrentSpend)
+		t.ledger.LastPollAt = now
 	}
 
 	rolledOver := t.reconcileRolloversLocked(now)

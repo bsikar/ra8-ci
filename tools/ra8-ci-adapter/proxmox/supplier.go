@@ -9,10 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/bsikar/ra8-ci/engine/labsupply"
@@ -95,9 +97,79 @@ func prepareProxmoxGuestSSH(repositoryRoot string) func(context.Context, string,
 	return prepareProxmoxGuestSSHWithNetwork(repositoryRoot, "", "")
 }
 
+func resolveWindowsGuestProxyHost(subnet string, vmid int, profile labsupply.RunnerProfile) (string, error) {
+	rawIP := strings.TrimSpace(profile.IPv4Address)
+	if rawIP != "" {
+		var addr netip.Addr
+		if pfx, err := netip.ParsePrefix(rawIP); err == nil && pfx.Addr().Is4() {
+			addr = pfx.Addr()
+		} else if parsed, err := netip.ParseAddr(rawIP); err == nil && parsed.Is4() {
+			addr = parsed
+		} else {
+			return "", fmt.Errorf("%w: invalid Windows guest ipv4_address %q", ErrInvalid, profile.IPv4Address)
+		}
+		if !addr.IsPrivate() {
+			return "", fmt.Errorf("%w: Windows guest ipv4_address %s must be private IPv4", ErrInvalid, addr)
+		}
+		if trimmedSubnet := strings.TrimSpace(subnet); trimmedSubnet != "" {
+			if subPfx, err := netip.ParsePrefix(trimmedSubnet); err == nil && !subPfx.Contains(addr) {
+				return "", fmt.Errorf("%w: Windows guest ipv4_address %s outside subnet %s", ErrInvalid, addr, trimmedSubnet)
+			}
+		}
+		return addr.String(), nil
+	}
+	if trimmedSubnet := strings.TrimSpace(subnet); trimmedSubnet != "" && vmid >= 9000 && vmid <= 9099 {
+		if pfx, err := netip.ParsePrefix(trimmedSubnet); err == nil && pfx.Addr().Is4() && pfx.Bits() == 24 {
+			octet := vmid - 9000 + 10
+			if octet >= 1 && octet <= 254 {
+				oct := pfx.Addr().As4()
+				addr := netip.AddrFrom4([4]byte{oct[0], oct[1], oct[2], byte(octet)})
+				if addr.IsPrivate() {
+					return addr.String(), nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("%w: Windows runner profile for VMID %d requires a private ipv4_address", ErrInvalid, vmid)
+}
+
+func isReservedProxyVMID(vmid int) bool {
+	switch vmid {
+	case 9000, 9001, 9011, 9012, 9021:
+		return true
+	default:
+		return false
+	}
+}
+
+func buildProxmoxGuestSSHProxyCommand(proxyPath, subnet, gateway string, port, vmid int, profile labsupply.RunnerProfile) ([]string, []string, error) {
+	args := []string{proxyPath, "--port", strconv.Itoa(port)}
+	envOverrides := labNetworkEnv(subnet, gateway)
+	if normalizeGuestOS(profile.GuestOS) == "windows" {
+		if strings.TrimSpace(profile.IPv4Address) == "" && strings.TrimSpace(subnet) == "" {
+			if vmid >= 9000 && vmid <= 9099 && !isReservedProxyVMID(vmid) {
+				args = append(args, "--target", "guest", "--vmid", strconv.Itoa(vmid))
+				return args, envOverrides, nil
+			}
+			if vmid == 9021 {
+				args = append(args, "--target", "guest_windows")
+				return args, envOverrides, nil
+			}
+		}
+		hostIP, err := resolveWindowsGuestProxyHost(subnet, vmid, profile)
+		if err != nil {
+			return nil, nil, err
+		}
+		args = append(args, "--target", "guest_windows")
+		envOverrides = mergeEnvOverrides(envOverrides, []string{"RA8_LAB_CI_WINDOWS_HOST=" + hostIP})
+	} else {
+		args = append(args, "--target", "guest", "--vmid", strconv.Itoa(vmid))
+	}
+	return args, envOverrides, nil
+}
+
 func prepareProxmoxGuestSSHWithNetwork(repositoryRoot, subnet, gateway string) func(context.Context, string, labsupply.RunnerProfile) (labsupply.GuestSSHTarget, error) {
 	proxyPath := filepath.Join(repositoryRoot, "scripts", "dev", "ssh_loopback_proxy.py")
-	netEnv := labNetworkEnv(subnet, gateway)
 	return func(_ context.Context, instanceID string, profile labsupply.RunnerProfile) (labsupply.GuestSSHTarget, error) {
 		vmid, err := parseVMID(instanceID)
 		if err != nil {
@@ -107,15 +179,13 @@ func prepareProxmoxGuestSSHWithNetwork(repositoryRoot, subnet, gateway string) f
 		if err != nil {
 			return labsupply.GuestSSHTarget{}, err
 		}
-		args := []string{proxyPath, "--port", strconv.Itoa(port)}
-		if normalizeGuestOS(profile.GuestOS) == "windows" {
-			args = append(args, "--target", "guest_windows")
-		} else {
-			args = append(args, "--target", "guest", "--vmid", strconv.Itoa(vmid))
+		args, envOverrides, err := buildProxmoxGuestSSHProxyCommand(proxyPath, subnet, gateway, port, vmid, profile)
+		if err != nil {
+			return labsupply.GuestSSHTarget{}, err
 		}
 		cmd := exec.Command("python3", args...)
-		if len(netEnv) > 0 {
-			cmd.Env = mergeEnvOverrides(os.Environ(), netEnv)
+		if len(envOverrides) > 0 {
+			cmd.Env = mergeEnvOverrides(os.Environ(), envOverrides)
 		}
 		cmd.Stdout = io.Discard
 		cmd.Stderr = io.Discard

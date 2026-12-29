@@ -9,6 +9,10 @@ locals {
     - [Compute Gallery](#view/HubsExtension/BrowseResource/resourceType/Microsoft.Compute%2Fgalleries)
   EOT
 
+  dashboard_warning_amount     = var.budget_amount * (var.dashboard_warning_threshold_percent / 100)
+  dashboard_reserved_ci_amount = var.budget_amount - local.dashboard_warning_amount
+  dashboard_budget_kpi_id      = var.dashboard_budget_kpi_id != "" ? var.dashboard_budget_kpi_id : var.budget_name
+
   dashboard_credit_balance_markdown = <<-EOT
     Live breakdown across **AI Foundry** (`rg-ra8-ai`) and **CI Runners / Infra** (refreshed every 5 min).
 
@@ -16,9 +20,9 @@ locals {
     | :--- | :--- | :--- |
     | **AI Spent (`rg-ra8-ai`)** | `pending refresh` | Direct-from-Azure Foundry tokens |
     | **CI & Infra Spent** | `pending refresh` | Ephemeral VMs, gallery storage & bandwidth |
-    | **Total Spent (All)** | `pending refresh` | Out of `$200.00` total credit |
+    | **Total Spent (All)** | `pending refresh` | Out of `${format("$%.2f", var.budget_amount)}` total credit |
     | **Remaining Balance (All)** | `pending refresh` | Unspent across all Azure services |
-    | **AI Cutoff Headroom (85%)** | `pending refresh` | `$170.00` hard cap (`$30.00` reserved for CI) |
+    | **AI Cutoff Headroom (${var.dashboard_warning_threshold_percent}%)** | `pending refresh` | `${format("$%.2f", local.dashboard_warning_amount)}` hard cap (`${format("$%.2f", local.dashboard_reserved_ci_amount)}` reserved for CI) |
   EOT
 
   dashboard_scope       = "/subscriptions/${var.subscription_id}"
@@ -225,7 +229,7 @@ locals {
           content = {
             settings = {
               title          = "Credit & AI Spend Balance"
-              subtitle       = "Live subscription credit remaining (85% AI cap)"
+              subtitle       = "Live subscription credit remaining (${var.dashboard_warning_threshold_percent}% AI cap)"
               markdownSource = 1
               content        = trimspace(local.dashboard_credit_balance_markdown)
             }
@@ -254,7 +258,7 @@ locals {
               kpis = [
                 {
                   enabled = true
-                  id      = "ra8-ai-guardrail-170"
+                  id      = local.dashboard_budget_kpi_id
                   type    = "Budget"
                 }
               ]

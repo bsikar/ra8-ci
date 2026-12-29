@@ -224,7 +224,7 @@
   ansible.builtin.apt_repository:
     repo: >-
       deb [signed-by={{ dev_box_llvm_keyring }}]
-      http://apt.llvm.org/{{ ansible_distribution_release }}/
+      https://apt.llvm.org/{{ ansible_distribution_release }}/
       {{ item.suite }} main
     filename: "{{ item.name }}"
     state: present

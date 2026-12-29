@@ -51,6 +51,54 @@
             }) -%}
           {%- endfor -%}
           {{ out }}
+        ra8_ci_azure_students_effective_linux_regions: >-
+          {%- set out = [] -%}
+          {%- set stu_sub = ra8_ci_azure_students_subscription_id | default(ra8_ci_azure_subscription_id) -%}
+          {%- for loc in (ra8_ci_azure_students_linux_region_names | default(['denmarkeast', 'northcentralus', 'swedencentral'])) -%}
+            {%- if loc == 'denmarkeast' -%}
+              {%- set _ = out.append({
+                'location': loc,
+                'resource_group': 'rg-ra8ci-runners-' ~ loc,
+                'subnet_id': '/subscriptions/' ~ stu_sub ~ '/resourceGroups/rg-ra8ci-runners-' ~ loc ~ '/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-' ~ loc ~ '/subnets/snet-runners',
+                'vm_size': ra8_ci_azure_students_denmarkeast_vm_size | default('Standard_F4s_v2'),
+                'max_vcpus': ra8_ci_azure_students_region_max_vcpus | default(4) | int,
+                'vcpus_per_vm': ra8_ci_azure_students_linux_vcpus_per_vm | default(4) | int,
+                'ephemeral_os_placement': ra8_ci_azure_students_denmarkeast_ephemeral_placement | default('CacheDisk'),
+                'public_ip': true,
+                'public_ip_sku': 'Standard'
+              }) -%}
+            {%- else -%}
+              {%- set _ = out.append({
+                'location': loc,
+                'resource_group': 'rg-ra8ci-runners-' ~ loc,
+                'subnet_id': '/subscriptions/' ~ stu_sub ~ '/resourceGroups/rg-ra8ci-runners-' ~ loc ~ '/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-' ~ loc ~ '/subnets/snet-runners',
+                'vm_size': ra8_ci_azure_students_linux_vm_size | default('Standard_B4als_v2'),
+                'max_vcpus': ra8_ci_azure_students_region_max_vcpus | default(4) | int,
+                'vcpus_per_vm': ra8_ci_azure_students_linux_vcpus_per_vm | default(4) | int,
+                'os_disk_size_gb': ra8_ci_azure_students_linux_os_disk_size_gb | default(32) | int,
+                'public_ip': true,
+                'public_ip_sku': 'Standard'
+              }) -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ out }}
+        ra8_ci_azure_students_effective_windows_regions: >-
+          {%- set out = [] -%}
+          {%- set stu_sub = ra8_ci_azure_students_subscription_id | default(ra8_ci_azure_subscription_id) -%}
+          {%- for loc in (ra8_ci_azure_students_windows_region_names | default(['northcentralus', 'denmarkeast', 'swedencentral'])) -%}
+            {%- set _ = out.append({
+              'location': loc,
+              'resource_group': 'rg-ra8ci-runners-' ~ loc,
+              'subnet_id': '/subscriptions/' ~ stu_sub ~ '/resourceGroups/rg-ra8ci-runners-' ~ loc ~ '/providers/Microsoft.Network/virtualNetworks/vnet-ra8ci-' ~ loc ~ '/subnets/snet-runners',
+              'vm_size': ra8_ci_azure_students_windows_vm_size | default('Standard_F4s_v2' if loc == 'denmarkeast' else 'Standard_B4als_v2'),
+              'max_vcpus': ra8_ci_azure_students_region_max_vcpus | default(4) | int,
+              'vcpus_per_vm': ra8_ci_azure_students_windows_vcpus_per_vm | default(4) | int,
+              'os_disk_size_gb': ra8_ci_azure_students_windows_os_disk_size_gb | default(128) | int,
+              'public_ip': true,
+              'public_ip_sku': 'Standard'
+            }) -%}
+          {%- endfor -%}
+          {{ out }}
 
     - name: Build explicit provider-suffixed controller configuration matrix
       ansible.builtin.set_fact:
@@ -98,6 +146,7 @@
         mode: '0600'
       vars:
         item: "{{ entry.ctrl }}"
+        rendered_provider: "{{ entry.provider }}"
       loop: "{{ ra8_ci_controller_provider_configs }}"
       loop_control:
         loop_var: entry

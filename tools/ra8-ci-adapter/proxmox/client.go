@@ -75,6 +75,18 @@ type Config struct {
 	DefaultMemoryMB  int
 }
 
+type pendingCloneUsage struct {
+	vmid     int
+	cores    int
+	memoryMB int
+}
+
+type localVMUsage struct {
+	cores    int
+	memoryMB int
+	gen      uint64
+}
+
 // Client does not expose its credentials, transport, or arbitrary API paths.
 type Client struct {
 	endpoint         url.URL
@@ -96,10 +108,11 @@ type Client struct {
 	defaultCores     int
 	defaultMemoryMB  int
 
-	mu              sync.Mutex
-	pendingVMs      int
-	pendingVCPUs    int
-	pendingMemoryMB int
+	mu               sync.Mutex
+	commitGen        uint64
+	nextPendingToken uint64
+	pendingClones    map[uint64]pendingCloneUsage
+	activeLocalVMs   map[int]localVMUsage
 }
 
 // New requires a TLS CA and exactly one protected token source.
@@ -200,6 +213,8 @@ func New(cfg Config) (*Client, error) {
 		requestTimeout: requestTimeout, operationTimeout: operationTimeout, pollInterval: pollInterval,
 		maxConcurrentVMs: cfg.MaxConcurrentVMs, maxTotalVCPUs: cfg.MaxTotalVCPUs, maxTotalMemoryMB: cfg.MaxTotalMemoryMB,
 		defaultCores: cores, defaultMemoryMB: memMB,
+		pendingClones:  make(map[uint64]pendingCloneUsage),
+		activeLocalVMs: make(map[int]localVMUsage),
 	}, nil
 }
 

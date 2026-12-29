@@ -294,8 +294,8 @@ func loadHILArtifactServerConfig() (*hilstore.Config, string, []byte, []string, 
 	maxBytesRaw := strings.TrimSpace(envnames.Get("HIL_ARTIFACT_MAX_BYTES"))
 	ttlRaw := strings.TrimSpace(envnames.Get("HIL_ARTIFACT_TTL"))
 
-	if uploadListen != "" && (dir == "" || uploadKeyFile == "") {
-		return nil, "", nil, nil, errors.New("HIL upload listener requires HIL_ARTIFACT_DIR and HIL_UPLOAD_KEY_FILE")
+	if uploadListen != "" && (dir == "" || uploadKeyFile == "" || allowedRefsRaw == "") {
+		return nil, "", nil, nil, errors.New("HIL upload listener requires HIL_ARTIFACT_DIR, HIL_UPLOAD_KEY_FILE, and HIL_UPLOAD_ALLOWED_WORKFLOW_REFS")
 	}
 	if dir == "" {
 		return nil, "", nil, nil, nil

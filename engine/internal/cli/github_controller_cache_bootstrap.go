@@ -372,10 +372,13 @@ func setupCacheTunnelDir(ctx context.Context, runtimeDir string, keys *provision
 	if strings.TrimSpace(runtimeDir) == "" || keys == nil {
 		return errors.New("cache reverse tunnel requires runtime directory and SSH key store")
 	}
+	cleanupStaleCacheTunnels(runtimeDir, vm.InstanceID, vm.ID)
 	tunnelDir := filepath.Join(runtimeDir, "cache-tunnels", vm.ID)
 	if err := os.MkdirAll(tunnelDir, 0o700); err != nil {
 		return err
 	}
+	_ = os.Chmod(filepath.Dir(tunnelDir), 0o700)
+	_ = os.Chmod(tunnelDir, 0o700)
 	keyPath := filepath.Join(tunnelDir, "id_ed25519")
 	khPath := filepath.Join(tunnelDir, "known_hosts")
 	khBytes, khErr := os.ReadFile(knownHosts)
@@ -388,6 +391,10 @@ func setupCacheTunnelDir(ctx context.Context, runtimeDir string, keys *provision
 		return err
 	}
 	if err := os.WriteFile(khPath, khBytes, 0o600); err != nil {
+		_ = os.RemoveAll(tunnelDir)
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(tunnelDir, "instance_id"), []byte(vm.InstanceID+"\n"), 0o600); err != nil {
 		_ = os.RemoveAll(tunnelDir)
 		return err
 	}

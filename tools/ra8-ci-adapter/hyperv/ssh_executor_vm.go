@@ -75,11 +75,15 @@ func buildGuestSandboxBlock(host HostConfig, req CreateVMRequest) string {
 	if !strings.EqualFold(req.VSwitch, "Default Switch") {
 		return ""
 	}
+	guestSSHPort := req.GuestSSHPort
+	if guestSSHPort == 0 {
+		guestSSHPort = defaultGuestSSHPort
+	}
 	return strings.Join([]string{
 		`$gw=(Get-NetIPAddress -InterfaceAlias ("vEthernet ("+$vswitch+")") -AddressFamily IPv4 -ErrorAction Stop|Select-Object -First 1).IPAddress`,
 		`if(-not $gw){throw 'Default Switch gateway IPv4 not found'}`,
 		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Inbound -Protocol UDP -RemoteIPAddress "$gw/32" -RemotePort 67 -LocalPort 68 -Stateful $false -Weight 510|Out-Null`,
-		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Inbound -Protocol TCP -RemoteIPAddress "$gw/32" -LocalPort 22 -Stateful $true -Weight 500|Out-Null`,
+		fmt.Sprintf(`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Inbound -Protocol TCP -RemoteIPAddress "$gw/32" -LocalPort %d -Stateful $true -Weight 500|Out-Null`, guestSSHPort),
 		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Deny -Direction Inbound -RemoteIPAddress 'ANY' -Weight 1|Out-Null`,
 		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Outbound -Protocol UDP -RemoteIPAddress '255.255.255.255/32' -RemotePort 67 -Stateful $false -Weight 510|Out-Null`,
 		`Add-VMNetworkAdapterExtendedAcl -VMName $vmName -Action Allow -Direction Outbound -Protocol UDP -RemoteIPAddress "$gw/32" -RemotePort 67 -Stateful $false -Weight 509|Out-Null`,
@@ -202,6 +206,9 @@ func validateCreateVMRequest(req CreateVMRequest) error {
 	if !scaleset.ValidUserName(req.UserName) || !validSSHPublicKey(req.SSHPublicKey) {
 		return fmt.Errorf("%w: invalid guest user or SSH public key", ErrInvalid)
 	}
+	if req.GuestSSHPort < 0 || req.GuestSSHPort > 65535 {
+		return fmt.Errorf("%w: invalid guest_ssh_port %d", ErrInvalid, req.GuestSSHPort)
+	}
 	if req.SecureBootTemplate != "" && !validSecureBootTpl[req.SecureBootTemplate] {
 		return fmt.Errorf("%w: unsupported secure_boot_template %q", ErrInvalid, req.SecureBootTemplate)
 	}
@@ -314,6 +321,7 @@ func (e *SSHPowerShellExecutor) DestroyVM(ctx context.Context, host HostConfig, 
 		return fmt.Errorf("%w: refused unsafe VM directory path %q", ErrInvalid, artifacts.VMDir)
 	}
 	script := fmt.Sprintf(`
+$errs = [System.Collections.Generic.List[string]]::new()
 $vm = Get-VM -Name %s -ErrorAction SilentlyContinue
 if ($null -ne $vm) {
   if ($vm.State -ne 'Off') {
@@ -323,12 +331,27 @@ if ($null -ne $vm) {
 }
 foreach ($f in @(%s, %s)) {
   if ($f -and (Test-Path -LiteralPath $f)) {
-    Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+    try {
+      Remove-Item -LiteralPath $f -Force -ErrorAction Stop
+    } catch {
+      if (Test-Path -LiteralPath $f) {
+        $errs.Add("remove file $f : $($_.Exception.Message)")
+      }
+    }
   }
 }
 $vmSub = %s
 if ($vmSub -and (Test-Path -LiteralPath $vmSub)) {
-  Remove-Item -LiteralPath $vmSub -Recurse -Force -ErrorAction SilentlyContinue
+  try {
+    Remove-Item -LiteralPath $vmSub -Recurse -Force -ErrorAction Stop
+  } catch {
+    if (Test-Path -LiteralPath $vmSub) {
+      $errs.Add("remove dir $vmSub : $($_.Exception.Message)")
+    }
+  }
+}
+if ($errs.Count -gt 0) {
+  throw ($errs -join '; ')
 }
 '{"destroyed":true}'
 `, psSingleQuote(vmName), psSingleQuote(vmName), psSingleQuote(vmName),
@@ -362,16 +385,24 @@ $first = if ($ips.Count -gt 0) { [string]$ips[0] } else { '' }
 	return strings.TrimSpace(resp.IPv4), nil
 }
 
-// ListOrphanVHDs returns unattached candidate differencing .vhdx and seed .iso
-// files under the host's configured VHDDir and SeedDir, excluding every disk or
-// ISO currently attached to any Hyper-V VM on the host.
+// ListOrphanVHDs returns unattached candidate differencing .vhdx, seed .iso,
+// and leftover per-VM directory entries under the host's configured VHDDir,
+// SeedDir, and VMDir, excluding everything attached to or owned by any live VM.
 func (e *SSHPowerShellExecutor) ListOrphanVHDs(ctx context.Context, host HostConfig) ([]OrphanFile, error) {
 	if !validateWindowsPath(host.VHDDir) || !validateWindowsPath(host.SeedDir) {
 		return nil, fmt.Errorf("%w: invalid VHD/seed directories on host %s", ErrInvalid, host.Name)
 	}
+	if host.VMDir != "" && !validateWindowsPath(host.VMDir) {
+		return nil, fmt.Errorf("%w: invalid VM directory on host %s", ErrInvalid, host.Name)
+	}
 	script := fmt.Sprintf(`
 $attached = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$activeVMNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$activeVMPaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 foreach ($vm in @(Get-VM -ErrorAction Stop)) {
+  if ($vm.Name) { [void]$activeVMNames.Add([string]$vm.Name) }
+  if ($vm.Path) { [void]$activeVMPaths.Add(([string]$vm.Path).TrimEnd('\')) }
+  if ($vm.ConfigurationLocation) { [void]$activeVMPaths.Add(([string]$vm.ConfigurationLocation).TrimEnd('\')) }
   foreach ($d in @(Get-VMHardDiskDrive -VMName $vm.Name -ErrorAction SilentlyContinue)) {
     if ($d.Path) { [void]$attached.Add([string]$d.Path) }
   }
@@ -395,9 +426,22 @@ foreach ($spec in @(
     }
   }
 }
+$vmRoot = %s
+if ($vmRoot -and (Test-Path -LiteralPath $vmRoot)) {
+  foreach ($d in @(Get-ChildItem -LiteralPath $vmRoot -Directory -ErrorAction SilentlyContinue)) {
+    $norm = ([string]$d.FullName).TrimEnd('\')
+    if ($activeVMNames.Contains($d.Name) -or $activeVMPaths.Contains($norm)) { continue }
+    $items.Add([pscustomobject]@{
+      path = [string]$d.FullName
+      modified_at = $d.LastWriteTimeUtc.ToString('o')
+      size_bytes = [int64]0
+      is_dir = $true
+    })
+  }
+}
 if ($items.Count -eq 0) { '[]'; exit 0 }
 $items | ConvertTo-Json -Compress -Depth 4
-`, psSingleQuote(host.VHDDir), psSingleQuote(host.SeedDir))
+`, psSingleQuote(host.VHDDir), psSingleQuote(host.SeedDir), psSingleQuote(host.VMDir))
 	raw, err := e.runPS(ctx, host, script)
 	if err != nil {
 		return nil, err
@@ -405,8 +449,8 @@ $items | ConvertTo-Json -Compress -Depth 4
 	return unmarshalArrayOrSingle[OrphanFile](raw)
 }
 
-// RemoveFile deletes one host file strictly inside VHDDir or SeedDir, never
-// touching the golden parent TemplatePath.
+// RemoveFile deletes one host file strictly inside VHDDir or SeedDir, or one
+// per-VM subdirectory strictly inside VMDir, never touching TemplatePath.
 func (e *SSHPowerShellExecutor) RemoveFile(ctx context.Context, host HostConfig, path string) error {
 	trimmed := strings.TrimSpace(path)
 	if !validateWindowsPath(trimmed) {
@@ -415,15 +459,20 @@ func (e *SSHPowerShellExecutor) RemoveFile(ctx context.Context, host HostConfig,
 	if strings.EqualFold(trimmed, strings.TrimSpace(host.TemplatePath)) {
 		return fmt.Errorf("%w: refusing to delete golden parent template %q", ErrDenied, path)
 	}
-	if !isStrictChildWindowsPath(trimmed, host.VHDDir) && !isStrictChildWindowsPath(trimmed, host.SeedDir) {
-		return fmt.Errorf("%w: refusing to delete file %q outside vhd_dir/seed_dir", ErrDenied, path)
+	inVMDir := host.VMDir != "" && isStrictChildWindowsPath(trimmed, host.VMDir)
+	if !isStrictChildWindowsPath(trimmed, host.VHDDir) && !isStrictChildWindowsPath(trimmed, host.SeedDir) && !inVMDir {
+		return fmt.Errorf("%w: refusing to delete file %q outside vhd_dir/seed_dir/vm_dir", ErrDenied, path)
+	}
+	removeStmt := "Remove-Item -LiteralPath $p -Force -ErrorAction Stop"
+	if inVMDir {
+		removeStmt = "Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction Stop"
 	}
 	script := fmt.Sprintf(`
 $p = %s
 if (-not (Test-Path -LiteralPath $p)) { Write-Output %s; exit 3 }
-Remove-Item -LiteralPath $p -Force
+%s
 '{"removed":true}'
-`, psSingleQuote(trimmed), psSingleQuote(notFoundSentinel))
+`, psSingleQuote(trimmed), psSingleQuote(notFoundSentinel), removeStmt)
 	_, err := e.runPS(ctx, host, script)
 	return err
 }
