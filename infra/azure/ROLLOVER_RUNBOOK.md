@@ -64,10 +64,11 @@ Populate `00000000-0000-0000-0000-000000000002`'s own gallery in
 ```sh
 export AZURE_CONFIG_DIR=/tmp/az-students-cfg
 az account set --subscription 00000000-0000-0000-0000-000000000002
-AZURE_IMAGE_REGION=northcentralus \
-AZURE_REPLICA_REGIONS="northcentralus=1=Standard_LRS denmarkeast=1=Standard_LRS swedencentral=1=Standard_LRS" \
-AZURE_BUILD_VM_SIZE=Standard_B4als_v2 \
-  infra/azure/images/build_linux_image.sh
+infra/azure/images/build_linux_image.sh \
+  --subscription 00000000-0000-0000-0000-000000000002 \
+  --location northcentralus \
+  --regions northcentralus,denmarkeast,swedencentral \
+  --vm-size Standard_B4als_v2
 ```
 
 ## Step 4: Cut Over Controller Configs and Reaper

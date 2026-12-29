@@ -156,12 +156,12 @@ detect_ssh_cidr() {
 
 verify_zero_leftovers() {
   local leftover_vms leftover_disks leftover_nics leftover_pips leftover_nsgs leftover_vnets
-  leftover_vms="$(az vm list -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
-  leftover_disks="$(az disk list -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
-  leftover_nics="$(az network nic list -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
-  leftover_pips="$(az network public-ip list -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
-  leftover_nsgs="$(az network nsg list -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
-  leftover_vnets="$(az network vnet list -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
+  leftover_vms="$(az vm list --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
+  leftover_disks="$(az disk list --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
+  leftover_nics="$(az network nic list --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
+  leftover_pips="$(az network public-ip list --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
+  leftover_nsgs="$(az network nsg list --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
+  leftover_vnets="$(az network vnet list --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" --query "[?starts_with(name, '${BUILD_ID}')].name" -o tsv)"
 
   if [ -n "${leftover_vms}${leftover_disks}${leftover_nics}${leftover_pips}${leftover_nsgs}${leftover_vnets}" ]; then
     log "ERROR: leftover builder resources detected in ${RESOURCE_GROUP}:"
@@ -179,12 +179,12 @@ cleanup() {
   CLEANED_UP=1
   set +e
   log "cleaning up ephemeral builder resources (${BUILD_ID})"
-  az vm delete -g "${RESOURCE_GROUP}" -n "${VM_NAME}" --yes --force-deletion true --only-show-errors >/dev/null 2>&1 || true
-  az network nic delete -g "${RESOURCE_GROUP}" -n "${NIC_NAME}" --only-show-errors >/dev/null 2>&1 || true
-  az disk delete -g "${RESOURCE_GROUP}" -n "${OSDISK_NAME}" --yes --only-show-errors >/dev/null 2>&1 || true
-  az network public-ip delete -g "${RESOURCE_GROUP}" -n "${PIP_NAME}" --only-show-errors >/dev/null 2>&1 || true
-  az network vnet delete -g "${RESOURCE_GROUP}" -n "${VNET_NAME}" --only-show-errors >/dev/null 2>&1 || true
-  az network nsg delete -g "${RESOURCE_GROUP}" -n "${NSG_NAME}" --only-show-errors >/dev/null 2>&1 || true
+  az vm delete --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${VM_NAME}" --yes --force-deletion true --only-show-errors >/dev/null 2>&1 || true
+  az network nic delete --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${NIC_NAME}" --only-show-errors >/dev/null 2>&1 || true
+  az disk delete --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${OSDISK_NAME}" --yes --only-show-errors >/dev/null 2>&1 || true
+  az network public-ip delete --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${PIP_NAME}" --only-show-errors >/dev/null 2>&1 || true
+  az network vnet delete --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${VNET_NAME}" --only-show-errors >/dev/null 2>&1 || true
+  az network nsg delete --subscription "${SUBSCRIPTION_ID}" -g "${RESOURCE_GROUP}" -n "${NSG_NAME}" --only-show-errors >/dev/null 2>&1 || true
   if [ -n "${TMP_DIR}" ] && [ -d "${TMP_DIR}" ]; then
     rm -rf "${TMP_DIR}"
   fi
@@ -290,7 +290,7 @@ main() {
     --storage-sku StandardSSD_LRS \
     --os-disk-delete-option Delete \
     --nics "${NIC_NAME}" \
-    --nic-delete-option Delete \
+    --nic-delete-option Detach \
     --admin-username "${ADMIN_USER}" \
     --authentication-type ssh \
     --ssh-key-values "${ssh_key}.pub" \

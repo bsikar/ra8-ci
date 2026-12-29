@@ -366,12 +366,57 @@ try {
 }
 
 func (c *Client) cleanupPartialRegionResources(ctx context.Context, region RegionConfig, vmName string) {
-	_ = ignoreNotFound(c.deleteVMIfPresent(ctx, region.ResourceGroup, vmName))
-	_ = ignoreNotFound(c.network.DeleteNIC(ctx, region.ResourceGroup, vmName+"-nic"))
+	rg := region.ResourceGroup
+	seenNIC := map[string]bool{vmName + "-nic": true}
+	nicNames := []string{vmName + "-nic"}
+	seenPIP := make(map[string]bool)
+	var pipNames []string
 	if region.PublicIP {
-		_ = ignoreNotFound(c.network.DeletePublicIP(ctx, region.ResourceGroup, vmName+"-pip"))
+		seenPIP[vmName+"-pip"] = true
+		pipNames = append(pipNames, vmName+"-pip")
 	}
-	_ = ignoreNotFound(c.compute.DeleteDisk(ctx, region.ResourceGroup, vmName+"-osdisk"))
+	seenDisk := map[string]bool{vmName + "-osdisk": true}
+	diskNames := []string{vmName + "-osdisk"}
+
+	if vm, err := c.compute.GetVM(ctx, rg, vmName, false); err == nil {
+		vmNICs, vmDisks := vmAttachmentNames(vm)
+		for _, n := range vmNICs {
+			if n != "" && !seenNIC[n] {
+				seenNIC[n] = true
+				nicNames = append(nicNames, n)
+			}
+		}
+		for _, d := range vmDisks {
+			if d != "" && !seenDisk[d] {
+				seenDisk[d] = true
+				diskNames = append(diskNames, d)
+			}
+		}
+		_, _ = c.compute.DeleteVM(ctx, rg, vmName)
+	}
+
+	// Inspect NICs before deleting them so any attached Public IP is still
+	// discovered and deleted after the NIC is gone (including when DeleteOption:
+	// Delete already removed the NIC on VM allocation failure).
+	for _, nicName := range nicNames {
+		if nic, err := c.network.GetNIC(ctx, rg, nicName); err == nil && nic.Properties != nil {
+			for _, ipCfg := range nic.Properties.IPConfigurations {
+				if ipCfg != nil && ipCfg.Properties != nil && ipCfg.Properties.PublicIPAddress != nil {
+					if pipName := resourceNameFromID(ptrStr(ipCfg.Properties.PublicIPAddress.ID)); pipName != "" && !seenPIP[pipName] {
+						seenPIP[pipName] = true
+						pipNames = append(pipNames, pipName)
+					}
+				}
+			}
+		}
+		_ = ignoreNotFound(c.network.DeleteNIC(ctx, rg, nicName))
+	}
+	for _, pipName := range pipNames {
+		_ = ignoreNotFound(c.network.DeletePublicIP(ctx, rg, pipName))
+	}
+	for _, diskName := range diskNames {
+		_ = ignoreNotFound(c.compute.DeleteDisk(ctx, rg, diskName))
+	}
 }
 
 func (c *Client) deleteVMIfPresent(ctx context.Context, rg, vmName string) error {

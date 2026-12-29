@@ -58,6 +58,8 @@ func (c *Client) Stop(ctx context.Context, action scaleset.Action, identity scal
 	taskID := "az-stop-" + action.ID
 	if err != nil {
 		if isNotFoundError(err) {
+			_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+			c.clearVMRegion(identity.Name)
 			return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
 		}
 		return scaleset.Result{}, err
@@ -228,18 +230,25 @@ func (c *Client) cleanupLeftoversAcrossRegions(ctx context.Context, identity sca
 				continue
 			}
 			if ptrStr(nic.Name) == identity.Name+"-nic" || (identity.ReservationID != "" && tagValue(nic.Tags, tagReservationID) == identity.ReservationID) {
+				var attachedPIPs []string
 				if nic.Properties != nil {
 					for _, ipCfg := range nic.Properties.IPConfigurations {
 						if ipCfg != nil && ipCfg.Properties != nil && ipCfg.Properties.PublicIPAddress != nil {
-							pipName := resourceNameFromID(ptrStr(ipCfg.Properties.PublicIPAddress.ID))
-							if err := ignoreNotFound(c.network.DeletePublicIP(ctx, r.ResourceGroup, pipName)); err != nil {
-								return classifyAzureError(err)
+							if pipName := resourceNameFromID(ptrStr(ipCfg.Properties.PublicIPAddress.ID)); pipName != "" {
+								attachedPIPs = append(attachedPIPs, pipName)
 							}
 						}
 					}
 				}
+				// Delete the NIC before any attached Public IP so Azure does not reject
+				// PublicIPAddressCannotBeDeletedWhileAttached.
 				if err := ignoreNotFound(c.network.DeleteNIC(ctx, r.ResourceGroup, ptrStr(nic.Name))); err != nil {
 					return classifyAzureError(err)
+				}
+				for _, pipName := range attachedPIPs {
+					if err := ignoreNotFound(c.network.DeletePublicIP(ctx, r.ResourceGroup, pipName)); err != nil {
+						return classifyAzureError(err)
+					}
 				}
 			}
 		}
@@ -332,6 +341,8 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 		region, vm, err := c.findVM(ctx, identity.Name)
 		if err != nil {
 			if isNotFoundError(err) {
+				_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
+				c.clearVMRegion(identity.Name)
 				return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil
 			}
 			return scaleset.Result{}, err
@@ -366,6 +377,7 @@ func (c *Client) Reconcile(ctx context.Context, operationID string, identity sca
 		if cleanErr := c.cleanupLeftoversAcrossRegions(ctx, identity); cleanErr != nil {
 			return scaleset.Result{}, cleanErr
 		}
+		_ = c.budget.FinalizeIfTrackedForReservation(identity.Name, identity.ReservationID, c.now())
 		c.clearVMRegion(identity.Name)
 		c.sshKeys.Delete(identity.ReservationID)
 		return scaleset.Result{ProviderTaskID: taskID, AlreadySatisfied: true}, nil

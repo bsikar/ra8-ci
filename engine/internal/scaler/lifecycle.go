@@ -453,8 +453,8 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 	result, err := h.vms.Reconcile(ctx, op.ID, identity, op.Kind, op.ProviderTaskID)
 	if err != nil {
 		if op.ProviderKind == store.ProviderKindDirect &&
-			((op.Kind == "clone" && (errors.Is(err, scaleset.ErrNotFound) || errors.Is(err, scaleset.ErrBillingDisabled))) ||
-				(op.Kind == "start" && errors.Is(err, scaleset.ErrBillingDisabled))) {
+			(op.Kind == "clone" || op.Kind == "start") &&
+			(errors.Is(err, scaleset.ErrNotFound) || errors.Is(err, scaleset.ErrBillingDisabled)) {
 			if op.ProviderTaskID == "" {
 				return h.resolveDirectPreCreationCloneFailure(ctx, vm, op)
 			}
@@ -473,7 +473,7 @@ func (h *Handler) reconcileOperation(ctx context.Context, vm store.RunnerVM, op 
 			if resErr != nil {
 				return store.RunnerVM{}, resErr
 			}
-			if errors.Is(err, scaleset.ErrBillingDisabled) && store.UnclaimedReservation(resolved) {
+			if (errors.Is(err, scaleset.ErrBillingDisabled) || op.Kind == "start") && store.UnclaimedReservation(resolved) {
 				_ = h.expireUnclaimedReservation(ctx, resolved)
 			}
 			return resolved, nil

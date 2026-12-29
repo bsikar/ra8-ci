@@ -48,6 +48,9 @@
       "daily_spend_limit_usd": {{ item.azure_daily_spend_limit_usd | default(ra8_ci_azure_daily_spend_limit_usd) | float }},
 {% endif %}
       "poll_interval_seconds": {{ item.azure_budget_poll_seconds | default(ra8_ci_azure_budget_poll_seconds | default(300)) | int }},
+{% if item.azure_sku_hourly_rates_usd is defined or ra8_ci_azure_sku_hourly_rates_usd is defined %}
+      "sku_hourly_rates_usd": {{ (item.azure_sku_hourly_rates_usd | default(ra8_ci_azure_sku_hourly_rates_usd)) | to_json }},
+{% endif %}
       "local_ledger_file": "{{ item.runtime_directory | default('/var/lib/ra8-ci/controller-ra8-firmware') }}/azure-budget-ledger.json"
     }
   },

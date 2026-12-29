@@ -38,11 +38,21 @@ const (
 var defaultLinuxSKURatesUSD = map[string]float64{
 	"Standard_D4alds_v7": 0.190,
 	"Standard_D4ads_v7":  0.228,
+	"Standard_B2as_v2":   0.0752,
+	"Standard_B4as_v2":   0.150,
+	"Standard_B4als_v2":  0.133,
+	"Standard_B4s_v2":    0.166,
+	"Standard_F4s_v2":    0.194,
 }
 
 var defaultWindowsSKURatesUSD = map[string]float64{
 	"Standard_D4alds_v7": 0.374,
 	"Standard_D4ads_v7":  0.412,
+	"Standard_B2as_v2":   0.0844,
+	"Standard_B4as_v2":   0.169,
+	"Standard_B4als_v2":  0.152,
+	"Standard_B4s_v2":    0.185,
+	"Standard_F4s_v2":    0.378,
 }
 
 // AzureBudgetInfo captures the subscription budget metadata returned by
@@ -239,12 +249,13 @@ func newBudgetTracker(cfg ProviderConfig, api BudgetAPI, now func() time.Time) *
 }
 
 func (t *budgetTracker) hourlyRateForSize(vmSize string) float64 {
+	vmSize = strings.TrimSpace(vmSize)
 	if t.cfg.Budget != nil && len(t.cfg.Budget.SKUHourlyRatesUSD) > 0 {
-		if rate, ok := t.cfg.Budget.SKUHourlyRatesUSD[vmSize]; ok {
+		if rate, ok := t.cfg.Budget.SKUHourlyRatesUSD[vmSize]; ok && rate > 0 {
 			return rate
 		}
 		for k, rate := range t.cfg.Budget.SKUHourlyRatesUSD {
-			if strings.EqualFold(k, vmSize) {
+			if strings.EqualFold(strings.TrimSpace(k), vmSize) && rate > 0 {
 				return rate
 			}
 		}
@@ -255,11 +266,11 @@ func (t *budgetTracker) hourlyRateForSize(vmSize string) float64 {
 		defaults = defaultWindowsSKURatesUSD
 		perVCPU = defaultWindowsVCPUHourly
 	}
-	if rate, ok := defaults[vmSize]; ok {
+	if rate, ok := defaults[vmSize]; ok && rate > 0 {
 		return rate
 	}
 	for k, rate := range defaults {
-		if strings.EqualFold(k, vmSize) {
+		if strings.EqualFold(k, vmSize) && rate > 0 {
 			return rate
 		}
 	}
@@ -458,6 +469,9 @@ func (t *budgetTracker) inflightSpendLocked(now time.Time) (periodUSD float64, d
 	for _, vm := range t.ledger.ActiveVMs {
 		rate := vm.HourlyRateUSD
 		if rate <= 0 {
+			rate = t.hourlyRateForSize(vm.VMSize)
+		}
+		if rate <= 0 {
 			continue
 		}
 		pDur := overlapDuration(vm.StartedAt, now, t.ledger.PeriodStart, t.ledger.PeriodEnd)
@@ -536,11 +550,15 @@ func (t *budgetTracker) RecordVMEnd(vmName, vmSize string, createdAtHint, endedA
 	} else {
 		delete(t.ledger.ActiveVMs, vmName)
 	}
+	rate := usage.HourlyRateUSD
+	if rate <= 0 {
+		rate = t.hourlyRateForSize(usage.VMSize)
+	}
 	_, dayStart, dayEnd := dayBounds(endedAt)
 	pDur := overlapDuration(usage.StartedAt, endedAt, t.ledger.PeriodStart, t.ledger.PeriodEnd)
 	dDur := overlapDuration(usage.StartedAt, endedAt, dayStart, dayEnd)
-	t.ledger.PeriodSpendUSD += pDur.Hours() * usage.HourlyRateUSD
-	t.ledger.DailySpendUSD += dDur.Hours() * usage.HourlyRateUSD
+	t.ledger.PeriodSpendUSD += pDur.Hours() * rate
+	t.ledger.DailySpendUSD += dDur.Hours() * rate
 	return t.saveLedgerLocked(endedAt)
 }
 
@@ -576,12 +594,76 @@ func (t *budgetTracker) FinalizeIfTrackedForReservation(vmName, reservationID st
 		return nil
 	}
 	delete(t.ledger.ActiveVMs, vmName)
+	rate := usage.HourlyRateUSD
+	if rate <= 0 {
+		rate = t.hourlyRateForSize(usage.VMSize)
+	}
 	_, dayStart, dayEnd := dayBounds(endedAt)
 	pDur := overlapDuration(usage.StartedAt, endedAt, t.ledger.PeriodStart, t.ledger.PeriodEnd)
 	dDur := overlapDuration(usage.StartedAt, endedAt, dayStart, dayEnd)
-	t.ledger.PeriodSpendUSD += pDur.Hours() * usage.HourlyRateUSD
-	t.ledger.DailySpendUSD += dDur.Hours() * usage.HourlyRateUSD
+	t.ledger.PeriodSpendUSD += pDur.Hours() * rate
+	t.ledger.DailySpendUSD += dDur.Hours() * rate
 	return t.saveLedgerLocked(endedAt)
+}
+
+// FinalizeAbsentVMsInRegion finalizes tracked active_vms entries belonging to
+// region that are absent from liveVMNames after grace has elapsed (for example
+// after a Spot eviction or out-of-band VM deletion), preventing phantom spend
+// from accruing indefinitely in the local budget ledger.
+func (t *budgetTracker) FinalizeAbsentVMsInRegion(region string, liveVMNames map[string]bool, grace time.Duration, endedAt time.Time) (int, error) {
+	if t == nil || t.cfg.Budget == nil || strings.TrimSpace(region) == "" {
+		return 0, nil
+	}
+	if endedAt.IsZero() {
+		endedAt = t.now()
+	}
+	endedAt = endedAt.UTC()
+	if grace < 0 {
+		grace = 0
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	unlock, err := t.lockLedgerFile()
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
+	if err := t.loadLedgerLocked(endedAt); err != nil {
+		return 0, err
+	}
+	t.reconcileRolloversLocked(endedAt)
+
+	finalized := 0
+	_, dayStart, dayEnd := dayBounds(endedAt)
+	for vmName, usage := range t.ledger.ActiveVMs {
+		if !strings.EqualFold(strings.TrimSpace(usage.Region), strings.TrimSpace(region)) {
+			continue
+		}
+		if liveVMNames[vmName] {
+			continue
+		}
+		if !usage.StartedAt.IsZero() && endedAt.Sub(usage.StartedAt) < grace {
+			continue
+		}
+		delete(t.ledger.ActiveVMs, vmName)
+		rate := usage.HourlyRateUSD
+		if rate <= 0 {
+			rate = t.hourlyRateForSize(usage.VMSize)
+		}
+		pDur := overlapDuration(usage.StartedAt, endedAt, t.ledger.PeriodStart, t.ledger.PeriodEnd)
+		dDur := overlapDuration(usage.StartedAt, endedAt, dayStart, dayEnd)
+		t.ledger.PeriodSpendUSD += pDur.Hours() * rate
+		t.ledger.DailySpendUSD += dDur.Hours() * rate
+		finalized++
+	}
+	if finalized == 0 {
+		return 0, nil
+	}
+	if err := t.saveLedgerLocked(endedAt); err != nil {
+		return finalized, err
+	}
+	return finalized, nil
 }
 
 func (t *budgetTracker) CheckBudget(ctx context.Context) (labsupply.BudgetSnapshot, error) {

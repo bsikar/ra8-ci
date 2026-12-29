@@ -270,8 +270,28 @@ func isQuotaOrRateLimitError(err error) bool {
 		strings.Contains(msg, "exceeded") && strings.Contains(msg, "quota")
 }
 
+func isRegionPolicyRestrictionError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var code string
+	var respErr *azcore.ResponseError
+	if errors.As(err, &respErr) {
+		code = strings.ToLower(respErr.ErrorCode)
+	}
+	switch code {
+	case "requestdisallowedbypolicy", "requestdisallowedbyazure", "locationnotavailableforresourcetype":
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "requestdisallowedbypolicy") ||
+		strings.Contains(msg, "requestdisallowedbyazure") ||
+		strings.Contains(msg, "sys.regionrestriction") ||
+		strings.Contains(msg, "locationnotavailableforresourcetype")
+}
+
 func isQuotaOrAllocationError(err error) bool {
-	return isQuotaOrRateLimitError(err) || isAllocationStockoutError(err)
+	return isQuotaOrRateLimitError(err) || isAllocationStockoutError(err) || isRegionPolicyRestrictionError(err)
 }
 
 func classifyAzureError(err error) error {
@@ -301,7 +321,7 @@ func classifyAzureError(err error) error {
 
 func (c *Client) setCooldownForError(location string, err error) {
 	d := c.cfg.cooldownDuration()
-	if isAllocationStockoutError(err) {
+	if isAllocationStockoutError(err) || isRegionPolicyRestrictionError(err) {
 		d = c.cfg.allocationCooldownDuration()
 	}
 	c.setCooldownDuration(location, d)

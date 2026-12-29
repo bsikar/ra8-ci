@@ -486,8 +486,8 @@ func validateBudgetConfig(b *BudgetConfig) error {
 		if strings.TrimSpace(sku) == "" {
 			return fmt.Errorf("%w: budget.sku_hourly_rates_usd contains empty SKU name", ErrInvalid)
 		}
-		if math.IsNaN(rate) || math.IsInf(rate, 0) || rate < 0 {
-			return fmt.Errorf("%w: budget.sku_hourly_rates_usd[%q] must be finite and >= 0", ErrInvalid, sku)
+		if math.IsNaN(rate) || math.IsInf(rate, 0) || rate <= 0 {
+			return fmt.Errorf("%w: budget.sku_hourly_rates_usd[%q] must be finite and > 0", ErrInvalid, sku)
 		}
 	}
 	return nil

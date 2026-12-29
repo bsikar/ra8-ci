@@ -20,6 +20,7 @@
     "memory_mb": 8192,
     "ssh_port": 22,
     "cooldown_seconds": 120,
+    "allocation_cooldown_seconds": 120,
     "operation_timeout_seconds": 600,
     "use_spot": false,
     "labels": {
@@ -36,8 +37,11 @@
       "poll_interval_seconds": 300,
       "local_ledger_file": "/var/lib/ra8-ci/azure-students-budget-ledger.json",
       "sku_hourly_rates_usd": {
-        "Standard_F4s_v2": 0.194,
-        "Standard_B4als_v2": 0.133
+        "Standard_B2as_v2": 0.0752,
+        "Standard_B4as_v2": 0.150,
+        "Standard_B4als_v2": 0.133,
+        "Standard_B4s_v2": 0.166,
+        "Standard_F4s_v2": 0.194
       }
     },
     "regions": [
