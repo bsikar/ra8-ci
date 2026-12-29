@@ -44,7 +44,7 @@ for the full priority table:
    - Forbidden on the burst project: GPUs, Vertex AI, static external IPs,
      Cloud NAT Gateways, GKE clusters, Cloud SQL, or persistent non-auto-delete
      disks.
-   - Out-of-band reaper: `ra8ci-gcp-reap.timer` (`10m`, `--max-age-minutes 90 --apply`).
+   - Out-of-band reaper: `ra8ci-gcp-reap.timer` (`10m`, `ra8-ci github reap-orphans --config /etc/ra8-ci/controller-ra8-firmware-gcp.json --max-age 90m`).
 
 ## Spot Quota & Billing Export Notes
 

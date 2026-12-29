@@ -90,8 +90,8 @@ Every ephemeral VM is tracked in PostgreSQL `runner_vms` and
 - **Out-of-band systemd reaper timers (`10m`):** Defense-in-depth host timers
   sweep leaked provider resources even if a controller crashes:
   - `ra8ci-proxmox-reap.timer` -> `proxmox_lab_orphans.py` (`.tfstate`-free Proxmox lab VMs; `--dry-run` default)
-  - `ra8ci-gcp-reap.timer` -> `ra8ci-gcp-reap.py --max-age-minutes 90 --apply` (Spot VMs + unattached disks)
-  - `ra8ci-azure-reap.timer` -> `ra8ci-azure-reap.py --max-age-minutes 90 --apply` (`managed-by=ra8-ci` VMs/NICs/PIPs/disks)
+  - `ra8ci-gcp-reap.timer` -> `ra8-ci github reap-orphans --config /etc/ra8-ci/controller-ra8-firmware-gcp.json --max-age 90m` (Spot VMs + unattached disks)
+  - `ra8ci-azure-reap.timer` -> `ra8-ci github reap-orphans --config /etc/ra8-ci/controller-ra8-firmware-azure.json --max-age 90m` (`managed-by=ra8-ci` VMs/NICs/PIPs/disks)
 
 ---
 

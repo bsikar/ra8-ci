@@ -1,18 +1,32 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 ---
-# Ansible Galaxy collections are not Python packages and cannot live in
-# uv.lock. Exact collection versions remain a separate, explicit authority.
+# Ansible collections are not Python packages and cannot live in uv.lock.
+# Exact collection versions remain a separate, explicit authority, pinned to
+# official ansible-collections GitHub release tags so CI and deploys do not
+# depend on galaxy.ansible.com availability.
 collections:
   - name: ansible.posix
+    source: https://github.com/ansible-collections/ansible.posix.git
+    type: git
     version: 2.2.0
   - name: community.general
+    source: https://github.com/ansible-collections/community.general.git
+    type: git
     version: 6.6.2
   - name: community.postgresql
+    source: https://github.com/ansible-collections/community.postgresql.git
+    type: git
     version: 2.4.2
   - name: kubernetes.core
+    source: https://github.com/ansible-collections/kubernetes.core.git
+    type: git
     version: 6.5.0
   - name: ansible.windows
+    source: https://github.com/ansible-collections/ansible.windows.git
+    type: git
     version: 2.5.0
   - name: community.windows
+    source: https://github.com/ansible-collections/community.windows.git
+    type: git
     version: 2.3.0

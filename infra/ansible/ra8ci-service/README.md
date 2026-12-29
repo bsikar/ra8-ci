@@ -90,6 +90,6 @@ When `ra8_ci_azure_enabled=true`:
   `ra8_ci_azure_sp_json`, or
   `ra8_ci_azure_sp_{tenant_id,subscription_id,client_id,client_secret}`.
 - `azure-reaper.yml` installs `/etc/ra8-ci/azure-sp.json`
-  (`0600 ra8ci_service:ra8ci_service`), `/usr/local/sbin/ra8ci-azure-reap.py`
-  (`0755`), and enables `ra8ci-azure-reap.timer` (`10m` interval as
-  `ra8ci_service`).
+  (`0600 ra8ci_service:ra8ci_service`), `ra8ci-azure-reap.service`
+  (`/usr/local/bin/ra8-ci github reap-orphans`), and enables
+  `ra8ci-azure-reap.timer` (`10m` interval as `ra8ci_service`).
