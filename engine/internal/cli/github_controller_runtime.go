@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -455,27 +456,39 @@ func runSingleControllerSession(
 					primary:         handler,
 					overflowTiers:   hybridTiers,
 					lookupExistingProvider: func(callCtx context.Context, job github.Job) (string, bool, error) {
-						vm, lookupErr := st.GetRunnerVMByRepoJob(callCtx, repoSlug, scaleSetID, job.JobID)
-						if errors.Is(lookupErr, store.ErrNotFound) {
-							return "", false, nil
+						for _, candidateID := range resolveHybridLookupJobIDs(callCtx, deps.metadata, job) {
+							vm, lookupErr := st.GetRunnerVMByRepoJob(callCtx, repoSlug, scaleSetID, candidateID)
+							if errors.Is(lookupErr, store.ErrNotFound) {
+								continue
+							}
+							if lookupErr != nil {
+								return "", false, lookupErr
+							}
+							if vm.State == "released" && vm.ClaimedAt == nil {
+								continue
+							}
+							return vm.Provider, true, nil
 						}
-						if lookupErr != nil {
-							return "", false, lookupErr
-						}
-						if vm.State == "released" && vm.ClaimedAt == nil {
-							return "", false, nil
-						}
-						return vm.Provider, true, nil
+						return "", false, nil
 					},
 					reapFailedReservation: func(callCtx context.Context, prov string, job github.Job) error {
-						vm, lookupErr := st.GetActiveRunnerVMByRepoJob(callCtx, repoSlug, scaleSetID, job.JobID)
-						if errors.Is(lookupErr, store.ErrNotFound) {
-							return nil
+						var (
+							vm    store.RunnerVM
+							found bool
+						)
+						for _, candidateID := range resolveHybridLookupJobIDs(callCtx, deps.metadata, job) {
+							row, lookupErr := st.GetActiveRunnerVMByRepoJob(callCtx, repoSlug, scaleSetID, candidateID)
+							if errors.Is(lookupErr, store.ErrNotFound) {
+								continue
+							}
+							if lookupErr != nil {
+								return lookupErr
+							}
+							vm = row
+							found = true
+							break
 						}
-						if lookupErr != nil {
-							return lookupErr
-						}
-						if vm.Provider != prov {
+						if !found || vm.Provider != prov {
 							return nil
 						}
 						if store.UnclaimedReservation(vm) && !vm.UnknownOutcome {
@@ -703,6 +716,27 @@ func runSingleControllerSession(
 	}
 	startOverflowBudgetRefresher(sessionCtx, &monitorWG, overflowRefreshInterval, overflowBudgetChecks, encodeEvent)
 
+	var orphanReapers []providerOrphanReaper
+	if stack != nil && stack.reapOrphans != nil {
+		orphanReapers = append(orphanReapers, providerOrphanReaper{
+			provider: ctrlCfg.Provider,
+			reap:     stack.reapOrphans,
+		})
+	}
+	for _, tier := range overflowTiers {
+		if tier != nil && tier.stack != nil && tier.stack.reapOrphans != nil {
+			orphanReapers = append(orphanReapers, providerOrphanReaper{
+				provider: tier.cfg.Provider,
+				reap:     tier.stack.reapOrphans,
+			})
+		}
+	}
+	orphanReapInterval := defaultPeriodicOrphanReapInterval
+	if deps.reapInterval > orphanReapInterval {
+		orphanReapInterval = deps.reapInterval
+	}
+	startPeriodicOrphanReaper(sessionCtx, &monitorWG, orphanReapInterval, defaultOrphanReapMaxAge, orphanReapers, encodeEvent)
+
 	reapReporter := func(report scaler.UnclaimedReport, reapErr error) {
 		if reapErr != nil && ctx.Err() != nil && isOnlyContextCanceled(reapErr) {
 			return
@@ -726,4 +760,87 @@ func runSingleControllerSession(
 		}
 	}
 	return runErr
+}
+
+const (
+	defaultPeriodicOrphanReapInterval = 15 * time.Minute
+	defaultOrphanReapPassTimeout      = 2 * time.Minute
+)
+
+type providerOrphanReaper struct {
+	provider string
+	reap     func(context.Context, time.Duration) (any, error)
+}
+
+func startPeriodicOrphanReaper(
+	ctx context.Context,
+	wg *sync.WaitGroup,
+	interval time.Duration,
+	maxAge time.Duration,
+	reapers []providerOrphanReaper,
+	encodeEvent func(any),
+) {
+	if ctx == nil || wg == nil || interval <= 0 || maxAge <= 0 || len(reapers) == 0 {
+		return
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				for _, r := range reapers {
+					if r.reap == nil || ctx.Err() != nil {
+						continue
+					}
+					callCtx, cancel := context.WithTimeout(ctx, defaultOrphanReapPassTimeout)
+					report, err := r.reap(callCtx, maxAge)
+					cancel()
+					if ctx.Err() != nil && isOnlyContextCanceled(err) {
+						continue
+					}
+					if encodeEvent != nil && (err != nil || report != nil) {
+						payload := map[string]any{
+							"status":   "reap_orphans",
+							"provider": r.provider,
+							"max_age":  maxAge.String(),
+						}
+						if report != nil {
+							payload["report"] = report
+						}
+						if err != nil {
+							payload["error"] = err.Error()
+						}
+						encodeEvent(payload)
+					}
+				}
+			}
+		}
+	}()
+}
+
+// resolveHybridLookupJobIDs returns the candidate job IDs under which a
+// reservation for job may be stored in runner_vms. For direct assignments
+// (RunnerRequestID == 0), scaler.Handler.canonicalDirectJob rewrites job.JobID
+// to "actions:<ActionsJobID>" before persisting, so hybrid lookup and stale
+// reservation reaping must probe both the raw opaque ID and the canonical ID.
+func resolveHybridLookupJobIDs(ctx context.Context, metadata scaler.MetadataResolver, job github.Job) []string {
+	ids := make([]string, 0, 2)
+	if job.JobID != "" {
+		ids = append(ids, job.JobID)
+	}
+	if job.RunnerRequestID == 0 && metadata != nil {
+		md, err := metadata.Resolve(ctx, job)
+		if err == nil && md.ActionsJobID > 0 {
+			actionsID := "actions:" + strconv.FormatInt(md.ActionsJobID, 10)
+			if actionsID != job.JobID {
+				ids = append(ids, actionsID)
+			}
+		}
+	}
+	return ids
 }

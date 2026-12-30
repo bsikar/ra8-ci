@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bsikar/ra8-ci/engine/scaleset"
@@ -316,7 +317,7 @@ func (s *Store) MarkRunnerVMClaimed(ctx context.Context, actor, reservationID st
 // the same predicate UnclaimedExpired states in Go, so the queue and the
 // guard a caller re-runs under its own lock cannot drift apart.
 func (s *Store) ListExpiredUnclaimedRunnerVMs(ctx context.Context, scaleSetID int64, now time.Time, limit int) ([]RunnerVM, error) {
-	return s.listExpiredUnclaimedRunnerVMs(ctx, "", scaleSetID, now, limit)
+	return s.listExpiredUnclaimedRunnerVMs(ctx, "", "", scaleSetID, now, limit)
 }
 
 // ListExpiredUnclaimedRunnerVMsForRepo scopes the unclaimed-runner reaper's
@@ -325,28 +326,42 @@ func (s *Store) ListExpiredUnclaimedRunnerVMsForRepo(ctx context.Context, reposi
 	if repository == "" || len(repository) > 512 {
 		return nil, ErrInvalid
 	}
-	return s.listExpiredUnclaimedRunnerVMs(ctx, repository, scaleSetID, now, limit)
+	return s.listExpiredUnclaimedRunnerVMs(ctx, repository, "", scaleSetID, now, limit)
 }
 
-func (s *Store) listExpiredUnclaimedRunnerVMs(ctx context.Context, repository string, scaleSetID int64, now time.Time, limit int) ([]RunnerVM, error) {
+// ListExpiredUnclaimedRunnerVMsForProvider scopes the unclaimed-runner reaper's
+// work queue by optional repository, provider, and scale_set_id so stuck rows on
+// one provider never starve other providers' reapers.
+func (s *Store) ListExpiredUnclaimedRunnerVMsForProvider(ctx context.Context, repository, provider string, scaleSetID int64, now time.Time, limit int) ([]RunnerVM, error) {
+	if len(repository) > 512 || provider == "" || len(provider) > 64 {
+		return nil, ErrInvalid
+	}
+	return s.listExpiredUnclaimedRunnerVMs(ctx, repository, provider, scaleSetID, now, limit)
+}
+
+func (s *Store) listExpiredUnclaimedRunnerVMs(ctx context.Context, repository, provider string, scaleSetID int64, now time.Time, limit int) ([]RunnerVM, error) {
 	if s == nil || s.pool == nil || scaleSetID <= 0 || now.IsZero() || limit < 1 || limit > 1000 {
 		return nil, ErrInvalid
 	}
-	var (
-		rows pgx.Rows
-		err  error
-	)
-	if repository == "" {
-		query := `SELECT ` + runnerVMColumns + ` FROM runner_vms
-			WHERE scale_set_id=$1 AND ` + fmt.Sprintf(unclaimedCandidate, 2) + `
-			ORDER BY unclaimed_deadline,id LIMIT $3`
-		rows, err = s.pool.Query(ctx, query, scaleSetID, now.UTC(), limit)
-	} else {
-		query := `SELECT ` + runnerVMColumns + ` FROM runner_vms
-			WHERE repository=$1 AND scale_set_id=$2 AND ` + fmt.Sprintf(unclaimedCandidate, 3) + `
-			ORDER BY unclaimed_deadline,id LIMIT $4`
-		rows, err = s.pool.Query(ctx, query, repository, scaleSetID, now.UTC(), limit)
+	args := make([]any, 0, 5)
+	clauses := make([]string, 0, 4)
+	if repository != "" {
+		args = append(args, repository)
+		clauses = append(clauses, fmt.Sprintf("repository=$%d", len(args)))
 	}
+	if provider != "" {
+		args = append(args, provider)
+		clauses = append(clauses, fmt.Sprintf("provider=$%d", len(args)))
+	}
+	args = append(args, scaleSetID)
+	clauses = append(clauses, fmt.Sprintf("scale_set_id=$%d", len(args)))
+	args = append(args, now.UTC())
+	clauses = append(clauses, fmt.Sprintf(unclaimedCandidate, len(args)))
+	args = append(args, limit)
+	query := `SELECT ` + runnerVMColumns + ` FROM runner_vms
+		WHERE ` + strings.Join(clauses, " AND ") + `
+		ORDER BY unclaimed_deadline,id LIMIT ` + fmt.Sprintf("$%d", len(args))
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%w: list expired unclaimed VMs: %v", ErrUnavailable, err)
 	}

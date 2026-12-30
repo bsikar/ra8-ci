@@ -143,8 +143,15 @@ func isReservedProxyVMID(vmid int) bool {
 }
 
 func buildProxmoxGuestSSHProxyCommand(proxyPath, subnet, gateway string, port, vmid int, profile labsupply.RunnerProfile) ([]string, []string, error) {
+	return buildProxmoxGuestSSHProxyCommandWithHost(proxyPath, "", subnet, gateway, port, vmid, profile)
+}
+
+func buildProxmoxGuestSSHProxyCommandWithHost(proxyPath, sshHost, subnet, gateway string, port, vmid int, profile labsupply.RunnerProfile) ([]string, []string, error) {
 	args := []string{proxyPath, "--port", strconv.Itoa(port)}
 	envOverrides := labNetworkEnv(subnet, gateway)
+	if trimmedHost := strings.TrimSpace(sshHost); trimmedHost != "" {
+		envOverrides = mergeEnvOverrides(envOverrides, []string{"RA8_PROXMOX_SSH_ALIAS=" + trimmedHost})
+	}
 	if normalizeGuestOS(profile.GuestOS) == "windows" {
 		if strings.TrimSpace(profile.IPv4Address) == "" && strings.TrimSpace(subnet) == "" {
 			if vmid >= 9000 && vmid <= 9099 && !isReservedProxyVMID(vmid) {
@@ -169,6 +176,10 @@ func buildProxmoxGuestSSHProxyCommand(proxyPath, subnet, gateway string, port, v
 }
 
 func prepareProxmoxGuestSSHWithNetwork(repositoryRoot, subnet, gateway string) func(context.Context, string, labsupply.RunnerProfile) (labsupply.GuestSSHTarget, error) {
+	return prepareProxmoxGuestSSHWithHostAndNetwork(repositoryRoot, "", subnet, gateway)
+}
+
+func prepareProxmoxGuestSSHWithHostAndNetwork(repositoryRoot, sshHost, subnet, gateway string) func(context.Context, string, labsupply.RunnerProfile) (labsupply.GuestSSHTarget, error) {
 	proxyPath := filepath.Join(repositoryRoot, "scripts", "dev", "ssh_loopback_proxy.py")
 	return func(_ context.Context, instanceID string, profile labsupply.RunnerProfile) (labsupply.GuestSSHTarget, error) {
 		vmid, err := parseVMID(instanceID)
@@ -179,7 +190,7 @@ func prepareProxmoxGuestSSHWithNetwork(repositoryRoot, subnet, gateway string) f
 		if err != nil {
 			return labsupply.GuestSSHTarget{}, err
 		}
-		args, envOverrides, err := buildProxmoxGuestSSHProxyCommand(proxyPath, subnet, gateway, port, vmid, profile)
+		args, envOverrides, err := buildProxmoxGuestSSHProxyCommandWithHost(proxyPath, sshHost, subnet, gateway, port, vmid, profile)
 		if err != nil {
 			return labsupply.GuestSSHTarget{}, err
 		}

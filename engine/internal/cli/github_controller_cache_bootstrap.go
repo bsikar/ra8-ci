@@ -65,6 +65,9 @@ func validateControllerCacheCfg(cfg *controllerCacheCfg) error {
 	if !hasAuthKey && !hasToken {
 		return errors.New("controller cache requires auth_key_file or token_file")
 	}
+	if cfg.ReadOnlyPRs && !hasAuthKey {
+		return errors.New("controller cache.read_only_prs requires auth_key_file so pull request runners receive scoped read-only tokens")
+	}
 	if hasAuthKey {
 		if !filepath.IsAbs(cfg.AuthKeyFile) {
 			return errors.New("controller cache.auth_key_file must be an absolute path")
@@ -132,6 +135,9 @@ func buildCacheSpecForVM(cfg *controllerCacheCfg, provider string, vm store.Runn
 			return cacheVMSpec{}, false, err
 		}
 	} else if cfg.TokenFile != "" {
+		if cfg.ReadOnlyPRs && isPullRequestVM(vm) {
+			return cacheVMSpec{}, false, errors.New("controller cache.read_only_prs requires auth_key_file; refusing static token_file for pull request VM")
+		}
 		raw, err := os.ReadFile(cfg.TokenFile)
 		if err != nil {
 			return cacheVMSpec{}, false, err

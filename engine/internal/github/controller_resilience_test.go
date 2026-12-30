@@ -6,6 +6,7 @@ package github
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -57,7 +58,7 @@ func TestControllerIsolatesSingleJobDispatchErrorWithoutCrashing(t *testing.T) {
 	stopErr := errors.New("stop loop")
 	handler := &scriptedDispatchHandler{
 		errorsByJob: map[string]error{
-			"job-ssh-timeout": errors.New("post-boot Ansible readiness and JIT bootstrap: timed out waiting for disposable guest SSH"),
+			"job-ssh-timeout": fmt.Errorf("%w: permanent dispatch rejection", ErrJobRejected),
 		},
 	}
 	inbox := &trackingInbox{}
@@ -116,7 +117,7 @@ func TestControllerIsolatesSingleJobErrorWhilePreservingDeferredJobs(t *testing.
 	stopErr := errors.New("stop loop")
 	handler := &scriptedDispatchHandler{
 		errorsByJob: map[string]error{
-			"job-bad-vm":   errors.New("Connection timed out during banner exchange"),
+			"job-bad-vm":   fmt.Errorf("%w: permanent bad VM spec", store.ErrInvalid),
 			"job-deferred": store.ErrCapacityReached,
 		},
 		clearCapOnce: true,

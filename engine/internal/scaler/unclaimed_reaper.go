@@ -83,6 +83,13 @@ type repoExpiredUnclaimedLister interface {
 	ListExpiredUnclaimedRunnerVMsForRepo(context.Context, string, int64, time.Time, int) ([]store.RunnerVM, error)
 }
 
+// providerExpiredUnclaimedLister is an optional extension of ExpiredUnclaimedLister
+// that pushes provider filtering into SQL so stuck rows on one provider cannot
+// starve another provider's reaper.
+type providerExpiredUnclaimedLister interface {
+	ListExpiredUnclaimedRunnerVMsForProvider(context.Context, string, string, int64, time.Time, int) ([]store.RunnerVM, error)
+}
+
 // UnclaimedReaperConfig is what a pass needs beyond its two collaborators.
 type UnclaimedReaperConfig struct {
 	Repository string
@@ -168,7 +175,19 @@ func (r *UnclaimedReaper) Reap(ctx context.Context) (UnclaimedReport, error) {
 		expired []store.RunnerVM
 		err     error
 	)
-	if r.config.Repository != "" {
+	if r.config.Provider != "" {
+		if scopedProv, ok := r.queue.(providerExpiredUnclaimedLister); ok {
+			expired, err = scopedProv.ListExpiredUnclaimedRunnerVMsForProvider(ctx, r.config.Repository, r.config.Provider, r.config.ScaleSetID, now, r.config.batch())
+		} else if r.config.Repository != "" {
+			if scoped, ok := r.queue.(repoExpiredUnclaimedLister); ok {
+				expired, err = scoped.ListExpiredUnclaimedRunnerVMsForRepo(ctx, r.config.Repository, r.config.ScaleSetID, now, r.config.batch())
+			} else {
+				expired, err = r.queue.ListExpiredUnclaimedRunnerVMs(ctx, r.config.ScaleSetID, now, r.config.batch())
+			}
+		} else {
+			expired, err = r.queue.ListExpiredUnclaimedRunnerVMs(ctx, r.config.ScaleSetID, now, r.config.batch())
+		}
+	} else if r.config.Repository != "" {
 		if scoped, ok := r.queue.(repoExpiredUnclaimedLister); ok {
 			expired, err = scoped.ListExpiredUnclaimedRunnerVMsForRepo(ctx, r.config.Repository, r.config.ScaleSetID, now, r.config.batch())
 		} else {
@@ -194,6 +213,11 @@ func (r *UnclaimedReaper) Reap(ctx context.Context) (UnclaimedReport, error) {
 				ErrUnclaimedIncomplete, unclaimedQueueRead, candidate.ID, candidate.Repository, r.config.Repository)
 		}
 		if r.config.Provider != "" && candidate.Provider != "" && candidate.Provider != r.config.Provider {
+			continue
+		}
+		// Skip quarantined/unresolved operations without incrementing failures so
+		// head-of-line rows awaiting reconciliation never poison-pill the pass.
+		if candidate.UnknownOutcome {
 			continue
 		}
 		report.Scanned++
@@ -222,6 +246,9 @@ func (r *UnclaimedReaper) Reap(ctx context.Context) (UnclaimedReport, error) {
 		}
 		if !store.UnclaimedReservation(vm) {
 			report.Claimed++
+			continue
+		}
+		if vm.UnknownOutcome {
 			continue
 		}
 		if err := r.revoke(ctx, vm, &report); err != nil {

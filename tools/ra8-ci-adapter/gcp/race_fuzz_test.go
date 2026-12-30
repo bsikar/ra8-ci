@@ -35,8 +35,8 @@ func TestGCPErrorClassificationAndBoundaryHelpers(t *testing.T) {
 	if got := resourceNameFromPath("   "); got != "" {
 		t.Fatalf("resourceNameFromPath blank = %q", got)
 	}
-	if !timestampOlderThan(time.Time{}, time.Now(), time.Hour) {
-		t.Fatal("zero timestamp must count as stale")
+	if timestampOlderThan(time.Time{}, time.Now(), time.Hour) {
+		t.Fatal("zero timestamp must fail closed (not stale)")
 	}
 	if !parseTimestamp("not-a-date").IsZero() {
 		t.Fatal("invalid timestamp should parse to zero time")

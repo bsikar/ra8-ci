@@ -1,13 +1,32 @@
 (() => {
   "use strict";
 
+  const TELEMETRY_TICK_INTERVAL = 6; // 6 x 5s = 30s
+
+  function readInitialFiltersFromURL() {
+    try {
+      const params = new URLSearchParams(window.location.search || "");
+      return {
+        providerFilter: params.get("provider") || "all",
+        repoFilter: params.get("repo") || "all",
+        search: (params.get("q") || "").trim(),
+      };
+    } catch (_) {
+      return { providerFilter: "all", repoFilter: "all", search: "" };
+    }
+  }
+
+  const initialFilters = readInitialFiltersFromURL();
+
   const state = {
     data: null,
     autoRefresh: true,
     timerId: null,
-    providerFilter: "all",
-    repoFilter: "all",
-    search: "",
+    telemetryTickCount: 0,
+    telemetryInitialized: false,
+    providerFilter: initialFilters.providerFilter,
+    repoFilter: initialFilters.repoFilter,
+    search: initialFilters.search,
   };
 
   const els = {
@@ -29,6 +48,15 @@
     cacheSection: document.getElementById("cache-section"),
     cacheStatusNote: document.getElementById("cache-status-note"),
     cacheCard: document.getElementById("cache-card"),
+    cacheSavingsCard: document.getElementById("cache-savings-card"),
+    opsHealthSection: document.getElementById("ops-health-section"),
+    mcpCard: document.getElementById("mcp-card"),
+    pipelineHealthCard: document.getElementById("pipeline-health-card"),
+    spotRecoveryCard: document.getElementById("spot-recovery-card"),
+    boardsSection: document.getElementById("boards-section"),
+    boardsCountPill: document.getElementById("boards-count-pill"),
+    boardsStatusNote: document.getElementById("boards-status-note"),
+    boardsTbody: document.getElementById("boards-tbody"),
     reposGrid: document.getElementById("repos-grid"),
     providerFilters: document.getElementById("provider-filters"),
     repoFilters: document.getElementById("repo-filters"),
@@ -38,6 +66,34 @@
     activeTbody: document.getElementById("active-tbody"),
     recentTbody: document.getElementById("recent-tbody"),
   };
+
+  if (els.searchInput && state.search) {
+    els.searchInput.value = state.search;
+  }
+
+  function syncFiltersToURL() {
+    try {
+      const url = new URL(window.location.href);
+      if (state.providerFilter && state.providerFilter !== "all") {
+        url.searchParams.set("provider", state.providerFilter);
+      } else {
+        url.searchParams.delete("provider");
+      }
+      if (state.repoFilter && state.repoFilter !== "all") {
+        url.searchParams.set("repo", state.repoFilter);
+      } else {
+        url.searchParams.delete("repo");
+      }
+      if (state.search) {
+        url.searchParams.set("q", state.search);
+      } else {
+        url.searchParams.delete("q");
+      }
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    } catch (_) {
+      // Ignore history API restrictions in embedded/file contexts.
+    }
+  }
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -57,13 +113,26 @@
       proxmox: "Proxmox",
       hyperv: "Hyper-V",
       tart: "Tart",
+      container: "Container",
     };
     const key = String(name || "").toLowerCase();
     return labels[key] || name || "Unknown";
   }
 
+  function normalizeAlertSeverity(severity) {
+    const s = String(severity || "").trim().toLowerCase();
+    if (s === "critical" || s === "danger" || s === "error") return "critical";
+    if (s === "warning" || s === "warn") return "warning";
+    return "info";
+  }
+
   function makeDot(tone) {
     return el("span", `status-dot dot-${tone || "muted"}`);
+  }
+
+  function makePill(text, tone) {
+    const cls = tone ? `pill pill-${tone}` : "pill";
+    return el("span", `${cls} mono`, text);
   }
 
   function stateTone(vmState, unknownOutcome) {
@@ -71,6 +140,7 @@
     if (vmState === "running") return "ok";
     if (vmState === "registered" || vmState === "reserved" || vmState === "cloning" || vmState === "stopped" || vmState === "starting") return "info";
     if (vmState === "draining" || vmState === "stopping" || vmState === "deleting") return "warn";
+    if (vmState === "evicted" || vmState === "preempted" || vmState === "failed" || vmState === "interrupted" || vmState === "abandoned") return "danger";
     return "muted";
   }
 
@@ -91,6 +161,14 @@
     const h = Math.floor(m / 60);
     const rm = m % 60;
     return `${h}h ${rm}m`;
+  }
+
+  function formatDurationMs(ms) {
+    const v = Number(ms) || 0;
+    if (v <= 0) return "--";
+    if (v < 1000) return `${Math.round(v)}ms`;
+    if (v < 60000) return `${(v / 1000).toFixed(1)}s`;
+    return `${(v / 60000).toFixed(1)}m`;
   }
 
   function formatUSD(v) {
@@ -199,6 +277,18 @@
       drainRow.appendChild(el("span", "", noteText));
       card.appendChild(drainRow);
     }
+    if (h.probe_error) {
+      const errRow = el("div", "host-error-note");
+      errRow.appendChild(makeDot("danger"));
+      let errText = h.probe_error;
+      if (h.stale_since) {
+        errText += ` (stale since ${formatTimeShort(h.stale_since)})`;
+      }
+      errRow.appendChild(el("span", "", errText));
+      card.appendChild(errRow);
+    } else if (h.stale_since) {
+      card.appendChild(el("div", "host-stale-note num", `Cached probe stale since ${formatTimeShort(h.stale_since)}`));
+    }
     return card;
   }
 
@@ -241,7 +331,7 @@
       label = "Triggered";
       tone = "danger";
     } else if (ks.enabled) {
-      label = ks.billing_enabled === true ? "Billing active · Armed" : "Armed";
+      label = ks.billing_enabled === true ? "Billing active Â· Armed" : "Armed";
       tone = "ok";
     } else if (ks.billing_enabled === true) {
       label = "Billing active";
@@ -263,11 +353,12 @@
     }
     els.alertsSection.classList.remove("hidden");
     for (const a of alerts) {
-      const tone = a.severity === "critical" ? "danger" : (a.severity === "warning" ? "warn" : "info");
-      const cls = a.severity === "critical" ? "alert-critical" : (a.severity === "warning" ? "alert-warning" : "alert-info");
+      const sev = normalizeAlertSeverity(a.severity);
+      const tone = sev === "critical" ? "danger" : (sev === "warning" ? "warn" : "info");
+      const cls = sev === "critical" ? "alert-critical" : (sev === "warning" ? "alert-warning" : "alert-info");
       const item = el("div", `alert-item ${cls}`);
       item.appendChild(makeDot(tone));
-      item.appendChild(el("span", "alert-cat num", String(a.category || a.severity || "alert").replace(/_/g, " ")));
+      item.appendChild(el("span", "alert-cat num", String(a.category || sev || "alert").replace(/_/g, " ")));
       item.appendChild(el("span", "alert-msg", a.message));
       els.alertsSection.appendChild(item);
     }
@@ -286,7 +377,7 @@
     const unresolved = summary.unknown_outcome || 0;
     els.kpiUnknown.textContent = String(unresolved);
     els.kpiUnknown.classList.toggle("val-danger", unresolved > 0);
-    els.repoCountBadge.textContent = `${summary.active_providers || 0} providers · ${summary.configured_repositories || 0} controllers`;
+    els.repoCountBadge.textContent = `${summary.active_providers || 0} providers Â· ${summary.configured_repositories || 0} controllers`;
   }
 
   function renderProviders(providers) {
@@ -339,7 +430,7 @@
         addKVRow(kv, p.regions.length === 1 ? "Region" : "Regions", p.regions.join(", "), "mono");
       }
       if (p.machine_type || p.provisioning_model) {
-        const machineText = [p.machine_type, p.provisioning_model].filter(Boolean).join(" · ");
+        const machineText = [p.machine_type, p.provisioning_model].filter(Boolean).join(" Â· ");
         addKVRow(kv, "Compute", machineText, "mono");
       }
       if (p.kill_switch) {
@@ -360,7 +451,7 @@
           addKVRow(kv, "Period Spend", totalTxt, `mono${b.limit_reached ? " kv-val-warn" : ""}`);
         }
       } else if (p.spend_24h_usd > 0 || p.spend_30d_usd > 0) {
-        addKVRow(kv, "Est. Spend", `${formatUSD(p.spend_24h_usd)} 24h · ${formatUSD(p.spend_30d_usd)} 30d`, "mono");
+        addKVRow(kv, "Est. Spend", `${formatUSD(p.spend_24h_usd)} 24h Â· ${formatUSD(p.spend_30d_usd)} 30d`, "mono");
       }
       if (kv.childElementCount > 0) {
         card.appendChild(kv);
@@ -410,7 +501,7 @@
       const chain = el("div", "tier-chain");
       (r.tiers || []).forEach((t, idx) => {
         if (idx > 0) {
-          chain.appendChild(el("div", "tier-arrow", "→"));
+          chain.appendChild(el("div", "tier-arrow", "â†’"));
         }
         const tb = el("div", "tier-box");
         const tHead = el("div", "tier-head");
@@ -437,7 +528,7 @@
           const draining = t.hosts.filter((h) => h.draining).length;
           meta.push(draining > 0 ? `${draining}/${t.hosts.length} draining` : `${t.hosts.length} host ready`);
         }
-        tb.appendChild(el("div", "tier-meta num", meta.join(" · ")));
+        tb.appendChild(el("div", "tier-meta num", meta.join(" Â· ")));
         chain.appendChild(tb);
       });
       row.appendChild(chain);
@@ -446,7 +537,13 @@
   }
 
   function renderFilterPills(data) {
+    let filterChanged = false;
     const provs = ["all", ...(data.providers || []).map((p) => p.provider)];
+    if (state.providerFilter !== "all" && !provs.includes(state.providerFilter)) {
+      state.providerFilter = "all";
+      filterChanged = true;
+    }
+
     clear(els.providerFilters);
     for (const p of provs) {
       const label = p === "all" ? "All Providers" : providerLabel(p);
@@ -456,6 +553,7 @@
       btn.setAttribute("aria-selected", String(state.providerFilter === p));
       btn.addEventListener("click", () => {
         state.providerFilter = p;
+        syncFiltersToURL();
         renderAll();
       });
       els.providerFilters.appendChild(btn);
@@ -463,21 +561,44 @@
 
     const repoSet = new Set();
     for (const r of (data.repositories || [])) {
-      repoSet.add(shortRepo(r.repository || r.name));
+      const slug = String(r.repository || r.name || "").trim();
+      if (slug) repoSet.add(slug);
     }
     for (const vm of [...(data.active_vms || []), ...(data.recent_vms || [])]) {
-      repoSet.add(shortRepo(vm.repository));
+      const slug = String(vm.repository || "").trim();
+      if (slug) repoSet.add(slug);
     }
-    const repos = ["all", ...Array.from(repoSet).filter(Boolean).sort()];
+    const sortedRepos = Array.from(repoSet).sort();
+
+    // Detect short-name collisions across distinct orgs (e.g. orgA/fw vs orgB/fw)
+    // and display the full slug when colliding while always keying by full slug.
+    const shortCounts = new Map();
+    for (const slug of sortedRepos) {
+      const sh = shortRepo(slug);
+      shortCounts.set(sh, (shortCounts.get(sh) || 0) + 1);
+    }
+
+    const repos = ["all", ...sortedRepos];
+    if (state.repoFilter !== "all" && !repos.includes(state.repoFilter)) {
+      state.repoFilter = "all";
+      filterChanged = true;
+    }
+    if (filterChanged) {
+      syncFiltersToURL();
+    }
+
     clear(els.repoFilters);
-    for (const r of repos) {
-      const label = r === "all" ? "All Repos" : r;
-      const btn = el("button", `filter-tab mono${state.repoFilter === r ? " active" : ""}`, label);
+    for (const slug of repos) {
+      const sh = shortRepo(slug);
+      const label = slug === "all" ? "All Repos" : ((shortCounts.get(sh) || 0) > 1 ? slug : sh);
+      const btn = el("button", `filter-tab mono${state.repoFilter === slug ? " active" : ""}`, label);
       btn.type = "button";
+      if (slug !== "all") btn.title = slug;
       btn.setAttribute("role", "tab");
-      btn.setAttribute("aria-selected", String(state.repoFilter === r));
+      btn.setAttribute("aria-selected", String(state.repoFilter === slug));
       btn.addEventListener("click", () => {
-        state.repoFilter = r;
+        state.repoFilter = slug;
+        syncFiltersToURL();
         renderAll();
       });
       els.repoFilters.appendChild(btn);
@@ -486,7 +607,7 @@
 
   function matchesFilters(vm) {
     if (state.providerFilter !== "all" && vm.provider !== state.providerFilter) return false;
-    if (state.repoFilter !== "all" && shortRepo(vm.repository) !== state.repoFilter) return false;
+    if (state.repoFilter !== "all" && String(vm.repository || "").trim() !== state.repoFilter) return false;
     if (state.search) {
       const q = state.search.toLowerCase();
       const hay = [
@@ -508,8 +629,8 @@
       a.rel = "noopener noreferrer";
       td.appendChild(a);
       if (vm.job_id) {
-        const shortJob = vm.job_id.length > 22 ? vm.job_id.slice(0, 22) + "…" : vm.job_id;
-        td.appendChild(el("span", "muted", ` · ${shortJob}`));
+        const shortJob = vm.job_id.length > 22 ? vm.job_id.slice(0, 22) + "â€¦" : vm.job_id;
+        td.appendChild(el("span", "muted", ` Â· ${shortJob}`));
       }
     } else {
       td.textContent = vm.job_id || "--";
@@ -540,7 +661,9 @@
       }
       tr.appendChild(tdInst);
 
-      tr.appendChild(el("td", "mono", `${shortRepo(vm.repository)} (ss:${vm.scale_set_id})`));
+      const tdRepo = el("td", "mono", `${shortRepo(vm.repository)} (ss:${vm.scale_set_id})`);
+      if (vm.repository) tdRepo.title = vm.repository;
+      tr.appendChild(tdRepo);
 
       const tdState = el("td");
       tdState.appendChild(makeStateInline(vm.state, vm.unknown_outcome));
@@ -563,6 +686,24 @@
     }
   }
 
+  function recentOutcomeMeta(vm) {
+    if (vm.unknown_outcome) {
+      return { label: "unknown outcome", tone: "danger", cls: " is-danger" };
+    }
+    const st = String(vm.state || "").toLowerCase();
+    if (st && st !== "released") {
+      const tone = (st === "evicted" || st === "preempted" || st === "failed" || st === "interrupted" || st === "abandoned") ? "danger" : "warn";
+      return { label: st, tone, cls: tone === "danger" ? " is-danger" : "" };
+    }
+    if (vm.claimed) {
+      return { label: "ran job", tone: "ok", cls: " is-ok" };
+    }
+    if (vm.cleanup_requested) {
+      return { label: "reaped (cleanup)", tone: "warn", cls: "" };
+    }
+    return { label: "reaped (unclaimed)", tone: "warn", cls: "" };
+  }
+
   function renderRecentTable(vms) {
     const filtered = (vms || []).filter(matchesFilters);
     els.recentCountPill.textContent = String(filtered.length);
@@ -579,14 +720,19 @@
       const tr = el("tr");
       tr.appendChild(el("td", "cell-primary", providerLabel(vm.provider)));
       tr.appendChild(el("td", "mono cell-primary", vm.instance_id));
-      tr.appendChild(el("td", "mono", shortRepo(vm.repository)));
+
+      const tdRepo = el("td", "mono", shortRepo(vm.repository));
+      if (vm.repository) tdRepo.title = vm.repository;
+      tr.appendChild(tdRepo);
+
       tr.appendChild(el("td", "mono muted", vm.location || "--"));
       tr.appendChild(makeRunJobCell(vm));
 
       const tdOutcome = el("td");
-      const outWrap = el("span", `state-inline${vm.claimed ? " is-ok" : ""}`);
-      outWrap.appendChild(makeDot(vm.claimed ? "ok" : "warn"));
-      outWrap.appendChild(el("span", "", vm.claimed ? "ran job" : "reaped"));
+      const om = recentOutcomeMeta(vm);
+      const outWrap = el("span", `state-inline${om.cls}`);
+      outWrap.appendChild(makeDot(om.tone));
+      outWrap.appendChild(el("span", "", om.label));
       tdOutcome.appendChild(outWrap);
       tr.appendChild(tdOutcome);
 
@@ -605,7 +751,7 @@
     return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
   }
 
-  function renderCache(cache) {
+  function renderCache(cache, savings) {
     if (!els.cacheSection || !els.cacheCard) return;
     if (!cache || !cache.enabled) {
       els.cacheSection.classList.add("hidden");
@@ -614,13 +760,13 @@
     els.cacheSection.classList.remove("hidden");
     clear(els.cacheCard);
     const tone = cache.status === "ok" ? "ok" : (cache.status === "offline" ? "danger" : "warn");
-    els.cacheStatusNote.textContent = `${cache.backend || "cache"} · ${cache.status || "unknown"}`;
+    els.cacheStatusNote.textContent = `${cache.backend || "cache"} Â· ${cache.status || "unknown"}`;
 
     const head = el("div", "provider-head");
-    const left = el("div", "provider-title");
+    const left = el("div", "provider-identity");
     left.appendChild(makeDot(tone));
     left.appendChild(el("span", "provider-name", "Remote Zig Cache"));
-    left.appendChild(el("span", "pill mono", cache.backend || "local"));
+    left.appendChild(makePill(cache.backend || "local", tone));
     head.appendChild(left);
     head.appendChild(el("span", "num secondary", `${(Number(cache.hit_rate_percent) || 0).toFixed(1)}% hit rate`));
     els.cacheCard.appendChild(head);
@@ -639,10 +785,251 @@
       for (const r of repos) {
         const row = el("div", "kv-row");
         row.appendChild(el("span", "mono", r.repository));
-        row.appendChild(el("span", "num secondary", `${(Number(r.hit_rate_percent) || 0).toFixed(1)}% (${r.hits}/${r.hits + r.misses}) · ${formatBytes(r.stored_bytes)}`));
+        row.appendChild(el("span", "num secondary", `${(Number(r.hit_rate_percent) || 0).toFixed(1)}% (${r.hits}/${r.hits + r.misses}) Â· ${formatBytes(r.stored_bytes)}`));
         sub.appendChild(row);
       }
       els.cacheCard.appendChild(sub);
+    }
+
+    if (els.cacheSavingsCard) {
+      clear(els.cacheSavingsCard);
+      if (!savings || !savings.enabled) {
+        els.cacheSavingsCard.classList.add("hidden");
+      } else {
+        els.cacheSavingsCard.classList.remove("hidden");
+        const sHead = el("div", "provider-head");
+        const sLeft = el("div", "provider-identity");
+        sLeft.appendChild(makeDot(tone));
+        sLeft.appendChild(el("span", "provider-name", "Cache Savings"));
+        sLeft.appendChild(makePill(`${(Number(savings.effective_compression_ratio) || 3.2).toFixed(1)}x zstd`, "info"));
+        sHead.appendChild(sLeft);
+        sHead.appendChild(el("span", "num secondary", `${(Number(savings.estimated_build_minutes_saved) || 0).toFixed(1)} min saved`));
+        els.cacheSavingsCard.appendChild(sHead);
+
+        const sKvs = el("div", "kv-list");
+        addKVRow(sKvs, "Compressed Served", formatBytes(savings.compressed_bytes_served), "num");
+        addKVRow(sKvs, "Est. Raw Bytes Saved", formatBytes(savings.estimated_raw_bytes_saved), "num");
+        addKVRow(sKvs, "Hit Rate", `${(Number(savings.hit_rate_percent) || 0).toFixed(1)}% (${savings.total_hits || 0} hits)`, "num");
+        els.cacheSavingsCard.appendChild(sKvs);
+
+        const layers = Array.isArray(savings.layers) ? savings.layers : [];
+        if (layers.length > 0) {
+          const sub = el("div", "ops-sub-list");
+          for (const layer of layers) {
+            const row = el("div", "ops-sub-row");
+            const rHead = el("div", "ops-sub-head");
+            const lIdent = el("span", "state-inline");
+            lIdent.appendChild(makeDot(layer.active ? "ok" : "muted"));
+            lIdent.appendChild(el("span", "mono", layer.layer));
+            rHead.appendChild(lIdent);
+            const stat = layer.hits > 0 || layer.bytes_served > 0
+              ? `${layer.hits} hits (${(Number(layer.share_pct) || 0).toFixed(0)}%) Â· ${formatBytes(layer.bytes_served)}`
+              : (layer.active ? "active" : "inactive");
+            rHead.appendChild(el("span", "num secondary", stat));
+            row.appendChild(rHead);
+            if (layer.description) {
+              row.appendChild(el("div", "ops-sub-meta", layer.description));
+            }
+            sub.appendChild(row);
+          }
+          els.cacheSavingsCard.appendChild(sub);
+        }
+      }
+    }
+  }
+
+  function renderOpsHealth(data) {
+    if (!els.opsHealthSection) return;
+    let visibleCards = 0;
+
+    // 1. Hosted MCP Health
+    if (els.mcpCard) {
+      clear(els.mcpCard);
+      const mcp = data.mcp || (data.pipeline_health && data.pipeline_health.mcp);
+      if (mcp && mcp.enabled) {
+        els.mcpCard.classList.remove("hidden");
+        visibleCards++;
+        const tone = mcp.status === "healthy" ? "ok" : (mcp.status === "degraded" ? "warn" : "danger");
+        const head = el("div", "provider-head");
+        const ident = el("div", "provider-identity");
+        ident.appendChild(makeDot(tone));
+        ident.appendChild(el("span", "provider-name", "Hosted MCP"));
+        ident.appendChild(makePill(mcp.status || "unknown", tone));
+        head.appendChild(ident);
+        head.appendChild(el("span", "num secondary", mcp.latency_ms > 0 ? `${mcp.latency_ms}ms` : "--"));
+        els.mcpCard.appendChild(head);
+
+        const kvs = el("div", "kv-list");
+        if (mcp.base_url) addKVRow(kvs, "Endpoint", mcp.base_url, "mono");
+        addKVRow(kvs, "OAuth Metadata", mcp.oauth_metadata_ok ? `OK (${mcp.auth_servers_count || 0} auth)` : "Failed", mcp.oauth_metadata_ok ? "num" : "kv-val-danger");
+        addKVRow(kvs, "Auth Fail-Closed", mcp.mcp_auth_fail_closed ? "OK" : "Failed", mcp.mcp_auth_fail_closed ? "num" : "kv-val-danger");
+        addKVRow(kvs, "ForwardAuth Intercept", mcp.forward_auth_detected ? "Detected" : "Clean", mcp.forward_auth_detected ? "kv-val-danger" : "num");
+        addKVRow(kvs, "SSE Buffering Headers", mcp.sse_headers_ok ? "OK" : "Missing", mcp.sse_headers_ok ? "num" : "kv-val-warn");
+        if (mcp.checked_at) addKVRow(kvs, "Checked", formatTimeShort(mcp.checked_at), "num");
+        els.mcpCard.appendChild(kvs);
+
+        const issues = Array.isArray(mcp.issues) ? mcp.issues : [];
+        if (issues.length > 0 || mcp.probe_error) {
+          const box = el("div", "ops-issues");
+          for (const msg of issues) {
+            box.appendChild(el("div", "", `â€¢ ${msg}`));
+          }
+          if (mcp.probe_error && !issues.includes(mcp.probe_error)) {
+            box.appendChild(el("div", "", `â€¢ ${mcp.probe_error}`));
+          }
+          els.mcpCard.appendChild(box);
+        }
+      } else {
+        els.mcpCard.classList.add("hidden");
+      }
+    }
+
+    // 2. Pipeline Health (RFC 0002 EIL Harness & Emu CLI Canary)
+    if (els.pipelineHealthCard) {
+      clear(els.pipelineHealthCard);
+      const ph = data.pipeline_health;
+      if (ph && (ph.eil_harness_build || ph.emu_cli_canary)) {
+        els.pipelineHealthCard.classList.remove("hidden");
+        visibleCards++;
+        const targets = [ph.eil_harness_build, ph.emu_cli_canary].filter(Boolean);
+        const anyReg = targets.some((t) => t.status === "regression");
+        const anyHealthy = targets.some((t) => t.status === "healthy");
+        const cardTone = anyReg ? "danger" : (anyHealthy ? "ok" : "muted");
+
+        const head = el("div", "provider-head");
+        const ident = el("div", "provider-identity");
+        ident.appendChild(makeDot(cardTone));
+        ident.appendChild(el("span", "provider-name", "Pipeline Health"));
+        ident.appendChild(makePill(anyReg ? "regression" : (anyHealthy ? "healthy" : "no data"), cardTone));
+        head.appendChild(ident);
+        head.appendChild(el("span", "num secondary", "14d window"));
+        els.pipelineHealthCard.appendChild(head);
+
+        const list = el("div", "ops-sub-list");
+        for (const t of targets) {
+          const tone = t.status === "healthy" ? "ok" : (t.status === "regression" ? "danger" : "muted");
+          const row = el("div", "ops-sub-row");
+          const rHead = el("div", "ops-sub-head");
+          const tIdent = el("span", "state-inline");
+          tIdent.appendChild(makeDot(tone));
+          tIdent.appendChild(el("span", "mono cell-primary", t.target));
+          rHead.appendChild(tIdent);
+          rHead.appendChild(makePill(t.status || "no_data", tone));
+          row.appendChild(rHead);
+
+          const metaParts = [];
+          metaParts.push(`${t.sample_count_14d || 0} samples`);
+          if (t.latest_duration_ms > 0) metaParts.push(`last ${formatDurationMs(t.latest_duration_ms)}`);
+          if (t.avg_duration_ms > 0) metaParts.push(`avg ${formatDurationMs(t.avg_duration_ms)}`);
+          if (t.regression_count > 0) metaParts.push(`${t.regression_count} regression(s)`);
+          if (typeof t.cache_hit_rate_pct === "number") metaParts.push(`cache ${t.cache_hit_rate_pct.toFixed(1)}%`);
+          if (t.latest_commit) metaParts.push(t.latest_commit.slice(0, 8));
+          if (t.latest_branch) metaParts.push(t.latest_branch);
+          row.appendChild(el("div", "ops-sub-meta num", metaParts.join(" Â· ")));
+          list.appendChild(row);
+        }
+        els.pipelineHealthCard.appendChild(list);
+      } else {
+        els.pipelineHealthCard.classList.add("hidden");
+      }
+    }
+
+    // 3. Azure Spot Recovery
+    if (els.spotRecoveryCard) {
+      clear(els.spotRecoveryCard);
+      const sr = data.spot_recovery;
+      if (sr) {
+        els.spotRecoveryCard.classList.remove("hidden");
+        visibleCards++;
+        const tone = sr.status === "healthy" ? "ok" : (sr.status === "elevated" ? "warn" : "muted");
+        const head = el("div", "provider-head");
+        const ident = el("div", "provider-identity");
+        ident.appendChild(makeDot(tone));
+        ident.appendChild(el("span", "provider-name", "Azure Spot Recovery"));
+        ident.appendChild(makePill(sr.status || "no_data", tone));
+        head.appendChild(ident);
+        head.appendChild(el("span", "num secondary", `${sr.azure_observed_vms || 0} VMs`));
+        els.spotRecoveryCard.appendChild(head);
+
+        const kvs = el("div", "kv-list");
+        addKVRow(kvs, "Interrupted / Recovered", `${sr.interrupted_count || 0} / ${sr.recovered_count || 0}`, "num");
+        addKVRow(kvs, "Unrecovered / Overflow", `${sr.unrecovered_count || 0} / ${sr.overflow_fallback_count || 0}`, sr.unrecovered_count > 0 ? "num kv-val-danger" : "num");
+        addKVRow(kvs, "Interruption / Recovery %", `${(Number(sr.interruption_rate_pct) || 0).toFixed(1)}% / ${(Number(sr.recovery_rate_pct) || 0).toFixed(1)}%`, "num");
+        const recTime = sr.recovered_count > 0
+          ? `${formatDuration(sr.avg_recovery_seconds)} avg Â· ${formatDuration(sr.max_recovery_seconds)} max`
+          : "--";
+        addKVRow(kvs, "Recovery Time", recTime, "num");
+        els.spotRecoveryCard.appendChild(kvs);
+      } else {
+        els.spotRecoveryCard.classList.add("hidden");
+      }
+    }
+
+    els.opsHealthSection.classList.toggle("hidden", visibleCards === 0);
+  }
+
+  function boardPhaseTone(phase, overdue) {
+    const p = String(phase || "").toLowerCase();
+    if (p === "quarantined") return "danger";
+    if (p === "recovery_required" || p === "recovering" || overdue) return "warn";
+    if (p === "active" || p === "leased") return "info";
+    if (p === "idle" || p === "available") return "ok";
+    return "muted";
+  }
+
+  function renderBoards(boards) {
+    if (!els.boardsSection || !els.boardsTbody) return;
+    const list = Array.isArray(boards) ? boards : [];
+    if (list.length === 0) {
+      els.boardsSection.classList.add("hidden");
+      return;
+    }
+    els.boardsSection.classList.remove("hidden");
+    els.boardsCountPill.textContent = String(list.length);
+    const leased = list.filter((b) => Boolean(b.holder)).length;
+    const quarantined = list.filter((b) => String(b.phase || "").toLowerCase() === "quarantined").length;
+    els.boardsStatusNote.textContent = `${leased} leased Â· ${quarantined} quarantined`;
+
+    clear(els.boardsTbody);
+    for (const b of list) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "mono cell-primary", b.board_id));
+
+      const tdPhase = el("td");
+      const tone = boardPhaseTone(b.phase, b.overdue);
+      const phaseWrap = el("span", `state-inline${tone === "danger" ? " is-danger" : ""}`);
+      phaseWrap.appendChild(makeDot(tone));
+      phaseWrap.appendChild(el("span", "mono", b.phase || "unknown"));
+      tdPhase.appendChild(phaseWrap);
+      tr.appendChild(tdPhase);
+
+      const tdHolder = el("td", "mono");
+      if (b.holder) {
+        tdHolder.appendChild(el("div", "cell-primary", b.holder));
+        if (b.lease_id) {
+          tdHolder.appendChild(el("div", "cell-sub", b.lease_id));
+        }
+      } else {
+        tdHolder.textContent = "--";
+      }
+      tr.appendChild(tdHolder);
+
+      tr.appendChild(el("td", "mono muted", b.expires_at ? formatTimeShort(b.expires_at) : "--"));
+
+      const tdHB = el("td", "num");
+      if (b.holder) {
+        const hbWrap = el("span", `state-inline${b.overdue ? " is-danger" : ""}`);
+        hbWrap.appendChild(makeDot(b.overdue ? "warn" : "ok"));
+        const silenceTxt = `${formatDuration(b.silence_seconds || 0)} silent${b.overdue ? " (overdue)" : ""}`;
+        hbWrap.appendChild(el("span", "", silenceTxt));
+        tdHB.appendChild(hbWrap);
+      } else {
+        tdHB.textContent = "--";
+      }
+      tr.appendChild(tdHB);
+
+      tr.appendChild(el("td", "col-num num muted", `${b.generation || 0} / ${b.agent_high_water || 0}`));
+      els.boardsTbody.appendChild(tr);
     }
   }
 
@@ -651,14 +1038,21 @@
     renderAlerts(state.data.alerts);
     renderKPIs(state.data.summary || {});
     renderProviders(state.data.providers);
-    renderCache(state.data.cache);
+    renderCache(state.data.cache, state.data.cache_savings);
+    renderOpsHealth(state.data);
+    renderBoards(state.data.boards);
     renderRepos(state.data.repositories);
     renderFilterPills(state.data);
     renderActiveTable(state.data.active_vms);
     renderRecentTable(state.data.recent_vms);
   }
 
-  async function refresh() {
+  async function refresh(opts) {
+    const forceTelemetry = Boolean(opts && opts.forceTelemetry);
+    const shouldRefreshTelemetry = forceTelemetry ||
+      !state.telemetryInitialized ||
+      (state.autoRefresh && state.telemetryTickCount % TELEMETRY_TICK_INTERVAL === 0);
+
     try {
       const resp = await fetch("./api/overview", { cache: "no-store", headers: { Accept: "application/json" } });
       if (!resp.ok) {
@@ -668,10 +1062,19 @@
       els.liveDot.className = `status-dot ${state.autoRefresh ? "dot-ok" : "dot-warn"}`;
       els.lastUpdated.textContent = `Updated ${formatTimeShort(state.data.generated_at)}`;
       renderAll();
-      if (typeof window.ra8TelemetryRefresh === "function") window.ra8TelemetryRefresh();
     } catch (err) {
       els.liveDot.className = "status-dot dot-danger";
       els.lastUpdated.textContent = `Refresh error: ${err.message}`;
+    } finally {
+      if (forceTelemetry) {
+        state.telemetryTickCount = 1;
+      } else {
+        state.telemetryTickCount = (state.telemetryTickCount + 1) % TELEMETRY_TICK_INTERVAL;
+      }
+      if (shouldRefreshTelemetry && typeof window.ra8TelemetryRefresh === "function") {
+        state.telemetryInitialized = true;
+        window.ra8TelemetryRefresh();
+      }
     }
   }
 
@@ -682,13 +1085,13 @@
     }
     if (state.autoRefresh) {
       els.liveDot.className = "status-dot dot-ok";
-      state.timerId = setInterval(refresh, 5000);
+      state.timerId = setInterval(() => refresh({ forceTelemetry: false }), 5000);
     } else {
       els.liveDot.className = "status-dot dot-warn";
     }
   }
 
-  els.refreshNow.addEventListener("click", refresh);
+  els.refreshNow.addEventListener("click", () => refresh({ forceTelemetry: true }));
   els.toggleAuto.addEventListener("click", () => {
     state.autoRefresh = !state.autoRefresh;
     els.toggleAuto.textContent = state.autoRefresh ? "Auto 5s" : "Auto Paused";
@@ -697,9 +1100,12 @@
   });
   els.searchInput.addEventListener("input", (ev) => {
     state.search = ev.target.value.trim();
+    syncFiltersToURL();
     renderAll();
   });
 
-  refresh();
+  window.ra8ProviderLabel = providerLabel;
+  refresh({ forceTelemetry: true });
   schedule();
 })();
+

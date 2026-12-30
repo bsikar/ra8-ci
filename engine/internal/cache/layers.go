@@ -179,6 +179,9 @@ func (s *Store) PutSharedPkg(ctx context.Context, pkgParam, expectedSHA string, 
 	id := sharedPkgRepoKey + "/" + pkgHash
 	now := s.now().UTC()
 
+	unlock := s.lockKey(id)
+	defer unlock()
+
 	if _, found, headErr := s.backend.Head(ctx, bKey); headErr == nil && found {
 		if meta, ok := s.readObjectMeta(ctx, mKey); ok {
 			if meta.SHA256 != gotSHA {
@@ -286,6 +289,9 @@ func (s *Store) PutArtifact(ctx context.Context, owner, repo, name, contentKey, 
 	mKey := artifactMetaKey(owner, repo, validName, validKey)
 	id := fmt.Sprintf("%s/artifact/%s/%s", repoSlug, validName, validKey)
 	now := s.now().UTC()
+
+	unlock := s.lockKey(id)
+	defer unlock()
 
 	if _, found, headErr := s.backend.Head(ctx, bKey); headErr == nil && found {
 		if meta, ok := s.readObjectMeta(ctx, mKey); ok && meta.SHA256 == gotSHA {
@@ -415,6 +421,9 @@ func (s *Store) MissingBlobs(ctx context.Context, owner, repo string, digests []
 }
 
 func (s *Store) getVerifiedKeyedObject(ctx context.Context, repoSlug, id, bKey, mKey string) (io.ReadCloser, int64, string, error) {
+	unlock := s.lockKey(id)
+	defer unlock()
+
 	rc, _, err := s.backend.Get(ctx, bKey)
 	if err != nil {
 		if errors.Is(err, errNotFound) {

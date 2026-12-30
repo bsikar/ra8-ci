@@ -60,7 +60,7 @@ func gatherProxmoxRuntime(ctx context.Context, in labsupply.GatherInput, topolog
 			_, ok := topology.Profiles[id]
 			return ok
 		},
-		PrepareGuestSSH:              prepareProxmoxGuestSSHWithNetwork(in.RepositoryRoot, subnet, gateway),
+		PrepareGuestSSH:              prepareProxmoxGuestSSHWithHostAndNetwork(in.RepositoryRoot, pcfg.SSHHost, subnet, gateway),
 		BuildTerraformVariables:      buildProxmoxTerraformVariables,
 		VerifyTerraformStateResource: verifyProxmoxTerraformStateResource,
 		Network: labsupply.NetworkLifecycle{
@@ -157,6 +157,9 @@ func startProxmoxAPIProxy(ctx context.Context, sshHost, repositoryRoot, runtimeD
 	}
 	proxyPath := filepath.Join(repositoryRoot, "scripts", "dev", "ssh_loopback_proxy.py")
 	cmd := exec.Command("python3", proxyPath, "--port", strconv.Itoa(port), "--target", "api")
+	if trimmedHost := strings.TrimSpace(sshHost); trimmedHost != "" {
+		cmd.Env = mergeEnvOverrides(os.Environ(), []string{"RA8_PROXMOX_SSH_ALIAS=" + trimmedHost})
+	}
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {

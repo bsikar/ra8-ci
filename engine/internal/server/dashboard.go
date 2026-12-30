@@ -14,23 +14,52 @@ import (
 )
 
 // dashboardAuthorizer checks whether a caller may access the read-only fleet
-// dashboard surface across repositories.
+// dashboard surface.
 type dashboardAuthorizer interface {
 	AuthorizeDashboardRead(*http.Request) (string, error)
 }
 
-func (a mtlsAuthorizer) AuthorizeDashboardRead(r *http.Request) (string, error) {
-	if a.Store == nil || r.TLS == nil || len(r.TLS.VerifiedChains) == 0 ||
+// dashboardRepositoryAuthorizer resolves the exact set of repositories a
+// caller holds PermissionRead on for the dashboard surface. A "*" entry
+// denotes explicit fleet-wide read access across all repositories.
+type dashboardRepositoryAuthorizer interface {
+	AuthorizeDashboardReadRepositories(*http.Request) (string, []string, error)
+}
+
+func verifiedDashboardLeafCert(r *http.Request) ([]byte, bool) {
+	if r == nil || r.TLS == nil || len(r.TLS.VerifiedChains) == 0 ||
 		len(r.TLS.VerifiedChains[0]) == 0 || len(r.TLS.PeerCertificates) == 0 ||
 		len(r.TLS.PeerCertificates[0].Raw) == 0 {
-		return "", store.ErrDenied
+		return nil, false
 	}
 	leaf := r.TLS.PeerCertificates[0]
 	if r.TLS.VerifiedChains[0][0] == nil || !leaf.Equal(r.TLS.VerifiedChains[0][0]) ||
 		time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter) {
+		return nil, false
+	}
+	return leaf.Raw, true
+}
+
+func (a mtlsAuthorizer) AuthorizeDashboardRead(r *http.Request) (string, error) {
+	if a.Store == nil {
 		return "", store.ErrDenied
 	}
-	return a.Store.AuthorizeAnyRepositoryRead(r.Context(), leaf.Raw)
+	raw, ok := verifiedDashboardLeafCert(r)
+	if !ok {
+		return "", store.ErrDenied
+	}
+	return a.Store.AuthorizeAnyRepositoryRead(r.Context(), raw)
+}
+
+func (a mtlsAuthorizer) AuthorizeDashboardReadRepositories(r *http.Request) (string, []string, error) {
+	if a.Store == nil {
+		return "", nil, store.ErrDenied
+	}
+	raw, ok := verifiedDashboardLeafCert(r)
+	if !ok {
+		return "", nil, store.ErrDenied
+	}
+	return a.Store.AuthorizeDashboardReadRepositories(r.Context(), raw)
 }
 
 func (s *Server) registerDashboardRoutes(deployment Deployment) error {
@@ -63,7 +92,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusMethodNotAllowed, "method_not_allowed", "dashboard is strictly read-only", false)
 		return
 	}
-	if _, err := s.authorizeDashboardRead(r); err != nil {
+	scope, err := s.authorizeDashboardReadScope(r)
+	if err != nil {
 		if errors.Is(err, store.ErrDenied) {
 			s.denyAuditAction(w, r, certificateActor(r), "dashboard_read", "dashboard",
 				http.StatusForbidden, "forbidden", "client certificate is not authorized to read fleet dashboard")
@@ -80,7 +110,17 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusServiceUnavailable, "unavailable", "dashboard is not initialized", true)
 		return
 	}
-	stripped := r.Clone(r.Context())
+	defaultOwner := s.dashboard.GitHubOwner()
+	if reqRepo := strings.TrimSpace(r.URL.Query().Get("repository")); reqRepo != "" && scope.IsScoped() && !scope.AllowsRepo(reqRepo, defaultOwner) {
+		actor := scope.Principal
+		if actor == "" {
+			actor = certificateActor(r)
+		}
+		s.denyAuditAction(w, r, actor, "dashboard_read", reqRepo,
+			http.StatusForbidden, "forbidden", "client certificate is not authorized to read requested repository")
+		return
+	}
+	stripped := r.Clone(dashboard.WithAuthScope(r.Context(), scope))
 	urlCopy := *r.URL
 	urlCopy.Path = strings.TrimPrefix(r.URL.Path, "/dashboard")
 	if urlCopy.Path == "" {
@@ -91,8 +131,36 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) authorizeDashboardRead(r *http.Request) (string, error) {
-	if da, ok := s.auth.(dashboardAuthorizer); ok {
-		return da.AuthorizeDashboardRead(r)
+	scope, err := s.authorizeDashboardReadScope(r)
+	if err != nil {
+		return "", err
 	}
-	return "", store.ErrDenied
+	return scope.Principal, nil
+}
+
+func (s *Server) authorizeDashboardReadScope(r *http.Request) (dashboard.AuthScope, error) {
+	if da, ok := s.auth.(dashboardRepositoryAuthorizer); ok {
+		principal, repos, err := da.AuthorizeDashboardReadRepositories(r)
+		if err != nil {
+			return dashboard.AuthScope{}, err
+		}
+		scope := dashboard.NewAuthScope(principal, repos)
+		if !scope.HasAnyAccess() {
+			return dashboard.AuthScope{}, store.ErrDenied
+		}
+		return scope, nil
+	}
+	if da, ok := s.auth.(dashboardAuthorizer); ok {
+		principal, err := da.AuthorizeDashboardRead(r)
+		if err != nil {
+			return dashboard.AuthScope{}, err
+		}
+		// Legacy authorizers without per-repo enumeration must explicitly
+		// authorize the fleet-wide "*" scope to prevent cross-repo bypass.
+		if _, starErr := s.auth.Authorize(r, "*", store.PermissionRead); starErr == nil {
+			return dashboard.FleetAuthScope(principal), nil
+		}
+		return dashboard.AuthScope{}, store.ErrDenied
+	}
+	return dashboard.AuthScope{}, store.ErrDenied
 }

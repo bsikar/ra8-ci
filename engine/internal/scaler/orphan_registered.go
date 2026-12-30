@@ -70,6 +70,7 @@ func (h *Handler) reconcileOrphanedRegistered(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, reservation := range candidates {
 		if reservation.Provider != "" && reservation.Provider != h.config.Provider {
 			continue
@@ -85,13 +86,81 @@ func (h *Handler) reconcileOrphanedRegistered(ctx context.Context) error {
 		if err != nil || exists {
 			continue
 		}
-		_, err = h.vms.Get(ctx, identity)
-		if !errors.Is(err, scaleset.ErrNotFound) && !errors.Is(err, scaleset.ErrBillingDisabled) {
+		observed, err := h.vms.Get(ctx, identity)
+		if errors.Is(err, scaleset.ErrNotFound) || errors.Is(err, scaleset.ErrBillingDisabled) {
+			if _, relErr := ledger.ReleaseOrphanedRegisteredRunnerVM(ctx, h.config.Actor, reservation.ID, reservation.Generation); relErr != nil && !errors.Is(relErr, store.ErrConflict) {
+				errs = append(errs, relErr)
+			}
 			continue
 		}
-		if _, err := ledger.ReleaseOrphanedRegisteredRunnerVM(ctx, h.config.Actor, reservation.ID, reservation.Generation); err != nil && !errors.Is(err, store.ErrConflict) {
+		if err != nil {
+			continue
+		}
+		// Runner no longer exists in GitHub past the grace period, yet the VM is
+		// still alive on the provider: drive fenced draining -> stop -> destroy.
+		if err := h.reapAliveOrphanedRegistered(ctx, reservation, identity, observed); err != nil && !errors.Is(err, store.ErrConflict) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (h *Handler) reapAliveOrphanedRegistered(ctx context.Context, reservation store.RunnerVM, identity scaleset.Identity, observed scaleset.VM) error {
+	if observed.Protected || observed.Locked || !store.ValidID(h.config.CleanupApprovalID) {
+		return nil
+	}
+	vm, err := h.ledger.MarkRunnerVMDraining(ctx, h.config.Actor, reservation.ID, reservation.Generation)
+	if err != nil {
+		return err
+	}
+	if vm.State == "draining" {
+		evidenceID, idErr := store.NewID()
+		if idErr != nil {
+			return idErr
+		}
+		stopProof := store.RunnerVMSafetyEvidence{
+			EvidenceID:         evidenceID,
+			ObservedAt:         time.Now().UTC(),
+			Drained:            true,
+			NoActiveJob:        true,
+			RunnerDeregistered: true,
+			ExternalRunnerID:   vm.ExternalRunnerID,
+		}
+		vm, err = h.execute(ctx, vm, "stop", stopProof)
+		if err != nil {
 			return err
 		}
 	}
-	return nil
+	if vm.State != "stopped" || !vm.CleanupRequested {
+		return nil
+	}
+	var expectedDigest string
+	afterStop, getErr := h.vms.Get(ctx, identity)
+	if getErr != nil {
+		if !errors.Is(getErr, scaleset.ErrNotFound) && !errors.Is(getErr, scaleset.ErrBillingDisabled) {
+			return getErr
+		}
+		expectedDigest = "0000000000000000000000000000000000000000"
+	} else {
+		if afterStop.Status != "stopped" || afterStop.Protected || afterStop.Locked || !digestPattern.MatchString(afterStop.ConfigDigest) {
+			return nil
+		}
+		expectedDigest = afterStop.ConfigDigest
+	}
+	evidenceID, idErr := store.NewID()
+	if idErr != nil {
+		return idErr
+	}
+	destroyProof := store.RunnerVMSafetyEvidence{
+		EvidenceID:           evidenceID,
+		ObservedAt:           time.Now().UTC(),
+		Drained:              true,
+		NoActiveJob:          true,
+		RunnerDeregistered:   true,
+		ExternalRunnerID:     vm.ExternalRunnerID,
+		ApprovalID:           h.config.CleanupApprovalID,
+		ExpectedConfigDigest: expectedDigest,
+	}
+	_, err = h.execute(ctx, vm, "destroy", destroyProof)
+	return err
 }

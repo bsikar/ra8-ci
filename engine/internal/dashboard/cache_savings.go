@@ -50,8 +50,19 @@ type CacheSavingsOverview struct {
 }
 
 func (h *Handler) handleCacheSavings(w http.ResponseWriter, r *http.Request) {
+	scope, reqRepo, allowed := h.checkRequestRepositoryScope(r)
+	if !allowed {
+		writeDashboardForbidden(w, "repository not authorized")
+		return
+	}
 	now := h.now().UTC()
 	cacheOverview, _ := h.collectCacheOverview(r.Context(), now)
+	if scope.IsScoped() {
+		cacheOverview = filterCacheOverviewForScope(cacheOverview, scope, h.githubOwner)
+	}
+	if reqRepo != "" {
+		cacheOverview = filterCacheOverviewForScope(cacheOverview, NewAuthScope("", []string{reqRepo}), h.githubOwner)
+	}
 	savings := computeCacheSavings(cacheOverview, now)
 
 	w.Header().Set("Content-Type", "application/json")

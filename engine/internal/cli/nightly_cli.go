@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +23,8 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
+var validSoakBoardIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
 type nightlySubcommand struct {
 	Name  string
 	Usage string
@@ -29,10 +33,10 @@ type nightlySubcommand struct {
 
 func nightlySubcommands() []nightlySubcommand {
 	return []nightlySubcommand{
-		{Name: "fuzz", Usage: "fuzz [--firmware-dir DIR] [--emulator-dir DIR] [--corpus-root DIR] [--duration DURATION] [--dry-run] [--json]", Run: nightlyFuzzCommand},
-		{Name: "triage", Usage: "triage --target NAME --kind firmware-zig|emulator --repo OWNER/REPO --log FILE [--reproducer FILE] [--trace FILE] [--project KEY] [--dry-run] [--json]", Run: nightlyTriageCommand},
-		{Name: "soak", Usage: "soak [--boards ek-ra8d2,fpb-ra8e1,fpb-ra4t1] [--duration DURATION] [--lease-window DURATION] [--dry-run] [--json]", Run: nightlySoakCommand},
-		{Name: "route-check", Usage: "route-check [--provider azure|gcp] [--daily-spend USD] [--daily-cap USD] [--threshold PCT] [--proxmox-slots N] [--hyperv-slots N]", Run: nightlyRouteCheckCommand},
+		{Name: "fuzz", Usage: "fuzz [--firmware-dir DIR] [--emulator-dir DIR] [--repo OWNER/REPO] [--project KEY] [--corpus-root DIR] [--duration DURATION] [--dry-run] [--json]", Run: nightlyFuzzCommand},
+		{Name: "triage", Usage: "triage --target NAME --kind firmware-zig|emulator --repo OWNER/REPO --log FILE [--reproducer FILE] [--trace FILE] [--project KEY] [--assignee LOGIN] [--dry-run] [--json]", Run: nightlyTriageCommand},
+		{Name: "soak", Usage: "soak [--boards ID[,ID...]] [--task-prefix PREFIX] [--duration DURATION] [--lease-window DURATION] [--dry-run] [--json]", Run: nightlySoakCommand},
+		{Name: "route-check", Usage: "route-check [--provider azure|gcp] [--overflow-providers LIST] [--daily-spend USD] [--daily-cap USD] [--threshold PCT] [--proxmox-slots N] [--hyperv-slots N] [--gcp-slots N] [--container-slots N]", Run: nightlyRouteCheckCommand},
 	}
 }
 
@@ -58,6 +62,14 @@ func nightlyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 {
 		return nightlyUsageError()
 	}
+	if isHelpArg(args[0]) {
+		helpOut := out
+		if helpOut == nil {
+			helpOut = os.Stderr
+		}
+		fmt.Fprintln(helpOut, nightlyUsageError().Error())
+		return nil
+	}
 	for _, sub := range nightlySubcommands() {
 		if sub.Name == args[0] {
 			return sub.Run(ctx, args[1:], out)
@@ -68,28 +80,47 @@ func nightlyCommand(ctx context.Context, args []string, out io.Writer) error {
 
 func nightlyFuzzCommand(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("nightly fuzz", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	fwDir := flags.String("firmware-dir", "", "path to ra8-firmware checkout for zig build test --fuzz")
-	emuDir := flags.String("emulator-dir", "", "path to ra8-emulator checkout for ra8_emulator fuzz")
+	fwDir := flags.String("firmware-dir", "", "path to firmware checkout for zig build test --fuzz")
+	emuDir := flags.String("emulator-dir", "", "path to emulator checkout for ra8_emulator fuzz")
 	emuBin := flags.String("emulator-bin", "ra8_emulator", "ra8_emulator binary path")
+	repoOverride := flags.String("repo", "", "override repository slug (owner/repo) for fuzz targets")
+	fwRepoFlag := flags.String("firmware-repo", "", "override repository slug for firmware fuzz target")
+	emuRepoFlag := flags.String("emulator-repo", "", "override repository slug for emulator fuzz target")
 	corpusRoot := flags.String("corpus-root", "/var/lib/ra8-ci/fuzz-corpus", "persistent corpus root directory")
 	duration := flags.Duration("duration", 30*time.Minute, "fuzz duration per target")
 	commitSHA := flags.String("commit", "", "commit SHA under test")
 	runID := flags.String("run-id", "", "nightly run identifier")
 	ytURL := flags.String("youtrack-url", os.Getenv("RA8_CI_YOUTRACK_URL"), "YouTrack base URL for automated crash filing")
-	ytProject := flags.String("youtrack-project", "RA8EMU", "YouTrack project shortName")
+	defaultYTProject := envOrDefault("YOUTRACK_PROJECT", "RA8EMU")
+	var ytProject string
+	flags.StringVar(&ytProject, "youtrack-project", defaultYTProject, "YouTrack project shortName")
+	flags.StringVar(&ytProject, "project", defaultYTProject, "YouTrack project shortName (alias for --youtrack-project)")
 	ytTokenEnv := flags.String("youtrack-token-env", "YOUTRACK_TOKEN", "env var holding YouTrack token")
 	dryRun := flags.Bool("dry-run", false, "print planned fuzz targets and corpus commands without running")
 	jsonOut := flags.Bool("json", false, "output JSON report")
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, out); err != nil {
 		return err
+	} else if helped {
+		return nil
+	}
+	resolveFuzzRepo := func(specific, envKey, fallback string) string {
+		if v := strings.TrimSpace(specific); v != "" {
+			return v
+		}
+		if v := strings.TrimSpace(*repoOverride); v != "" {
+			return v
+		}
+		if v := strings.TrimSpace(envnames.Get(envKey)); v != "" {
+			return v
+		}
+		return fallback
 	}
 	var targets []fuzz.TargetSpec
 	if strings.TrimSpace(*fwDir) != "" {
 		targets = append(targets, fuzz.TargetSpec{
 			Name:     "firmware-zig-fuzz",
 			Kind:     fuzz.TargetFirmwareZig,
-			Repo:     "bsikar/ra8-firmware",
+			Repo:     resolveFuzzRepo(*fwRepoFlag, "FIRMWARE_REPO", "bsikar/ra8-firmware"),
 			WorkDir:  strings.TrimSpace(*fwDir),
 			Duration: *duration,
 		})
@@ -98,7 +129,7 @@ func nightlyFuzzCommand(ctx context.Context, args []string, out io.Writer) error
 		targets = append(targets, fuzz.TargetSpec{
 			Name:       "ra8-emulator-fuzz",
 			Kind:       fuzz.TargetEmulator,
-			Repo:       "bsikar/ra8-emulator",
+			Repo:       resolveFuzzRepo(*emuRepoFlag, "EMULATOR_REPO", "bsikar/ra8-emulator"),
 			WorkDir:    strings.TrimSpace(*emuDir),
 			BinaryPath: strings.TrimSpace(*emuBin),
 			Duration:   *duration,
@@ -109,9 +140,10 @@ func nightlyFuzzCommand(ctx context.Context, args []string, out io.Writer) error
 	}
 	if *dryRun {
 		return writeJSON(out, map[string]any{
-			"dry_run":     true,
-			"corpus_root": *corpusRoot,
-			"targets":     targets,
+			"dry_run":          true,
+			"corpus_root":      *corpusRoot,
+			"youtrack_project": strings.TrimSpace(ytProject),
+			"targets":          targets,
 		})
 	}
 
@@ -134,7 +166,7 @@ func nightlyFuzzCommand(ctx context.Context, args []string, out io.Writer) error
 		ytClient, err := fuzz.NewYouTrackClient(fuzz.YouTrackConfig{
 			BaseURL: strings.TrimSpace(*ytURL),
 			Token:   strings.TrimSpace(os.Getenv(strings.TrimSpace(*ytTokenEnv))),
-			Project: strings.TrimSpace(*ytProject),
+			Project: strings.TrimSpace(ytProject),
 		})
 		if err != nil {
 			return err
@@ -169,7 +201,6 @@ func nightlyFuzzCommand(ctx context.Context, args []string, out io.Writer) error
 
 func nightlyTriageCommand(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("nightly triage", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	targetName := flags.String("target", "", "fuzz target name")
 	kind := flags.String("kind", string(fuzz.TargetEmulator), "target kind: firmware-zig or emulator")
 	repo := flags.String("repo", "", "repository slug (owner/repo)")
@@ -179,13 +210,15 @@ func nightlyTriageCommand(ctx context.Context, args []string, out io.Writer) err
 	reproPath := flags.String("reproducer", "", "path to minimized reproducer file")
 	tracePath := flags.String("trace", "", "path to .ra8trace file")
 	ytURL := flags.String("youtrack-url", os.Getenv("RA8_CI_YOUTRACK_URL"), "YouTrack base URL")
-	project := flags.String("project", "RA8EMU", "YouTrack project shortName")
-	assignee := flags.String("assignee", "bsikar", "YouTrack assignee login")
+	project := flags.String("project", envOrDefault("YOUTRACK_PROJECT", "RA8EMU"), "YouTrack project shortName")
+	assignee := flags.String("assignee", strings.TrimSpace(envnames.Get("YOUTRACK_ASSIGNEE")), "optional YouTrack assignee login")
 	tokenEnv := flags.String("token-env", "YOUTRACK_TOKEN", "env var holding YouTrack token")
 	dryRun := flags.Bool("dry-run", false, "triage without calling YouTrack API")
 	jsonOut := flags.Bool("json", false, "output JSON result")
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, out); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if strings.TrimSpace(*targetName) == "" || strings.TrimSpace(*logPath) == "" {
 		return errors.New("nightly triage requires --target and --log")
@@ -239,14 +272,16 @@ func nightlyTriageCommand(ctx context.Context, args []string, out io.Writer) err
 
 func nightlySoakCommand(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("nightly soak", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	boardsCSV := flags.String("boards", "ek-ra8d2,fpb-ra8e1,fpb-ra4t1", "comma-separated board IDs")
+	boardsCSV := flags.String("boards", envOrDefault("SOAK_BOARDS", "ek-ra8d2,fpb-ra8e1,fpb-ra4t1"), "comma-separated board IDs (optionally board_id:task_name)")
+	taskPrefix := flags.String("task-prefix", "hil-", "default catalog task name prefix for custom board IDs")
 	duration := flags.Duration("duration", 2*time.Hour, "soak duration per board")
 	leaseWindow := flags.Duration("lease-window", 2*time.Hour, "board lease window per take/extend")
 	dryRun := flags.Bool("dry-run", false, "output soak plan without leasing boards")
 	jsonOut := flags.Bool("json", false, "output JSON plan")
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, out); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 
 	defaults := map[string]hilsoak.BoardSpec{}
@@ -255,13 +290,33 @@ func nightlySoakCommand(ctx context.Context, args []string, out io.Writer) error
 	}
 	var selected []hilsoak.BoardSpec
 	for _, raw := range strings.Split(*boardsCSV, ",") {
-		id := strings.TrimSpace(raw)
-		if id == "" {
+		entry := strings.TrimSpace(raw)
+		if entry == "" {
 			continue
+		}
+		id, explicitTask, hasTask := strings.Cut(entry, ":")
+		id = strings.TrimSpace(id)
+		explicitTask = strings.TrimSpace(explicitTask)
+		if !validSoakBoardIDPattern.MatchString(id) || strings.Contains(id, "..") {
+			return fmt.Errorf("invalid nightly soak board ID %q", id)
+		}
+		if hasTask && (!validSoakBoardIDPattern.MatchString(explicitTask) || strings.Contains(explicitTask, "..")) {
+			return fmt.Errorf("invalid nightly soak task name %q for board %q", explicitTask, id)
 		}
 		spec, ok := defaults[id]
 		if !ok {
-			return fmt.Errorf("unknown nightly soak board %q (supported: ek-ra8d2, fpb-ra8e1, fpb-ra4t1)", id)
+			prefix := strings.TrimSpace(*taskPrefix)
+			taskName := prefix + id
+			if explicitTask != "" {
+				taskName = explicitTask
+			}
+			spec = hilsoak.BoardSpec{
+				BoardID:    id,
+				BoardModel: strings.ToUpper(id),
+				TaskName:   taskName,
+			}
+		} else if explicitTask != "" {
+			spec.TaskName = explicitTask
 		}
 		spec.SoakDuration = *duration
 		selected = append(selected, spec)
@@ -372,8 +427,8 @@ func (r *hilSoakRunClientRunner) RunIteration(ctx context.Context, spec hilsoak.
 
 func nightlyRouteCheckCommand(_ context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("nightly route-check", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	provider := flags.String("provider", "azure", "primary cloud provider")
+	overflowProvidersCSV := flags.String("overflow-providers", "proxmox,hyperv", "comma-separated overflow providers in priority order (e.g. proxmox,hyperv,gcp,container)")
 	dailySpend := flags.Float64("daily-spend", 0, "rolling 24h cloud spend USD")
 	dailyCap := flags.Float64("daily-cap", 25.0, "daily cloud spend cap USD")
 	monthlySpend := flags.Float64("monthly-spend", 0, "rolling 30d cloud spend USD")
@@ -382,22 +437,57 @@ func nightlyRouteCheckCommand(_ context.Context, args []string, out io.Writer) e
 	primarySlots := flags.Int("primary-slots", 4, "available primary cloud slots")
 	proxmoxSlots := flags.Int("proxmox-slots", 4, "available Proxmox overflow slots")
 	hypervSlots := flags.Int("hyperv-slots", 2, "available Hyper-V overflow slots")
-	if err := flags.Parse(args); err != nil {
+	gcpSlots := flags.Int("gcp-slots", 0, "available GCP overflow slots")
+	containerSlots := flags.Int("container-slots", 0, "available container overflow slots")
+	overflowSlotsCSV := flags.String("overflow-slots", "", "optional comma-separated provider=N slot overrides (e.g. gcp=4,container=2)")
+	if helped, err := parseFlagSet(flags, args, out); err != nil {
 		return err
+	} else if helped {
+		return nil
+	}
+
+	var overflowProviders []string
+	for _, raw := range strings.Split(*overflowProvidersCSV, ",") {
+		p := strings.ToLower(strings.TrimSpace(raw))
+		if p != "" {
+			overflowProviders = append(overflowProviders, p)
+		}
+	}
+	if len(overflowProviders) == 0 {
+		overflowProviders = []string{"proxmox", "hyperv"}
+	}
+
+	slots := map[string]int{
+		"proxmox":   *proxmoxSlots,
+		"hyperv":    *hypervSlots,
+		"gcp":       *gcpSlots,
+		"container": *containerSlots,
+	}
+	if strings.TrimSpace(*overflowSlotsCSV) != "" {
+		for _, entry := range strings.Split(*overflowSlotsCSV, ",") {
+			entry = strings.TrimSpace(entry)
+			if entry == "" {
+				continue
+			}
+			k, v, ok := strings.Cut(entry, "=")
+			k = strings.ToLower(strings.TrimSpace(k))
+			n, err := strconv.Atoi(strings.TrimSpace(v))
+			if !ok || k == "" || err != nil || n < 0 {
+				return fmt.Errorf("invalid --overflow-slots entry %q (expected provider=N with N>=0)", entry)
+			}
+			slots[k] = n
+		}
 	}
 
 	dec := evaluateNightlyBudgetRouting(nightlyRoutingInput{
-		PrimaryProvider:       strings.TrimSpace(*provider),
-		OverflowProviders:     []string{"proxmox", "hyperv"},
-		ThresholdPercent:      *threshold,
-		SpendSummary:          store.CloudSpendSummary{Spend24hUSD: *dailySpend, Spend30dUSD: *monthlySpend},
-		DailySpendCapUSD:      *dailyCap,
-		MonthlySpendCapUSD:    *monthlyCap,
-		PrimaryAvailableSlots: *primarySlots,
-		OverflowAvailableSlots: map[string]int{
-			"proxmox": *proxmoxSlots,
-			"hyperv":  *hypervSlots,
-		},
+		PrimaryProvider:        strings.TrimSpace(*provider),
+		OverflowProviders:      overflowProviders,
+		ThresholdPercent:       *threshold,
+		SpendSummary:           store.CloudSpendSummary{Spend24hUSD: *dailySpend, Spend30dUSD: *monthlySpend},
+		DailySpendCapUSD:       *dailyCap,
+		MonthlySpendCapUSD:     *monthlyCap,
+		PrimaryAvailableSlots:  *primarySlots,
+		OverflowAvailableSlots: slots,
 	})
 	return writeJSON(out, dec)
 }

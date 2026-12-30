@@ -6,6 +6,7 @@ package azure
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -23,7 +24,9 @@ type ReapReport struct {
 
 // ReapOrphans scans every configured Azure region resource group for
 // managed-by=ra8-ci VMs, unattached NICs, unattached Public IPs, and unattached
-// OS disks older than maxAge and deletes them.
+// OS disks belonging to this controller's scale-set / NamePrefix that are older
+// than maxAge, and deletes them. Resources with missing or unparseable
+// creation timestamps are skipped fail-closed.
 func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapReport, error) {
 	if c == nil || ctx == nil || maxAge <= 0 {
 		return ReapReport{}, fmt.Errorf("%w: ReapOrphans requires non-nil client, context, and positive maxAge", ErrInvalid)
@@ -43,7 +46,13 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 					continue
 				}
 				vmName := ptrStr(vm.Name)
+				if !c.ownsOrphanVM(vmName, vm.Tags) {
+					continue
+				}
 				if !tagOlderThan(vm.Tags, now, maxAge) {
+					if tagCreatedAtTime(vm.Tags).IsZero() {
+						log.Printf("azure orphan reaper: skipping VM %s/%s with missing or unparseable %s tag", r.ResourceGroup, vmName, tagCreatedAt)
+					}
 					if vmName != "" {
 						liveManagedVMs[vmName] = true
 					}
@@ -78,18 +87,25 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 				if !isManagedTag(nic.Tags) {
 					continue
 				}
+				nicName := ptrStr(nic.Name)
+				if !c.ownsOrphanAttachment(nicName, nic.Tags) {
+					continue
+				}
 				if nic.Properties != nil && nic.Properties.VirtualMachine != nil && ptrStr(nic.Properties.VirtualMachine.ID) != "" {
 					continue
 				}
 				if !tagOlderThan(nic.Tags, now, maxAge) {
+					if tagCreatedAtTime(nic.Tags).IsZero() {
+						log.Printf("azure orphan reaper: skipping NIC %s/%s with missing or unparseable %s tag", r.ResourceGroup, nicName, tagCreatedAt)
+					}
 					continue
 				}
-				if delErr := ignoreNotFound(c.network.DeleteNIC(ctx, r.ResourceGroup, ptrStr(nic.Name))); delErr != nil {
-					errs = append(errs, fmt.Sprintf("%s delete NIC %s: %v", r.Location, ptrStr(nic.Name), delErr))
+				if delErr := ignoreNotFound(c.network.DeleteNIC(ctx, r.ResourceGroup, nicName)); delErr != nil {
+					errs = append(errs, fmt.Sprintf("%s delete NIC %s: %v", r.Location, nicName, delErr))
 					continue
 				}
 				report.NICsDeleted++
-				report.DeletedResources = append(report.DeletedResources, r.ResourceGroup+"/nic/"+ptrStr(nic.Name))
+				report.DeletedResources = append(report.DeletedResources, r.ResourceGroup+"/nic/"+nicName)
 			}
 		}
 
@@ -101,18 +117,25 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 				if !isManagedTag(pip.Tags) {
 					continue
 				}
+				pipName := ptrStr(pip.Name)
+				if !c.ownsOrphanAttachment(pipName, pip.Tags) {
+					continue
+				}
 				if pip.Properties != nil && pip.Properties.IPConfiguration != nil && ptrStr(pip.Properties.IPConfiguration.ID) != "" {
 					continue
 				}
 				if !tagOlderThan(pip.Tags, now, maxAge) {
+					if tagCreatedAtTime(pip.Tags).IsZero() {
+						log.Printf("azure orphan reaper: skipping PIP %s/%s with missing or unparseable %s tag", r.ResourceGroup, pipName, tagCreatedAt)
+					}
 					continue
 				}
-				if delErr := ignoreNotFound(c.network.DeletePublicIP(ctx, r.ResourceGroup, ptrStr(pip.Name))); delErr != nil {
-					errs = append(errs, fmt.Sprintf("%s delete PIP %s: %v", r.Location, ptrStr(pip.Name), delErr))
+				if delErr := ignoreNotFound(c.network.DeletePublicIP(ctx, r.ResourceGroup, pipName)); delErr != nil {
+					errs = append(errs, fmt.Sprintf("%s delete PIP %s: %v", r.Location, pipName, delErr))
 					continue
 				}
 				report.PublicIPsDeleted++
-				report.DeletedResources = append(report.DeletedResources, r.ResourceGroup+"/pip/"+ptrStr(pip.Name))
+				report.DeletedResources = append(report.DeletedResources, r.ResourceGroup+"/pip/"+pipName)
 			}
 		}
 
@@ -127,15 +150,19 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 				if ptrStr(d.ManagedBy) != "" {
 					continue
 				}
+				diskName := ptrStr(d.Name)
 				if !diskOlderThan(d, now, maxAge) {
+					if tagCreatedAtTime(d.Tags).IsZero() && (d.Properties == nil || d.Properties.TimeCreated == nil || d.Properties.TimeCreated.IsZero()) {
+						log.Printf("azure orphan reaper: skipping disk %s/%s with missing or unparseable creation timestamp", r.ResourceGroup, diskName)
+					}
 					continue
 				}
-				if delErr := ignoreNotFound(c.compute.DeleteDisk(ctx, r.ResourceGroup, ptrStr(d.Name))); delErr != nil {
-					errs = append(errs, fmt.Sprintf("%s delete disk %s: %v", r.Location, ptrStr(d.Name), delErr))
+				if delErr := ignoreNotFound(c.compute.DeleteDisk(ctx, r.ResourceGroup, diskName)); delErr != nil {
+					errs = append(errs, fmt.Sprintf("%s delete disk %s: %v", r.Location, diskName, delErr))
 					continue
 				}
 				report.DisksDeleted++
-				report.DeletedResources = append(report.DeletedResources, r.ResourceGroup+"/disk/"+ptrStr(d.Name))
+				report.DeletedResources = append(report.DeletedResources, r.ResourceGroup+"/disk/"+diskName)
 			}
 		}
 	}
@@ -144,6 +171,69 @@ func (c *Client) ReapOrphans(ctx context.Context, maxAge time.Duration) (ReapRep
 		return report, fmt.Errorf("%w: orphan reap errors: %s", ErrUnavailable, strings.Join(errs, "; "))
 	}
 	return report, nil
+}
+
+func (c *Client) matchesNamePrefixOrProfile(name string) bool {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	for _, prof := range c.topology.Profiles {
+		if prof.Name == "" {
+			continue
+		}
+		pLower := strings.ToLower(prof.Name)
+		if lower == pLower || strings.HasPrefix(lower, pLower+"-") {
+			return true
+		}
+	}
+	prefix := strings.ToLower(strings.TrimSpace(c.cfg.NamePrefix))
+	return prefix != "" && strings.HasPrefix(lower, prefix)
+}
+
+func (c *Client) matchesProfileRunnerName(scaleSet string) bool {
+	ss := strings.TrimSpace(scaleSet)
+	if ss == "" {
+		return false
+	}
+	for _, prof := range c.topology.Profiles {
+		if prof.RunnerName != "" && strings.EqualFold(prof.RunnerName, ss) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Client) ownsOrphanVM(name string, tags map[string]*string) bool {
+	return c.ownsOrphanResource(name, tags, true)
+}
+
+func (c *Client) ownsOrphanAttachment(name string, tags map[string]*string) bool {
+	customPrefix := strings.TrimSpace(c.cfg.NamePrefix) != "" &&
+		!strings.EqualFold(strings.TrimSpace(c.cfg.NamePrefix), defaultNamePrefix)
+	return c.ownsOrphanResource(name, tags, customPrefix)
+}
+
+func (c *Client) ownsOrphanResource(name string, tags map[string]*string, requireNamePrefixFallback bool) bool {
+	targetSS := strings.TrimSpace(c.targetScaleSet())
+	resSS := strings.TrimSpace(tagValue(tags, tagScaleSet))
+	if targetSS != "" {
+		if resSS != "" {
+			return resSS == targetSS
+		}
+		if requireNamePrefixFallback {
+			return c.matchesNamePrefixOrProfile(name)
+		}
+		return true
+	}
+	if resSS != "" {
+		return c.matchesProfileRunnerName(resSS)
+	}
+	if requireNamePrefixFallback {
+		return c.matchesNamePrefixOrProfile(name)
+	}
+	return true
 }
 
 func tagCreatedAtTime(tags map[string]*string) time.Time {
@@ -159,13 +249,14 @@ func tagCreatedAtTime(tags map[string]*string) time.Time {
 	return time.Time{}
 }
 
-// isManagedOrRunnerOSDisk matches managed-by=ra8-ci disks and untagged
-// implicitly created runner OS disks (for example 32 GiB managed OS disks on
-// Standard_B4als_v2 where Azure Compute does not propagate VM tags onto the
-// OS disk). Disks tagged by any other owner are never touched.
+// isManagedOrRunnerOSDisk matches managed-by=ra8-ci disks belonging to this
+// controller's scale-set / NamePrefix and untagged implicitly created runner OS
+// disks (for example 32 GiB managed OS disks on Standard_B4als_v2 where Azure
+// Compute does not propagate VM tags onto the OS disk). Disks tagged by any
+// other owner or scale-set are never touched.
 func (c *Client) isManagedOrRunnerOSDisk(d armcompute.Disk) bool {
 	if isManagedTag(d.Tags) {
-		return true
+		return c.ownsOrphanAttachment(ptrStr(d.Name), d.Tags)
 	}
 	if tagValue(d.Tags, tagManagedBy) != "" {
 		return false
@@ -193,17 +284,12 @@ func diskOlderThan(d armcompute.Disk, now time.Time, maxAge time.Duration) bool 
 	return tagOlderThan(d.Tags, now, maxAge)
 }
 
+// tagOlderThan fails closed: missing or unparseable created-at tags are never
+// treated as expired so freshly created or partially tagged VMs are not deleted.
 func tagOlderThan(tags map[string]*string, now time.Time, maxAge time.Duration) bool {
-	raw := strings.TrimSpace(tagValue(tags, tagCreatedAt))
-	if raw == "" {
-		return true
-	}
-	ts, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil {
-		ts, err = time.Parse(time.RFC3339, raw)
-		if err != nil {
-			return true
-		}
+	ts := tagCreatedAtTime(tags)
+	if ts.IsZero() {
+		return false
 	}
 	return now.Sub(ts) > maxAge
 }

@@ -286,11 +286,25 @@ func (p *TerraformRunnerProvisioner) Stop(ctx context.Context, action scaleset.A
 		return scaleset.Result{}, err
 	}
 	observed, err := p.Get(ctx, identity)
-	if err != nil || observed.Status != "running" || observed.Locked || observed.Protected {
-		return scaleset.Result{}, errors.New("runner must be running, unlocked, and unprotected before stop")
+	if err != nil {
+		if errors.Is(err, scaleset.ErrNotFound) || errors.Is(err, scaleset.ErrBillingDisabled) {
+			// Guest already deleted out-of-band (for example Spot eviction); converge
+			// Stop cleanly without running tofu apply (which would recreate the VM)
+			// so the caller can immediately proceed to Destroy.
+			return scaleset.Result{
+				ProviderTaskID:   "terraform:stop-absent:" + action.ID,
+				AlreadySatisfied: true,
+			}, nil
+		}
+		return scaleset.Result{}, errors.New("runner must be running or stopped, unlocked, and unprotected before stop")
+	}
+	if (observed.Status != "running" && observed.Status != "stopped") || observed.Locked || observed.Protected {
+		return scaleset.Result{}, errors.New("runner must be running or stopped, unlocked, and unprotected before stop")
 	}
 	return p.apply(ctx, action, vm, "stop", false, false)
 }
+
+const terraformZeroConfigDigest = "0000000000000000000000000000000000000000"
 
 // Destroy requires deregistration, state reconciliation, idle proof, and separate approval.
 func (p *TerraformRunnerProvisioner) Destroy(ctx context.Context, action scaleset.Action, identity scaleset.Identity, proof scaleset.DestroyProof) (scaleset.Result, error) {
@@ -301,19 +315,23 @@ func (p *TerraformRunnerProvisioner) Destroy(ctx context.Context, action scalese
 	}
 	observed, err := p.Get(ctx, identity)
 	if err != nil {
-		return scaleset.Result{}, fmt.Errorf("read runner before Terraform destroy: %w", err)
-	}
-	if observed.Protected {
-		return scaleset.Result{}, errors.New("runner protection flag is enabled before Terraform destroy")
-	}
-	if observed.Locked {
-		return scaleset.Result{}, fmt.Errorf("runner lock %q is held before destroy", observed.Lock)
-	}
-	if observed.Status != "stopped" {
-		return scaleset.Result{}, fmt.Errorf("runner is %s before destroy, not stopped", observed.Status)
-	}
-	if observed.ConfigDigest != proof.ExpectedConfigDigest {
-		return scaleset.Result{}, errors.New("runner configuration changed before Terraform destroy")
+		if !((errors.Is(err, scaleset.ErrNotFound) || errors.Is(err, scaleset.ErrBillingDisabled)) &&
+			proof.ExpectedConfigDigest == terraformZeroConfigDigest) {
+			return scaleset.Result{}, fmt.Errorf("read runner before Terraform destroy: %w", err)
+		}
+	} else {
+		if observed.Protected {
+			return scaleset.Result{}, errors.New("runner protection flag is enabled before Terraform destroy")
+		}
+		if observed.Locked {
+			return scaleset.Result{}, fmt.Errorf("runner lock %q is held before destroy", observed.Lock)
+		}
+		if observed.Status != "stopped" {
+			return scaleset.Result{}, fmt.Errorf("runner is %s before destroy, not stopped", observed.Status)
+		}
+		if observed.ConfigDigest != proof.ExpectedConfigDigest {
+			return scaleset.Result{}, errors.New("runner configuration changed before Terraform destroy")
+		}
 	}
 	vm, err := p.reservation(ctx, identity)
 	if err != nil {
@@ -591,6 +609,7 @@ func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID 
 		if err := p.keys.Remove(vm.ID); err != nil {
 			return scaleset.Result{}, err
 		}
+		p.removeReservationWorkspace(vm.ID)
 	}
 	return scaleset.Result{TerraformEvidence: &scaleset.TerraformEvidence{
 		Outcome: outcome, PlanSHA256: op.PlanSHA256,
@@ -605,6 +624,21 @@ func (p *TerraformRunnerProvisioner) Reconcile(ctx context.Context, operationID 
 		}(),
 		ObservedAt: time.Now(),
 	}}, nil
+}
+
+func (p *TerraformRunnerProvisioner) removeReservationWorkspace(reservationID string) {
+	if p == nil || p.runtime == nil || !store.ValidID(reservationID) {
+		return
+	}
+	stateDir := filepath.Clean(p.runtime.runnerConfig().StateDirectory)
+	if stateDir == "" || stateDir == "." || stateDir == string(filepath.Separator) {
+		return
+	}
+	workspace := filepath.Join(stateDir, reservationID)
+	if filepath.Dir(workspace) != stateDir {
+		return
+	}
+	_ = os.RemoveAll(workspace)
 }
 
 func isEncryptedOpenTofuState(body []byte) bool {

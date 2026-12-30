@@ -8,6 +8,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -37,6 +39,78 @@ import (
 	"github.com/bsikar/ra8-ci/engine/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// Build metadata populated at link time via -ldflags
+// "-X github.com/bsikar/ra8-ci/engine/internal/cli.BuildVersion=... -X github.com/bsikar/ra8-ci/engine/internal/cli.BuildCommit=...".
+var (
+	BuildVersion = "dev"
+	BuildCommit  = "unknown"
+)
+
+func versionString() string {
+	ver := strings.TrimSpace(BuildVersion)
+	if ver == "" {
+		ver = "dev"
+	}
+	commit := strings.TrimSpace(BuildCommit)
+	if commit == "" || commit == "unknown" {
+		if info, ok := debug.ReadBuildInfo(); ok {
+			for _, s := range info.Settings {
+				if s.Key == "vcs.revision" && strings.TrimSpace(s.Value) != "" {
+					commit = strings.TrimSpace(s.Value)
+					if len(commit) > 12 {
+						commit = commit[:12]
+					}
+					break
+				}
+			}
+		}
+	}
+	if commit == "" {
+		commit = "unknown"
+	}
+	return fmt.Sprintf("ra8-ci %s (commit %s)", ver, commit)
+}
+
+func versionCommand(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	if helped, err := parseFlagSet(fs, args, stderr); err != nil {
+		fmt.Fprintln(stderr, "ra8-ci:", err)
+		return 2
+	} else if helped {
+		return 0
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "ra8-ci: version takes no positional arguments")
+		return 2
+	}
+	fmt.Fprintln(stdout, versionString())
+	return 0
+}
+
+// parseFlagSet parses args into fs without swallowing --help/-h output into
+// io.Discard. When help is requested it writes the rendered usage and flag
+// defaults to helpOut and returns (true, nil). On non-help parse errors it
+// returns (false, err) without double-printing to stderr.
+func parseFlagSet(fs *flag.FlagSet, args []string, helpOut io.Writer) (bool, error) {
+	var buf bytes.Buffer
+	fs.SetOutput(&buf)
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			if helpOut == nil {
+				helpOut = os.Stderr
+			}
+			_, _ = helpOut.Write(buf.Bytes())
+			return true, nil
+		}
+		return false, err
+	}
+	return false, nil
+}
+
+func isHelpArg(arg string) bool {
+	return arg == "-h" || arg == "--help" || arg == "-help"
+}
 
 // Main is the program entry: the root main.go hands os.Args[1:] here. It
 // installs the interrupt handlers run expects and answers with the exit
@@ -96,8 +170,11 @@ func topLevelCommands() []topLevelCommand {
 		{Name: "init", Usage: "init [--dir PATH] [--force]", Run: func(ctx context.Context, args []string) int {
 			return initCommand(ctx, args, os.Stdout, os.Stderr)
 		}},
-		{Name: "doctor", Usage: "doctor [--json]", Run: func(ctx context.Context, args []string) int {
+		{Name: "doctor", Usage: "doctor [--json] [--mcp-url URL] [--strict-ra8]", Run: func(ctx context.Context, args []string) int {
 			return doctorCommand(ctx, args, os.Stdout, os.Stderr)
+		}},
+		{Name: "version", Usage: "version", Run: func(_ context.Context, args []string) int {
+			return versionCommand(args, os.Stdout, os.Stderr)
 		}},
 		{Name: "tasks", Usage: "tasks [--digest|--json]", Run: func(_ context.Context, args []string) int {
 			cat, err := loadLocalCatalog()
@@ -243,7 +320,7 @@ func runCheckoutGate(ctx context.Context, name string, args []string, gate func(
 // reportError states an error the way ra8-ci states every error, and answers
 // with the exit status that goes with it.
 func reportError(err error) int {
-	if err == nil {
+	if err == nil || errors.Is(err, flag.ErrHelp) {
 		return 0
 	}
 	fmt.Fprintln(os.Stderr, "ra8-ci:", err)
@@ -254,6 +331,13 @@ func run(ctx context.Context, args []string) int {
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, usageLine())
 		return 2
+	}
+	switch args[0] {
+	case "--version", "-version", "-v":
+		return versionCommand(args[1:], os.Stdout, os.Stderr)
+	case "--help", "-help", "-h":
+		fmt.Fprintln(os.Stdout, usageLine())
+		return 0
 	}
 	if command, ok := topLevelCommandNamed(args[0]); ok {
 		return command.Run(ctx, args[1:])
@@ -352,7 +436,7 @@ func configuredRepository() (string, error) {
 		repository = os.Getenv("GITHUB_REPOSITORY")
 	}
 	if repository == "" {
-		return "", errors.New("set RA8_CI_REPOSITORY (or the deprecated RA8_CI_REPOSITORY) or GITHUB_REPOSITORY to owner/repository")
+		return "", errors.New("set RA8_CI_REPOSITORY or GITHUB_REPOSITORY to owner/repository")
 	}
 	return repository, nil
 }
@@ -460,15 +544,20 @@ func migrate(ctx context.Context) error {
 }
 
 func report(ctx context.Context, args []string) error {
+	if len(args) > 0 && isHelpArg(args[0]) {
+		fmt.Fprintln(os.Stderr, "usage: ra8-ci report slow [--window 168h] [--limit 25]")
+		return nil
+	}
 	if len(args) == 0 || args[0] != "slow" {
 		return errors.New("usage: ra8-ci report slow [--window 168h] [--limit 25]")
 	}
 	flags := flag.NewFlagSet("report slow", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	windowText := flags.String("window", "168h", "report window")
 	limit := flags.Int("limit", 25, "maximum rows")
-	if err := flags.Parse(args[1:]); err != nil {
+	if helped, err := parseFlagSet(flags, args[1:], os.Stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if flags.NArg() != 0 {
 		return errors.New("report slow accepts no positional arguments")

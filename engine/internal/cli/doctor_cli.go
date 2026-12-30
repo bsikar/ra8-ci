@@ -32,18 +32,29 @@ type doctorReport struct {
 	Checks []doctorCheck `json:"checks"`
 }
 
+type doctorOptions struct {
+	MCPURL    string
+	StrictRA8 bool
+}
+
 func doctorCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
-	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	mcpURL := fs.String("mcp-url", "", "Optional hosted MCP base URL to probe read-only (falls back to RA8_CI_MCP_HEALTH_URL)")
-	if err := fs.Parse(args); err != nil {
+	strictRA8 := fs.Bool("strict-ra8", false, "Require RA8-specific RFC 0002 catalog tasks even in non-RA8 repositories")
+	if helped, err := parseFlagSet(fs, args, stderr); err != nil {
+		fmt.Fprintln(stderr, "ra8-ci:", err)
 		return 2
+	} else if helped {
+		return 0
 	}
 	if fs.NArg() != 0 {
 		return usageError("doctor takes no positional arguments")
 	}
-	report := buildDoctorReportWithOptions(ctx, exec.LookPath, *mcpURL)
+	report := buildDoctorReportWithConfig(ctx, exec.LookPath, doctorOptions{
+		MCPURL:    *mcpURL,
+		StrictRA8: *strictRA8,
+	})
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -71,6 +82,10 @@ func buildDoctorReportWithContext(ctx context.Context, lookPath func(string) (st
 }
 
 func buildDoctorReportWithOptions(ctx context.Context, lookPath func(string) (string, error), mcpURL string) doctorReport {
+	return buildDoctorReportWithConfig(ctx, lookPath, doctorOptions{MCPURL: mcpURL})
+}
+
+func buildDoctorReportWithConfig(ctx context.Context, lookPath func(string) (string, error), opts doctorOptions) doctorReport {
 	report := doctorReport{OK: true}
 
 	root, rootErr := findCheckoutRoot()
@@ -102,7 +117,15 @@ func buildDoctorReportWithOptions(ctx context.Context, lookPath func(string) (st
 			Status: "PASS",
 			Detail: fmt.Sprintf("%d task(s), sha256=%s", len(cat.Names()), cat.Digest()),
 		})
-		report.Checks = append(report.Checks, checkCatalogRFC0002Tasks(cat))
+		if opts.StrictRA8 || isRA8Repository(ctx, root, cat) {
+			report.Checks = append(report.Checks, checkCatalogRFC0002Tasks(cat))
+		} else {
+			report.Checks = append(report.Checks, doctorCheck{
+				Name:   "catalog_rfc0002_tasks",
+				Status: "SKIP",
+				Detail: "non-RA8 repository (pass --strict-ra8 to enforce RA8 RFC 0002 tasks)",
+			})
+		}
 	}
 
 	providers := labsupply.Providers()
@@ -157,8 +180,12 @@ func buildDoctorReportWithOptions(ctx context.Context, lookPath func(string) (st
 		}
 	}
 
-	report.Checks = append(report.Checks, checkOpenBaoSecretIDTTL(ctx, os.Getenv, provision.LookupAppRoleSecretIDStatus))
-	mcpChk := checkMCPHealth(ctx, os.Getenv, mcpURL, dashboard.ProbeMCPHealth)
+	openbaoChk := checkOpenBaoSecretIDTTL(ctx, os.Getenv, provision.LookupAppRoleSecretIDStatus)
+	if openbaoChk.Status == "FAIL" {
+		report.OK = false
+	}
+	report.Checks = append(report.Checks, openbaoChk)
+	mcpChk := checkMCPHealth(ctx, os.Getenv, opts.MCPURL, dashboard.ProbeMCPHealth)
 	if mcpChk.Status == "FAIL" {
 		report.OK = false
 	}
@@ -259,17 +286,17 @@ func checkOpenBaoSecretIDTTL(
 		}
 	}
 	switch {
-	case status.State == provision.AppRoleSecretIDExpired:
+	case status.State == provision.AppRoleSecretIDExpired || status.HTTPStatus == 404:
 		if status.HTTPStatus == 404 {
 			return doctorCheck{
 				Name:   name,
-				Status: "WARN",
+				Status: "FAIL",
 				Detail: fmt.Sprintf("role=%s secret_id EXPIRED or not found (HTTP 404); rotate per scripts/secrets/OPENBAO_APPROLE_ROTATION.md", status.RoleName),
 			}
 		}
 		return doctorCheck{
 			Name:   name,
-			Status: "WARN",
+			Status: "FAIL",
 			Detail: fmt.Sprintf("role=%s secret_id EXPIRED (remaining=%s); rotate per scripts/secrets/OPENBAO_APPROLE_ROTATION.md", status.RoleName, status.Remaining.Round(time.Second)),
 		}
 	case status.State == provision.AppRoleSecretIDExpiring:
@@ -292,6 +319,26 @@ func checkOpenBaoSecretIDTTL(
 			Detail: fmt.Sprintf("role=%s remaining=%s (expires %s)", status.RoleName, status.Remaining.Round(time.Second), status.ExpiresAt.UTC().Format(time.RFC3339)),
 		}
 	}
+}
+
+func isRA8Repository(ctx context.Context, root string, cat *catalog.Catalog) bool {
+	if cat != nil {
+		if _, ok := cat.Task("eil-harness-build"); ok {
+			return true
+		}
+		if _, ok := cat.Task("emu-cli-canary"); ok {
+			return true
+		}
+	}
+	slug, err := configuredRepositoryForRoot(ctx, root)
+	if err != nil {
+		return false
+	}
+	_, repo, ok := strings.Cut(strings.ToLower(strings.TrimSpace(slug)), "/")
+	if !ok {
+		repo = strings.ToLower(strings.TrimSpace(slug))
+	}
+	return repo == "ra8-firmware" || repo == "ra8-emulator" || repo == "ra8-ci" || strings.HasPrefix(repo, "ra8-")
 }
 
 func checkCatalogRFC0002Tasks(cat *catalog.Catalog) doctorCheck {

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -26,6 +27,10 @@ func pinBotCommand(ctx context.Context, args []string) error {
 func runPinBotCommand(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(pinBotUsage)
+	}
+	if isHelpArg(args[0]) {
+		fmt.Fprintln(stderr, pinBotUsage)
+		return nil
 	}
 	switch args[0] {
 	case "check-diamond":
@@ -52,18 +57,33 @@ func (m *multiStringFlag) Set(v string) error {
 	return nil
 }
 
+func pinBotEnv(suffix string) string {
+	if v := strings.TrimSpace(os.Getenv("RA8_CI_PIN_BOT_" + suffix)); v != "" {
+		return v
+	}
+	return strings.TrimSpace(os.Getenv("RA8_PIN_BOT_" + suffix))
+}
+
+func pinBotDefaultBranch() string {
+	if v := pinBotEnv("TARGET_BRANCH"); v != "" {
+		return v
+	}
+	return pinbot.DefaultTargetBranch
+}
+
 func pinBotCheckDiamond(_ context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("pin-bot check-diamond", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fwPath := fs.String("firmware-zon", "", "Path to ra8-firmware/build.zig.zon")
-	emuPath := fs.String("emulator-zon", "", "Path to ra8-emulator/build.zig.zon")
-	harnessPath := fs.String("harness-zon", "", "Optional path to ra8-firmware/tools/eil_harness/build.zig.zon")
+	fwPath := fs.String("firmware-zon", "", "Path to firmware build.zig.zon")
+	emuPath := fs.String("emulator-zon", "", "Path to emulator build.zig.zon")
+	harnessPath := fs.String("harness-zon", "", "Optional path to harness build.zig.zon")
 	allowLocal := fs.Bool("allow-local-path", false, "Allow local .path dependencies without .hash")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	var leafPaths multiStringFlag
 	fs.Var(&leafPaths, "leaf-zon", "Optional Level-0 leaf build.zig.zon path (repeatable)")
-	if err := fs.Parse(args); err != nil {
+	if helped, err := parseFlagSet(fs, args, stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if fs.NArg() != 0 {
 		return errors.New("pin-bot check-diamond accepts no positional arguments")
@@ -124,15 +144,16 @@ func pinBotCheckDiamond(_ context.Context, args []string, stdout, stderr io.Writ
 
 func pinBotWave1(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("pin-bot wave1", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	leafRepo := fs.String("leaf-repo", "", "Level-0 leaf repo (bsikar/fw-rpc, bsikar/ra8-target-model, bsikar/zig-mcp)")
+	leafRepo := fs.String("leaf-repo", pinBotEnv("LEAF_REPO"), "Level-0 leaf repository slug (owner/repo)")
 	tag := fs.String("tag", "", "Release semver tag (vX.Y.Z)")
-	emuDir := fs.String("emulator-dir", "", "Path to ra8-emulator checkout")
-	targetBranch := fs.String("target-branch", pinbot.DefaultTargetBranch, "Target base branch")
+	emuDir := fs.String("emulator-dir", pinBotEnv("EMULATOR_DIR"), "Path to emulator checkout")
+	targetBranch := fs.String("target-branch", pinBotDefaultBranch(), "Target base branch")
 	dryRun := fs.Bool("dry-run", false, "Plan Wave 1 without executing zig/git/GitHub mutations")
 	asJSON := fs.Bool("json", false, "Emit JSON result")
-	if err := fs.Parse(args); err != nil {
+	if helped, err := parseFlagSet(fs, args, stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if fs.NArg() != 0 {
 		return errors.New("pin-bot wave1 accepts no positional arguments")
@@ -161,15 +182,16 @@ func pinBotWave1(ctx context.Context, args []string, stdout, stderr io.Writer) e
 
 func pinBotWave2(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("pin-bot wave2", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	emuSHA := fs.String("emulator-sha", "", "40-hex ra8-emulator commit SHA")
-	emuZon := fs.String("emulator-zon", "", "Optional local path to ra8-emulator/build.zig.zon")
-	fwDir := fs.String("firmware-dir", "", "Path to ra8-firmware checkout")
-	targetBranch := fs.String("target-branch", pinbot.DefaultTargetBranch, "Target base branch")
+	emuSHA := fs.String("emulator-sha", "", "40-hex emulator commit SHA")
+	emuZon := fs.String("emulator-zon", "", "Optional local path to emulator build.zig.zon")
+	fwDir := fs.String("firmware-dir", pinBotEnv("FIRMWARE_DIR"), "Path to firmware checkout")
+	targetBranch := fs.String("target-branch", pinBotDefaultBranch(), "Target base branch")
 	dryRun := fs.Bool("dry-run", false, "Plan atomic Wave 2 lockstep commit without mutating files or GitHub")
 	asJSON := fs.Bool("json", false, "Emit JSON result")
-	if err := fs.Parse(args); err != nil {
+	if helped, err := parseFlagSet(fs, args, stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if fs.NArg() != 0 {
 		return errors.New("pin-bot wave2 accepts no positional arguments")
@@ -198,11 +220,12 @@ func pinBotWave2(ctx context.Context, args []string, stdout, stderr io.Writer) e
 
 func pinBotMintToken(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("pin-bot mint-token", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	reposCSV := fs.String("repos", "", "Comma-separated short repository names (e.g. ra8-emulator)")
+	reposCSV := fs.String("repos", pinBotEnv("REPOS"), "Comma-separated short repository names")
 	permsCSV := fs.String("permissions", "contents=write,pull_requests=write", "Comma-separated k=v GitHub App permissions")
-	if err := fs.Parse(args); err != nil {
+	if helped, err := parseFlagSet(fs, args, stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if fs.NArg() != 0 || strings.TrimSpace(*reposCSV) == "" {
 		return errors.New("pin-bot mint-token requires --repos <repo1,repo2>")
@@ -231,15 +254,17 @@ func pinBotMintToken(ctx context.Context, args []string, stdout, stderr io.Write
 
 func pinBotParityDispatch(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("pin-bot parity-dispatch", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	sha := fs.String("sha", "", "40-hex ra8-target-model commit SHA")
+	sha := fs.String("sha", "", "40-hex target-model commit SHA")
 	zigHash := fs.String("zig-hash", "", "Expected Zig multihash for ra8_target_model")
-	prNum := fs.Int("pr", 0, "Optional ra8-target-model PR number")
-	fwRef := fs.String("firmware-ref", pinbot.DefaultTargetBranch, "Target bsikar/ra8-firmware ref")
+	prNum := fs.Int("pr", 0, "Optional target-model PR number")
+	fwRef := fs.String("firmware-ref", pinBotDefaultBranch(), "Target firmware repository ref")
+	workflowFile := fs.String("workflow-file", pinbot.TargetModelParityWorkflow, "Target workflow filename")
 	dryRun := fs.Bool("dry-run", false, "Validate and print dispatch payload without calling GitHub")
 	asJSON := fs.Bool("json", false, "Emit JSON result")
-	if err := fs.Parse(args); err != nil {
+	if helped, err := parseFlagSet(fs, args, stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if fs.NArg() != 0 {
 		return errors.New("pin-bot parity-dispatch accepts no positional arguments")
@@ -257,6 +282,7 @@ func pinBotParityDispatch(ctx context.Context, args []string, stdout, stderr io.
 		TargetModelZigHash: *zigHash,
 		PRNumber:           *prNum,
 		FirmwareRef:        *fwRef,
+		WorkflowFile:       *workflowFile,
 		DryRun:             *dryRun,
 		GitHub:             gh,
 	})
@@ -267,25 +293,25 @@ func pinBotParityDispatch(ctx context.Context, args []string, stdout, stderr io.
 }
 
 func pinBotAppSourceFromEnv() (*pinbot.AppTokenSource, error) {
-	appID := strings.TrimSpace(os.Getenv("RA8_PIN_BOT_APP_ID"))
-	instRaw := strings.TrimSpace(os.Getenv("RA8_PIN_BOT_INSTALLATION_ID"))
+	appID := pinBotEnv("APP_ID")
+	instRaw := pinBotEnv("INSTALLATION_ID")
 	instID, err := strconv.ParseInt(instRaw, 10, 64)
 	if err != nil || instID <= 0 {
-		return nil, errors.New("RA8_PIN_BOT_INSTALLATION_ID must be a positive integer")
+		return nil, errors.New("RA8_CI_PIN_BOT_INSTALLATION_ID (or RA8_PIN_BOT_INSTALLATION_ID) must be a positive integer")
 	}
 	cfg := pinbot.AppConfig{
 		AppID:          appID,
 		InstallationID: instID,
-		PrivateKeyFile: strings.TrimSpace(os.Getenv("RA8_PIN_BOT_PRIVATE_KEY_FILE")),
+		PrivateKeyFile: pinBotEnv("PRIVATE_KEY_FILE"),
 	}
-	if pemEnv := strings.TrimSpace(os.Getenv("RA8_PIN_BOT_PRIVATE_KEY")); pemEnv != "" {
+	if pemEnv := pinBotEnv("PRIVATE_KEY"); pemEnv != "" {
 		cfg.PrivateKeyPEM = []byte(pemEnv)
 	}
 	return pinbot.NewAppTokenSource(cfg)
 }
 
 func pinBotGitHubFromEnv() (pinbot.GitHubAPI, error) {
-	if tok := strings.TrimSpace(os.Getenv("RA8_PIN_BOT_TOKEN")); tok != "" {
+	if tok := pinBotEnv("TOKEN"); tok != "" {
 		return pinbot.NewHTTPClientGitHub("", false, nil, tok, nil)
 	}
 	src, err := pinBotAppSourceFromEnv()
@@ -317,9 +343,81 @@ func parsePermissionsCSV(raw string) (map[string]string, error) {
 }
 
 func writePinBotOutput(stdout io.Writer, value any, asJSON bool) error {
-	enc := json.NewEncoder(stdout)
 	if asJSON {
+		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
+		return enc.Encode(value)
 	}
-	return enc.Encode(value)
+	switch v := value.(type) {
+	case pinbot.Wave1Result:
+		mode := "applied"
+		if v.DryRun {
+			mode = "dry-run"
+		}
+		if _, err := fmt.Fprintf(stdout, "wave1 (%s): %s@%s -> %s (%s <- %s) propagates_to_firmware=%t\n",
+			mode, v.LeafRepo, v.Tag, v.TargetRepo, v.TargetBranch, v.RollingBranch, v.PropagatesToFirmware); err != nil {
+			return err
+		}
+		if v.UpdatedHash != "" {
+			if _, err := fmt.Fprintf(stdout, "  updated_hash: %s\n", v.UpdatedHash); err != nil {
+				return err
+			}
+		}
+		if v.PR != nil && v.PR.URL != "" {
+			if _, err := fmt.Fprintf(stdout, "  pr: #%d %s\n", v.PR.Number, v.PR.URL); err != nil {
+				return err
+			}
+		}
+		for _, cmd := range v.Commands {
+			if _, err := fmt.Fprintf(stdout, "  cmd: %s\n", cmd); err != nil {
+				return err
+			}
+		}
+		return nil
+	case pinbot.Wave2Result:
+		mode := "applied"
+		if v.DryRun {
+			mode = "dry-run"
+		}
+		if _, err := fmt.Fprintf(stdout, "wave2 (%s): emulator=%s -> %s (%s <- %s) updates=%d diamond_ok=%t\n",
+			mode, v.EmulatorSHA, v.TargetRepo, v.TargetBranch, v.RollingBranch, len(v.AtomicUpdates), v.DiamondPostPass); err != nil {
+			return err
+		}
+		if v.PR != nil && v.PR.URL != "" {
+			if _, err := fmt.Fprintf(stdout, "  pr: #%d %s\n", v.PR.Number, v.PR.URL); err != nil {
+				return err
+			}
+		}
+		for _, step := range v.AtomicUpdates {
+			if _, err := fmt.Fprintf(stdout, "  update: %s %s (%s)\n", step.ZonFile, step.DepName, step.TarballURL); err != nil {
+				return err
+			}
+		}
+		return nil
+	case pinbot.SiliconParityResult:
+		mode := "dispatched"
+		if v.DryRun {
+			mode = "dry-run"
+		}
+		if _, err := fmt.Fprintf(stdout, "parity-dispatch (%s): repo=%s workflow=%s ref=%s dispatched=%t\n",
+			mode, v.TargetRepo, v.WorkflowFile, v.FirmwareRef, v.Dispatched); err != nil {
+			return err
+		}
+		if len(v.Inputs) > 0 {
+			keys := make([]string, 0, len(v.Inputs))
+			for k := range v.Inputs {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				if _, err := fmt.Fprintf(stdout, "  %s=%s\n", k, v.Inputs[k]); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	default:
+		_, err := fmt.Fprintf(stdout, "%v\n", value)
+		return err
+	}
 }

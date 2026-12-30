@@ -437,7 +437,7 @@ func ValidateTask(task Task) error {
 	}
 	seenOS := make(map[string]bool, len(task.OS))
 	for _, goos := range task.OS {
-		if (goos != "linux" && goos != "windows") || seenOS[goos] {
+		if (goos != "linux" && goos != "windows" && goos != "darwin") || seenOS[goos] {
 			return fmt.Errorf("%w: invalid OS for %q", ErrInvalidCatalog, task.Name)
 		}
 		seenOS[goos] = true

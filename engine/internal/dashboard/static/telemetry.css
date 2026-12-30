@@ -164,3 +164,12 @@
     grid-template-columns: 1fr;
   }
 }
+
+.telemetry-card-wide {
+  grid-column: 1 / -1;
+}
+
+.telemetry-chart-svg circle,
+.telemetry-chart-svg rect {
+  cursor: pointer;
+}
