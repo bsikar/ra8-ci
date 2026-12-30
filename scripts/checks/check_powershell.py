@@ -19,6 +19,7 @@ Run::
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -194,13 +195,15 @@ def validate_ps1_pwsh(pwsh_bin: str, path: Path, rel: str) -> list[str]:
     script = (
         "$tokens = $null; $errors = $null; "
         "[void][System.Management.Automation.Language.Parser]::ParseFile("
-        "$args[0], [ref]$tokens, [ref]$errors); "
+        "$env:RA8_PS1_PATH, [ref]$tokens, [ref]$errors); "
         "foreach ($e in $errors) { "
         "Write-Output ($e.Extent.StartLineNumber.ToString() + ': ' + $e.Message) }; "
         "if ($errors.Count -gt 0) { exit 1 }"
     )
+    env = {**os.environ, "RA8_PS1_PATH": str(path)}
     proc = subprocess.run(  # noqa: S603 -- resolved pwsh binary with fixed script
-        [pwsh_bin, "-NoProfile", "-NonInteractive", "-Command", script, str(path)],
+        [pwsh_bin, "-NoProfile", "-NonInteractive", "-Command", script],
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -241,6 +244,13 @@ def _selftest() -> int:
         bad_iex.write_text("Invoke-Expression $userInput\n", encoding="utf-8")
         if not validate_ps1_static(bad_iex, "bad_iex.ps1"):
             failures.append("missed Invoke-Expression in bad_iex.ps1")
+
+        pwsh_bin = shutil.which("pwsh")
+        if pwsh_bin is not None:
+            if validate_ps1_pwsh(pwsh_bin, good, "good.ps1"):
+                failures.append("pwsh false positive on valid PowerShell fixture")
+            if not validate_ps1_pwsh(pwsh_bin, bad_brace, "bad_brace.ps1"):
+                failures.append("pwsh missed unclosed brace in bad_brace.ps1")
 
     if failures:
         for msg in failures:
