@@ -61,7 +61,8 @@ LANGUAGE_EXCLUDED_PREFIXES: dict[str, tuple[str, ...]] = {}
 #
 # This used to be thirteen copies of the substring ``"/build/"``, one per
 # checker, and the substring is the defect. ``"/build/" in path`` cannot
-# tell ``tools/<tool>/build/`` -- genuine CMake output -- from a # source directory that happens to be called ``build``. When the scripts/
+# tell ``tools/<tool>/build/`` -- genuine CMake output -- from a
+# source directory that happens to be called ``build``. When the scripts/
 # reorganisation created ``scripts/build/``, every file in it  # PATHREF-OK: reorg
 # became invisible to shellcheck, shfmt and the rest, while every gate still
 # reported

@@ -8,10 +8,14 @@
   <link rel="stylesheet" href="./telemetry.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="topbar-left">
-        <span id="live-dot" class="status-dot dot-ok" aria-hidden="true"></span>
+        <span id="live-status" class="status-badge status-ok" role="status" aria-live="polite">
+          <span id="live-dot" class="status-dot dot-ok" aria-hidden="true"></span>
+          <span id="live-status-text">Live</span>
+        </span>
         <h1>ra8-ci Fleet</h1>
         <span id="repo-count-badge" class="topbar-meta num">Loading...</span>
       </div>
@@ -27,19 +31,19 @@
         <span class="summary-val num"><strong id="kpi-active">--</strong><span id="kpi-capacity" class="summary-sub"> / --</span></span>
       </div>
       <div class="summary-cell">
-        <span class="summary-label"><span class="status-dot dot-ok"></span>Running</span>
+        <span class="summary-label"><span class="status-dot dot-ok" aria-hidden="true"></span>Running</span>
         <span id="kpi-running" class="summary-val num">--</span>
       </div>
       <div class="summary-cell">
-        <span class="summary-label"><span class="status-dot dot-info"></span>Provisioning</span>
+        <span class="summary-label"><span class="status-dot dot-info" aria-hidden="true"></span>Provisioning</span>
         <span id="kpi-provisioning" class="summary-val num">--</span>
       </div>
       <div class="summary-cell">
-        <span class="summary-label"><span class="status-dot dot-info"></span>Registered</span>
+        <span class="summary-label"><span class="status-dot dot-info" aria-hidden="true"></span>Registered</span>
         <span id="kpi-registered" class="summary-val num">--</span>
       </div>
       <div class="summary-cell">
-        <span class="summary-label"><span class="status-dot dot-warn"></span>Stopping</span>
+        <span class="summary-label"><span class="status-dot dot-warn" aria-hidden="true"></span>Stopping</span>
         <span id="kpi-stopping" class="summary-val num">--</span>
       </div>
       <div class="summary-cell">
@@ -53,8 +57,8 @@
     </div>
   </header>
 
-  <main class="container">
-    <section id="alerts-section" class="alerts hidden" aria-live="polite"></section>
+  <main id="main-content" class="container" tabindex="-1">
+    <section id="alerts-section" class="alerts hidden" role="region" aria-label="Fleet alerts" aria-live="polite"></section>
 
     <section class="section">
       <div class="section-head">
@@ -97,14 +101,15 @@
       </div>
       <div class="table-wrap">
         <table class="data-table">
+          <caption class="sr-only">Hardware-in-the-loop boards</caption>
           <thead>
             <tr>
-              <th>Board</th>
-              <th>Phase</th>
-              <th>Holder / Lease</th>
-              <th>Expires</th>
-              <th>Heartbeat / Silence</th>
-              <th class="col-num">Generation</th>
+              <th scope="col">Board</th>
+              <th scope="col">Phase</th>
+              <th scope="col">Holder / Lease</th>
+              <th scope="col">Expires</th>
+              <th scope="col">Heartbeat / Silence</th>
+              <th scope="col" class="col-num">Generation</th>
             </tr>
           </thead>
           <tbody id="boards-tbody"></tbody>
@@ -140,16 +145,17 @@
       </div>
       <div class="table-wrap">
         <table class="data-table">
+          <caption class="sr-only">Active virtual machines</caption>
           <thead>
             <tr>
-              <th>Provider</th>
-              <th>Instance</th>
-              <th>Repository</th>
-              <th>State</th>
-              <th>Location</th>
-              <th>Run / Job</th>
-              <th>Claim</th>
-              <th class="col-num">Age</th>
+              <th scope="col">Provider</th>
+              <th scope="col">Instance</th>
+              <th scope="col">Repository</th>
+              <th scope="col">State</th>
+              <th scope="col">Location</th>
+              <th scope="col">Run / Job</th>
+              <th scope="col">Claim</th>
+              <th scope="col" class="col-num">Age</th>
             </tr>
           </thead>
           <tbody id="active-tbody"></tbody>
@@ -167,17 +173,18 @@
       </div>
       <div class="table-wrap">
         <table class="data-table">
+          <caption class="sr-only">Recently completed virtual machines</caption>
           <thead>
             <tr>
-              <th>Provider</th>
-              <th>Instance</th>
-              <th>Repository</th>
-              <th>Location</th>
-              <th>Run / Job</th>
-              <th>Outcome</th>
-              <th class="col-num">Duration</th>
-              <th class="col-num">Est. Cost</th>
-              <th class="col-num">Ended</th>
+              <th scope="col">Provider</th>
+              <th scope="col">Instance</th>
+              <th scope="col">Repository</th>
+              <th scope="col">Location</th>
+              <th scope="col">Run / Job</th>
+              <th scope="col">Outcome</th>
+              <th scope="col" class="col-num">Duration</th>
+              <th scope="col" class="col-num">Est. Cost</th>
+              <th scope="col" class="col-num">Ended</th>
             </tr>
           </thead>
           <tbody id="recent-tbody"></tbody>
@@ -204,7 +211,7 @@
       </div>
 
       <div id="telemetry-error" class="alert-item alert-warning hidden" role="alert"></div>
-      <div id="telemetry-alerts-box" class="telemetry-alerts-list"></div>
+      <div id="telemetry-alerts-box" class="telemetry-alerts-list" aria-live="polite" aria-label="Telemetry regression alerts"></div>
 
       <div class="telemetry-kpi-grid">
         <div class="telemetry-kpi-card">
@@ -231,10 +238,10 @@
             <h3>Flash &amp; RAM Size Trend</h3>
             <span class="muted">KiB per commit</span>
           </div>
-          <svg id="tel-chart-size" class="telemetry-chart-svg"></svg>
+          <svg id="tel-chart-size" class="telemetry-chart-svg" role="img" aria-label="Flash and RAM size trend chart"></svg>
           <div class="telemetry-legend">
-            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-flash"></span>Flash (.text+.rodata+.data)</span>
-            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-ram"></span>RAM (.data+.bss)</span>
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-flash swatch-solid swatch-marker-circle" aria-hidden="true"></span>Flash (.text+.rodata+.data, solid line, circle)</span>
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-ram swatch-dashed swatch-marker-diamond" aria-hidden="true"></span>RAM (.data+.bss, dashed line, diamond)</span>
           </div>
         </div>
         <div class="telemetry-card">
@@ -242,9 +249,9 @@
             <h3>Emulator MIPS Trend</h3>
             <span class="muted">MIPS per commit</span>
           </div>
-          <svg id="tel-chart-mips" class="telemetry-chart-svg"></svg>
+          <svg id="tel-chart-mips" class="telemetry-chart-svg" role="img" aria-label="Emulator MIPS trend chart"></svg>
           <div class="telemetry-legend">
-            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-mips"></span>Emulator MIPS</span>
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-mips swatch-solid swatch-marker-square" aria-hidden="true"></span>Emulator MIPS (solid line, square)</span>
           </div>
         </div>
         <div class="telemetry-card">
@@ -252,9 +259,9 @@
             <h3>Test Duration Trend</h3>
             <span class="muted">Duration per commit</span>
           </div>
-          <svg id="tel-chart-duration" class="telemetry-chart-svg"></svg>
+          <svg id="tel-chart-duration" class="telemetry-chart-svg" role="img" aria-label="Test duration trend chart"></svg>
           <div class="telemetry-legend">
-            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-dur"></span>Test Duration</span>
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-dur swatch-dashdot swatch-marker-triangle" aria-hidden="true"></span>Test Duration (dash-dot line, triangle)</span>
           </div>
         </div>
         <div class="telemetry-card">
@@ -262,9 +269,9 @@
             <h3>MC/DC Coverage Trend</h3>
             <span class="muted">Coverage %</span>
           </div>
-          <svg id="tel-chart-cov" class="telemetry-chart-svg"></svg>
+          <svg id="tel-chart-cov" class="telemetry-chart-svg" role="img" aria-label="MC/DC coverage trend chart"></svg>
           <div class="telemetry-legend">
-            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-cov"></span>MC/DC %</span>
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-cov swatch-solid swatch-marker-circle" aria-hidden="true"></span>MC/DC % (solid line, circle)</span>
           </div>
         </div>
         <div class="telemetry-card telemetry-card-wide">
@@ -272,9 +279,9 @@
             <h3>Cloud Cost per PR</h3>
             <span class="muted">USD per pull request</span>
           </div>
-          <svg id="tel-chart-cost" class="telemetry-chart-svg"></svg>
+          <svg id="tel-chart-cost" class="telemetry-chart-svg" role="img" aria-label="Cloud cost per pull request bar chart"></svg>
           <div class="telemetry-legend">
-            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-cost"></span>PR Cloud Spend ($)</span>
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-cost swatch-hatched" aria-hidden="true"></span>PR Cloud Spend ($, hatched bars)</span>
           </div>
         </div>
       </div>
@@ -294,13 +301,14 @@
           </div>
           <div class="table-wrap">
             <table class="data-table">
+              <caption class="sr-only">Recent pull request cloud cost breakdown</caption>
               <thead>
                 <tr>
-                  <th>PR</th>
-                  <th>Repository</th>
-                  <th class="col-num">VMs</th>
-                  <th>Provider Split</th>
-                  <th class="col-num">Total USD</th>
+                  <th scope="col">PR</th>
+                  <th scope="col">Repository</th>
+                  <th scope="col" class="col-num">VMs</th>
+                  <th scope="col">Provider Split</th>
+                  <th scope="col" class="col-num">Total USD</th>
                 </tr>
               </thead>
               <tbody id="tel-pr-cost-tbody"></tbody>
