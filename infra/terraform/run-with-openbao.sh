@@ -75,10 +75,19 @@ if [[ "${RA8_TOFU_ENV:-lab}" == ra8ci-service ]]; then
 fi
 operator_home="${HOME:?HOME is required}"
 host_os="$(/usr/bin/uname -s)"
-linux_credentials="${RA8_TERRAFORM_CREDENTIALS:-$operator_home/.config/ra8ci/openbao-terraform.env}"
+unified_credentials="${RA8_TERRAFORM_CREDENTIALS:-$operator_home/.config/ra8ci/openbao-terraform.env}"
+legacy_darwin_env="$operator_home/.config/hil/openbao.env"
 case "$host_os" in
-  Darwin) bao_env_file="${RA8_OPENBAO_ENV:-$operator_home/.config/hil/openbao.env}" ;;
-  Linux) bao_env_file="${RA8_OPENBAO_ENV:-$linux_credentials}" ;;
+  Darwin)
+    if [[ -n "${RA8_OPENBAO_ENV:-}" ]]; then
+      bao_env_file="$RA8_OPENBAO_ENV"
+    elif [[ -r "$unified_credentials" || ! -r "$legacy_darwin_env" ]]; then
+      bao_env_file="$unified_credentials"
+    else
+      bao_env_file="$legacy_darwin_env"
+    fi
+    ;;
+  Linux) bao_env_file="${RA8_OPENBAO_ENV:-$unified_credentials}" ;;
   *)
     printf '%s\n' 'error: unsupported host OS for OpenBao credentials.' >&2
     exit 1
@@ -86,9 +95,9 @@ case "$host_os" in
 esac
 terraform_environment="${RA8_TOFU_ENV:-lab}"
 case "$terraform_environment" in
-  lab | lab-guest | ra8ci-runner) ;;
+  lab | lab-guest | ra8ci-runner | azure-lab | gcp-burst) ;;
   *)
-    printf '%s\n' 'error: unsupported OpenTofu environment.' >&2
+    printf '%s\n' 'error: unsupported OpenTofu environment (expected lab, lab-guest, ra8ci-runner, azure-lab, gcp-burst, or ra8ci-service).' >&2
     exit 1
     ;;
 esac
@@ -98,23 +107,67 @@ terraform_root="$repo_root/infra/terraform/environments/$terraform_environment"
   exit 1
 }
 
+requires_openbao=1
+case "$terraform_environment" in
+  azure-lab | gcp-burst) requires_openbao=0 ;;
+esac
+
 if [[ -r "$bao_env_file" ]]; then
   bao_address="$(awk -F= '$1 == "BAO_ADDR" {sub(/^[^=]*=/, ""); print; exit}' "$bao_env_file")"
 else
   bao_address="${BAO_ADDR:-}"
 fi
 
-case "$bao_address" in
-  http://* | https://*) ;;
-  *)
-    printf '%s\n' 'error: OpenBao address is missing or is not HTTP(S).' >&2
-    exit 1
-    ;;
-esac
+validate_openbao_address() {
+  case "$1" in
+    https://*) return 0 ;;
+    http://127.0.0.1:* | http://localhost:* | 'http://[::1]:'*)
+      if [[ "${RA8_OPENBAO_ALLOW_INSECURE_HTTP:-0}" == "1" ]]; then
+        return 0
+      fi
+      printf '%s\n' 'error: plaintext http:// OpenBao address is rejected by default (use https://, or set RA8_OPENBAO_ALLOW_INSECURE_HTTP=1 for local loopback testing only).' >&2
+      return 1
+      ;;
+    http://*)
+      printf '%s\n' 'error: plaintext http:// OpenBao address is forbidden over non-loopback networks; configure https://.' >&2
+      return 1
+      ;;
+    *)
+      printf '%s\n' 'error: OpenBao address is missing or is not HTTPS.' >&2
+      return 1
+      ;;
+  esac
+}
+
+build_curl_transport() {
+  curl_transport=()
+  case "$bao_address" in
+    https://*)
+      curl_transport=(--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 0 --connect-timeout 10 --max-time 30)
+      bao_cacert=""
+      if [[ -r "$bao_env_file" ]]; then
+        bao_cacert="$(awk -F= '$1 == "BAO_CACERT" {sub(/^[^=]*=/, ""); print; exit}' "$bao_env_file")"
+      fi
+      bao_cacert="${bao_cacert:-${BAO_CACERT:-}}"
+      if [[ -n "$bao_cacert" ]]; then
+        [[ -f "$bao_cacert" && -r "$bao_cacert" ]] || {
+          printf '%s\n' 'error: BAO_CACERT does not name a readable file.' >&2
+          exit 1
+        }
+        curl_transport+=(--cacert "$bao_cacert")
+      fi
+      ;;
+    http://*)
+      curl_transport=(--proto '=http' --proto-redir '=http' --max-redirs 0 --connect-timeout 10 --max-time 30)
+      ;;
+  esac
+}
 
 if [[ "${1:-}" == --check-openbao-health && $# -eq 1 ]]; then
+  validate_openbao_address "$bao_address" || exit 1
+  build_curl_transport
   if ! status="$(curl --disable --silent --output /dev/null --write-out '%{http_code}' \
-    --connect-timeout 5 --max-time 10 -- "${bao_address%/}/v1/sys/health")"; then
+    "${curl_transport[@]}" -- "${bao_address%/}/v1/sys/health")"; then
     printf '%s\n' 'error: configured OpenBao health endpoint is unreachable.' >&2
     exit 1
   fi
@@ -125,24 +178,34 @@ if [[ "${1:-}" == --check-openbao-health && $# -eq 1 ]]; then
   exit 0
 fi
 
+if [[ "$requires_openbao" -eq 1 ]]; then
+  validate_openbao_address "$bao_address" || exit 1
+fi
+
+terraform_role_id=""
+terraform_secret_id=""
+terraform_state_key=""
+
 if [[ "$host_os" == Darwin ]]; then
-  terraform_role_id="$(security find-generic-password \
-    -s 'ra8-firmware/openbao/terraform-proxmox-role' \
-    -a 'terraform-proxmox' -w)"
-  terraform_secret_id="$(security find-generic-password \
-    -s 'ra8-firmware/openbao/terraform-proxmox-secret' \
-    -a 'terraform-proxmox' -w)"
+  if [[ "$requires_openbao" -eq 1 ]]; then
+    terraform_role_id="$(security find-generic-password \
+      -s 'ra8-firmware/openbao/terraform-proxmox-role' \
+      -a 'terraform-proxmox' -w)"
+    terraform_secret_id="$(security find-generic-password \
+      -s 'ra8-firmware/openbao/terraform-proxmox-secret' \
+      -a 'terraform-proxmox' -w)"
+  fi
   terraform_state_key="$(security find-generic-password \
     -s "ra8-firmware/opentofu/state-encryption/$terraform_environment" \
     -a 'terraform-proxmox' -w)"
 else
-  # Linux keeps the same three values in one owner-only file instead of a
-  # keychain: a regular file (not a symlink) owned by the caller, mode 0600 or 0400.
-  if [[ ! -f "$linux_credentials" || -L "$linux_credentials" || ! -O "$linux_credentials" ]]; then
+  # Linux keeps the same values in one owner-only file instead of a keychain:
+  # a regular file (not a symlink) owned by the caller, mode 0600 or 0400.
+  if [[ ! -f "$unified_credentials" || -L "$unified_credentials" || ! -O "$unified_credentials" ]]; then
     printf '%s\n' 'error: OpenBao credentials file is missing, not owned by the caller, or a symlink.' >&2
     exit 1
   fi
-  case "$(/usr/bin/stat -c %a "$linux_credentials")" in
+  case "$(/usr/bin/stat -c %a "$unified_credentials")" in
     600 | 400) ;;
     *)
       printf '%s\n' 'error: OpenBao credentials file must be mode 0600 or 0400.' >&2
@@ -150,11 +213,13 @@ else
       ;;
   esac
   read_credential() {
-    awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); print; exit}' "$linux_credentials"
+    awk -F= -v key="$1" '$1 == key {sub(/^[^=]*=/, ""); print; exit}' "$unified_credentials"
   }
   state_key_name="STATE_KEY_$(printf '%s' "$terraform_environment" | tr 'a-z-' 'A-Z_')"
-  terraform_role_id="$(read_credential TERRAFORM_ROLE_ID)"
-  terraform_secret_id="$(read_credential TERRAFORM_SECRET_ID)"
+  if [[ "$requires_openbao" -eq 1 ]]; then
+    terraform_role_id="$(read_credential TERRAFORM_ROLE_ID)"
+    terraform_secret_id="$(read_credential TERRAFORM_SECRET_ID)"
+  fi
   terraform_state_key="$(read_credential "$state_key_name")"
   unset -f read_credential
 fi
@@ -203,29 +268,7 @@ if [[ "${1:-}" == "--write-proxmox-token" ]]; then
   }
 
   bao_api_root="${bao_address%/}/v1"
-  # Match curl's transport to the configured OpenBao scheme, the same scheme
-  # the OpenTofu vault provider already uses. An https address may name a
-  # private CA through BAO_CACERT in the OpenBao env file or the environment.
-  case "$bao_address" in
-    https://*)
-      curl_transport=(--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 0 --connect-timeout 10 --max-time 30)
-      bao_cacert=""
-      if [[ -r "$bao_env_file" ]]; then
-        bao_cacert="$(awk -F= '$1 == "BAO_CACERT" {sub(/^[^=]*=/, ""); print; exit}' "$bao_env_file")"
-      fi
-      bao_cacert="${bao_cacert:-${BAO_CACERT:-}}"
-      if [[ -n "$bao_cacert" ]]; then
-        [[ -f "$bao_cacert" && -r "$bao_cacert" ]] || {
-          printf '%s\n' 'error: BAO_CACERT does not name a readable file.' >&2
-          exit 1
-        }
-        curl_transport+=(--cacert "$bao_cacert")
-      fi
-      ;;
-    http://*)
-      curl_transport=(--proto '=http' --proto-redir '=http' --max-redirs 0 --connect-timeout 10 --max-time 30)
-      ;;
-  esac
+  build_curl_transport
   login_payload="$(printf '%s\n%s' "$terraform_role_id" "$terraform_secret_id" |
     jq -R -s 'split("\n") | {role_id: .[0], secret_id: .[1]}')"
   login_response="$(printf '%s' "$login_payload" | curl --silent --show-error --fail \
@@ -299,25 +342,31 @@ if [[ "${1:-}" == "--write-proxmox-token" ]]; then
   exit 0
 fi
 
-if [[ -z "$terraform_role_id" || -z "$terraform_secret_id" || -z "$terraform_state_key" ]]; then
-  printf '%s\n' 'error: protected OpenBao credentials or the lab state key are unavailable.' >&2
-  exit 1
+if [[ "$requires_openbao" -eq 1 ]]; then
+  if [[ -z "$terraform_role_id" || -z "$terraform_secret_id" || -z "$terraform_state_key" ]]; then
+    printf '%s\n' 'error: protected OpenBao credentials or the state encryption key are unavailable.' >&2
+    exit 1
+  fi
+  if [[ "$bao_address" == https://* ]]; then
+    bao_cacert=""
+    if [[ -r "$bao_env_file" ]]; then
+      bao_cacert="$(awk -F= '$1 == "BAO_CACERT" {sub(/^[^=]*=/, ""); print; exit}' "$bao_env_file")"
+    fi
+    bao_cacert="${bao_cacert:-${BAO_CACERT:-}}"
+    if [[ -n "$bao_cacert" ]]; then
+      export VAULT_CACERT="$bao_cacert"
+    fi
+  fi
+  export TF_VAR_openbao_address="$bao_address"
+  export TF_VAR_openbao_role_id="$terraform_role_id"
+  export TF_VAR_openbao_secret_id="$terraform_secret_id"
+else
+  if [[ -z "$terraform_state_key" ]]; then
+    printf '%s\n' 'error: state encryption key for selected OpenTofu environment is unavailable.' >&2
+    exit 1
+  fi
 fi
 
-if [[ "$bao_address" == https://* ]]; then
-  bao_cacert=""
-  if [[ -r "$bao_env_file" ]]; then
-    bao_cacert="$(awk -F= '$1 == "BAO_CACERT" {sub(/^[^=]*=/, ""); print; exit}' "$bao_env_file")"
-  fi
-  bao_cacert="${bao_cacert:-${BAO_CACERT:-}}"
-  if [[ -n "$bao_cacert" ]]; then
-    export VAULT_CACERT="$bao_cacert"
-  fi
-fi
-
-export TF_VAR_openbao_address="$bao_address"
-export TF_VAR_openbao_role_id="$terraform_role_id"
-export TF_VAR_openbao_secret_id="$terraform_secret_id"
 export TF_VAR_state_encryption_passphrase="$terraform_state_key"
 unset TF_VAR_proxmox_api_token
 unset terraform_role_id terraform_secret_id terraform_state_key

@@ -189,9 +189,12 @@ hil_bench_emulator_binary_src: ""
 hil_bench_emulator_binary_sha256: ""
 
 # Optional local GitHub Actions HIL runner (ra8-ci-hil-runner.service).
+# Runs under a dedicated unprivileged account and group isolated from both the
+# interactive operator login user and the ra8-probe custodian group.
 hil_bench_runner_enabled: false
-hil_bench_runner_user: "{{ ansible_user | default('star') }}"
-hil_bench_runner_root: "/home/{{ hil_bench_runner_user }}/ra8-ci-hil-runner"
+hil_bench_runner_user: "ra8-hil-runner"
+hil_bench_runner_group: "ra8-hil-runner"
+hil_bench_runner_root: "/var/lib/ra8-ci-hil-runner"
 hil_bench_runner_version: "2.338.2"
 hil_bench_runner_sha256: ""
 hil_bench_runner_url: ""

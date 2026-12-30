@@ -246,12 +246,24 @@
         checksum: "sha256:{{ k3s_node_binary_sha256 }}"
         mode: "0755"
 
+    - name: Create private temporary directory for k3s installer
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: ra8-k3s-install.
+      register: k3s_node_install_tmp
+
+    - name: Restrict k3s installer temporary directory permissions
+      ansible.builtin.file:
+        path: "{{ k3s_node_install_tmp.path }}"
+        state: directory
+        mode: "0700"
+
     - name: Download the k3s installer to disk (never piped into a shell)
       ansible.builtin.get_url:
         url: "{{ k3s_node_install_url }}"
-        dest: /tmp/k3s-install.sh
+        dest: "{{ k3s_node_install_tmp.path }}/k3s-install.sh"
         checksum: "sha256:{{ k3s_node_install_sha256 }}"
-        mode: "0755"
+        mode: "0700"
 
     - name: Run the installer against the already-verified binary
       # INSTALL_K3S_SKIP_DOWNLOAD makes this a unit-and-symlink step only: the
@@ -259,16 +271,20 @@
       # fetches anything itself. INSTALL_K3S_VERSION still matters -- the script
       # records it in the unit's environment file.
       ansible.builtin.command:
-        cmd: /tmp/k3s-install.sh
+        cmd: "{{ k3s_node_install_tmp.path }}/k3s-install.sh"
         creates: /etc/systemd/system/k3s.service
       environment:
         INSTALL_K3S_SKIP_DOWNLOAD: "true"
         INSTALL_K3S_VERSION: "{{ k3s_node_version }}"
   always:
-    - name: Remove the downloaded installer
+    - name: Remove the temporary k3s installer directory
+      when:
+        - k3s_node_install_tmp is defined
+        - k3s_node_install_tmp.path is defined
+        - k3s_node_install_tmp.path | length > 0
       become: true
       ansible.builtin.file:
-        path: /tmp/k3s-install.sh
+        path: "{{ k3s_node_install_tmp.path }}"
         state: absent
 
 - name: Ensure k3s is enabled and running

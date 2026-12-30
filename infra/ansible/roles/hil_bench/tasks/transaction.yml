@@ -62,12 +62,22 @@
   when: hil_bench_arm_gcc_dumpversion not in (hil_bench_arm_ver.stdout | default(''))
   become: true
   block:
+    - name: Create private temporary directory for Arm toolchain download
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: ra8-armgcc.
+      register: hil_bench_arm_tmp
+    - name: Restrict Arm toolchain temporary directory permissions
+      ansible.builtin.file:
+        path: "{{ hil_bench_arm_tmp.path }}"
+        state: directory
+        mode: "0700"
     - name: Download the pinned Arm toolchain tarball (sha256-verified)
       ansible.builtin.get_url:
         url: "{{ hil_bench_arm_gcc_url }}"
-        dest: /tmp/ra8-armgcc.tar.xz
+        dest: "{{ hil_bench_arm_tmp.path }}/ra8-armgcc.tar.xz"
         checksum: "sha256:{{ hil_bench_arm_gcc_sha256_aarch64 }}"
-        mode: "0644"
+        mode: "0600"
     - name: Create the toolchain prefix
       ansible.builtin.file:
         path: "{{ hil_bench_arm_gcc_prefix }}"
@@ -75,7 +85,7 @@
         mode: "0755"
     - name: Extract the toolchain (strip the tarball's top dir)
       ansible.builtin.unarchive:
-        src: /tmp/ra8-armgcc.tar.xz
+        src: "{{ hil_bench_arm_tmp.path }}/ra8-armgcc.tar.xz"
         dest: "{{ hil_bench_arm_gcc_prefix }}"
         remote_src: true
         extra_opts: ["--strip-components=1"]
@@ -84,6 +94,16 @@
         dest: /etc/profile.d/ra8-arm-toolchain.sh
         content: "export PATH={{ hil_bench_arm_gcc_prefix }}/bin:$PATH\n"
         mode: "0644"
+  always:
+    - name: Remove temporary Arm toolchain download directory
+      when:
+        - hil_bench_arm_tmp is defined
+        - hil_bench_arm_tmp.path is defined
+        - hil_bench_arm_tmp.path | length > 0
+      become: true
+      ansible.builtin.file:
+        path: "{{ hil_bench_arm_tmp.path }}"
+        state: absent
 
 - name: Inspect the legacy 13.3 toolchain path
   ansible.builtin.stat:

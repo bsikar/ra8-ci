@@ -199,6 +199,14 @@ def render(cfg: dict[str, object]) -> str:
         if cfg.get("runner_bridge") and cfg.get("hil_upload_port") is not None
         else ""
     )
+    public_udp_rule = (
+        f'iifname "{bridge}" oifname "{lan_if}" '
+        "meta nfproto ipv4 udp dport { 53, 123 } accept"
+    )
+    public_tcp_rule = (
+        f'iifname "{bridge}" oifname "{lan_if}" '
+        "meta nfproto ipv4 tcp dport { 22, 53, 80, 443 } accept"
+    )
     egress_rules = "".join(
         f'        iifname "{bridge}" oifname "{lan_if}" ip saddr {cfg["plane_ip"]} '
         f'ip daddr {ip} tcp dport {port} accept\n'
@@ -209,16 +217,19 @@ delete table inet {TABLE}
 table inet {TABLE} {{
     chain input {{
         type filter hook input priority -10; policy accept;
+        iifname "{bridge}" meta nfproto ipv6 drop
         iifname "{bridge}" ct state established,related accept
 {host_ssh_rule}        iifname "{bridge}" drop
     }}
     chain forward {{
         type filter hook forward priority -10; policy accept;
+        iifname "{bridge}" meta nfproto ipv6 drop
+        oifname "{bridge}" meta nfproto ipv6 drop
         ct state established,related accept
         iifname "{bridge}" oifname "{bridge}" accept
 {egress_rules}        iifname "{bridge}" ip daddr {{ {private} }} drop
-        iifname "{bridge}" oifname "{lan_if}" udp dport {{ 53, 123 }} accept
-        iifname "{bridge}" oifname "{lan_if}" tcp dport {{ 22, 53, 80, 443 }} accept
+        {public_udp_rule}
+        {public_tcp_rule}
         iifname "{bridge}" drop
         oifname "{bridge}" {to_api} accept
         oifname "{bridge}" {from_controller} accept
@@ -339,17 +350,37 @@ def selftest() -> int:
             'iifname "vmbr3999" oifname "vmbr1" ip saddr 198.51.100.10 '
             'ip daddr 192.0.2.41 tcp dport 2222 accept'
         ),
-        "udp dport { 53, 123 } accept",
-        'iifname "vmbr3999" oifname "vmbr1" tcp dport { 22, 53, 80, 443 } accept',
+        'iifname "vmbr3999" meta nfproto ipv6 drop',
+        'oifname "vmbr3999" meta nfproto ipv6 drop',
+        (
+            'iifname "vmbr3999" oifname "vmbr1" '
+            "meta nfproto ipv4 udp dport { 53, 123 } accept"
+        ),
+        (
+            'iifname "vmbr3999" oifname "vmbr1" '
+            "meta nfproto ipv4 tcp dport { 22, 53, 80, 443 } accept"
+        ),
         "masquerade",
     ]
     failures += [f"missing rule: {item}" for item in expect if item not in rules]
     private_drop = f'iifname "vmbr3999" ip daddr {{ {", ".join(PRIVATE_RANGES)} }} drop'
-    public_tcp = 'iifname "vmbr3999" oifname "vmbr1" tcp dport { 22, 53, 80, 443 } accept'
-    if private_drop not in rules or public_tcp not in rules:
-        failures.append("missing private drop or public TCP allow rule")
+    ipv6_drop = 'iifname "vmbr3999" meta nfproto ipv6 drop'
+    public_udp = (
+        'iifname "vmbr3999" oifname "vmbr1" '
+        "meta nfproto ipv4 udp dport { 53, 123 } accept"
+    )
+    public_tcp = (
+        'iifname "vmbr3999" oifname "vmbr1" '
+        "meta nfproto ipv4 tcp dport { 22, 53, 80, 443 } accept"
+    )
+    if private_drop not in rules or public_tcp not in rules or public_udp not in rules:
+        failures.append("missing private drop or IPv4-scoped public allow rule")
     elif rules.index(private_drop) > rules.index(public_tcp):
         failures.append("public TCP rule must follow PRIVATE_RANGES drop rule")
+    if ipv6_drop not in rules or rules.index(ipv6_drop) > rules.index(public_udp):
+        failures.append("IPv6 drop rule must precede public UDP/TCP allow rules")
+    if 'oifname "vmbr1" udp dport' in rules or 'oifname "vmbr1" tcp dport' in rules:
+        failures.append("public UDP/TCP allow rules must be scoped to meta nfproto ipv4")
     failures += _selftest_hil_upload()
     try:
         _port("PLANE_PORT", "not-a-port")

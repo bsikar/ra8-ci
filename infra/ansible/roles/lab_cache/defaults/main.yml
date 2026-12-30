@@ -7,7 +7,12 @@ lab_cache_zig_cache_port: 8082
 lab_cache_dir: "/var/lib/ra8-lab/cache"
 lab_cache_sccache_dir: "/var/lib/ra8-lab/sccache"
 lab_cache_zig_p_dir: "/var/lib/ra8-lab/cache/zig-p"
-lab_cache_bind_address: "0.0.0.0"
+# Bind to loopback by default; override per host in inventory/host_vars to the
+# dedicated lab-cache bridge IP (never 0.0.0.0).
+lab_cache_bind_address: "127.0.0.1"
+# Restrict apt-cacher-ng HTTP CONNECT passthrough strictly to reviewed
+# Debian/Ubuntu/LLVM mirror hostnames on port 443.
+lab_cache_passthrough_pattern: "^(deb\\.debian\\.org|security\\.debian\\.org|archive\\.ubuntu\\.com|security\\.ubuntu\\.com|ports\\.ubuntu\\.com|apt\\.llvm\\.org):443$"
 
 # Pinned toolchains and packages to pre-seed into Nginx cache
 lab_cache_artifacts:

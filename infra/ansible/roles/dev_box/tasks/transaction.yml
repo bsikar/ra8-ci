@@ -204,20 +204,44 @@
 
 # --- LLVM apt repository ----------------------------------------------------
 
-- name: Install the LLVM apt signing key
+- name: Install and dearmor the SHA-256-pinned LLVM apt signing key
   become: true
-  ansible.builtin.get_url:
-    url: "{{ dev_box_llvm_key_url }}"
-    dest: /tmp/llvm-snapshot.asc
-    mode: "0644"
+  block:
+    - name: Create private temporary directory for LLVM signing key
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: ra8-llvm-key.
+      register: dev_box_llvm_key_tmp
 
-- name: Dearmor the LLVM key into the keyring apt reads
-  become: true
-  ansible.builtin.command:
-    cmd: >-
-      gpg --batch --yes --dearmor
-      -o {{ dev_box_llvm_keyring }} /tmp/llvm-snapshot.asc
-    creates: "{{ dev_box_llvm_keyring }}"
+    - name: Restrict LLVM signing key temporary directory permissions
+      ansible.builtin.file:
+        path: "{{ dev_box_llvm_key_tmp.path }}"
+        state: directory
+        mode: "0700"
+
+    - name: Download the SHA-256-pinned LLVM apt signing key
+      ansible.builtin.get_url:
+        url: "{{ dev_box_llvm_key_url }}"
+        dest: "{{ dev_box_llvm_key_tmp.path }}/llvm-snapshot.asc"
+        checksum: "sha256:{{ dev_box_llvm_key_sha256 }}"
+        mode: "0600"
+
+    - name: Dearmor the LLVM key into the keyring apt reads
+      ansible.builtin.command:
+        cmd: >-
+          gpg --batch --yes --dearmor
+          -o {{ dev_box_llvm_keyring }} {{ dev_box_llvm_key_tmp.path }}/llvm-snapshot.asc
+        creates: "{{ dev_box_llvm_keyring }}"
+  always:
+    - name: Remove temporary LLVM signing key directory
+      when:
+        - dev_box_llvm_key_tmp is defined
+        - dev_box_llvm_key_tmp.path is defined
+        - dev_box_llvm_key_tmp.path | length > 0
+      become: true
+      ansible.builtin.file:
+        path: "{{ dev_box_llvm_key_tmp.path }}"
+        state: absent
 
 - name: Add the LLVM apt suites (22 for format/tidy, 18 for the tidy + MC/DC pin)
   become: true
@@ -394,14 +418,26 @@
   when: dev_box_arm_probe.rc != 0
   become: true
   block:
+    - name: Create private temporary directory for Arm toolchain download
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: ra8-armgcc.
+      register: dev_box_arm_tmp
+
+    - name: Restrict Arm toolchain temporary directory permissions
+      ansible.builtin.file:
+        path: "{{ dev_box_arm_tmp.path }}"
+        state: directory
+        mode: "0700"
+
     - name: Download the pinned Arm toolchain tarball (sha256-verified)
       ansible.builtin.get_url:
         url: "https://developer.arm.com/-/media/Files/downloads/gnu/\
           {{ dev_box_pins.ARM_GCC_RELEASE }}/binrel/\
           arm-gnu-toolchain-{{ dev_box_pins.ARM_GCC_RELEASE }}-x86_64-arm-none-eabi.tar.xz"
-        dest: /tmp/ra8-armgcc.tar.xz
+        dest: "{{ dev_box_arm_tmp.path }}/ra8-armgcc.tar.xz"
         checksum: "sha256:{{ dev_box_pins.ARM_GCC_SHA256_X86_64 }}"
-        mode: "0644"
+        mode: "0600"
 
     - name: Create the toolchain prefix
       ansible.builtin.file:
@@ -411,14 +447,19 @@
 
     - name: Extract the toolchain (strip the tarball's top dir)
       ansible.builtin.unarchive:
-        src: /tmp/ra8-armgcc.tar.xz
+        src: "{{ dev_box_arm_tmp.path }}/ra8-armgcc.tar.xz"
         dest: "{{ dev_box_arm_gcc_prefix }}"
         remote_src: true
         extra_opts: ["--strip-components=1"]
   always:
-    - name: Remove the downloaded tarball
+    - name: Remove temporary Arm toolchain download directory
+      when:
+        - dev_box_arm_tmp is defined
+        - dev_box_arm_tmp.path is defined
+        - dev_box_arm_tmp.path | length > 0
+      become: true
       ansible.builtin.file:
-        path: /tmp/ra8-armgcc.tar.xz
+        path: "{{ dev_box_arm_tmp.path }}"
         state: absent
 
 - name: Read back the Arm toolchain version

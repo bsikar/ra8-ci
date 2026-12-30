@@ -1,3 +1,10 @@
+variable "state_encryption_passphrase" {
+  description = "Per-environment OpenTofu state and plan key injected from protected operator storage."
+  type        = string
+  sensitive   = true
+  nullable    = false
+}
+
 variable "project_id" {
   description = "Target GCP project ID dedicated to RA8 CI and ephemeral Spot dev burst."
   type        = string
@@ -99,10 +106,52 @@ variable "common_labels" {
   }
 }
 
+variable "create_vpc" {
+  description = "Provision a dedicated custom-mode VPC and runner subnet (recommended; avoids the permissive default VPC)."
+  type        = bool
+  default     = true
+}
+
 variable "vpc_network" {
-  description = "VPC network name or self_link for burst runner firewall rules and optional HIL upload overlay route."
+  description = "Dedicated custom-mode VPC network name (or existing VPC self_link when create_vpc = false). Never use default."
   type        = string
-  default     = "default"
+  default     = "ra8-ci-burst"
+
+  validation {
+    condition     = var.vpc_network != "default" && trimspace(var.vpc_network) != ""
+    error_message = "vpc_network must name a dedicated custom VPC, never 'default'."
+  }
+}
+
+variable "runner_subnet_name" {
+  description = "Regional subnet name inside the dedicated burst runner VPC."
+  type        = string
+  default     = "ra8-ci-burst-runners"
+}
+
+variable "runner_subnet_cidr" {
+  description = "Private IPv4 CIDR block for ephemeral burst runner VMs."
+  type        = string
+  default     = "10.210.0.0/24"
+
+  validation {
+    condition     = can(cidrhost(var.runner_subnet_cidr, 0))
+    error_message = "runner_subnet_cidr must be a valid IPv4 CIDR block."
+  }
+}
+
+variable "lab_ssh_source_cidrs" {
+  description = "Explicit lab egress IPv4 CIDR(s) permitted to SSH (TCP 22) to tagged burst runners. World-open 0.0.0.0/0 is rejected."
+  type        = list(string)
+  default     = ["192.0.2.1/32"]
+
+  validation {
+    condition = (
+      length(var.lab_ssh_source_cidrs) > 0 &&
+      alltrue([for cidr in var.lab_ssh_source_cidrs : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"])
+    )
+    error_message = "lab_ssh_source_cidrs must contain one or more non-world IPv4 CIDRs (0.0.0.0/0 is forbidden)."
+  }
 }
 
 variable "enable_hil_upload_egress" {

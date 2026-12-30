@@ -67,11 +67,17 @@ if [[ "$-" == *p* ]]; then
 
   export BASH_ENV=/dev/null ENV=/dev/null PYTHONNOUSERSITE=1
   unset PYTHONHOME PYTHONPATH RA8_TOOL_VENV
-  PATH=/usr/bin:/bin
+  HOST_OS="$(/usr/bin/uname -s)"
+  if [[ "$HOST_OS" == "Linux" ]]; then
+    SAFE_BASE_PATH="/usr/bin:/bin"
+  else
+    SAFE_BASE_PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+  fi
+  PATH="${SAFE_BASE_PATH}"
   export PATH
 
   if [[ "${1:-}" == "--selftest-boundary" ]]; then
-    [[ "$PATH" == "/usr/bin:/bin" && -z "${PYTHONHOME:-}" &&
+    [[ "$PATH" == "$SAFE_BASE_PATH" && -z "${PYTHONHOME:-}" &&
       -z "${PYTHONPATH:-}" && -z "${RA8_TOOL_VENV:-}" ]] || exit 1
     exit 0
   fi
@@ -80,26 +86,75 @@ if [[ "$-" == *p* ]]; then
   ANSIBLE_DIR="${ROOT}/infra/ansible"
   PRIVATE_DIR="${ANSIBLE_DIR}/private"
   INVENTORY="${ANSIBLE_DIR}/inventory/hosts.ini"
+  FLEET_FILE="${RA8_FLEET_FILE:-${HOME}/.config/ra8ci/fleet.yml}"
 
   say() { printf '\n== %s ==\n' "$1"; }
+
+  is_supported_python() {
+    local candidate="$1"
+    [[ -n "$candidate" && -x "$candidate" ]] || return 1
+    "$candidate" -I -S -c 'import sys; raise SystemExit(0 if (3, 11) <= sys.version_info[:2] <= (3, 14) else 1)' >/dev/null 2>&1
+  }
+
+  detect_python() {
+    local candidate=""
+    if [[ -n "${RA8_PYTHON:-}" ]]; then
+      if is_supported_python "$RA8_PYTHON"; then
+        printf '%s\n' "$RA8_PYTHON"
+        return 0
+      fi
+      echo "  RA8_PYTHON=${RA8_PYTHON} is not an executable Python 3.11 through 3.14 interpreter." >&2
+      return 1
+    fi
+    for candidate in \
+      /opt/homebrew/bin/python3 \
+      /opt/homebrew/bin/python3.14 \
+      /opt/homebrew/bin/python3.13 \
+      /opt/homebrew/bin/python3.12 \
+      /opt/homebrew/bin/python3.11 \
+      /usr/local/bin/python3 \
+      /usr/local/bin/python3.14 \
+      /usr/local/bin/python3.13 \
+      /usr/local/bin/python3.12 \
+      /usr/local/bin/python3.11 \
+      /usr/bin/python3.14 \
+      /usr/bin/python3.13 \
+      /usr/bin/python3.12 \
+      /usr/bin/python3.11 \
+      /usr/bin/python3; do
+      if is_supported_python "$candidate"; then
+        printf '%s\n' "$candidate"
+        return 0
+      fi
+    done
+    return 1
+  }
 
   say "ra8ci rig bootstrap"
 
   # 1. Prerequisites -----------------------------------------------------------
-  command -v python3 >/dev/null 2>&1 || {
-    echo "  Python 3.11 through 3.14 is required to bootstrap pinned uv." >&2
+  BOOTSTRAP_PYTHON="$(detect_python)" || {
+    echo "  Python 3.11 through 3.14 is required to bootstrap pinned uv (set RA8_PYTHON to override)." >&2
     exit 1
   }
   command -v ssh >/dev/null 2>&1 || {
     echo "  OpenSSH is required to reach the declared fleet." >&2
     exit 1
   }
-  echo "  synchronizing uv-locked control-host dependencies..."
-  UV_PROJECT_ENVIRONMENT="${ROOT}/.venv" UV_PYTHON_DOWNLOADS=never \
-    UV_CACHE_DIR="${ROOT}/.tools/uv" \
-    python3 -I -S "${ROOT}/scripts/dev/bootstrap_uv.py" \
-    --ensure-and-run --no-config sync --locked --no-install-project \
-    --python /usr/bin/python3
+  echo "  synchronizing uv-locked control-host dependencies (using ${BOOTSTRAP_PYTHON})..."
+  if [[ "$HOST_OS" == "Linux" ]]; then
+    UV_PROJECT_ENVIRONMENT="${ROOT}/.venv" UV_PYTHON_DOWNLOADS=never \
+      UV_CACHE_DIR="${ROOT}/.tools/uv" \
+      "${BOOTSTRAP_PYTHON}" -I -S "${ROOT}/scripts/dev/bootstrap_uv.py" \
+      --ensure-and-run --no-config sync --locked --no-install-project \
+      --python "${BOOTSTRAP_PYTHON}"
+  else
+    UV_PROJECT_ENVIRONMENT="${ROOT}/.venv" \
+      UV_CACHE_DIR="${ROOT}/.tools/uv" \
+      "${BOOTSTRAP_PYTHON}" -I -S "${ROOT}/scripts/dev/bootstrap_uv.py" \
+      --ensure-and-run --no-config sync --locked --no-install-project \
+      --python "${BOOTSTRAP_PYTHON}"
+  fi
   PATH="${ROOT}/.venv/bin:${PATH}"
   export PATH
   for cmd in ansible ansible-playbook ansible-galaxy; do
@@ -116,13 +171,17 @@ if [[ "$-" == *p* ]]; then
 
   # 2. Inventory (git-ignored, GENERATED) --------------------------------------
   #
-  # Nothing is asked here any more, and nothing is copied from an example. The
-  # machines are declared once in infra/fleet.yml and the inventory is derived
-  # from it -- so adding a machine is adding a block there, and this file cannot
-  # describe a fleet the declaration does not.
+  # Live fleet inventory lives outside Git in RA8_FLEET_FILE (default
+  # ~/.config/ra8ci/fleet.yml); tracked infra/fleet.yml is only a non-routable
+  # sample template.
   say "Inventory"
-  python3 "${ROOT}/scripts/dev/fleet.py" inventory
-  echo "  generated from infra/fleet.yml; edit that file, not ${INVENTORY#"${ROOT}"/}"
+  if [[ ! -f "${FLEET_FILE}" ]]; then
+    echo "  Note: ${FLEET_FILE} does not exist yet."
+    echo "  Copy the sample template outside Git before editing your real hosts:"
+    echo "    mkdir -p \"\$(dirname \"${FLEET_FILE}\")\" && cp \"${ROOT}/infra/fleet.yml\" \"${FLEET_FILE}\""
+  fi
+  "${BOOTSTRAP_PYTHON}" "${ROOT}/scripts/dev/fleet.py" inventory
+  echo "  generated from ${FLEET_FILE}; edit that file (never tracked infra/fleet.yml), not ${INVENTORY#"${ROOT}"/}"
 
   # 3. SSH aliases (generated, outside the repo) -------------------------------
   #
@@ -132,14 +191,14 @@ if [[ "$-" == *p* ]]; then
   # generates them from the same declaration, so a fresh control node has them
   # too.
   say "SSH aliases"
-  python3 "${ROOT}/scripts/dev/fleet.py" ssh-config --install
+  "${BOOTSTRAP_PYTHON}" "${ROOT}/scripts/dev/fleet.py" ssh-config --install
 
   # 4. Converge through the declared fleet path --------------------------------
   say "Ready"
   # fleet.py derives the play order, inventory group, role variables and
-  # transport for each host from infra/fleet.yml; nothing here assembles them.
+  # transport for each host from RA8_FLEET_FILE; nothing here assembles them.
   echo "  Converge a declared host with:"
-  python3 "${ROOT}/scripts/dev/fleet.py" list | awk 'NR > 1 && NF >= 3 && $1 != "just" && $1 != "docs/CI_FLEET.md" { print "    just infra::apply " $1 }'
+  "${BOOTSTRAP_PYTHON}" "${ROOT}/scripts/dev/fleet.py" list | awk 'NR > 1 && NF >= 3 && $1 != "just" && $1 != "docs/CI_FLEET.md" { print "    just infra::apply " $1 }'
 else
   [[ "$-" == *p* ]]
 fi

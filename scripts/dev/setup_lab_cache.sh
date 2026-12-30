@@ -75,6 +75,7 @@ umask 077
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SSH_ALIAS="${SSH_ALIAS:-pve}"
+LAB_CACHE_BIND_ADDRESS="${LAB_CACHE_BIND_ADDRESS:-127.0.0.1}"
 
 info() { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
 success() { printf '\033[1;32m[OK]\033[0m %s\n' "$*"; }
@@ -90,18 +91,34 @@ if ! ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" /bin/true >/dev/null 2>&
   die "Cannot connect to '$SSH_ALIAS' via SSH."
 fi
 
+if [[ "$LAB_CACHE_BIND_ADDRESS" == "0.0.0.0" ]] || ! [[ "$LAB_CACHE_BIND_ADDRESS" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}([[:space:]]+([0-9]{1,3}\.){3}[0-9]{1,3})*$ ]]; then
+  die "LAB_CACHE_BIND_ADDRESS must be one or more explicit IPv4 address(es), never 0.0.0.0: $LAB_CACHE_BIND_ADDRESS"
+fi
+
 info "Staging lab cache server and firewall units on '$SSH_ALIAS'..."
 cache_pkg_dir="$REPO_ROOT/infra/proxmox/cache"
 remote_stage="$(ssh -n -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n mktemp -d /tmp/ra8-cache-pkg.XXXXXXXX)"
+if ! [[ "$remote_stage" =~ ^/tmp/ra8-cache-pkg\.[A-Za-z0-9]+$ ]]; then
+  die "Unexpected remote stage directory path: $remote_stage"
+fi
 tar -C "$cache_pkg_dir" -cf - \
   ra8ci_cache_firewall.py ra8ci-cache-firewall.service |
   ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n tar -C "$remote_stage" -xf -
 
 info "Configuring apt-cacher-ng and Nginx artifact cache on '$SSH_ALIAS'..."
-ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n /bin/bash -s -- "$remote_stage" <<'REMOTE'
+ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n /bin/bash -s -- "$remote_stage" "$LAB_CACHE_BIND_ADDRESS" <<'REMOTE'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 stage_dir="$1"
+bind_address="$2"
+if ! [[ "$stage_dir" =~ ^/tmp/ra8-cache-pkg\.[A-Za-z0-9]+$ ]]; then
+  printf 'error: refusing unexpected stage_dir: %s\n' "$stage_dir" >&2
+  exit 1
+fi
+if [[ "$bind_address" == "0.0.0.0" ]] || ! [[ "$bind_address" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}([[:space:]]+([0-9]{1,3}\.){3}[0-9]{1,3})*$ ]]; then
+  printf 'error: refusing invalid bind_address: %s\n' "$bind_address" >&2
+  exit 1
+fi
 cleanup_stage() { rm -rf -- "$stage_dir"; }
 trap cleanup_stage EXIT
 
@@ -110,12 +127,21 @@ apt-get -o DPkg::Lock::Timeout=120 update -qq
 apt-get -o DPkg::Lock::Timeout=120 install -qq -y --no-install-recommends \
   apt-cacher-ng nginx curl ca-certificates python3 >/dev/null
 
-# 2. Configure apt-cacher-ng
-cat > /etc/apt-cacher-ng/acng.conf <<'EOF'
+# 1b. Install and verify the lab cache firewall script and systemd unit
+install -o root -g root -m 0755 "$stage_dir/ra8ci_cache_firewall.py" /usr/local/sbin/ra8ci_cache_firewall.py
+install -o root -g root -m 0644 "$stage_dir/ra8ci-cache-firewall.service" /etc/systemd/system/ra8ci-cache-firewall.service
+/usr/bin/python3 -I /usr/local/sbin/ra8ci_cache_firewall.py --selftest >/dev/null
+systemctl daemon-reload
+if [[ -f /etc/ra8-ci/cache-network.env ]]; then
+  systemctl enable --now ra8ci-cache-firewall.service >/dev/null 2>&1 || systemctl restart ra8ci-cache-firewall.service
+fi
+
+# 2. Configure apt-cacher-ng (restricted bind address & explicit :443 mirror allowlist)
+cat > /etc/apt-cacher-ng/acng.conf <<EOF
 CacheDir: /var/cache/apt-cacher-ng
 LogDir: /var/log/apt-cacher-ng
 Port: 3142
-BindAddress: 0.0.0.0
+BindAddress: ${bind_address}
 Remap-debrep: file:deb_mirror*.gz /debian ; file:backends_debian
 Remap-uburep: file:ubuntu_mirrors /ubuntu ; file:backends_ubuntu
 Remap-secdeb: security.debian.org ; security.debian.org
@@ -124,7 +150,7 @@ ReportPage: acng-report.html
 UnbufferLogs: 0
 VerboseLog: 1
 ExThreshold: 30
-PassThroughPattern: .*
+PassThroughPattern: ^(deb\.debian\.org|security\.debian\.org|archive\.ubuntu\.com|security\.ubuntu\.com|ports\.ubuntu\.com|apt\.llvm\.org):443$
 EOF
 
 systemctl enable apt-cacher-ng >/dev/null 2>&1 || true

@@ -4,7 +4,7 @@
   "runtime_directory": "{{ item.runtime_directory | default(ra8_ci_controller_runtime_directory | default('/var/lib/ra8-ci/controller-ra8-emulator')) }}",
   "provider": "proxmox",
   "provider_config": {
-    "node": "pve1",
+    "node": "{{ item.proxmox_node | default(ra8ci_proxmox_node | default('pve1')) }}",
     "pool": "ra8-tf-lab",
     "storage": "ra8-tf-lab",
     "bridge": "vmbr19",
@@ -23,7 +23,7 @@
     "user_name": "ra8ci",
     "cores": {{ item.proxmox_cores | default(ra8_ci_proxmox_cores | default(4)) | int }},
     "memory_mb": 8192,
-    "ssh_host": "pve",
+    "ssh_host": "{{ item.proxmox_ssh_host | default(ra8ci_proxmox_ssh_host | default('pve')) }}",
     "labels": {
       "managed_by": "ra8-ci",
       "pool": "ra8-tf-lab"
@@ -47,11 +47,11 @@
     "server_ca_bundle_file": "{{ ra8_ci_controller_state_ca_file }}"
   },
   "policy": {
-    "repository": "ra8-emulator",
+    "repository": "{{ item.github_repo | default('ra8-emulator') }}",
     "labels": ["ra8-ci-linux"],
     "workflow_rules": [
       {
-        "workflow_ref": "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/dev",
+        "workflow_ref": "{{ item.github_owner | default(ra8_ci_github_owner | default('bsikar')) }}/{{ item.github_repo | default('ra8-emulator') }}/.github/workflows/ci.yml@refs/heads/dev",
         "events": ["pull_request", "push", "workflow_dispatch"],
         "job_names": [
           "suites",
@@ -61,7 +61,7 @@
         ]
       },
       {
-        "workflow_ref": "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/main",
+        "workflow_ref": "{{ item.github_owner | default(ra8_ci_github_owner | default('bsikar')) }}/{{ item.github_repo | default('ra8-emulator') }}/.github/workflows/ci.yml@refs/heads/main",
         "events": ["pull_request", "push", "workflow_dispatch"],
         "job_names": [
           "suites",

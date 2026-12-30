@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Brighton Sikarskie
+# Installed on the Proxmox host as /etc/systemd/system/ra8ci-cache-firewall.service.
+# Loads the dedicated nftables table guarding apt-cacher-ng and Nginx lab caches.
+[Unit]
+Description=ra8ci lab cache firewall
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/ra8ci_cache_firewall.py apply
+ExecReload=/usr/bin/python3 -I /usr/local/sbin/ra8ci_cache_firewall.py apply
+ExecStop=/usr/bin/python3 -I /usr/local/sbin/ra8ci_cache_firewall.py remove
+TimeoutStartSec=60s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+
+[Install]
+WantedBy=multi-user.target

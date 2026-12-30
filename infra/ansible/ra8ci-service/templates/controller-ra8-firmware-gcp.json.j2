@@ -25,7 +25,7 @@
     "max_run_duration_seconds": {{ item.gcp_max_run_duration_seconds | default(ra8_ci_gcp_max_run_duration_seconds | default(5400)) | int }},
     "boot_disk_size_gb": {{ item.gcp_boot_disk_size_gb | default(ra8_ci_gcp_boot_disk_size_gb | default(80)) | int }},
     "boot_disk_type": "{{ item.gcp_boot_disk_type | default(ra8_ci_gcp_boot_disk_type | default('pd-balanced')) }}",
-    "network": "{{ item.gcp_network | default(ra8_ci_gcp_network | default('default')) }}",
+    "network": "{{ item.gcp_network | default(ra8_ci_gcp_network | default('ra8-ci-burst')) }}",
 {% if item.gcp_subnetwork is defined or ra8_ci_gcp_subnetwork is defined %}
     "subnetwork": "{{ item.gcp_subnetwork | default(ra8_ci_gcp_subnetwork) }}",
 {% endif %}
@@ -104,11 +104,11 @@
     "server_ca_bundle_file": "{{ ra8_ci_controller_state_ca_file }}"
   },
   "policy": {
-    "repository": "ra8-firmware",
+    "repository": "{{ item.github_repo | default('ra8-firmware') }}",
     "labels": ["ra8-ci-linux"],
     "workflow_rules": [
       {
-        "workflow_ref": "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/dev",
+        "workflow_ref": "{{ item.github_owner | default(ra8_ci_github_owner | default('bsikar')) }}/{{ item.github_repo | default('ra8-firmware') }}/.github/workflows/ci.yml@refs/heads/dev",
         "events": ["pull_request", "push", "workflow_dispatch"],
         "job_names": [
           "regen-drift",
@@ -128,7 +128,7 @@
         ]
       },
       {
-        "workflow_ref": "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main",
+        "workflow_ref": "{{ item.github_owner | default(ra8_ci_github_owner | default('bsikar')) }}/{{ item.github_repo | default('ra8-firmware') }}/.github/workflows/ci.yml@refs/heads/main",
         "events": ["push", "workflow_dispatch"],
         "job_names": [
           "host-builds",
@@ -162,7 +162,7 @@
     "server_url": "{{ ra8_ci_controller_hil_upload_url }}",
     "server_ca_bundle_file": "{{ ra8_ci_controller_state_ca_file }}",
     "upload_key_file": "{{ ra8_ci_controller_hil_upload_key_file | default('/etc/ra8-ci/hil-upload.key') }}",
-    "allowed_workflow_refs": {{ ra8_ci_controller_hil_upload_allowed_workflow_refs | default(['bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main']) | to_json }}
+    "allowed_workflow_refs": {{ ra8_ci_controller_hil_upload_allowed_workflow_refs | default([(item.github_owner | default(ra8_ci_github_owner | default('bsikar'))) ~ '/' ~ (item.github_repo | default('ra8-firmware')) ~ '/.github/workflows/ci.yml@refs/heads/main']) | to_json }}
   }{% endif %}{% if item.overflow_tiers is defined and (item.overflow_tiers | length) > 0 %},
   "overflow_tiers": [
 {% for tier in item.overflow_tiers %}

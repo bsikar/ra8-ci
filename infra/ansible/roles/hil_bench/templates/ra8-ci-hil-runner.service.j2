@@ -8,8 +8,9 @@ Wants=network-online.target
 [Service]
 Type=simple
 User={{ hil_bench_runner_user }}
-Group={{ hil_bench_custodian_group }}
+Group={{ hil_bench_runner_group }}
 WorkingDirectory={{ hil_bench_runner_root }}
+Environment="HOME={{ hil_bench_runner_root }}"
 EnvironmentFile=/etc/ra8-ci/hil-runner/hil-runner.env
 ExecStart={{ hil_bench_runner_root }}/run.sh
 Restart=on-failure
@@ -18,8 +19,11 @@ KillSignal=SIGINT
 TimeoutStopSec=5min
 UMask=0077
 NoNewPrivileges=true
+PrivateDevices=true
 PrivateTmp=true
-ProtectSystem=full
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths={{ hil_bench_runner_root }}
 ProtectControlGroups=true
 ProtectKernelModules=true
 ProtectKernelTunables=true

@@ -16,7 +16,11 @@ gross_warning_budget_amount  = 80
 enable_cache_bucket  = false
 cache_retention_days = 7
 
-vpc_network              = "default"
+create_vpc               = true
+vpc_network              = "ra8-ci-burst"
+runner_subnet_name       = "ra8-ci-burst-runners"
+runner_subnet_cidr       = "10.210.0.0/24"
+lab_ssh_source_cidrs     = ["192.0.2.1/32"]
 enable_hil_upload_egress = true
 hil_upload_endpoint_cidr = "198.51.100.10/32"
 hil_upload_port          = 8445

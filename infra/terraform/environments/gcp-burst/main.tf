@@ -19,6 +19,7 @@ locals {
   resolved_project_id   = var.create_project ? google_project.burst[0].project_id : data.google_project.existing[0].project_id
   resolved_project_num  = var.create_project ? google_project.burst[0].number : data.google_project.existing[0].number
   cache_bucket_name     = var.cache_bucket_name != "" ? var.cache_bucket_name : "${local.resolved_project_id}-cache"
+  effective_vpc_network = var.create_vpc ? google_compute_network.runner_vpc[0].self_link : var.vpc_network
 }
 
 resource "google_project" "burst" {
@@ -89,6 +90,7 @@ resource "google_storage_bucket" "killswitch_source" {
   name                        = "${local.resolved_project_id}-killswitch-src"
   location                    = var.region
   uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
   force_destroy               = true
   labels                      = var.common_labels
 
@@ -159,6 +161,7 @@ resource "google_cloudfunctions2_function" "billing_killswitch" {
     max_instance_count    = 2
     available_memory      = "256M"
     timeout_seconds       = 60
+    ingress_settings      = "ALLOW_INTERNAL_ONLY"
     service_account_email = google_service_account.billing_killswitch[0].email
     environment_variables = {
       TARGET_PROJECT_ID = local.resolved_project_id
@@ -282,7 +285,6 @@ resource "google_project_iam_member" "ci_runner_roles" {
   for_each = toset([
     "roles/billing.viewer",
     "roles/compute.instanceAdmin.v1",
-    "roles/storage.objectAdmin",
     "roles/viewer",
   ])
 
@@ -317,6 +319,7 @@ resource "google_storage_bucket" "ci_cache" {
   name                        = local.cache_bucket_name
   location                    = var.region
   uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
   labels                      = var.common_labels
 
   lifecycle_rule {
@@ -331,6 +334,133 @@ resource "google_storage_bucket" "ci_cache" {
   depends_on = [google_project_service.required["storage.googleapis.com"]]
 }
 
+# Scope objectAdmin exclusively to the runner cache bucket so the controller SA
+# cannot tamper with google_storage_bucket.killswitch_source.
+resource "google_storage_bucket_iam_member" "ci_cache_object_admin" {
+  count = var.enable_cache_bucket ? 1 : 0
+
+  bucket = google_storage_bucket.ci_cache[0].name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.ci_runner.email}"
+}
+
+# --- Dedicated Custom-Mode VPC, Subnet, and Zero-Lateral-Movement Firewalls ---
+
+resource "google_compute_network" "runner_vpc" {
+  count = var.create_vpc ? 1 : 0
+
+  project                 = local.resolved_project_id
+  name                    = var.vpc_network
+  auto_create_subnetworks = false
+  routing_mode            = "REGIONAL"
+  description             = "Dedicated custom-mode VPC for isolated RA8 CI Spot burst runners."
+
+  depends_on = [google_project_service.required["compute.googleapis.com"]]
+}
+
+resource "google_compute_subnetwork" "runner_subnet" {
+  count = var.create_vpc ? 1 : 0
+
+  project                  = local.resolved_project_id
+  name                     = var.runner_subnet_name
+  region                   = var.region
+  network                  = google_compute_network.runner_vpc[0].id
+  ip_cidr_range            = var.runner_subnet_cidr
+  private_ip_google_access = true
+  description              = "Isolated subnet for ephemeral RA8 CI Spot burst runners."
+}
+
+resource "google_compute_firewall" "allow_lab_ssh" {
+  project       = local.resolved_project_id
+  name          = "ra8-ci-allow-lab-ssh-ingress"
+  network       = local.effective_vpc_network
+  direction     = "INGRESS"
+  priority      = 1000
+  source_ranges = var.lab_ssh_source_cidrs
+  target_tags   = var.hil_upload_target_tags
+  description   = "Allow SSH (TCP 22) to tagged burst runners strictly from reviewed lab egress CIDR(s)."
+
+  allow {
+    protocol = "tcp"
+    ports    = ["22"]
+  }
+
+  depends_on = [google_project_service.required["compute.googleapis.com"]]
+}
+
+resource "google_compute_firewall" "deny_all_ingress" {
+  project       = local.resolved_project_id
+  name          = "ra8-ci-deny-all-ingress"
+  network       = local.effective_vpc_network
+  direction     = "INGRESS"
+  priority      = 65534
+  source_ranges = ["0.0.0.0/0"]
+  description   = "Explicit deny-all ingress blocking world SSH/RDP and inter-VM lateral movement."
+
+  deny {
+    protocol = "all"
+  }
+
+  depends_on = [google_project_service.required["compute.googleapis.com"]]
+}
+
+resource "google_compute_firewall" "deny_internal_egress" {
+  project            = local.resolved_project_id
+  name               = "ra8-ci-deny-internal-egress"
+  network            = local.effective_vpc_network
+  direction          = "EGRESS"
+  priority           = 950
+  destination_ranges = [var.runner_subnet_cidr]
+  target_tags        = var.hil_upload_target_tags
+  description        = "Block lateral egress between concurrent burst runner VMs on the runner subnet."
+
+  deny {
+    protocol = "all"
+  }
+
+  depends_on = [google_project_service.required["compute.googleapis.com"]]
+}
+
+resource "google_compute_firewall" "allow_runner_egress" {
+  project            = local.resolved_project_id
+  name               = "ra8-ci-allow-runner-public-egress"
+  network            = local.effective_vpc_network
+  direction          = "EGRESS"
+  priority           = 1000
+  destination_ranges = ["0.0.0.0/0"]
+  target_tags        = var.hil_upload_target_tags
+  description        = "Allow tagged burst runners explicit outbound DNS, NTP, HTTP, and HTTPS egress."
+
+  allow {
+    protocol = "tcp"
+    ports    = ["53", "80", "443"]
+  }
+
+  allow {
+    protocol = "udp"
+    ports    = ["53", "123"]
+  }
+
+  depends_on = [google_project_service.required["compute.googleapis.com"]]
+}
+
+resource "google_compute_firewall" "deny_default_egress" {
+  project            = local.resolved_project_id
+  name               = "ra8-ci-deny-default-egress"
+  network            = local.effective_vpc_network
+  direction          = "EGRESS"
+  priority           = 65534
+  destination_ranges = ["0.0.0.0/0"]
+  target_tags        = var.hil_upload_target_tags
+  description        = "Explicit default-deny egress for tagged burst runners."
+
+  deny {
+    protocol = "all"
+  }
+
+  depends_on = [google_project_service.required["compute.googleapis.com"]]
+}
+
 # --- HIL Artifact Upload Egress & Optional Overlay Route (RA8CI-364) ---
 # Zero-fixed-cost parity with infra/proxmox/plane/ra8ci_plane_firewall.py
 # (PLANE_IP=<plane-hil-ip>, PLANE_HIL_UPLOAD_PORT=8445). No Cloud NAT, VPN GW,
@@ -341,7 +471,7 @@ resource "google_compute_firewall" "hil_upload_egress" {
 
   project            = local.resolved_project_id
   name               = "ra8-ci-allow-hil-upload-egress"
-  network            = var.vpc_network
+  network            = local.effective_vpc_network
   direction          = "EGRESS"
   priority           = 900
   destination_ranges = [var.hil_upload_endpoint_cidr]
@@ -361,7 +491,7 @@ resource "google_compute_route" "hil_upload_overlay" {
 
   project     = local.resolved_project_id
   name        = "ra8-ci-hil-upload-overlay-route"
-  network     = var.vpc_network
+  network     = local.effective_vpc_network
   dest_range  = var.hil_upload_endpoint_cidr
   next_hop_ip = var.hil_upload_next_hop_ip
   priority    = 900

@@ -48,24 +48,55 @@ just infra::lab::ci windows
 
 ## Provider Credentials & Wrapper
 
-The provider (`bpg/proxmox` 0.83 line) and OpenTofu (`1.13.0`, lock file
-committed) authenticate via `run-with-openbao.sh`, which fetches the
-privilege-separated Proxmox API token from OpenBao KV v2 using a read-only
-AppRole and injects each root's distinct AES-GCM state encryption key from
-protected Keychain storage (`RA8_TOFU_ENV=lab-guest` for the standalone guest
-entrypoint). Never put credentials in `.tfvars` files:
+All environments (`lab`, `lab-guest`, `ra8ci-runner`, `azure-lab`, `gcp-burst`,
+and `ra8ci-service`) enforce OpenTofu AES-GCM state and plan encryption and can
+be invoked through `infra/terraform/run-with-openbao.sh` by setting
+`RA8_TOFU_ENV`:
 
-```text
-TF_VAR_proxmox_endpoint
-TF_VAR_openbao_address
-TF_VAR_openbao_role_id
-TF_VAR_openbao_secret_id
-TF_VAR_state_encryption_passphrase
+- **Proxmox roots (`lab`, `lab-guest`, `ra8ci-runner`):** Fetches the
+  privilege-separated Proxmox API token from OpenBao KV v2 over **HTTPS**
+  (plaintext `http://` is rejected by default; set `BAO_CACERT` for a private
+  CA) using a read-only AppRole and injects the root's AES-GCM
+  `TF_VAR_state_encryption_passphrase`.
+- **Cloud roots (`azure-lab`, `gcp-burst`):** Injects the per-environment
+  AES-GCM `TF_VAR_state_encryption_passphrase` without requiring Proxmox
+  OpenBao AppRole credentials (Azure/GCP provider auth continues via `az`/OIDC
+  or `gcloud`/ADC).
+- **Control-plane root (`ra8ci-service`):** Delegates to `service_runtime.py`.
+
+### Unified Credential Path & Linux Secret-Store Alternative
+
+Both Linux and macOS default to `~/.config/ra8ci/openbao-terraform.env`
+(override with `RA8_OPENBAO_ENV` or `RA8_TERRAFORM_CREDENTIALS`; macOS falls
+back to legacy `~/.config/hil/openbao.env` when the unified file is absent):
+
+- **macOS:** Reads `BAO_ADDR` (`https://...`) and optional `BAO_CACERT` from
+  `~/.config/ra8ci/openbao-terraform.env`, and loads AppRole + per-environment
+  state keys (`ra8-firmware/opentofu/state-encryption/<env>`) from macOS
+  Keychain.
+- **Linux (no Keychain):** Store all values in an owner-only (`chmod 0600` or
+  `0400`, non-symlink) `~/.config/ra8ci/openbao-terraform.env` file, or populate
+  it ephemerally from `secret-tool` / `pass` / `sops`:
+
+```ini
+BAO_ADDR=https://openbao.lab.internal
+BAO_CACERT=/etc/ra8-ci/ca.crt
+TERRAFORM_ROLE_ID=<approle-role-id>
+TERRAFORM_SECRET_ID=<approle-secret-id>
+STATE_KEY_LAB=<random-passphrase>
+STATE_KEY_LAB_GUEST=<random-passphrase>
+STATE_KEY_RA8CI_RUNNER=<random-passphrase>
+STATE_KEY_AZURE_LAB=<random-passphrase>
+STATE_KEY_GCP_BURST=<random-passphrase>
 ```
+
+Never put credentials or state encryption passphrases in `.tfvars` files:
 
 ```sh
 infra/terraform/run-with-openbao.sh validate
 infra/terraform/run-with-openbao.sh plan
+RA8_TOFU_ENV=azure-lab infra/terraform/run-with-openbao.sh plan
+RA8_TOFU_ENV=gcp-burst infra/terraform/run-with-openbao.sh plan
 ```
 
 ## Intended Lifecycle

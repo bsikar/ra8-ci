@@ -25,7 +25,7 @@
     "max_run_duration_seconds": {{ item.gcp_max_run_duration_seconds | default(ra8_ci_gcp_max_run_duration_seconds | default(5400)) | int }},
     "boot_disk_size_gb": {{ item.gcp_boot_disk_size_gb | default(ra8_ci_gcp_boot_disk_size_gb | default(80)) | int }},
     "boot_disk_type": "{{ item.gcp_boot_disk_type | default(ra8_ci_gcp_boot_disk_type | default('pd-balanced')) }}",
-    "network": "{{ item.gcp_network | default(ra8_ci_gcp_network | default('default')) }}",
+    "network": "{{ item.gcp_network | default(ra8_ci_gcp_network | default('ra8-ci-burst')) }}",
 {% if item.gcp_subnetwork is defined or ra8_ci_gcp_subnetwork is defined %}
     "subnetwork": "{{ item.gcp_subnetwork | default(ra8_ci_gcp_subnetwork) }}",
 {% endif %}
@@ -104,11 +104,11 @@
     "server_ca_bundle_file": "{{ ra8_ci_controller_state_ca_file }}"
   },
   "policy": {
-    "repository": "ra8-emulator",
+    "repository": "{{ item.github_repo | default('ra8-emulator') }}",
     "labels": ["ra8-ci-linux"],
     "workflow_rules": [
       {
-        "workflow_ref": "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/dev",
+        "workflow_ref": "{{ item.github_owner | default(ra8_ci_github_owner | default('bsikar')) }}/{{ item.github_repo | default('ra8-emulator') }}/.github/workflows/ci.yml@refs/heads/dev",
         "events": ["pull_request", "push", "workflow_dispatch"],
         "job_names": [
           "suites",
@@ -118,7 +118,7 @@
         ]
       },
       {
-        "workflow_ref": "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/main",
+        "workflow_ref": "{{ item.github_owner | default(ra8_ci_github_owner | default('bsikar')) }}/{{ item.github_repo | default('ra8-emulator') }}/.github/workflows/ci.yml@refs/heads/main",
         "events": ["pull_request", "push", "workflow_dispatch"],
         "job_names": [
           "suites",

@@ -142,9 +142,9 @@
   ansible.builtin.copy:
     src: "{{ hil_bench_tapo_env_src }}"
     dest: "{{ hil_bench_tapo_env_path }}"
-    owner: "{{ hil_bench_custodian_user }}"
-    group: "{{ hil_bench_custodian_group }}"
-    mode: "0600"
+    owner: root
+    group: root
+    mode: "0400"
   no_log: true
 
 - name: Custodian -- only the probe group may open the RA8 J-Link, VCOM, and boot nodes
