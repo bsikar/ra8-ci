@@ -19,64 +19,86 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import NoReturn
 
 TAPO_ENV_PATH = "{{ hil_bench_tapo_env_path }}"
 KASA_BIN = "{{ hil_bench_python_venv }}/bin/kasa"
 JLINK_SERIAL = "{{ hil_bench_custodian_jlink_serial }}"
 MAX_ENV_BYTES = 65536
 KASA_TIMEOUT_SECONDS = 30
+QUOTED_MIN_LEN = 2
 KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 ALLOWED_MODES = frozenset({0o400, 0o600})
 
 
-def _load_tapo_env(path: str) -> dict[str, str]:
-    """Open path with O_NOFOLLOW, verify root-only regular file, parse KEY=VALUE."""
+class PowerCycleError(RuntimeError):
+    """Raised when Tapo credential validation or plug switching fails."""
+
+
+def _fail(reason: str) -> NoReturn:
+    """Raise PowerCycleError with a concise diagnostic reason."""
+    raise PowerCycleError(reason)
+
+
+def _read_tapo_env_text(path: str) -> str:
+    """Open path with O_NOFOLLOW, verify root-only regular file, and read bounded text."""
     flags = os.O_RDONLY | os.O_CLOEXEC | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(path, flags)
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
-            raise RuntimeError("tapo.env must be a regular file")
+            _fail("tapo.env must be a regular file")
         if info.st_uid != 0 or info.st_gid != 0:
-            raise RuntimeError("tapo.env must be owned by root:root")
+            _fail("tapo.env must be owned by root:root")
         mode = stat.S_IMODE(info.st_mode)
         if (mode & 0o077) != 0 or mode not in ALLOWED_MODES:
-            raise RuntimeError("tapo.env must have mode 0400 or 0600")
+            _fail("tapo.env must have mode 0400 or 0600")
         if info.st_size > MAX_ENV_BYTES:
-            raise RuntimeError("tapo.env exceeds maximum allowed size")
+            _fail("tapo.env exceeds maximum allowed size")
         with os.fdopen(fd, "r", encoding="utf-8") as handle:
             fd = -1
             content = handle.read(MAX_ENV_BYTES + 1)
     finally:
         if fd >= 0:
             os.close(fd)
-
     if len(content) > MAX_ENV_BYTES:
-        raise RuntimeError("tapo.env exceeds maximum allowed size")
+        _fail("tapo.env exceeds maximum allowed size")
+    return content
 
+
+def _parse_tapo_line(line_no: int, raw_line: str) -> tuple[str, str] | None:
+    """Parse one non-comment KEY=VALUE line without shell expansion."""
+    line = raw_line.strip()
+    if not line or line.startswith("#"):
+        return None
+    if "=" not in line:
+        _fail(f"tapo.env:{line_no}: expected KEY=VALUE")
+    key, _, val = line.partition("=")
+    key = key.strip()
+    val = val.strip()
+    if not KEY_RE.fullmatch(key):
+        _fail(f"tapo.env:{line_no}: invalid key {key!r}")
+    if len(val) >= QUOTED_MIN_LEN and val[0] == val[-1] and val[0] in ("'", '"'):
+        val = val[1:-1]
+    if "\n" in val or "\r" in val or "\x00" in val:
+        _fail(f"tapo.env:{line_no}: invalid control character")
+    return key, val
+
+
+def _load_tapo_env(path: str) -> dict[str, str]:
+    """Read and strictly parse root-owned KEY=VALUE credentials."""
+    content = _read_tapo_env_text(path)
     values: dict[str, str] = {}
     for line_no, raw_line in enumerate(content.splitlines(), start=1):
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if "=" not in line:
-            raise RuntimeError(f"tapo.env:{line_no}: expected KEY=VALUE")
-        key, _, val = line.partition("=")
-        key = key.strip()
-        val = val.strip()
-        if not KEY_RE.fullmatch(key):
-            raise RuntimeError(f"tapo.env:{line_no}: invalid key {key!r}")
-        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
-            val = val[1:-1]
-        if "\n" in val or "\r" in val or "\x00" in val:
-            raise RuntimeError(f"tapo.env:{line_no}: invalid control character")
-        values[key] = val
+        parsed = _parse_tapo_line(line_no, raw_line)
+        if parsed is not None:
+            values[parsed[0]] = parsed[1]
     return values
 
 
 def _run_kasa(action: str, env: dict[str, str]) -> None:
     """Invoke kasa CLI with credentials strictly in environment, never argv."""
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 -- fixed absolute kasa binary path, argv built here
         [KASA_BIN, action],
         env=env,
         stdin=subprocess.DEVNULL,
@@ -88,7 +110,27 @@ def _run_kasa(action: str, env: dict[str, str]) -> None:
     )
     if result.returncode != 0:
         detail = result.stderr.strip() or f"exit {result.returncode}"
-        raise RuntimeError(f"kasa {action} failed: {detail}")
+        _fail(f"kasa {action} failed: {detail}")
+
+
+def _power_cycle_board() -> None:
+    """Load credentials and cycle board plug power off then on."""
+    creds = _load_tapo_env(TAPO_ENV_PATH)
+    tapo_user = creds.get("TAPO_USER", "")
+    tapo_pass = creds.get("TAPO_PASS", "")
+    tapo_board_ip = creds.get("TAPO_BOARD_IP", "")
+    if not tapo_user or not tapo_pass or not tapo_board_ip:
+        _fail("TAPO_USER, TAPO_PASS, and TAPO_BOARD_IP are required")
+    ipaddress.ip_address(tapo_board_ip)
+    kasa_env = {
+        "PATH": "/usr/bin:/bin",
+        "KASA_HOST": tapo_board_ip,
+        "KASA_USERNAME": tapo_user,
+        "KASA_PASSWORD": tapo_pass,
+    }
+    _run_kasa("off", kasa_env)
+    time.sleep(5)
+    _run_kasa("on", kasa_env)
 
 
 def _wait_for_jlink(serial: str) -> bool:
@@ -108,30 +150,16 @@ def _wait_for_jlink(serial: str) -> bool:
 
 
 def main() -> int:
+    """Power-cycle the target board plug and confirm J-Link USB re-enumeration."""
     if len(sys.argv) != 1:
         sys.stderr.write("ra8-hil-board-power-cycle: takes no arguments\n")
         return 2
-    if not (os.path.isfile(KASA_BIN) and os.access(KASA_BIN, os.X_OK)):
+    if not (Path(KASA_BIN).is_file() and os.access(KASA_BIN, os.X_OK)):
         sys.stderr.write("ra8-hil-board-power-cycle: missing kasa binary\n")
         return 1
     try:
-        creds = _load_tapo_env(TAPO_ENV_PATH)
-        tapo_user = creds.get("TAPO_USER", "")
-        tapo_pass = creds.get("TAPO_PASS", "")
-        tapo_board_ip = creds.get("TAPO_BOARD_IP", "")
-        if not tapo_user or not tapo_pass or not tapo_board_ip:
-            raise RuntimeError("TAPO_USER, TAPO_PASS, and TAPO_BOARD_IP are required")
-        ipaddress.ip_address(tapo_board_ip)
-        kasa_env = {
-            "PATH": "/usr/bin:/bin",
-            "KASA_HOST": tapo_board_ip,
-            "KASA_USERNAME": tapo_user,
-            "KASA_PASSWORD": tapo_pass,
-        }
-        _run_kasa("off", kasa_env)
-        time.sleep(5)
-        _run_kasa("on", kasa_env)
-    except Exception as exc:
+        _power_cycle_board()
+    except (PowerCycleError, OSError, ValueError, subprocess.SubprocessError) as exc:
         sys.stderr.write(f"ra8-hil-board-power-cycle: {exc}\n")
         return 1
 
