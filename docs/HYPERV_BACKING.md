@@ -23,7 +23,7 @@ AD/WSFC dependency.
 | Role / Topology | Default Priority | Transport | Resource & Preemption Policy |
 |---|---|---|---|
 | `windows_server` (Dedicated server pool, 2+) | `10` | `ssh` (or optional `pull_agent`) | Always-on primary on-prem capacity; up to ~80-85% host cores/RAM; no interactive preemption unless configured; scheduled maintenance reboots. |
-| `desktop_pro` (Consumer Win 10/11 Pro workstation, single or mixed-fleet burst) | `50` | `ssh` (OpenSSH + PowerShell) | Dual-purpose host (e.g., 12C/24T Ryzen 9 7900X, 32 GB RAM, RTX 5070); conservative caps (e.g., `max_vcpus: 12`, `max_memory_mb: 16384`, `max_concurrent_vms: 2`); probed for gaming/Apollo streaming & headroom before every placement; no live migration; `ReapOrphans` + `Reconcile` recover from Windows Update reboots. |
+| `desktop_pro` (Consumer Win 10/11 Pro workstation, single or mixed-fleet burst) | `50` | `ssh` (OpenSSH + PowerShell) | Dual-purpose host (e.g., 12C/24T desktop workstation, 32 GB RAM, discrete GPU); conservative caps (e.g., `max_vcpus: 12`, `max_memory_mb: 16384`, `max_concurrent_vms: 2`); probed for gaming/Apollo streaming & headroom before every placement; no live migration; `ReapOrphans` + `Reconcile` recover from Windows Update reboots. |
 | `peer` (Opt-in contributor pool) | `100` | `pull_agent` (**required**; `ssh` rejected) | Untrusted/PR workloads only; `allow_privileged_hil: false` enforced; rejected when `trusted_only: true`; zero inbound Admin SSH trust. |
 
 ---
@@ -310,6 +310,8 @@ type HostConfig struct {
 	SSHPort            int      `json:"ssh_port,omitempty"`
 	SSHUser            string   `json:"ssh_user,omitempty"`
 	SSHIdentityFile    string   `json:"ssh_identity_file,omitempty"`
+	SSHKnownHostsFile  string   `json:"ssh_known_hosts_file,omitempty"`
+	SSHTunnel          bool     `json:"ssh_tunnel,omitempty"`
 	AgentEndpoint      string   `json:"agent_endpoint,omitempty"`
 	AgentTokenFile     string   `json:"agent_token_file,omitempty"`
 	VSwitch            string   `json:"vswitch"`
@@ -324,7 +326,9 @@ type HostConfig struct {
 	MaxConcurrentVMs   int      `json:"max_concurrent_vms"`
 	Priority           int      `json:"priority,omitempty"`
 	DrainCheckScript   string   `json:"drain_check_script,omitempty"`
+	SandboxScript      string   `json:"sandbox_script,omitempty"`
 	DrainProcesses     []string `json:"drain_processes,omitempty"`
+	AllowedGuestOS     []string `json:"allowed_guest_os,omitempty"`
 	AllowPrivilegedHIL bool     `json:"allow_privileged_hil,omitempty"`
 	Disabled           bool     `json:"disabled,omitempty"`
 }
@@ -332,6 +336,7 @@ type HostConfig struct {
 type ProviderConfig struct {
 	PoolName                string                      `json:"pool_name,omitempty"`
 	GuestOS                 string                      `json:"guest_os"`
+	AllowedGuestOS          []string                    `json:"allowed_guest_os,omitempty"`
 	TemplateName            string                      `json:"template_name"`
 	TemplateSHA256          string                      `json:"template_sha256"`
 	TemplateSourceURL       string                      `json:"template_source_url,omitempty"`
@@ -525,7 +530,7 @@ passes across tiers. For guests on `Default Switch`:
 ## 10. Future Extensions
 
 1. **Hyper-V GPU-P (GPU Partitioning):** Optional `gpu_partition` host setting
-   (`Add-VMGpuPartitionAdapter` + `Set-VMGpuPartitionAdapter`) on consumer RTX
+   (`Add-VMGpuPartitionAdapter` + `Set-VMGpuPartitionAdapter`) on consumer GPUs on
    `desktop_pro` hosts while preserving Apollo/gaming drain preemption.
 2. **Windows Ephemeral Runner Templates:** Sysprep'd Windows Server 2025 /
    Windows 11 golden `.vhdx` + unattended OpenSSH seed ISO in `infra/hyperv/`.

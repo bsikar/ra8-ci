@@ -17,13 +17,6 @@ default:
     @echo "  just quality::native        Run the full native CI gate suite"
     @echo "  just quality::native_fast   Run the fast native CI gate suite"
 
-# --- Toolchain Resolution ---
-# format_code.sh owns the formatter default and validates its major so direct
-# CI invocation cannot diverge from these recipes. Just supplies Homebrew's
-# unversioned v22 path on macOS and preserves an explicit caller override.
-
-export CLANG_FORMAT := env('CLANG_FORMAT', `if command -v clang-format-22 >/dev/null 2>&1; then command -v clang-format-22; elif [ "$(uname -s)" = "Darwin" ] && command -v clang-format >/dev/null 2>&1; then command -v clang-format; else echo "clang-format-22"; fi`)
-
 mod local 'ci_local.just'
 mod remote 'ci_remote.just'
 mod gate 'ci_gate.just'

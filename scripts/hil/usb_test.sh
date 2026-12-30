@@ -175,6 +175,31 @@ if [[ "$-" == *p* ]]; then
     esac
   done
 
+  if [[ -n "$ONLY" && "$ONLY" != "fs" && "$ONLY" != "hs" ]]; then
+    echo -e "${RED}[ERROR]${NC} --only must be 'fs' or 'hs': $ONLY" >&2
+    exit 2
+  fi
+  if [[ -n "$ONLY_APP" && ! "$ONLY_APP" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo -e "${RED}[ERROR]${NC} invalid --only-app: $ONLY_APP" >&2
+    exit 2
+  fi
+  if [[ -n "$APP_VIDPID" && ! "$APP_VIDPID" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]]; then
+    echo -e "${RED}[ERROR]${NC} invalid --vidpid (expected XXXX:YYYY): $APP_VIDPID" >&2
+    exit 2
+  fi
+  if [[ -n "$APP_PPPS_MODE" && "$APP_PPPS_MODE" != "hard" && "$APP_PPPS_MODE" != "soft" ]]; then
+    echo -e "${RED}[ERROR]${NC} invalid --ppps-mode: $APP_PPPS_MODE" >&2
+    exit 2
+  fi
+  for _num_pair in     "hub-port:${APP_HUB_PORT}"     "mps-chunk:${APP_MPS_CHUNK}"     "stream-bytes:${APP_STREAM_BYTES}"     "stream-floor:${APP_STREAM_FLOOR_KBS}"; do
+    _nkey="${_num_pair%%:*}"
+    _nval="${_num_pair#*:}"
+    if [[ -n "$_nval" && ! "$_nval" =~ ^[1-9][0-9]*$ ]]; then
+      echo -e "${RED}[ERROR]${NC} invalid --${_nkey}: ${_nval}" >&2
+      exit 2
+    fi
+  done
+
   if ((LOCAL_PI == 0)); then
     ssh -o ConnectTimeout=5 -o BatchMode=yes "$PI_HOST" true 2>/dev/null ||
       {
@@ -184,8 +209,8 @@ if [[ "$-" == *p* ]]; then
   fi
 
   # Stage benchmark scripts in a private per-run directory on the Pi.
-  BENCH_TMP="$(pi_run 'mktemp -d')"
-  [[ "$BENCH_TMP" =~ ^/tmp/[A-Za-z0-9._/-]+$ ]] || {
+  BENCH_TMP="$(pi_run 'umask 077 && mktemp -d /tmp/hil-usb.XXXXXXXX')"
+  [[ "$BENCH_TMP" =~ ^/tmp/hil-usb\.[A-Za-z0-9]+$ ]] || {
     echo -e "${RED}[ERROR]${NC} invalid Pi staging directory" >&2
     exit 2
   }
@@ -206,15 +231,20 @@ if [[ "$-" == *p* ]]; then
   # Resolve /dev/ttyACMx for the device with VID:PID == $vidpid.
   find_ttyacm_for_vidpid() {
     local vidpid="$1"
+    [[ "$vidpid" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]] || return 1
     local vid="${vidpid%%:*}"
-    pi_run "for d in /dev/ttyACM*; do udevadm info \$d 2>/dev/null | grep -q ID_VENDOR_ID=${vid} && { echo \$d; exit 0; }; done; exit 1"
+    local q_vid
+    printf -v q_vid '%q' "$vid"
+    pi_run "for d in /dev/ttyACM*; do udevadm info \"\$d\" 2>/dev/null | grep -qF -- ID_VENDOR_ID=${q_vid} && { echo \"\$d\"; exit 0; }; done; exit 1"
   }
 
   # Wait until lsusb reports the given VID:PID on the right hub port.
   wait_for_enum() {
-    local vidpid="$1" timeout="${3:-$ENUM_WAIT_S}" t=0
+    local vidpid="$1" timeout="${3:-$ENUM_WAIT_S}" t=0 q_vidpid
+    [[ "$vidpid" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]] || return 1
+    printf -v q_vidpid '%q' "$vidpid"
     while ((t < timeout)); do
-      if pi_run "lsusb 2>/dev/null | grep -q '${vidpid}'" 2>/dev/null; then
+      if pi_run "lsusb 2>/dev/null | grep -qF -- ${q_vidpid}" 2>/dev/null; then
         return 0
       fi
       sleep 1
@@ -249,10 +279,15 @@ if [[ "$-" == *p* ]]; then
 
   # Step 4a: chapter-9 / data-path correctness over the CDC endpoint.
   _usb_correctness() {
-    local name="$1" dev="$2" mps_chunk="$3"
+    local name="$1" dev="$2" mps_chunk="$3" q_dev q_chunk q_quick=""
+    [[ "$dev" =~ ^/dev/ttyACM[0-9]+$ ]] || return 1
+    [[ "$mps_chunk" =~ ^[1-9][0-9]*$ ]] || return 1
+    printf -v q_dev '%q' "$dev"
+    printf -v q_chunk '%q' "$mps_chunk"
+    [[ -n "$QUICK" ]] && printf -v q_quick '%q' "$QUICK"
 
     echo -e "${YELLOW}[USB-${name}]${NC} step 4a -- correctness (usb_benchmark.py chunk=${mps_chunk}B)"
-    if pi_run "python3 -B -I '${BENCH_TMP}/usb_benchmark.py' ${dev} ${QUICK} --throughput-chunk ${mps_chunk}"; then
+    if pi_run "python3 -B -I '${BENCH_TMP}/usb_benchmark.py' ${q_dev} ${q_quick} --throughput-chunk ${q_chunk}"; then
       echo -e "${GREEN}[USB-${name}]${NC} correctness PASS"
       return 0
     fi
@@ -263,10 +298,14 @@ if [[ "$-" == *p* ]]; then
   # Step 4b: sustained one-way throughput against a floor.
   _usb_throughput() {
     local name="$1" dev="$2" stream_bytes="$3" stream_min_kbs="$4"
-    local bench_out
+    local bench_out q_dev q_bytes
+    [[ "$dev" =~ ^/dev/ttyACM[0-9]+$ ]] || return 1
+    [[ "$stream_bytes" =~ ^[1-9][0-9]*$ ]] || return 1
+    printf -v q_dev '%q' "$dev"
+    printf -v q_bytes '%q' "$stream_bytes"
 
     echo -e "${YELLOW}[USB-${name}]${NC} step 4b -- streaming throughput (${stream_bytes}B, floor ${stream_min_kbs} KB/s)"
-    if ! bench_out=$(pi_run "python3 -B -I '${BENCH_TMP}/usb_stream_bench.py' ${dev} --bytes ${stream_bytes}" 2>&1); then
+    if ! bench_out=$(pi_run "python3 -B -I '${BENCH_TMP}/usb_stream_bench.py' ${q_dev} --bytes ${q_bytes}" 2>&1); then
       echo "$bench_out"
       echo -e "${RED}[USB-${name}]${NC} streaming bench errored"
       return 1

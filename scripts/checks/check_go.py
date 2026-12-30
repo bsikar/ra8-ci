@@ -130,18 +130,75 @@ def _module_roots(files: list[str]) -> list[Path]:
 # ---------------------------------------------------------------------------
 # Module coverage scope
 #
-# `tools/ra8-ci-adapter` enforces the strict unit coverage floor; `engine/`
-# is still vetted, race-tested, and compiled across OS targets.
+# `tools/ra8-ci-adapter` enforces the strict module-wide unit coverage floor
+# (default 85%); `engine/` enforces per-package statement coverage floors on
+# critical security, billing, cache, scaler, and server packages (while SQL
+# store packages are exercised by the PostgreSQL `-tags integration` job).
 # ---------------------------------------------------------------------------
 
+# Non-regression coverage floors for non-engine modules when --floor is not explicitly set.
+MODULE_COVERAGE_FLOORS: dict[str, float] = {
+    "tools/ra8-ci-adapter": 25.0,
+}
 
-def _requires_coverage_floor(root: Path) -> bool:
+ENGINE_CRITICAL_PACKAGE_FLOORS: dict[str, float] = {
+    "github.com/bsikar/ra8-ci/engine/mtls": 80.0,
+    "github.com/bsikar/ra8-ci/engine/internal/cache": 75.0,
+    "github.com/bsikar/ra8-ci/engine/internal/catalog": 80.0,
+    "github.com/bsikar/ra8-ci/engine/internal/dashboard": 75.0,
+    "github.com/bsikar/ra8-ci/engine/internal/github": 80.0,
+    "github.com/bsikar/ra8-ci/engine/internal/hilstore": 80.0,
+    "github.com/bsikar/ra8-ci/engine/internal/pinbot": 80.0,
+    "github.com/bsikar/ra8-ci/engine/internal/provision": 80.0,
+    "github.com/bsikar/ra8-ci/engine/internal/scaler": 75.0,
+    "github.com/bsikar/ra8-ci/engine/internal/server": 85.0,
+    "github.com/bsikar/ra8-ci/engine/internal/spool": 75.0,
+    "github.com/bsikar/ra8-ci/engine/internal/syncclient": 80.0,
+}
+
+
+def _is_engine_root(root: Path) -> bool:
     rel = (
         root.relative_to(_repo_root()).as_posix()
         if root.is_relative_to(_repo_root())
         else str(root)
     )
-    return rel != "engine"
+    return rel == "engine"
+
+
+def _run_engine_critical_coverage(
+    go: str, root: Path, base_env: dict[str, str]
+) -> tuple[str | None, str | None]:
+    """Verify statement coverage floors on critical ``engine/`` packages."""
+    pkg_args = [
+        "./" + pkg.removeprefix("github.com/bsikar/ra8-ci/engine/")
+        for pkg in sorted(ENGINE_CRITICAL_PACKAGE_FLOORS)
+    ]
+    proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
+        [go, "test", "-cover", *pkg_args],
+        cwd=root,
+        env=base_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None, (proc.stdout + proc.stderr).strip()
+    observed = {pkg: pct for (pkg, pct, _) in _parse_coverage(proc.stdout)}
+    below: list[str] = []
+    for pkg, min_pct in sorted(ENGINE_CRITICAL_PACKAGE_FLOORS.items()):
+        got = observed.get(pkg)
+        if got is None:
+            below.append(f"{pkg}: missing coverage output (floor {min_pct:.1f}%)")
+        elif got < min_pct:
+            below.append(f"{pkg}: {got:.1f}% < {min_pct:.1f}%")
+    if below:
+        return None, "critical package(s) below floor: " + ", ".join(below)
+    lowest = min(observed[pkg] for pkg in ENGINE_CRITICAL_PACKAGE_FLOORS)
+    return (
+        f"{len(ENGINE_CRITICAL_PACKAGE_FLOORS)} critical packages >= floor (min {lowest:.1f}%)",
+        None,
+    )
 
 
 def _run_vet(go: str, roots: list[Path]) -> dict[str, str]:
@@ -223,7 +280,7 @@ def _parse_coverage(stdout: str) -> list[tuple[str, float, bool]]:
 
 
 def _run_coverage(
-    go: str, roots: list[Path], floor: float
+    go: str, roots: list[Path], floor: float, *, explicit_floor: bool = True
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Run `go test -cover` across module roots, verifying coverage >= floor."""
     successes: dict[str, str] = {}
@@ -231,11 +288,16 @@ def _run_coverage(
     base_env = os.environ.copy()
     base_env["GOWORK"] = "off"
     for root in roots:
-        if not _requires_coverage_floor(root):
-            continue
         rel = (
             str(root.relative_to(_repo_root())) if root.is_relative_to(_repo_root()) else str(root)
         )
+        if _is_engine_root(root):
+            ok_msg, err_msg = _run_engine_critical_coverage(go, root, base_env)
+            if err_msg is not None:
+                failures[rel] = err_msg
+            elif ok_msg is not None:
+                successes[rel] = ok_msg
+            continue
         proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
             [go, "test", "-cover", "-coverpkg=./...", "./..."],
             cwd=root,
@@ -253,24 +315,27 @@ def _run_coverage(
             failures[rel] = "no statement coverage reported (0 tests or statements executed)"
             continue
 
+        target_floor = (
+            floor if explicit_floor else MODULE_COVERAGE_FLOORS.get(rel, floor)
+        )
         module_wide = [pct for (_, pct, is_mod) in results if is_mod]
         if module_wide:
             effective_pct = max(module_wide)
-            if effective_pct < floor:
+            if effective_pct < target_floor:
                 failures[rel] = (
-                    f"coverage {effective_pct:.1f}% is below floor {floor:.1f}% "
-                    f"(target: {floor:.1f}%)"
+                    f"coverage {effective_pct:.1f}% is below floor {target_floor:.1f}% "
+                    f"(target: {target_floor:.1f}%)"
                 )
             else:
-                successes[rel] = f"coverage {effective_pct:.1f}% (floor {floor:.1f}%)"
+                successes[rel] = f"coverage {effective_pct:.1f}% (floor {target_floor:.1f}%)"
         else:
-            below_floor = [(pkg, pct) for (pkg, pct, _) in results if pct < floor]
+            below_floor = [(pkg, pct) for (pkg, pct, _) in results if pct < target_floor]
             if below_floor:
                 details = ", ".join(f"{pkg}: {pct:.1f}%" for pkg, pct in below_floor)
-                failures[rel] = f"package(s) below floor {floor:.1f}%: {details}"
+                failures[rel] = f"package(s) below floor {target_floor:.1f}%: {details}"
             else:
                 min_pct = min(pct for (_, pct, _) in results)
-                successes[rel] = f"coverage {min_pct:.1f}% (floor {floor:.1f}%)"
+                successes[rel] = f"coverage {min_pct:.1f}% (floor {target_floor:.1f}%)"
 
     return successes, failures
 
@@ -539,12 +604,12 @@ def _test_phase(go: str, roots: list[Path], do_test: bool) -> dict[str, str]:
 
 
 def _coverage_phase(
-    go: str, roots: list[Path], floor: float, do_coverage: bool
+    go: str, roots: list[Path], floor: float, do_coverage: bool, *, explicit_floor: bool = True
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Run coverage against `floor`; report and return (successes, failures)."""
     if not do_coverage:
         return {}, {}
-    cov_successes, cov_failures = _run_coverage(go, roots, floor)
+    cov_successes, cov_failures = _run_coverage(go, roots, floor, explicit_floor=explicit_floor)
     if cov_failures:
         sys.stderr.write("check_go.py: coverage failure(s):\n")
         for relroot in sorted(cov_failures):
@@ -622,7 +687,10 @@ def _execute_lint_or_test(go: str, tracked: list[str], roots: list[Path], args: 
         staticcheck_bin = None
 
     test_failures = _test_phase(go, roots, do_test)
-    cov_successes, cov_failures = _coverage_phase(go, roots, floor, do_coverage)
+    explicit_floor = any(a == "--floor" or a.startswith("--floor=") for a in args)
+    cov_successes, cov_failures = _coverage_phase(
+        go, roots, floor, do_coverage, explicit_floor=explicit_floor
+    )
 
     if test_failures or cov_failures:
         return 1

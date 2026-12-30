@@ -15,9 +15,6 @@ default:
     @echo "  just quality::local::lint-go         Lint Go sources"
     @echo "  just quality::local::format-go       Format Go sources"
     @echo "  just quality::local::test-go         Test Go sources"
-    @echo "  just quality::local::lint-zig        Lint Zig sources"
-    @echo "  just quality::local::format-zig      Format Zig sources"
-    @echo "  just quality::local::test-zig        Test Zig sources"
 
 # Check file encodings for non-ASCII characters
 ascii:
@@ -48,4 +45,6 @@ format-go:
 gate name:
     #!/usr/bin/env bash
     set -euo pipefail
+    gate={{ quote(name) }}
+    [[ "$gate" =~ ^[a-z0-9-]+$ ]] || { echo "invalid gate name: $gate" >&2; exit 2; }
     /bin/bash -p scripts/ci.sh --gate "{{ name }}"

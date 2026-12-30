@@ -7,12 +7,21 @@ coordinates exclusive leases over shared test hardware.
 
 ## Install
 
-Use the Go version specified in `go.mod`:
+Use the Go version specified in `go.mod` (`1.27.1`). Install the full
+multi-provider `ra8-ci` binary (includes the built-in `container` driver plus
+Azure, GCP Spot, Proxmox VE, and Windows Hyper-V adapters):
 
 ```sh
-go install github.com/bsikar/ra8-ci/engine@latest
+go install github.com/bsikar/ra8-ci/tools/ra8-ci-adapter/ra8-ci@latest
 # or build from a local checkout:
-go build -trimpath -o ra8-ci . && go test ./...
+just adapter-build ./ra8-ci
+```
+
+To build only the minimal adapter-free `engine` binary (local tasks, server,
+and built-in `container` provider only):
+
+```sh
+go build -trimpath -o ra8-ci . && go test -race ./...
 ```
 
 ## 2-Minute Quickstart
@@ -65,9 +74,10 @@ Controllers select a provider via `"provider"` and `"provider_config"` registere
     "memory_mb": 2048
   }
   ```
-- **Downstream adapters:** Import `engine/labsupply` and `engine/scaleset`,
-  register via `labsupply.Register`, and build with `ra8-ci/cli.Main` (use
-  `go work init` or `RA8_CI_SOURCE_DIR` during co-development).
+- **Downstream adapters:** Import `github.com/bsikar/ra8-ci/engine/labsupply`
+  and `github.com/bsikar/ra8-ci/engine/scaleset`, register via
+  `labsupply.Register`, and build with `github.com/bsikar/ra8-ci/engine/cli`
+  (`cli.Main`; use `go work init` or `RA8_CI_SOURCE_DIR` during co-development).
 
 ## Shared Hardware Leasing (HIL)
 

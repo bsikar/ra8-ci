@@ -102,7 +102,11 @@ require_cmd() {
 }
 
 validate_template_id() {
-  [[ "$1" == "9012" ]] || die "only Windows template VMID 9012 is supported (9011 is preserved)"
+  [[ "$1" == "9012" || "$1" == "9092" ]] || die "only Windows template VMID 9012 (live) or 9092 (staging candidate) is supported (9011 is preserved)"
+}
+
+validate_manifest_digest() {
+  [[ "$1" =~ ^[0-9a-f]{12}$ ]] || die "manifest digest must be 12 lowercase hex chars: $1"
 }
 
 remote_root() {
@@ -815,9 +819,16 @@ REMOTE
 
 selftest() {
   validate_template_id 9012
+  validate_template_id 9092
   for bad in 9000 9001 9011 9021 bad ""; do
     if (validate_template_id "$bad") >/dev/null 2>&1; then
       die "selftest accepted invalid template ID: $bad"
+    fi
+  done
+  validate_manifest_digest "0123456789ab"
+  for bad_d in "short" "ZZZZZZZZZZZZ"; do
+    if (validate_manifest_digest "$bad_d") >/dev/null 2>&1; then
+      die "selftest accepted invalid manifest digest: $bad_d"
     fi
   done
   generate_autounattend 'Test!Pass123' | python3 -c 'import sys, xml.etree.ElementTree as ET; ET.fromstring(sys.stdin.read())'
@@ -842,17 +853,43 @@ selftest() {
 }
 
 main() {
-  if [[ "${1:-}" == "--selftest" ]]; then
-    selftest
-    return 0
-  fi
-  if [[ "$#" -gt 1 ]]; then
-    die "usage: $0 [9012|--selftest]"
-  fi
-  if [[ "$#" -eq 1 ]]; then
-    TEMPLATE_ID="$1"
-  fi
+  local manifest_digest=""
+  local positional_seen=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --selftest)
+        selftest
+        return 0
+        ;;
+      --candidate-vmid)
+        [[ $# -ge 2 ]] || die "--candidate-vmid requires a value"
+        TEMPLATE_ID="$2"
+        shift 2
+        ;;
+      --manifest-digest)
+        [[ $# -ge 2 ]] || die "--manifest-digest requires a value"
+        validate_manifest_digest "$2"
+        manifest_digest="$2"
+        shift 2
+        ;;
+      -*)
+        die "unknown argument: $1"
+        ;;
+      *)
+        if ((positional_seen)); then
+          die "usage: $0 [9012|9092|--candidate-vmid <9092> --manifest-digest <12-hex>|--selftest]"
+        fi
+        TEMPLATE_ID="$1"
+        positional_seen=1
+        shift
+        ;;
+    esac
+  done
   validate_template_id "$TEMPLATE_ID"
+  if [[ "$TEMPLATE_ID" == "9092" ]]; then
+    TEMPLATE_NAME="ra8-lab-windows-template-cand"
+  fi
+  : "$manifest_digest"
   UNATTEND_ISO_NAME="unattend-${TEMPLATE_ID}.iso"
   for tool in ssh tar od awk curl sha256sum; do require_cmd "$tool"; done
   ssh -n -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" /bin/true >/dev/null

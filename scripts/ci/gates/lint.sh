@@ -57,6 +57,8 @@ gate_lint_py_shell() (
   # LAST command succeed". --selftest first, both directions, as ever.
   python3 scripts/checks/check_errexit_masking.py --selftest
   python3 scripts/checks/check_errexit_masking.py
+  python3 scripts/checks/check_powershell.py --selftest
+  python3 scripts/checks/check_powershell.py
 )
 
 # --- lint-go --------------------------------------------------------------
@@ -76,8 +78,8 @@ gate_lint_go() (
 
 # --- lint-yaml ------------------------------------------------------------
 # yamllint covers structure and style for every tracked YAML file (Ansible,
-# the fleet declaration, configs). There are no GitHub Actions workflows any
-# more, so actionlint is gone.
+# workflows, the fleet declaration, configs). actionlint validates GitHub
+# Actions workflow syntax and expressions whenever actionlint is installed.
 gate_lint_yaml() (
   set -e
   require_cmd yamllint "run 'just setup-python'"
@@ -107,6 +109,9 @@ gate_lint_yaml() (
   yamllint --strict \
     -d '{extends: .yamllint.yaml, rules: {line-length: {max: 1000, level: error}}}' \
     "$wide_line_file"
+  if command -v actionlint >/dev/null 2>&1; then
+    actionlint .github/workflows/*.yml
+  fi
 )
 
 # --- lint-just ------------------------------------------------------------

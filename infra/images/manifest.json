@@ -41,7 +41,8 @@
       ],
       "sha256": {
         "linux_x86_64": "c4f2796b10ee886001f0799bc40caea38746403a33c379d77878c4f4683f9b51",
-        "linux_aarch64": "ae6f35b027cb32339fa4ac94dab37a21194e9a5c680491d01e54aa61e9da4de7"
+        "linux_aarch64": "ae6f35b027cb32339fa4ac94dab37a21194e9a5c680491d01e54aa61e9da4de7",
+        "thumbv8m_main_none_eabihf": "1504aa90218950c5fa42e455f973922b8108e32565013a59c46a62ea76bf31ae"
       }
     },
     "llvm": {
@@ -50,7 +51,9 @@
         "clang-22",
         "clang-format-22",
         "lld-22"
-      ]
+      ],
+      "gpg_key_sha256": "8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d",
+      "gpg_key_fingerprint": "6084F3CF814B57C1CF12EFD515CF4D18AF4F7421"
     },
     "just": {
       "version": "1.58.0",

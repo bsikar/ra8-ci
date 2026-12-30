@@ -137,6 +137,20 @@ if [[ "$-" == *p* ]]; then
   done
 
   [[ -z "$HEX" || -z "$EXPECT" ]] && usage
+  [[ "$BAUD" =~ ^[1-9][0-9]{2,6}$ ]] || {
+    echo -e "${RED}[HIL]${NC} invalid --baud: $BAUD" >&2
+    exit 2
+  }
+  [[ "$TIMEOUT_S" =~ ^[1-9][0-9]*$ ]] || {
+    echo -e "${RED}[HIL]${NC} invalid --timeout: $TIMEOUT_S" >&2
+    exit 2
+  }
+  if [[ -n "$UART" ]]; then
+    [[ "$UART" =~ ^/dev/[A-Za-z0-9._/-]+$ && "$UART" != *".."* ]] || {
+      echo -e "${RED}[HIL]${NC} invalid --uart device path: $UART" >&2
+      exit 2
+    }
+  fi
   [[ -f "$HEX" ]] || {
     echo -e "${RED}[HIL]${NC} firmware file not found: $HEX"
     exit 2
@@ -215,16 +229,22 @@ REMOTE
       cp "$HEX" "$STRIPPED_FW"
   fi
 
+  [[ "$UART" =~ ^/dev/[A-Za-z0-9._/-]+$ && "$UART" != *".."* ]] || {
+    echo -e "${RED}[HIL]${NC} resolved invalid UART path: $UART" >&2
+    exit 2
+  }
   # ---- 2. Copy firmware to Pi --------------------------------------------------
-  REMOTE_STAGE="$(ssh "$PI_HOST" 'mktemp -d')"
-  [[ "$REMOTE_STAGE" =~ ^/tmp/[A-Za-z0-9._/-]+$ ]] || {
+  REMOTE_STAGE="$(ssh "$PI_HOST" 'umask 077 && mktemp -d /tmp/hil-run.XXXXXXXX')"
+  [[ "$REMOTE_STAGE" =~ ^/tmp/hil-run\.[A-Za-z0-9]+$ ]] || {
     echo -e "${RED}[HIL]${NC} invalid remote staging directory" >&2
     exit 2
   }
   REMOTE_FW="${REMOTE_STAGE}/mram.hex"
   echo -e "${YELLOW}[HIL]${NC} uploading hex..."
   if ! scp -q "$STRIPPED_FW" "${PI_HOST}:${REMOTE_FW}"; then
-    ssh "$PI_HOST" rm -rf -- "$REMOTE_STAGE" 2>/dev/null || true
+    ssh "$PI_HOST" /bin/bash -p -s -- "$REMOTE_STAGE" <<'CLEANUP' 2>/dev/null || true
+rm -rf -- "$1"
+CLEANUP
     exit 1
   fi
 
@@ -242,62 +262,66 @@ REMOTE
   # scripts/hil/run_direct.sh (reader-before-reset), which the suite already uses.
   echo -e "${YELLOW}[HIL]${NC} flashing + capturing '${EXPECT}' on ${UART} (${TIMEOUT_S}s)..."
   RESULT=$(
-    # shellcheck disable=SC2087  # client-side substitution of JLINK_DEVICE/JLINK_SN/REMOTE_FW/APP_NAME/UART/BAUD/EXPECT/TIMEOUT_S is intentional
-    ssh "$PI_HOST" /bin/bash -p <<REMOTE
+    ssh "$PI_HOST" /bin/bash -p -s -- \
+      "$REMOTE_STAGE" "$JLINK_DEVICE" "$REMOTE_FW" "$UART" "$BAUD" "$JLINK_SN" "$TIMEOUT_S" "$EXPECT" <<'REMOTE'
 set -euo pipefail
-LOG="${REMOTE_STAGE}/jlink.log"
-UART_LOG="${REMOTE_STAGE}/uart.log"
-TMP_SCRIPT="${REMOTE_STAGE}/jlink.cmd"
-trap 'rm -rf -- "${REMOTE_STAGE}"' EXIT
-cat > "\$TMP_SCRIPT" <<JLINK
-device ${JLINK_DEVICE}
+remote_stage="$1"
+jlink_device="$2"
+remote_fw="$3"
+uart_dev="$4"
+baud="$5"
+jlink_sn="$6"
+timeout_s="$7"
+expect_str="$8"
+
+LOG="${remote_stage}/jlink.log"
+UART_LOG="${remote_stage}/uart.log"
+TMP_SCRIPT="${remote_stage}/jlink.cmd"
+trap 'rm -rf -- "$remote_stage"' EXIT
+cat > "$TMP_SCRIPT" <<JLINK
+device ${jlink_device}
 si SWD
 speed 1000
 connect
 halt
-loadfile ${REMOTE_FW}
+loadfile ${remote_fw}
 r
 g
 q
 JLINK
 
-# 1. Start the UART reader BEFORE JLinkExe resets and runs the target. setsid
-#    detaches it from our process group so the end-of-run pkill is reliable;
-#    stdbuf -o0 flushes every byte to the log immediately so a short one-shot
-#    banner is visible to grep without waiting for cat's stdio buffer to fill.
-stty -F ${UART} ${BAUD} raw -echo cs8 -cstopb -parenb
-: > "\$UART_LOG"
-setsid stdbuf -o0 cat ${UART} > "\$UART_LOG" 2>/dev/null &
-READER_PID=\$!
+# 1. Start the UART reader BEFORE JLinkExe resets and runs the target.
+stty -F "$uart_dev" "$baud" raw -echo cs8 -cstopb -parenb
+: > "$UART_LOG"
+setsid stdbuf -o0 cat "$uart_dev" > "$UART_LOG" 2>/dev/null &
+READER_PID=$!
 # 2. Let the reader open the tty before the core is released from reset.
 sleep 0.2
 
 # 3. Flash + reset + go. The boot banner now lands in the live capture.
-JLinkExe -nogui 1 -SelectEmuBySN ${JLINK_SN} -commanderscript "\$TMP_SCRIPT" > "\$LOG" 2>&1 || true
-if grep -qiE "\*\*\*\*\*\* Error|^Error|could not load|RAMCode did not respond|could not be halted|Cannot connect" "\$LOG"; then
-    kill "\$READER_PID" 2>/dev/null || true
-    pkill -f "cat ${UART}" 2>/dev/null || true
+JLinkExe -nogui 1 -SelectEmuBySN "$jlink_sn" -commanderscript "$TMP_SCRIPT" > "$LOG" 2>&1 || true
+if grep -qiE "\*\*\*\*\*\* Error|^Error|could not load|RAMCode did not respond|could not be halted|Cannot connect" "$LOG"; then
+    kill "$READER_PID" 2>/dev/null || true
+    pkill -f -- "cat ${uart_dev}" 2>/dev/null || true
     echo "J-Link error log:" >&2
-    cat "\$LOG" >&2
+    cat "$LOG" >&2
     echo "RESULT=FLASHFAIL"
     exit 0
 fi
-if ! grep -q "O\.K\." "\$LOG"; then
-    kill "\$READER_PID" 2>/dev/null || true
-    pkill -f "cat ${UART}" 2>/dev/null || true
+if ! grep -q "O\.K\." "$LOG"; then
+    kill "$READER_PID" 2>/dev/null || true
+    pkill -f -- "cat ${uart_dev}" 2>/dev/null || true
     echo "J-Link did not confirm download (no 'O.K.' in log):" >&2
-    cat "\$LOG" >&2
+    cat "$LOG" >&2
     echo "RESULT=FLASHFAIL"
     exit 0
 fi
 
 # 4. The reader has been capturing since before "g"; poll the log for EXPECT.
-#    Polling a file (not a live pipe) sidesteps the stdio-buffer race and keeps
-#    the ${TIMEOUT_S} wait window as the post-flash budget, exactly as before.
 FOUND=TIMEOUT
-deadline=\$((SECONDS + ${TIMEOUT_S}))
+deadline=$((SECONDS + timeout_s))
 while ((SECONDS < deadline)); do
-    if grep -qF "${EXPECT}" "\$UART_LOG" 2>/dev/null; then
+    if grep -qF -- "$expect_str" "$UART_LOG" 2>/dev/null; then
         FOUND=MATCH
         break
     fi
@@ -305,10 +329,10 @@ while ((SECONDS < deadline)); do
 done
 
 # Stop the reader so it does not keep draining the tty into the next run.
-kill "\$READER_PID" 2>/dev/null || true
-pkill -f "cat ${UART}" 2>/dev/null || true
-head -n 20 "\$UART_LOG" | sed 's/^/[uart] /' || true
-echo "RESULT=\$FOUND"
+kill "$READER_PID" 2>/dev/null || true
+pkill -f -- "cat ${uart_dev}" 2>/dev/null || true
+head -n 20 "$UART_LOG" | sed 's/^/[uart] /' || true
+echo "RESULT=$FOUND"
 REMOTE
   )
 

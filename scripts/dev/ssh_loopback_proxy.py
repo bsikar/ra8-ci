@@ -22,7 +22,34 @@ import threading
 from types import SimpleNamespace
 from typing import cast
 
-SSH_ALIAS = "pve"
+DEFAULT_SSH_ALIAS = "pve"
+PRINTABLE_ASCII_MIN = 32
+ASCII_DEL = 127
+
+
+def _validate_ssh_alias(raw: str) -> str:
+    """Validate an SSH host alias so it cannot inject options or whitespace."""
+    value = raw.strip()
+    if (
+        not value
+        or value.startswith("-")
+        or any(
+            ch.isspace() or ord(ch) < PRINTABLE_ASCII_MIN or ord(ch) == ASCII_DEL for ch in value
+        )
+    ):
+        msg = f"invalid SSH host alias: {raw!r}"
+        raise ValueError(msg)
+    return value
+
+
+def _load_ssh_alias(explicit: str | None = None) -> str:
+    """Resolve the Proxmox SSH alias from CLI flag, env var, or default."""
+    if explicit is not None:
+        return _validate_ssh_alias(explicit)
+    return _validate_ssh_alias(os.environ.get("RA8_PROXMOX_SSH_ALIAS", DEFAULT_SSH_ALIAS))
+
+
+SSH_ALIAS = _load_ssh_alias()
 LOOPBACK = "127.0.0.1"
 # Linux guests take their address from their VMID inside the lab subnet.
 DEFAULT_GUEST_SUBNET_PREFIX = "198.51.100."
@@ -128,6 +155,7 @@ class ProxyHandler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
         """Run `nc` to the target on the SSH alias and pump bytes both ways."""
         target_host, target_port = self.server.target  # type: ignore[attr-defined]
+        ssh_host = getattr(self.server, "ssh_host", SSH_ALIAS)
         child = subprocess.Popen(  # noqa: S603 -- fixed ssh argv, allowlisted target, no shell
             [  # noqa: S607 -- ssh from PATH, like the other lab tools
                 "ssh",
@@ -136,7 +164,7 @@ class ProxyHandler(socketserver.BaseRequestHandler):
                 "BatchMode=yes",
                 "-o",
                 "RequestTTY=no",
-                SSH_ALIAS,
+                ssh_host,
                 "/usr/bin/nc",
                 target_host,
                 target_port,
@@ -179,10 +207,11 @@ class ProxyServer(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, port: int, target: tuple[str, str]) -> None:
-        """Bind to the loopback port and remember the fixed target."""
+    def __init__(self, port: int, target: tuple[str, str], ssh_host: str | None = None) -> None:
+        """Bind to the loopback port and remember the fixed target and SSH host."""
         super().__init__((LOOPBACK, port), ProxyHandler)
         self.target = target
+        self.ssh_host = _load_ssh_alias(ssh_host)
 
 
 def _selftest_pumping(parser: argparse.ArgumentParser) -> None:
@@ -289,6 +318,14 @@ def selftest(parser: argparse.ArgumentParser) -> None:
         except ValueError:
             continue
         parser.error(f"selftest accepted disallowed target {retired!r}")
+    if _load_ssh_alias("pve-alt") != "pve-alt":
+        parser.error("selftest failed explicit ssh alias resolution")
+    for bad_alias in ("", "-oProxyCommand=id", "bad host"):
+        try:
+            _validate_ssh_alias(bad_alias)
+        except ValueError:
+            continue
+        parser.error(f"selftest accepted unsafe SSH alias {bad_alias!r}")
     _selftest_pumping(parser)
     print("ssh_loopback_proxy.py --selftest: PASS")
 
@@ -300,6 +337,7 @@ def main() -> None:
     parser.add_argument("--port", type=int)
     parser.add_argument("--target", choices=sorted((*FIXED_TARGETS, "guest")))
     parser.add_argument("--vmid", type=int)
+    parser.add_argument("--ssh-host", default=None)
     args = parser.parse_args()
     if args.selftest and args.port is None:
         args.port = SELFTEST_PORT
@@ -314,7 +352,11 @@ def main() -> None:
         target = resolve_target(args.target, args.vmid)
     except ValueError as exc:
         parser.error(str(exc))
-    with ProxyServer(args.port, target) as server:
+    try:
+        ssh_host = _load_ssh_alias(args.ssh_host)
+    except ValueError as exc:
+        parser.error(str(exc))
+    with ProxyServer(args.port, target, ssh_host=ssh_host) as server:
         server.serve_forever()
 
 

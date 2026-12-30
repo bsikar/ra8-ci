@@ -81,6 +81,11 @@ gate name host:
     manifest_file="$(mktemp /tmp/ra8-quality-remote-manifest.XXXXXX)"
     git ls-files --cached --others --exclude-standard -z >"$manifest_file"
     remote_root="$(printf 'mktemp -d /tmp/ra8-quality-remote.XXXXXX\n' | "${remote_ssh[@]}" "$remote_shell")"
+    if [[ ! "$remote_root" =~ ^/tmp/ra8-quality-remote\.[A-Za-z0-9]+$ ]]; then
+        echo "error: unexpected remote staging directory: $remote_root" >&2
+        rm -f -- "$manifest_file"
+        exit 1
+    fi
     stop_job() {
         local pid="$1"
         if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
@@ -114,9 +119,13 @@ gate name host:
     if command -v ionice >/dev/null 2>&1; then
         local_tar=(ionice -c3 nice -n 19 tar)
     fi
+    local_tar_flags=(--no-xattrs)
+    if [[ "$(uname -s)" == "Darwin" ]] || tar --version 2>/dev/null | grep -qi bsdtar; then
+        local_tar_flags+=(--no-mac-metadata)
+    fi
     (
         python3 -c 'import sys; paths=set(path for path in sys.stdin.buffer.read().split(b"\0") if path); paths.update(b"/".join(path.split(b"/")[:index]) for path in tuple(paths) for index in range(1,len(path.split(b"/")))); sys.stdout.buffer.write(b"\0".join(sorted(paths))+b"\0")' <"$manifest_file" \
-            | COPYFILE_DISABLE=1 "${local_tar[@]}" --no-xattrs --no-mac-metadata \
+            | COPYFILE_DISABLE=1 "${local_tar[@]}" "${local_tar_flags[@]}" \
                 --null --files-from=- --create --no-recursion \
             | "${remote_ssh[@]}" "$remote_tar --no-xattrs --extract --directory=$remote_root"
     ) &
