@@ -27,16 +27,13 @@ just setup-ansible && just infra::setup && just infra::doctor
 
 Live fleet inventory (`RA8_FLEET_FILE`, sample in [`infra/fleet.yml`](infra/fleet.yml)), controller configs (`/etc/ra8-ci/controller-<scale-set>-<provider>.json`), HIL board bindings (`RA8_CI_DEPLOYMENT_FILE`), and cloud credentials stay outside Git.
 
-## Repository Layout & Guides
+## Guides & Layout
 
-| Path | Scope |
-| :--- | :--- |
-| [`engine/`](engine/README.md) | Go control plane, built-in `container` quickstart, Postgres store, Zig cache, CLI, dashboard, and [`INTEGRATION.md`](engine/docs/INTEGRATION.md) |
-| [`tools/ra8-ci-adapter/`](tools/ra8-ci-adapter/) | Ephemeral VM provider drivers for Azure, GCP Spot, Proxmox VE, and Windows Hyper-V |
-| [`catalog/`](catalog/) | Reviewed task catalog (`tasks.json`) and canonical SHA-256 digest |
-| [`infra/`](infra/README.md) | Ansible roles, OpenTofu modules, dashboard ingress, provider image scripts, and [`docs/IMAGE_FACTORY.md`](docs/IMAGE_FACTORY.md) |
-| `docs/` | Fleet & lab guides: [`INFRASTRUCTURE.md`](docs/INFRASTRUCTURE.md), [`CI_FLEET.md`](docs/CI_FLEET.md), [`CI_CACHE.md`](docs/CI_CACHE.md), [`HOISTED_PLAN_AND_TEST_ONLY.md`](docs/HOISTED_PLAN_AND_TEST_ONLY.md), [`PIN_BOT.md`](docs/PIN_BOT.md), [`MCP_HOSTING.md`](docs/MCP_HOSTING.md), [`NIGHTLY_AND_BISECT.md`](docs/NIGHTLY_AND_BISECT.md), [`HYPERV_BACKING.md`](docs/HYPERV_BACKING.md), [`PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) |
-| [`justfile`](justfile) & `scripts/` | Task entrypoints (`just --list`) and repository quality gates |
+- [`engine/`](engine/README.md) -- Go control plane, built-in `container` quickstart, Zig cache, CLI, dashboard, and [`INTEGRATION.md`](engine/docs/INTEGRATION.md)
+- [`tools/ra8-ci-adapter/`](tools/ra8-ci-adapter/) -- Ephemeral VM drivers (Azure, GCP Spot, Proxmox VE, Hyper-V)
+- [`infra/`](infra/README.md) -- Ansible, OpenTofu, image scripts, and [`docs/IMAGE_FACTORY.md`](docs/IMAGE_FACTORY.md)
+- [`docs/`](docs/) -- [`INFRASTRUCTURE.md`](docs/INFRASTRUCTURE.md), [`CI_FLEET.md`](docs/CI_FLEET.md), [`CI_CACHE.md`](docs/CI_CACHE.md), [`PIN_BOT.md`](docs/PIN_BOT.md), [`MCP_HOSTING.md`](docs/MCP_HOSTING.md), [`NIGHTLY_AND_BISECT.md`](docs/NIGHTLY_AND_BISECT.md), [`PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md)
+- [`catalog/`](catalog/), [`justfile`](justfile), and `scripts/` -- Task catalog (`just --list`) and repo quality gates
 
 ## Architecture Diagrams
 
@@ -48,6 +45,8 @@ Live fleet inventory (`RA8_FLEET_FILE`, sample in [`infra/fleet.yml`](infra/flee
 | [`hil_bench_artifacts.svg`](docs/diagrams/hil_bench_artifacts.svg) | Multi-tier HIL artifact upload, mTLS board leases, and physical bench execution |
 | [`ci_cache_storage.svg`](docs/diagrams/ci_cache_storage.svg) | Distributed Zig build cache, offline spool sync, PostgreSQL state store, and recovery |
 | [`engine_architecture.svg`](docs/diagrams/engine_architecture.svg) | Task catalog, Go engine packages, provider adapters, dashboard, and telemetry |
+
+Part of the [RA8 ecosystem](https://github.com/search?q=user%3Absikar+topic%3Ara8&type=repositories).
 
 ## License
 
