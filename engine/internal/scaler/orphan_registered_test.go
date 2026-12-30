@@ -152,7 +152,8 @@ func TestReconcileReleasesOrphanedRegisteredOnlyWhenBothAbsent(t *testing.T) {
 	orphan := makeVM("0195a3f1-7b4d-7000-8000-000000004001", "9020", "ra8-lab-ci-9020", "runner-9020", 262, old)
 	// 4002: old, runner STILL exists in GitHub -> MUST NOT release.
 	liveRunner := makeVM("0195a3f1-7b4d-7000-8000-000000004002", "9025", "ra8-lab-ci-9025", "runner-9025", 263, old)
-	// 4003: old, runner absent, VM STILL exists on provider -> MUST NOT release.
+	// 4003: old, runner absent, VM STILL exists on provider -> MUST be driven
+	// through fenced draining -> stop -> destroy (NOT direct ReleaseOrphanedRegisteredRunnerVM).
 	liveVM := makeVM("0195a3f1-7b4d-7000-8000-000000004003", "9020", "ra8-lab-ci-9020", "runner-9020", 264, old)
 	prov.statuses[liveVM.ID] = "running"
 	// 4004: old, runner absent, provider returns transient error -> MUST NOT release or fail Reconcile.
@@ -172,7 +173,13 @@ func TestReconcileReleasesOrphanedRegisteredOnlyWhenBothAbsent(t *testing.T) {
 	if orphan.State != "released" {
 		t.Fatalf("orphan state = %q, want released", orphan.State)
 	}
-	for _, kept := range []*store.RunnerVM{liveRunner, liveVM, transientErrVM, recentVM} {
+	if liveVM.State != "released" || !liveVM.CleanupRequested {
+		t.Fatalf("liveVM state = %q cleanup=%v, want released+cleanup_requested after stop+destroy", liveVM.State, liveVM.CleanupRequested)
+	}
+	if status := prov.statuses[liveVM.ID]; status != "" {
+		t.Fatalf("liveVM provider status = %q, want empty (destroyed)", status)
+	}
+	for _, kept := range []*store.RunnerVM{liveRunner, transientErrVM, recentVM} {
 		if kept.State != "registered" {
 			t.Fatalf("reservation %s state = %q, want registered", kept.ID, kept.State)
 		}

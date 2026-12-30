@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -108,9 +109,10 @@ func evaluateNightlyBudgetRouting(in nightlyRoutingInput) nightlyRouteDecision {
 		return decision
 	}
 
-	decision.ReroutedToLocal = true
+	selected := selectAnyOverflowProvider(overflow, in.OverflowAvailableSlots)
+	decision.SelectedProvider = selected
+	decision.ReroutedToLocal = selected == "" || !store.IsCloudProvider(selected) || selected == "hyperv" || selected == "container"
 	decision.Reason = "primary_slots_exhausted"
-	decision.SelectedProvider = selectOverflowProvider(overflow, in.OverflowAvailableSlots)
 	return decision
 }
 
@@ -132,9 +134,21 @@ func effectiveDailyCloudPercent(summary store.CloudSpendSummary, dailyCapUSD flo
 	return maxPct
 }
 
+func selectAnyOverflowProvider(providers []string, avail map[string]int) string {
+	for _, p := range providers {
+		if avail == nil {
+			return p
+		}
+		if avail[p] > 0 {
+			return p
+		}
+	}
+	return ""
+}
+
 func selectOverflowProvider(providers []string, avail map[string]int) string {
 	for _, p := range providers {
-		if !store.IsCloudProvider(p) || p == "hyperv" {
+		if !store.IsCloudProvider(p) || p == "hyperv" || p == "container" {
 			if avail == nil {
 				return p
 			}
@@ -165,15 +179,35 @@ func nightlyPrimaryEligibilityProbe(
 		}
 		var summary store.CloudSpendSummary
 		if summaryFn != nil {
-			if s, err := summaryFn(ctx); err == nil {
-				summary = s
+			s, err := summaryFn(ctx)
+			if err != nil {
+				reason := fmt.Sprintf("cloud spend summary unavailable (fail-closed): %v", err)
+				dec := nightlyRouteDecision{
+					SelectedProvider: "local",
+					ReroutedToLocal:  true,
+					Reason:           reason,
+					ThresholdPercent: thresholdPct,
+				}
+				emitNightlyBudgetRerouteEvent(encodeEvent, cfg, job, dec, summary)
+				return false, reason
 			}
+			summary = s
 		}
 		var snapPtr *labsupply.BudgetSnapshot
 		if budgetFn != nil {
-			if snap, err := budgetFn(ctx); err == nil {
-				snapPtr = &snap
+			snap, err := budgetFn(ctx)
+			if err != nil {
+				reason := fmt.Sprintf("cloud budget probe unavailable (fail-closed): %v", err)
+				dec := nightlyRouteDecision{
+					SelectedProvider: "local",
+					ReroutedToLocal:  true,
+					Reason:           reason,
+					ThresholdPercent: thresholdPct,
+				}
+				emitNightlyBudgetRerouteEvent(encodeEvent, cfg, job, dec, summary)
+				return false, reason
 			}
+			snapPtr = &snap
 		}
 		dec := evaluateNightlyBudgetRouting(nightlyRoutingInput{
 			PrimaryProvider:       cfg.Provider,

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 	"time"
@@ -20,12 +19,13 @@ import (
 
 func cacheSeedCommand(args []string) error {
 	flags := flag.NewFlagSet("cache seed", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	seedDir := flags.String("seed-dir", envOrDefault("CACHE_SEED_DIR", cache.DefaultZigSeedDir), "baked Layer-0 Zig seed directory")
 	cacheDir := flags.String("cache-dir", defaultZigCacheDir(), "destination ZIG_GLOBAL_CACHE_DIR")
 	jsonOut := flags.Bool("json", false, "emit JSON result")
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, os.Stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	res, err := cache.SeedZigCache(*seedDir, *cacheDir)
 	if err != nil {
@@ -39,7 +39,6 @@ func cacheSeedCommand(args []string) error {
 
 func cachePkgGetCommand(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("cache pkg-get", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	rawURL := flags.String("url", envnames.Get("CACHE_URL"), "cache server base URL")
 	tokenFile := flags.String("token-file", envnames.Get("CACHE_TOKEN_FILE"), "bearer token file")
 	tokenStr := flags.String("token", envnames.Get("CACHE_TOKEN"), "bearer token")
@@ -48,8 +47,10 @@ func cachePkgGetCommand(ctx context.Context, args []string) error {
 	shaHex := flags.String("sha256", "", "optional expected archive SHA-256 hex")
 	outPath := flags.String("out", "", "output file path")
 	timeout := flags.Duration("timeout", 2*time.Minute, "transfer timeout")
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, os.Stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if strings.TrimSpace(*pkgHash) == "" || strings.TrimSpace(*outPath) == "" {
 		return errors.New("cache pkg-get requires --pkg and --out")
@@ -70,7 +71,6 @@ func cachePkgGetCommand(ctx context.Context, args []string) error {
 
 func cachePkgPutCommand(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("cache pkg-put", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	rawURL := flags.String("url", envnames.Get("CACHE_URL"), "cache server base URL")
 	tokenFile := flags.String("token-file", envnames.Get("CACHE_TOKEN_FILE"), "bearer token file")
 	tokenStr := flags.String("token", envnames.Get("CACHE_TOKEN"), "bearer token")
@@ -78,8 +78,10 @@ func cachePkgPutCommand(ctx context.Context, args []string) error {
 	pkgHash := flags.String("pkg", "", "immutable Zig package hash")
 	filePath := flags.String("file", "", "input .tar.zst archive path")
 	timeout := flags.Duration("timeout", 2*time.Minute, "transfer timeout")
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, os.Stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if strings.TrimSpace(*pkgHash) == "" || strings.TrimSpace(*filePath) == "" {
 		return errors.New("cache pkg-put requires --pkg and --file")
@@ -107,7 +109,6 @@ func cachePkgPutCommand(ctx context.Context, args []string) error {
 
 func cacheArtifactGetCommand(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("cache artifact-get", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	rawURL := flags.String("url", envnames.Get("CACHE_URL"), "cache server base URL")
 	tokenFile := flags.String("token-file", envnames.Get("CACHE_TOKEN_FILE"), "bearer token file")
 	tokenStr := flags.String("token", envnames.Get("CACHE_TOKEN"), "bearer token")
@@ -120,8 +121,10 @@ func cacheArtifactGetCommand(ctx context.Context, args []string) error {
 	decompress := flags.Bool("decompress", false, "zstd-decompress fetched artifact into --out")
 	executable := flags.Bool("executable", false, "mark decompressed output executable (0755)")
 	timeout := flags.Duration("timeout", 2*time.Minute, "transfer timeout")
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, os.Stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if strings.TrimSpace(*name) == "" || strings.TrimSpace(*key) == "" || strings.TrimSpace(*outPath) == "" {
 		return errors.New("cache artifact-get requires --name, --key, and --out")
@@ -164,7 +167,6 @@ func cacheArtifactGetCommand(ctx context.Context, args []string) error {
 
 func cacheArtifactPutCommand(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("cache artifact-put", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	rawURL := flags.String("url", envnames.Get("CACHE_URL"), "cache server base URL")
 	tokenFile := flags.String("token-file", envnames.Get("CACHE_TOKEN_FILE"), "bearer token file")
 	tokenStr := flags.String("token", envnames.Get("CACHE_TOKEN"), "bearer token")
@@ -175,8 +177,10 @@ func cacheArtifactPutCommand(ctx context.Context, args []string) error {
 	filePath := flags.String("file", "", "input file path")
 	compress := flags.Bool("compress", false, "zstd-compress (level 3) --file before uploading")
 	timeout := flags.Duration("timeout", 2*time.Minute, "transfer timeout")
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, os.Stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if strings.TrimSpace(*name) == "" || strings.TrimSpace(*key) == "" || strings.TrimSpace(*filePath) == "" {
 		return errors.New("cache artifact-put requires --name, --key, and --file")

@@ -70,7 +70,7 @@ func TestCheckOpenBaoSecretIDTTL(t *testing.T) {
 		}
 	})
 
-	t.Run("expired_404_warns", func(t *testing.T) {
+	t.Run("expired_404_fails", func(t *testing.T) {
 		chk := checkOpenBaoSecretIDTTL(context.Background(), mapEnv(baseEnv), func(context.Context, provision.AppRoleSecretIDTTLConfig) (provision.AppRoleSecretIDStatus, error) {
 			return provision.AppRoleSecretIDStatus{
 				RoleName:      "ra8-ci-controller",
@@ -79,7 +79,21 @@ func TestCheckOpenBaoSecretIDTTL(t *testing.T) {
 				HTTPStatus:    404,
 			}, nil
 		})
-		if chk.Status != "WARN" || !strings.Contains(chk.Detail, "404") {
+		if chk.Status != "FAIL" || !strings.Contains(chk.Detail, "404") {
+			t.Fatalf("unexpected check: %+v", chk)
+		}
+	})
+
+	t.Run("expired_ttl_fails", func(t *testing.T) {
+		chk := checkOpenBaoSecretIDTTL(context.Background(), mapEnv(baseEnv), func(context.Context, provision.AppRoleSecretIDTTLConfig) (provision.AppRoleSecretIDStatus, error) {
+			return provision.AppRoleSecretIDStatus{
+				RoleName:      "ra8-ci-controller",
+				State:         provision.AppRoleSecretIDExpired,
+				Remaining:     -5 * time.Minute,
+				WarnThreshold: provision.DefaultAppRoleSecretIDWarnThreshold,
+			}, nil
+		})
+		if chk.Status != "FAIL" || !strings.Contains(chk.Detail, "EXPIRED") {
 			t.Fatalf("unexpected check: %+v", chk)
 		}
 	})

@@ -7,6 +7,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"math"
@@ -108,6 +109,16 @@ func NewHandler(st StoreReader, cfg Config) (*Handler, error) {
 		boardHeartbeatInterval: hbInterval,
 		mux:                    http.NewServeMux(),
 	}
+	if cfg.EnableProbing && cfg.HostProber == nil && h.prober != nil && h.configDir != "" {
+		discovered := discoverControllers(h.configDir, nowFn().UTC())
+		var warmTargets []hostProbeTarget
+		for _, ctrl := range discovered {
+			for _, tier := range ctrl.Tiers {
+				warmTargets = append(warmTargets, tier.HostTargets...)
+			}
+		}
+		h.prober.WarmAsync(warmTargets)
+	}
 	staticFS, err := fs.Sub(staticFiles, "static")
 	if err != nil {
 		return nil, err
@@ -143,6 +154,21 @@ func NewHandler(st StoreReader, cfg Config) (*Handler, error) {
 	return h, nil
 }
 
+// Close cancels background host-probe goroutines associated with the handler.
+func (h *Handler) Close() {
+	if h != nil && h.prober != nil {
+		h.prober.Close()
+	}
+}
+
+// GitHubOwner returns the default GitHub owner configured on this handler.
+func (h *Handler) GitHubOwner() string {
+	if h == nil {
+		return ""
+	}
+	return h.githubOwner
+}
+
 // ServeHTTP enforces strict read-only methods and defense-in-depth headers.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -163,9 +189,39 @@ func (h *Handler) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
 
+func writeDashboardForbidden(w http.ResponseWriter, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusForbidden)
+	if msg == "" {
+		msg = "forbidden"
+	}
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+func (h *Handler) checkRequestRepositoryScope(r *http.Request) (AuthScope, string, bool) {
+	scope, _ := AuthScopeFromContext(r.Context())
+	if !scope.HasAnyAccess() {
+		return scope, "", false
+	}
+	reqRepo := strings.TrimSpace(r.URL.Query().Get("repository"))
+	if reqRepo != "" && scope.IsScoped() && !scope.AllowsRepo(reqRepo, h.githubOwner) {
+		return scope, reqRepo, false
+	}
+	return scope, reqRepo, true
+}
+
 func (h *Handler) handleOverview(w http.ResponseWriter, r *http.Request) {
+	if _, _, allowed := h.checkRequestRepositoryScope(r); !allowed {
+		writeDashboardForbidden(w, "repository not authorized")
+		return
+	}
 	overview, err := h.BuildOverview(r.Context())
 	if err != nil {
+		if errors.Is(err, store.ErrDenied) {
+			writeDashboardForbidden(w, "repository not authorized")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -177,23 +233,138 @@ func (h *Handler) handleOverview(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(overview)
 }
 
+func (h *Handler) fetchScopedDashboardVMs(ctx context.Context, scope AuthScope, repoFilter string) ([]store.DashboardVM, []store.DashboardVM, []store.DashboardProviderStat, error) {
+	var (
+		activeRows    []store.DashboardVM
+		recentRows    []store.DashboardVM
+		providerStats []store.DashboardProviderStat
+		err           error
+	)
+	now := h.now().UTC()
+	if scope.IsScoped() {
+		qRepos := scope.QueryRepositories(h.githubOwner)
+		if sr, ok := h.store.(scopedStoreReader); ok {
+			activeRows, err = sr.ListDashboardActiveVMsForRepositories(ctx, qRepos)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			recentRows, err = sr.ListDashboardRecentCompletedVMsForRepositories(ctx, h.recentLimit, qRepos)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			providerStats, err = sr.ListDashboardProviderStatsForRepositories(ctx, qRepos)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+		} else {
+			activeRows, err = h.store.ListDashboardActiveVMs(ctx)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			recentRows, err = h.store.ListDashboardRecentCompletedVMs(ctx, h.recentLimit)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+		}
+		filteredActive := make([]store.DashboardVM, 0, len(activeRows))
+		for _, row := range activeRows {
+			if scope.AllowsRepo(row.Repository, h.githubOwner) {
+				filteredActive = append(filteredActive, row)
+			}
+		}
+		activeRows = filteredActive
+
+		filteredRecent := make([]store.DashboardVM, 0, len(recentRows))
+		for _, row := range recentRows {
+			if scope.AllowsRepo(row.Repository, h.githubOwner) {
+				filteredRecent = append(filteredRecent, row)
+			}
+		}
+		recentRows = filteredRecent
+
+		if _, ok := h.store.(scopedStoreReader); !ok {
+			providerStats = computeProviderStatsFromVMs(activeRows, recentRows, now)
+		}
+	} else {
+		activeRows, err = h.store.ListDashboardActiveVMs(ctx)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		recentRows, err = h.store.ListDashboardRecentCompletedVMs(ctx, h.recentLimit)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		providerStats, err = h.store.ListDashboardProviderStats(ctx)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+
+	if rf := strings.TrimSpace(repoFilter); rf != "" {
+		rfScope := NewAuthScope("", []string{rf})
+		filteredActive := make([]store.DashboardVM, 0, len(activeRows))
+		for _, row := range activeRows {
+			if rfScope.AllowsRepo(row.Repository, h.githubOwner) {
+				filteredActive = append(filteredActive, row)
+			}
+		}
+		filteredRecent := make([]store.DashboardVM, 0, len(recentRows))
+		for _, row := range recentRows {
+			if rfScope.AllowsRepo(row.Repository, h.githubOwner) {
+				filteredRecent = append(filteredRecent, row)
+			}
+		}
+		activeRows = filteredActive
+		recentRows = filteredRecent
+		providerStats = computeProviderStatsFromVMs(activeRows, recentRows, now)
+	}
+	return activeRows, recentRows, providerStats, nil
+}
+
 // BuildOverview assembles the live, provider-agnostic fleet overview snapshot.
 func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
+	scope, _ := AuthScopeFromContext(ctx)
+	if !scope.HasAnyAccess() {
+		return Overview{}, store.ErrDenied
+	}
+
 	now := h.now().UTC()
-	activeRows, err := h.store.ListDashboardActiveVMs(ctx)
-	if err != nil {
-		return Overview{}, err
-	}
-	recentRows, err := h.store.ListDashboardRecentCompletedVMs(ctx, h.recentLimit)
-	if err != nil {
-		return Overview{}, err
-	}
-	providerStats, err := h.store.ListDashboardProviderStats(ctx)
+	activeRows, recentRows, providerStats, err := h.fetchScopedDashboardVMs(ctx, scope, "")
 	if err != nil {
 		return Overview{}, err
 	}
 
-	discovered := discoverControllers(h.configDir, now)
+	discoveredAll := discoverControllers(h.configDir, now)
+	discovered := make([]discoveredController, 0, len(discoveredAll))
+	for _, ctrl := range discoveredAll {
+		if scope.IsScoped() && !scope.AllowsRepo(ctrl.Repository, h.githubOwner) {
+			continue
+		}
+		discovered = append(discovered, ctrl)
+	}
+
+	// Probe all unique host targets asynchronously in one parallel batch so
+	// offline SSH hosts never stall /api/overview serially.
+	var batchedHostResults map[string]HostProbeResult
+	if h.prober != nil {
+		var uniqueTargets []hostProbeTarget
+		seenTargetKeys := make(map[string]struct{})
+		for _, ctrl := range discovered {
+			for _, tier := range ctrl.Tiers {
+				for _, ht := range tier.HostTargets {
+					k := hostProbeKey(ht)
+					if _, dup := seenTargetKeys[k]; dup {
+						continue
+					}
+					seenTargetKeys[k] = struct{}{}
+					uniqueTargets = append(uniqueTargets, ht)
+				}
+			}
+		}
+		if len(uniqueTargets) > 0 {
+			batchedHostResults = h.prober.ProbeBatch(ctx, uniqueTargets)
+		}
+	}
 
 	seenRepos := make(map[string]bool)
 	var alerts []AlertItem
@@ -257,8 +428,9 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 		summary.Completed24h += st.Completed24h
 	}
 
-	// Track per-provider capacity and deduplicated metadata across controllers.
-	provMaxCap := make(map[string]int)
+	// Track per-provider capacity (summed across controllers, with physical host
+	// deduplication for host-backed providers) and deduplicated metadata.
+	provCapSum := make(map[string]int)
 	seenHostProbes := make(map[string]HostProbeResult)
 	seenProviderHosts := make(map[string]map[string]bool)
 	seenProviderRegions := make(map[string]map[string]bool)
@@ -305,8 +477,8 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 				Budget:            tier.Budget,
 				KillSwitch:        tier.KillSwitch,
 			}
-			if tier.MaxConcurrentVMs > provMaxCap[tier.Provider] {
-				provMaxCap[tier.Provider] = tier.MaxConcurrentVMs
+			if tier.MaxConcurrentVMs > 0 {
+				provCapSum[tier.Provider] += tier.MaxConcurrentVMs
 			}
 			rv.ConfiguredCapacity += tier.MaxConcurrentVMs
 
@@ -352,7 +524,7 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 						Severity:   "critical",
 						Category:   "kill_switch",
 						Provider:   tier.Provider,
-						Repository: ctrl.Name,
+						Repository: ctrl.Repository,
 						Message:    msg,
 					})
 				}
@@ -386,7 +558,7 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 						Severity:   "warning",
 						Category:   "budget_stale",
 						Provider:   tier.Provider,
-						Repository: ctrl.Name,
+						Repository: ctrl.Repository,
 						Message:    msg,
 					})
 				}
@@ -404,7 +576,7 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 						Severity:   "warning",
 						Category:   "budget_limit",
 						Provider:   tier.Provider,
-						Repository: ctrl.Name,
+						Repository: ctrl.Repository,
 						Message:    msg,
 					})
 				}
@@ -413,19 +585,14 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 				hKey := tier.Provider + "|" + ht.Name
 				probeRes, cached := seenHostProbes[hKey]
 				if !cached {
-					if h.prober != nil {
-						probeRes = h.prober.Probe(ctx, ht)
-					} else {
-						probeRes = HostProbeResult{
-							Host:          ht.Name,
-							Role:          ht.Role,
-							VSwitch:       ht.VSwitch,
-							MaxConcurrent: ht.MaxConcurrentVMs,
-							MaxVCPUs:      ht.MaxVCPUs,
-							MaxMemoryMB:   ht.MaxMemoryMB,
-							AllowHIL:      ht.AllowPrivilegedHIL,
-							Disabled:      ht.Disabled,
+					if batchedHostResults != nil {
+						if res, ok := batchedHostResults[hostProbeKey(ht)]; ok {
+							probeRes = res
+						} else {
+							probeRes = baseHostProbeResult(ht)
 						}
+					} else {
+						probeRes = baseHostProbeResult(ht)
 					}
 					if probeRes.DrainNote == "" && probeRes.Draining {
 						probeRes.DrainNote = sanitizeDrainNote(probeRes.Draining, probeRes.Reasons)
@@ -501,7 +668,19 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 
 	providers := make([]ProviderView, 0, len(provMap))
 	for _, pv := range provMap {
-		pv.ConfiguredCapacity = provMaxCap[pv.Provider]
+		capTotal := provCapSum[pv.Provider]
+		if len(pv.Hosts) > 0 {
+			hostPoolCap := 0
+			for _, host := range pv.Hosts {
+				if !host.Disabled && host.MaxConcurrent > 0 {
+					hostPoolCap += host.MaxConcurrent
+				}
+			}
+			if hostPoolCap > 0 {
+				capTotal = hostPoolCap
+			}
+		}
+		pv.ConfiguredCapacity = capTotal
 		summary.TotalConfiguredCapacity += pv.ConfiguredCapacity
 		if pv.LowestPriority == math.MaxInt {
 			pv.LowestPriority = 999
@@ -518,26 +697,51 @@ func (h *Handler) BuildOverview(ctx context.Context) (Overview, error) {
 	summary.ActiveProviders = len(providers)
 	summary.ConfiguredRepositories = len(repoViews)
 	cacheOverview, cacheAlerts := h.collectCacheOverview(ctx, now)
-	alerts = append(alerts, cacheAlerts...)
+	if scope.IsScoped() {
+		cacheOverview = filterCacheOverviewForScope(cacheOverview, scope, h.githubOwner)
+		if cacheOverview != nil {
+			alerts = append(alerts, cacheAlerts...)
+		}
+	} else {
+		alerts = append(alerts, cacheAlerts...)
+	}
 	cacheSavings := computeCacheSavings(cacheOverview, now)
 	spotRecovery, spotAlerts := computeSpotRecovery(activeRows, recentRows, now)
 	alerts = append(alerts, spotAlerts...)
-	mcpOverview, mcpAlerts := h.collectMCPHealth(ctx, now)
-	alerts = append(alerts, mcpAlerts...)
-	pipelineHealth, pipelineAlerts := h.collectPipelineHealth(ctx, now, cacheOverview, mcpOverview)
+
+	var mcpOverview *MCPHealthOverview
+	if !scope.IsScoped() {
+		var mcpAlerts []AlertItem
+		mcpOverview, mcpAlerts = h.collectMCPHealth(ctx, now)
+		alerts = append(alerts, mcpAlerts...)
+	}
+	pipelineHealth, pipelineAlerts := h.collectPipelineHealth(ctx, now, cacheOverview, mcpOverview, "")
 	alerts = append(alerts, pipelineAlerts...)
 	h.appendTelemetryAlerts(ctx, &alerts)
-	if alerts == nil {
-		alerts = []AlertItem{}
-	}
 
 	var boardViews []BoardView
-	if boardReader, ok := h.store.(boardStoreReader); ok {
-		boardSnaps, bErr := boardReader.ListDashboardBoards(ctx)
-		if bErr != nil {
-			return Overview{}, bErr
+	if !scope.IsScoped() {
+		if boardReader, ok := h.store.(boardStoreReader); ok {
+			boardSnaps, bErr := boardReader.ListDashboardBoards(ctx)
+			if bErr != nil {
+				return Overview{}, bErr
+			}
+			boardViews, alerts = evaluateBoardViews(boardSnaps, now, h.boardHeartbeatInterval, alerts)
 		}
-		boardViews, alerts = evaluateBoardViews(boardSnaps, now, h.boardHeartbeatInterval, alerts)
+	}
+
+	if scope.IsScoped() {
+		filteredAlerts := make([]AlertItem, 0, len(alerts))
+		for _, a := range alerts {
+			if strings.TrimSpace(a.Repository) != "" && !scope.AllowsRepo(a.Repository, h.githubOwner) {
+				continue
+			}
+			filteredAlerts = append(filteredAlerts, a)
+		}
+		alerts = filteredAlerts
+	}
+	if alerts == nil {
+		alerts = []AlertItem{}
 	}
 
 	return Overview{
@@ -583,6 +787,10 @@ func (h *Handler) toVMView(row store.DashboardVM, now time.Time) VMView {
 	if row.EndedAt != nil {
 		dur = int64(math.Max(0, row.EndedAt.Sub(row.CreatedAt).Seconds()))
 	}
+	unknownOutcome := isStaleUnknownOutcome(row, now)
+	if row.State == "released" {
+		unknownOutcome = row.UnknownOutcome
+	}
 	return VMView{
 		ID:                 row.ID,
 		Provider:           row.Provider,
@@ -600,7 +808,7 @@ func (h *Handler) toVMView(row store.DashboardVM, now time.Time) VMView {
 		CommitSHA:          row.CommitSHA,
 		GitHubRunURL:       buildGitHubRunURL(h.githubOwner, row.Repository, row.WorkflowRunID),
 		ExternalRunnerName: row.ExternalRunnerName,
-		UnknownOutcome:     isStaleUnknownOutcome(row, now),
+		UnknownOutcome:     unknownOutcome,
 		CleanupRequested:   row.CleanupRequested,
 		Claimed:            row.Claimed,
 		AgeSeconds:         age,

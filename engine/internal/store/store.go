@@ -26,9 +26,10 @@ var hexSHA = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 type Store struct {
-	pool               *pgxpool.Pool
-	terraformStateAEAD cipher.AEAD
-	maxActiveRunnerVMs atomic.Int32
+	pool                   *pgxpool.Pool
+	terraformStateAEAD     cipher.AEAD
+	maxActiveRunnerVMs     atomic.Int32
+	terraformLockTTLSecond atomic.Int64
 }
 
 // SetMaxActiveRunnerVMs configures the global cap on active (non-released)

@@ -64,8 +64,8 @@ func TestControllerSetCapacityFuncClampsGetMessageCapacity(t *testing.T) {
 		{cap: 2},
 		{cap: 0},
 		{cap: 9},                       // exceeds maxRunners=5 -> stays 5
-		{cap: -1},                      // negative -> stays 5
-		{err: errors.New("db glitch")}, // error -> stays 5
+		{cap: -1},                      // negative -> fail closed to 0
+		{err: errors.New("db glitch")}, // error -> fail closed to 0
 	}
 
 	client := &stubListenerClient{
@@ -104,7 +104,7 @@ func TestControllerSetCapacityFuncClampsGetMessageCapacity(t *testing.T) {
 		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
 	}
 
-	want := []int{2, 0, 5, 5, 5}
+	want := []int{2, 0, 5, 0, 0}
 	if len(observedCaps) != len(want) {
 		t.Fatalf("observed maxCapacity calls = %v, want %v", observedCaps, want)
 	}

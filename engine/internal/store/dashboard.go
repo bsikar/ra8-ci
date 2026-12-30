@@ -7,11 +7,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
-	"fmt"
-	"time"
-
 	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
 
 	"github.com/bsikar/ra8-ci/engine/internal/board"
 	"github.com/jackc/pgx/v5"
@@ -85,30 +84,83 @@ func scanDashboardVM(rows pgx.Rows) (DashboardVM, error) {
 	return vm, nil
 }
 
+func normalizeDashboardRepositories(repositories []string) []string {
+	if len(repositories) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(repositories))
+	out := make([]string, 0, len(repositories))
+	for _, r := range repositories {
+		trimmed := strings.TrimSpace(r)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		out = append(out, trimmed)
+	}
+	return out
+}
+
 // AuthorizeAnyRepositoryRead verifies that a verified client certificate holds
 // PermissionRead on at least one repository under ClientAPIGrantAllowed.
 func (s *Store) AuthorizeAnyRepositoryRead(ctx context.Context, certDER []byte) (string, error) {
+	principal, _, err := s.AuthorizeDashboardReadRepositories(ctx, certDER)
+	return principal, err
+}
+
+// AuthorizeDashboardReadRepositories verifies a client certificate and returns
+// its principal ID along with all repositories granted PermissionRead under
+// ClientAPIGrantAllowed. A "*" entry denotes fleet-wide dashboard access.
+func (s *Store) AuthorizeDashboardReadRepositories(ctx context.Context, certDER []byte) (string, []string, error) {
 	if s == nil || s.pool == nil || ctx == nil || len(certDER) == 0 {
-		return "", ErrDenied
+		return "", nil, ErrDenied
 	}
 	sum := sha256.Sum256(certDER)
-	var principal, kind, role string
-	err := s.pool.QueryRow(ctx, `SELECT p.principal_id, p.kind, g.role FROM api_principals p
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT p.principal_id, p.kind, g.role, g.repository
+		FROM api_principals p
 		JOIN api_grants g ON g.principal_id = p.principal_id
 		WHERE p.cert_sha256 = $1 AND p.revoked_at IS NULL AND p.expires_at > clock_timestamp()
 		AND p.kind = ANY($2) AND g.role = ANY($3)
-		LIMIT 1`, hex.EncodeToString(sum[:]),
-		principalKindsForPermission(PermissionRead), grantRolesForPermission(PermissionRead)).Scan(&principal, &kind, &role)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrDenied
-	}
+		ORDER BY g.repository ASC`, hex.EncodeToString(sum[:]),
+		principalKindsForPermission(PermissionRead), grantRolesForPermission(PermissionRead))
 	if err != nil {
-		return "", fmt.Errorf("%w: authorize dashboard certificate: %v", ErrUnavailable, err)
+		return "", nil, fmt.Errorf("%w: authorize dashboard certificate: %v", ErrUnavailable, err)
 	}
-	if !clientAPIGrantAllowed(kind, role, PermissionRead) {
-		return "", ErrDenied
+	defer rows.Close()
+
+	var principal string
+	seen := make(map[string]struct{})
+	repos := make([]string, 0, 4)
+	for rows.Next() {
+		var pID, kind, role, repo string
+		if scanErr := rows.Scan(&pID, &kind, &role, &repo); scanErr != nil {
+			return "", nil, fmt.Errorf("%w: scan dashboard grant: %v", ErrUnavailable, scanErr)
+		}
+		if !clientAPIGrantAllowed(kind, role, PermissionRead) {
+			continue
+		}
+		repo = strings.TrimSpace(repo)
+		if repo == "" {
+			continue
+		}
+		if principal == "" {
+			principal = pID
+		}
+		if _, dup := seen[repo]; !dup {
+			seen[repo] = struct{}{}
+			repos = append(repos, repo)
+		}
 	}
-	return principal, nil
+	if err := rows.Err(); err != nil {
+		return "", nil, fmt.Errorf("%w: iterate dashboard grants: %v", ErrUnavailable, err)
+	}
+	if principal == "" || len(repos) == 0 {
+		return "", nil, ErrDenied
+	}
+	return principal, repos, nil
 }
 
 // ListDashboardActiveVMs returns all active (non-released) runner VMs across
@@ -136,6 +188,39 @@ func (s *Store) ListDashboardActiveVMs(ctx context.Context) ([]DashboardVM, erro
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("%w: iterate active dashboard VMs: %v", ErrUnavailable, err)
+	}
+	return out, nil
+}
+
+// ListDashboardActiveVMsForRepositories returns active runner VMs scoped to
+// the specified authorized repositories, newest first.
+func (s *Store) ListDashboardActiveVMsForRepositories(ctx context.Context, repositories []string) ([]DashboardVM, error) {
+	if s == nil || s.pool == nil || ctx == nil {
+		return nil, ErrInvalid
+	}
+	repos := normalizeDashboardRepositories(repositories)
+	if len(repos) == 0 {
+		return []DashboardVM{}, nil
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+dashboardVMColumns+`
+		FROM runner_vms
+		WHERE state <> 'released' AND repository = ANY($1)
+		ORDER BY created_at DESC
+		LIMIT 500`, repos)
+	if err != nil {
+		return nil, fmt.Errorf("%w: list scoped active dashboard VMs: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+	out := make([]DashboardVM, 0, 32)
+	for rows.Next() {
+		vm, scanErr := scanDashboardVM(rows)
+		if scanErr != nil {
+			return nil, fmt.Errorf("%w: scan scoped active dashboard VM: %v", ErrUnavailable, scanErr)
+		}
+		out = append(out, vm)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: iterate scoped active dashboard VMs: %v", ErrUnavailable, err)
 	}
 	return out, nil
 }
@@ -175,11 +260,67 @@ func (s *Store) ListDashboardRecentCompletedVMs(ctx context.Context, limit int) 
 	return out, nil
 }
 
+// ListDashboardRecentCompletedVMsForRepositories returns recently released
+// runner VMs scoped to the specified authorized repositories.
+func (s *Store) ListDashboardRecentCompletedVMsForRepositories(ctx context.Context, limit int, repositories []string) ([]DashboardVM, error) {
+	if s == nil || s.pool == nil || ctx == nil {
+		return nil, ErrInvalid
+	}
+	repos := normalizeDashboardRepositories(repositories)
+	if len(repos) == 0 {
+		return []DashboardVM{}, nil
+	}
+	if limit <= 0 {
+		limit = 40
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+dashboardVMColumns+`
+		FROM runner_vms
+		WHERE state = 'released' AND repository = ANY($2)
+		ORDER BY ended_at DESC NULLS LAST, updated_at DESC
+		LIMIT $1`, limit, repos)
+	if err != nil {
+		return nil, fmt.Errorf("%w: list scoped recent completed dashboard VMs: %v", ErrUnavailable, err)
+	}
+	defer rows.Close()
+	out := make([]DashboardVM, 0, limit)
+	for rows.Next() {
+		vm, scanErr := scanDashboardVM(rows)
+		if scanErr != nil {
+			return nil, fmt.Errorf("%w: scan scoped completed dashboard VM: %v", ErrUnavailable, scanErr)
+		}
+		out = append(out, vm)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%w: iterate scoped completed dashboard VMs: %v", ErrUnavailable, err)
+	}
+	return out, nil
+}
+
 // ListDashboardProviderStats returns dynamic per-provider counts and rolling
 // 24h/30d spend across every provider observed in runner_vms.
 func (s *Store) ListDashboardProviderStats(ctx context.Context) ([]DashboardProviderStat, error) {
+	return s.listDashboardProviderStats(ctx, nil, false)
+}
+
+// ListDashboardProviderStatsForRepositories returns per-provider counts and
+// rolling 24h/30d spend scoped exclusively to the authorized repositories.
+func (s *Store) ListDashboardProviderStatsForRepositories(ctx context.Context, repositories []string) ([]DashboardProviderStat, error) {
+	return s.listDashboardProviderStats(ctx, repositories, true)
+}
+
+func (s *Store) listDashboardProviderStats(ctx context.Context, repositories []string, scoped bool) ([]DashboardProviderStat, error) {
 	if s == nil || s.pool == nil || ctx == nil {
 		return nil, ErrInvalid
+	}
+	var repos []string
+	if scoped {
+		repos = normalizeDashboardRepositories(repositories)
+		if len(repos) == 0 {
+			return []DashboardProviderStat{}, nil
+		}
 	}
 	var now time.Time
 	if err := s.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
@@ -190,7 +331,7 @@ func (s *Store) ListDashboardProviderStats(ctx context.Context) ([]DashboardProv
 	monthStart := now.Add(-cloudSpendWindowMonth)
 	staleBefore := now.Add(-5 * time.Minute)
 
-	rows, err := s.pool.Query(ctx, `SELECT
+	query := `SELECT
 		provider,
 		COUNT(*) FILTER (WHERE state <> 'released'),
 		COUNT(*) FILTER (WHERE state = 'running'),
@@ -214,9 +355,15 @@ func (s *Store) ListDashboardProviderStats(ctx context.Context) ([]DashboardProv
 			ELSE 0::double precision END
 		), 0::double precision)
 		FROM runner_vms
-		WHERE state <> 'released' OR ended_at >= $3
-		GROUP BY provider
-		ORDER BY provider`, now, dayStart, monthStart, staleBefore)
+		WHERE (state <> 'released' OR ended_at >= $3)`
+	args := []any{now, dayStart, monthStart, staleBefore}
+	if scoped {
+		query += ` AND repository = ANY($5)`
+		args = append(args, repos)
+	}
+	query += ` GROUP BY provider ORDER BY provider`
+
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%w: list dashboard provider stats: %v", ErrUnavailable, err)
 	}

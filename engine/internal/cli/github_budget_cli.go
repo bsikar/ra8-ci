@@ -219,6 +219,8 @@ func defaultFailoverDeps(listenDeps listenRuntimeDeps) failoverDeps {
 	}
 }
 
+const maxConsecutiveBudgetCheckErrors = 3
+
 func isFailoverTriggerError(err error) bool {
 	return errors.Is(err, labsupply.ErrBudgetExhausted) || errors.Is(err, labsupply.ErrQuotaExhausted)
 }
@@ -272,13 +274,18 @@ func runControllerWithFailover(
 				return err
 			}
 
+			primaryIsCloud := store.IsCloudProvider(strings.ToLower(strings.TrimSpace(primaryCfg.Provider)))
 			snap, budgetErr := deps.checkBudget(ctx, primaryCfg)
-			if budgetErr == nil && snap.LimitReached {
+			if (budgetErr == nil && snap.LimitReached) || (budgetErr != nil && primaryIsCloud) {
+				failReason := snap.LimitReason
+				if budgetErr != nil {
+					failReason = fmt.Sprintf("budget probe error (fail-closed): %v", budgetErr)
+				}
 				encodeEvent(map[string]any{
 					"event":    "provider_failover",
 					"from":     primaryCfg.Provider,
 					"to":       fallbackCfg.Provider,
-					"reason":   snap.LimitReason,
+					"reason":   failReason,
 					"snapshot": snap,
 				})
 				failoverAt = deps.now()
@@ -287,14 +294,25 @@ func runControllerWithFailover(
 				continue
 			}
 
-			var reason failoverReason
+			var (
+				reason                  failoverReason
+				consecutiveBudgetErrors atomic.Int32
+			)
 			monitor := &controllerMonitor{
 				interval:   deps.budgetCheckInterval,
 				drainPoll:  deps.drainPollInterval,
 				drainLimit: deps.drainTimeout,
 				check: func(checkCtx context.Context) (bool, error) {
 					s, err := deps.checkBudget(checkCtx, primaryCfg)
-					if err != nil || !s.LimitReached {
+					if err != nil {
+						if primaryIsCloud && int(consecutiveBudgetErrors.Add(1)) >= maxConsecutiveBudgetCheckErrors {
+							reason.set(fmt.Sprintf("budget probe failed %d consecutive times (fail-closed): %v", maxConsecutiveBudgetCheckErrors, err), labsupply.BudgetSnapshot{}, false)
+							return true, nil
+						}
+						return false, nil
+					}
+					consecutiveBudgetErrors.Store(0)
+					if !s.LimitReached {
 						return false, nil
 					}
 					reason.set(s.LimitReason, s, false)
@@ -356,16 +374,21 @@ func runControllerWithFailover(
 		if hasNextTier {
 			fallbackCfg.OverflowTiers = append([]controllerOverflowTierCfg(nil), fallbackTiers[activeTier+1:]...)
 			if fallbackIsCloud {
-				if fbSnap, bErr := deps.checkBudget(ctx, fallbackCfg); bErr == nil && fbSnap.LimitReached {
+				fbSnap, bErr := deps.checkBudget(ctx, fallbackCfg)
+				if bErr != nil || fbSnap.LimitReached {
 					nextCfg, nErr := deps.loadConfig(fallbackTiers[activeTier+1].ConfigFile)
 					if nErr != nil {
 						return nErr
+					}
+					fbReason := fbSnap.LimitReason
+					if bErr != nil {
+						fbReason = fmt.Sprintf("budget probe error (fail-closed): %v", bErr)
 					}
 					encodeEvent(map[string]any{
 						"event":    "provider_failover",
 						"from":     fallbackCfg.Provider,
 						"to":       nextCfg.Provider,
-						"reason":   fbSnap.LimitReason,
+						"reason":   fbReason,
 						"snapshot": fbSnap,
 					})
 					activeTier++
@@ -374,10 +397,11 @@ func runControllerWithFailover(
 			}
 		}
 		var (
-			recoveredSnap labsupply.BudgetSnapshot
-			advanceNext   bool
-			advanceReason failoverReason
-			recoveredMu   sync.Mutex
+			recoveredSnap             labsupply.BudgetSnapshot
+			advanceNext               bool
+			advanceReason             failoverReason
+			recoveredMu               sync.Mutex
+			consecutiveFallbackErrors atomic.Int32
 		)
 		monitor := &controllerMonitor{
 			interval:   deps.recoveryCheckInterval,
@@ -385,12 +409,24 @@ func runControllerWithFailover(
 			drainLimit: deps.drainTimeout,
 			check: func(checkCtx context.Context) (bool, error) {
 				if hasNextTier && fallbackIsCloud {
-					if fbSnap, fbErr := deps.checkBudget(checkCtx, fallbackCfg); fbErr == nil && fbSnap.LimitReached {
-						advanceReason.set(fbSnap.LimitReason, fbSnap, false)
-						recoveredMu.Lock()
-						advanceNext = true
-						recoveredMu.Unlock()
-						return true, nil
+					fbSnap, fbErr := deps.checkBudget(checkCtx, fallbackCfg)
+					if fbErr != nil {
+						if int(consecutiveFallbackErrors.Add(1)) >= maxConsecutiveBudgetCheckErrors {
+							advanceReason.set(fmt.Sprintf("budget probe failed %d consecutive times (fail-closed): %v", maxConsecutiveBudgetCheckErrors, fbErr), labsupply.BudgetSnapshot{}, false)
+							recoveredMu.Lock()
+							advanceNext = true
+							recoveredMu.Unlock()
+							return true, nil
+						}
+					} else {
+						consecutiveFallbackErrors.Store(0)
+						if fbSnap.LimitReached {
+							advanceReason.set(fbSnap.LimitReason, fbSnap, false)
+							recoveredMu.Lock()
+							advanceNext = true
+							recoveredMu.Unlock()
+							return true, nil
+						}
 					}
 				}
 				if failoverByQuota && deps.now().Sub(failoverAt) < deps.quotaBackoff {

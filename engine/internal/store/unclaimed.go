@@ -53,7 +53,7 @@ func ValidPostBootIdleTimeout(timeout time.Duration) bool {
 // predicate below and every SQL site that selects candidates are both written
 // over it, so the query and the guard after the lock cannot drift the way the
 // reaper's attempt state list did before AttemptReapable.
-const unclaimedCandidate = `claimed_at IS NULL AND state <> 'released' AND unclaimed_deadline <= $%d`
+const unclaimedCandidate = `claimed_at IS NULL AND state <> 'released' AND unknown_outcome = false AND unclaimed_deadline <= $%d`
 
 // UnclaimedExpired reports whether a reservation's deadline has passed with no
 // job ever taking it. A released reservation has nothing left to revoke, and a

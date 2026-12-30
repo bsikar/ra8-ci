@@ -22,6 +22,14 @@ type StoreReader interface {
 	ListDashboardProviderStats(ctx context.Context) ([]store.DashboardProviderStat, error)
 }
 
+// scopedStoreReader is an optional StoreReader extension that pushes
+// per-repository authorization filtering down into SQL queries.
+type scopedStoreReader interface {
+	ListDashboardActiveVMsForRepositories(ctx context.Context, repositories []string) ([]store.DashboardVM, error)
+	ListDashboardRecentCompletedVMsForRepositories(ctx context.Context, limit int, repositories []string) ([]store.DashboardVM, error)
+	ListDashboardProviderStatsForRepositories(ctx context.Context, repositories []string) ([]store.DashboardProviderStat, error)
+}
+
 // boardStoreReader is an optional StoreReader extension that exposes persisted
 // HIL board snapshots for recovery and disconnect alerting.
 type boardStoreReader interface {
@@ -30,25 +38,26 @@ type boardStoreReader interface {
 
 // HostProbeResult represents a sanitized live health/drain snapshot for a host.
 type HostProbeResult struct {
-	Host            string    `json:"host"`
-	Role            string    `json:"role,omitempty"`
-	VSwitch         string    `json:"vswitch,omitempty"`
-	MaxConcurrent   int       `json:"max_concurrent_vms,omitempty"`
-	MaxVCPUs        int       `json:"max_vcpus,omitempty"`
-	MaxMemoryMB     int       `json:"max_memory_mb,omitempty"`
-	AllowHIL        bool      `json:"allow_privileged_hil"`
-	Disabled        bool      `json:"disabled,omitempty"`
-	Reachable       bool      `json:"reachable"`
-	Draining        bool      `json:"draining"`
-	DrainNote       string    `json:"drain_note,omitempty"`
-	Reasons         []string  `json:"reasons,omitempty"`
-	ApolloStreaming bool      `json:"apollo_streaming,omitempty"`
-	ActiveGames     []string  `json:"active_games,omitempty"`
-	FreeMemoryMB    int       `json:"free_memory_mb,omitempty"`
-	FreeDiskGB      int       `json:"free_disk_gb,omitempty"`
-	RunningVMCount  int       `json:"running_vm_count,omitempty"`
-	ProbeError      string    `json:"probe_error,omitempty"`
-	CheckedAt       time.Time `json:"checked_at,omitzero"`
+	Host            string     `json:"host"`
+	Role            string     `json:"role,omitempty"`
+	VSwitch         string     `json:"vswitch,omitempty"`
+	MaxConcurrent   int        `json:"max_concurrent_vms,omitempty"`
+	MaxVCPUs        int        `json:"max_vcpus,omitempty"`
+	MaxMemoryMB     int        `json:"max_memory_mb,omitempty"`
+	AllowHIL        bool       `json:"allow_privileged_hil"`
+	Disabled        bool       `json:"disabled,omitempty"`
+	Reachable       bool       `json:"reachable"`
+	Draining        bool       `json:"draining"`
+	DrainNote       string     `json:"drain_note,omitempty"`
+	Reasons         []string   `json:"reasons,omitempty"`
+	ApolloStreaming bool       `json:"apollo_streaming,omitempty"`
+	ActiveGames     []string   `json:"active_games,omitempty"`
+	FreeMemoryMB    int        `json:"free_memory_mb,omitempty"`
+	FreeDiskGB      int        `json:"free_disk_gb,omitempty"`
+	RunningVMCount  int        `json:"running_vm_count,omitempty"`
+	ProbeError      string     `json:"probe_error,omitempty"`
+	CheckedAt       time.Time  `json:"checked_at,omitzero"`
+	StaleSince      *time.Time `json:"stale_since,omitempty"`
 }
 
 // HostProber optionally probes a configured SSH host for live drain/free-resource state.

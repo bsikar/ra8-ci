@@ -115,8 +115,8 @@ func TestNightlyCommandsDryRunAndValidationW30(t *testing.T) {
 	}
 
 	// nightly soak validation + --dry-run text & json
-	if err := nightlyCommand(ctx, []string{"soak", "--boards", "unknown-board", "--dry-run"}, &buf); err == nil {
-		t.Fatal("nightly soak unknown board expected error")
+	if err := nightlyCommand(ctx, []string{"soak", "--boards", "../invalid-board", "--dry-run"}, &buf); err == nil {
+		t.Fatal("nightly soak invalid board ID expected error")
 	}
 	if err := nightlyCommand(ctx, []string{"soak", "--boards", " , ", "--dry-run"}, &buf); err == nil {
 		t.Fatal("nightly soak empty boards expected error")

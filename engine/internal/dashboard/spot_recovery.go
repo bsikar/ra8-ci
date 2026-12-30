@@ -35,15 +35,13 @@ type SpotRecoveryOverview struct {
 }
 
 func (h *Handler) handleSpotRecovery(w http.ResponseWriter, r *http.Request) {
-	now := h.now().UTC()
-	activeRows, err := h.store.ListDashboardActiveVMs(r.Context())
-	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "spot recovery telemetry unavailable"})
+	scope, reqRepo, allowed := h.checkRequestRepositoryScope(r)
+	if !allowed {
+		writeDashboardForbidden(w, "repository not authorized")
 		return
 	}
-	recentRows, err := h.store.ListDashboardRecentCompletedVMs(r.Context(), h.recentLimit)
+	now := h.now().UTC()
+	activeRows, recentRows, _, err := h.fetchScopedDashboardVMs(r.Context(), scope, reqRepo)
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusServiceUnavailable)

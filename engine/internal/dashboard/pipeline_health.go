@@ -46,10 +46,25 @@ type PipelineHealthOverview struct {
 }
 
 func (h *Handler) handlePipelineHealth(w http.ResponseWriter, r *http.Request) {
+	scope, reqRepo, allowed := h.checkRequestRepositoryScope(r)
+	if !allowed {
+		writeDashboardForbidden(w, "repository not authorized")
+		return
+	}
+
 	now := h.now().UTC()
 	cacheOverview, _ := h.collectCacheOverview(r.Context(), now)
-	mcpOverview, _ := h.collectMCPHealth(r.Context(), now)
-	ph, _ := h.collectPipelineHealth(r.Context(), now, cacheOverview, mcpOverview)
+	if scope.IsScoped() {
+		cacheOverview = filterCacheOverviewForScope(cacheOverview, scope, h.githubOwner)
+	}
+	if reqRepo != "" {
+		cacheOverview = filterCacheOverviewForScope(cacheOverview, NewAuthScope("", []string{reqRepo}), h.githubOwner)
+	}
+	var mcpOverview *MCPHealthOverview
+	if !scope.IsScoped() {
+		mcpOverview, _ = h.collectMCPHealth(r.Context(), now)
+	}
+	ph, _ := h.collectPipelineHealth(r.Context(), now, cacheOverview, mcpOverview, reqRepo)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -61,6 +76,7 @@ func (h *Handler) collectPipelineHealth(
 	now time.Time,
 	cacheOverview *CacheOverview,
 	mcpOverview *MCPHealthOverview,
+	repoFilter string,
 ) (PipelineHealthOverview, []AlertItem) {
 	out := PipelineHealthOverview{
 		GeneratedAt:  now,
@@ -78,14 +94,16 @@ func (h *Handler) collectPipelineHealth(
 		return out, nil
 	}
 
+	scope, _ := AuthScopeFromContext(ctx)
 	since := now.Add(-14 * 24 * time.Hour)
 	var alerts []AlertItem
 
-	if res, err := reader.QueryTelemetryTrends(ctx, store.TelemetryTrendQuery{
-		Target: targetEILHarnessBuild,
-		Since:  since,
-		Limit:  200,
-	}); err == nil {
+	if res, err := h.queryScopedTelemetryTrends(ctx, reader, store.TelemetryTrendQuery{
+		Repository: strings.TrimSpace(repoFilter),
+		Target:     targetEILHarnessBuild,
+		Since:      since,
+		Limit:      200,
+	}, scope); err == nil {
 		out.EILHarness = summarizePipelineTarget(targetEILHarnessBuild, res, out.EILHarness.CacheHitRatePct)
 		if out.EILHarness.Status == "regression" {
 			alerts = append(alerts, AlertItem{
@@ -100,11 +118,12 @@ func (h *Handler) collectPipelineHealth(
 		}
 	}
 
-	if res, err := reader.QueryTelemetryTrends(ctx, store.TelemetryTrendQuery{
-		Target: targetEmuCLICanary,
-		Since:  since,
-		Limit:  200,
-	}); err == nil {
+	if res, err := h.queryScopedTelemetryTrends(ctx, reader, store.TelemetryTrendQuery{
+		Repository: strings.TrimSpace(repoFilter),
+		Target:     targetEmuCLICanary,
+		Since:      since,
+		Limit:      200,
+	}, scope); err == nil {
 		out.EmuCLICanary = summarizePipelineTarget(targetEmuCLICanary, res, nil)
 		if out.EmuCLICanary.Status == "regression" {
 			alerts = append(alerts, AlertItem{

@@ -453,12 +453,12 @@ func TestLifecycleGuardrailsAndNegativePaths(t *testing.T) {
 		t.Errorf("Reconcile(destroy while present) = %v, want ErrSettling", err)
 	}
 
-	// tagOlderThan handles empty or malformed timestamps safely as stale.
-	if !tagOlderThan(nil, time.Now(), time.Minute) {
-		t.Error("tagOlderThan(nil) should be true")
+	// tagOlderThan fails closed on empty or malformed timestamps.
+	if tagOlderThan(nil, time.Now(), time.Minute) {
+		t.Error("tagOlderThan(nil) should fail closed (false)")
 	}
-	if !tagOlderThan(map[string]*string{tagCreatedAt: ptr("not-a-time")}, time.Now(), time.Minute) {
-		t.Error("tagOlderThan(invalid) should be true")
+	if tagOlderThan(map[string]*string{tagCreatedAt: ptr("not-a-time")}, time.Now(), time.Minute) {
+		t.Error("tagOlderThan(invalid) should fail closed (false)")
 	}
 
 	// ReapOrphans reports errors cleanly when backend VM has invalid state or missing creds.

@@ -76,11 +76,15 @@ type Store struct {
 	backend ObjectBackend
 	now     func() time.Time
 
+	keyLocksMu sync.Mutex
+	keyLocks   map[string]*keyLockEntry
+
 	mu                   sync.Mutex
 	lru                  *list.List
 	entries              map[string]*blobEntry
 	repos                map[string]*repoStats
 	pendingDanglingRepos map[string]map[string]bool
+	pendingDeleteKeys    map[string]struct{}
 
 	totalBytes      int64
 	hits            uint64
@@ -144,10 +148,12 @@ func newStoreWithBackend(ctx context.Context, cfg Config, backend ObjectBackend)
 		cfg:                  cfg,
 		backend:              backend,
 		now:                  nowFn,
+		keyLocks:             make(map[string]*keyLockEntry),
 		lru:                  list.New(),
 		entries:              make(map[string]*blobEntry),
 		repos:                make(map[string]*repoStats),
 		pendingDanglingRepos: make(map[string]map[string]bool),
+		pendingDeleteKeys:    make(map[string]struct{}),
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -692,16 +698,24 @@ func (s *Store) stageTempFile(pattern string) (*os.File, error) {
 }
 
 func (s *Store) executeEvictions(ctx context.Context, victims []*blobEntry, pruneManifestsNow bool) (int, int64) {
+	s.retryPendingDeletes(ctx)
 	var count int
 	var bytesRemoved int64
 	evictedByRepo := make(map[string]map[string]bool)
 	for _, v := range victims {
-		_ = s.backend.Delete(ctx, v.backendKey)
-		if v.metaKey != "" {
-			_ = s.backend.Delete(ctx, v.metaKey)
+		blobErr := s.backend.Delete(ctx, v.backendKey)
+		if blobErr != nil && !errors.Is(blobErr, errNotFound) {
+			s.queuePendingDelete(v.backendKey)
 		}
-		count++
-		bytesRemoved += v.sizeBytes
+		if v.metaKey != "" {
+			if metaErr := s.backend.Delete(ctx, v.metaKey); metaErr != nil && !errors.Is(metaErr, errNotFound) {
+				s.queuePendingDelete(v.metaKey)
+			}
+		}
+		if blobErr == nil || errors.Is(blobErr, errNotFound) {
+			count++
+			bytesRemoved += v.sizeBytes
+		}
 		if v.repo != sharedPkgRepoKey {
 			set := evictedByRepo[v.repo]
 			if set == nil {

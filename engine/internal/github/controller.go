@@ -69,22 +69,25 @@ type AcquireGateFunc func(ctx context.Context, job Job, batch []Job) error
 // Controller polls the official scale-set client while preserving an inbox
 // across acknowledgement and callback failures. It never runs workflow code.
 type Controller struct {
-	client            listener.Client
-	inbox             ReplayInbox
-	handler           Handler
-	admission         Admission
-	scaleSetID        int
-	maxRunners        int
-	processTimeout    time.Duration
-	reconcileInterval time.Duration
-	demand            DemandObserver
-	demandReport      func(ScaleSetReport, error)
-	capacity          CapacityFunc
-	acquireGate       AcquireGateFunc
-	deferred          []Message
-	inFlightAcquired  map[string]inFlightAcquireEntry
-	inFlightTTL       time.Duration
-	now               func() time.Time
+	client             listener.Client
+	inbox              ReplayInbox
+	handler            Handler
+	admission          Admission
+	scaleSetID         int
+	maxRunners         int
+	processTimeout     time.Duration
+	reconcileInterval  time.Duration
+	demand             DemandObserver
+	demandReport       func(ScaleSetReport, error)
+	capacity           CapacityFunc
+	acquireGate        AcquireGateFunc
+	deferred           []Message
+	inFlightAcquired   map[string]inFlightAcquireEntry
+	inFlightTTL        time.Duration
+	now                func() time.Time
+	dispatchRetries    map[string]dispatchRetryState
+	maxDispatchRetries int
+	retryBackoff       func(attempt int) time.Duration
 }
 
 type inFlightAcquireEntry struct {
@@ -92,10 +95,39 @@ type inFlightAcquireEntry struct {
 	acquiredAt time.Time
 }
 
+type dispatchRetryState struct {
+	attempts    int
+	nextRetryAt time.Time
+}
+
 const (
 	defaultReconcileInterval  = 15 * time.Second
 	defaultInFlightAcquireTTL = 5 * time.Minute
+	defaultMaxDispatchRetries = 5
 )
+
+func defaultDispatchRetryBackoff(attempt int) time.Duration {
+	if attempt <= 1 {
+		return 2 * time.Second
+	}
+	shift := min(attempt-1, 4)
+	d := (2 * time.Second) << shift
+	if d > 30*time.Second {
+		return 30 * time.Second
+	}
+	return d
+}
+
+func (c *Controller) currentTime() time.Time {
+	if c != nil && c.now != nil {
+		return c.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func isPermanentDispatchError(err error) bool {
+	return errors.Is(err, ErrJobRejected) || errors.Is(err, store.ErrInvalid) || errors.Is(err, store.ErrDenied)
+}
 
 // NewController requires every safety dependency and a bounded callback time.
 func NewController(client listener.Client, inbox ReplayInbox, handler Handler, admission Admission, scaleSetID, maxRunners int, processTimeout time.Duration) (*Controller, error) {
@@ -277,10 +309,17 @@ func (c *Controller) Run(ctx context.Context) error {
 		if len(c.deferred) > 0 {
 			maxCap = 0
 		} else if c.capacity != nil {
-			if dynamicCap, err := c.capacity(ctx); err == nil && dynamicCap >= 0 && dynamicCap < maxCap {
+			dynamicCap, err := c.capacity(ctx)
+			if err != nil {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				// Fail closed: advertise 0 capacity when capacity/budget probe fails.
+				maxCap = 0
+			} else if dynamicCap < 0 {
+				maxCap = 0
+			} else if dynamicCap < maxCap {
 				maxCap = dynamicCap
-			} else if err != nil && ctx.Err() != nil {
-				return ctx.Err()
 			}
 		}
 		message, err := c.client.GetMessage(ctx, lastMessageID, maxCap)
@@ -579,59 +618,114 @@ func (c *Controller) dispatchAssignedJobs(parent context.Context, entry Message,
 	if len(entry.Assigned) == 0 {
 		return false, nil
 	}
-	errs := make([]error, len(entry.Assigned))
-	if len(entry.Assigned) == 1 {
-		jobCtx, jobCancel := context.WithTimeout(context.WithoutCancel(parent), c.processTimeout)
-		errs[0] = c.handler.Process(jobCtx, singleAssignedMessage(entry, entry.Assigned[0]))
-		jobCancel()
-	} else {
-		workers := max(1, c.maxRunners)
-		if workers > len(entry.Assigned) {
-			workers = len(entry.Assigned)
+	now := c.currentTime()
+	var (
+		readyJobs   []Job
+		backoffJobs []Job
+	)
+	for _, job := range entry.Assigned {
+		if st, ok := c.dispatchRetries[job.JobID]; ok && now.Before(st.nextRetryAt) {
+			backoffJobs = append(backoffJobs, job)
+			continue
 		}
-		sem := make(chan struct{}, workers)
-		var wg sync.WaitGroup
-		for i, job := range entry.Assigned {
-			sem <- struct{}{}
-			wg.Add(1)
-			go func(idx int, j Job) {
-				defer wg.Done()
-				defer func() { <-sem }()
-				jobCtx, jobCancel := context.WithTimeout(context.WithoutCancel(parent), c.processTimeout)
-				defer jobCancel()
-				errs[idx] = c.handler.Process(jobCtx, singleAssignedMessage(entry, j))
-			}(i, job)
-		}
-		wg.Wait()
+		readyJobs = append(readyJobs, job)
 	}
-
 	var deferredJobs []Job
-	for i, err := range errs {
-		if err == nil {
-			c.clearInFlightAcquired([]Job{entry.Assigned[i]})
-			continue
+	deferredJobs = append(deferredJobs, backoffJobs...)
+	if len(readyJobs) > 0 {
+		errs := make([]error, len(readyJobs))
+		if len(readyJobs) == 1 {
+			jobCtx, jobCancel := context.WithTimeout(context.WithoutCancel(parent), c.processTimeout)
+			errs[0] = c.handler.Process(jobCtx, singleAssignedMessage(entry, readyJobs[0]))
+			jobCancel()
+		} else {
+			workers := max(1, c.maxRunners)
+			if workers > len(readyJobs) {
+				workers = len(readyJobs)
+			}
+			sem := make(chan struct{}, workers)
+			var wg sync.WaitGroup
+			for i, job := range readyJobs {
+				sem <- struct{}{}
+				wg.Add(1)
+				go func(idx int, j Job) {
+					defer wg.Done()
+					defer func() { <-sem }()
+					jobCtx, jobCancel := context.WithTimeout(context.WithoutCancel(parent), c.processTimeout)
+					defer jobCancel()
+					errs[idx] = c.handler.Process(jobCtx, singleAssignedMessage(entry, j))
+				}(i, job)
+			}
+			wg.Wait()
 		}
-		if errors.Is(err, store.ErrCapacityReached) || errors.Is(err, store.ErrCloudSpendCapReached) {
-			deferredJobs = append(deferredJobs, entry.Assigned[i])
-			continue
+
+		maxRetries := c.maxDispatchRetries
+		if maxRetries <= 0 {
+			maxRetries = defaultMaxDispatchRetries
 		}
-		if parent.Err() != nil {
-			return false, parent.Err()
+		backoffFn := c.retryBackoff
+		if backoffFn == nil {
+			backoffFn = defaultDispatchRetryBackoff
 		}
-		if errors.Is(err, store.ErrUnavailable) {
-			return false, fmt.Errorf("process github message: %w", err)
-		}
-		job := entry.Assigned[i]
-		if line, mErr := json.Marshal(map[string]any{
-			"status":       "job_dispatch_failed",
-			"scale_set_id": entry.ScaleSetID,
-			"message_id":   entry.MessageID,
-			"job_id":       job.JobID,
-			"workflow_ref": job.WorkflowRef,
-			"display_name": job.DisplayName,
-			"error":        err.Error(),
-		}); mErr == nil {
-			_, _ = os.Stderr.Write(append(line, '\n'))
+		for i, err := range errs {
+			job := readyJobs[i]
+			if err == nil {
+				delete(c.dispatchRetries, job.JobID)
+				c.clearInFlightAcquired([]Job{job})
+				continue
+			}
+			if errors.Is(err, store.ErrCapacityReached) || errors.Is(err, store.ErrCloudSpendCapReached) {
+				deferredJobs = append(deferredJobs, job)
+				continue
+			}
+			if parent.Err() != nil {
+				return false, parent.Err()
+			}
+			if errors.Is(err, store.ErrUnavailable) {
+				return false, fmt.Errorf("process github message: %w", err)
+			}
+			if !isPermanentDispatchError(err) {
+				if c.dispatchRetries == nil {
+					c.dispatchRetries = make(map[string]dispatchRetryState)
+				}
+				st := c.dispatchRetries[job.JobID]
+				st.attempts++
+				if st.attempts < maxRetries {
+					delay := backoffFn(st.attempts)
+					st.nextRetryAt = c.currentTime().Add(delay)
+					c.dispatchRetries[job.JobID] = st
+					deferredJobs = append(deferredJobs, job)
+					if line, mErr := json.Marshal(map[string]any{
+						"status":        "job_dispatch_retry_deferred",
+						"scale_set_id":  entry.ScaleSetID,
+						"message_id":    entry.MessageID,
+						"job_id":        job.JobID,
+						"workflow_ref":  job.WorkflowRef,
+						"display_name":  job.DisplayName,
+						"attempt":       st.attempts,
+						"max_attempts":  maxRetries,
+						"retry_delay_s": delay.Seconds(),
+						"error":         err.Error(),
+					}); mErr == nil {
+						_, _ = os.Stderr.Write(append(line, '\n'))
+					}
+					continue
+				}
+				delete(c.dispatchRetries, job.JobID)
+			} else {
+				delete(c.dispatchRetries, job.JobID)
+			}
+			if line, mErr := json.Marshal(map[string]any{
+				"status":       "job_dispatch_failed",
+				"scale_set_id": entry.ScaleSetID,
+				"message_id":   entry.MessageID,
+				"job_id":       job.JobID,
+				"workflow_ref": job.WorkflowRef,
+				"display_name": job.DisplayName,
+				"error":        err.Error(),
+			}); mErr == nil {
+				_, _ = os.Stderr.Write(append(line, '\n'))
+			}
 		}
 	}
 	if len(deferredJobs) > 0 {

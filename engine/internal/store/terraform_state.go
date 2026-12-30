@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -151,21 +153,132 @@ func (s *Store) ReadRunnerVMTerraformState(ctx context.Context, reservationID st
 	return body, true, nil
 }
 
+// DefaultTerraformStateLockTTL is the duration after which an abandoned
+// Terraform state lock (for example after OOM/SIGKILL of tofu) is considered
+// stale and eligible for automatic expiration. It exceeds the 20m operation
+// timeout so active applies are never preempted.
+const DefaultTerraformStateLockTTL = 30 * time.Minute
+
+// SetTerraformStateLockTTL overrides the stale-lock expiration TTL. Zero resets
+// to DefaultTerraformStateLockTTL.
+func (s *Store) SetTerraformStateLockTTL(ttl time.Duration) error {
+	if s == nil || ttl < 0 {
+		return ErrInvalid
+	}
+	if ttl == 0 {
+		s.terraformLockTTLSecond.Store(0)
+		return nil
+	}
+	secs := int64(ttl / time.Second)
+	if secs < 1 {
+		secs = 1
+	}
+	s.terraformLockTTLSecond.Store(secs)
+	return nil
+}
+
+func (s *Store) terraformStateLockTTL() time.Duration {
+	if s != nil {
+		if secs := s.terraformLockTTLSecond.Load(); secs > 0 {
+			return time.Duration(secs) * time.Second
+		}
+	}
+	return DefaultTerraformStateLockTTL
+}
+
+func (s *Store) isTerraformLockStale(lockedAt sql.NullTime, now time.Time) bool {
+	if !lockedAt.Valid || now.IsZero() {
+		return false
+	}
+	return now.Sub(lockedAt.Time) >= s.terraformStateLockTTL()
+}
+
 // RunnerVMTerraformStateLocked reports whether an active Terraform client owns
-// the reservation state lock. Callers must not infer apply completion while it is held.
+// the reservation state lock. Stale locks older than the lock TTL are expired
+// atomically so an OOM/SIGKILLed process cannot permanently wedge reconciliation.
 func (s *Store) RunnerVMTerraformStateLocked(ctx context.Context, reservationID string) (bool, error) {
 	if s == nil || s.pool == nil || !ValidID(reservationID) {
 		return false, ErrInvalid
 	}
-	var locked bool
-	err := s.pool.QueryRow(ctx, `SELECT lock_id IS NOT NULL FROM runner_vm_terraform_states WHERE runner_vm_id=$1`, reservationID).Scan(&locked)
-	if errors.Is(err, pgx.ErrNoRows) {
+	var lockID *string
+	var lockedAt sql.NullTime
+	var now time.Time
+	err := s.pool.QueryRow(ctx, `SELECT lock_id::text,locked_at,clock_timestamp() FROM runner_vm_terraform_states WHERE runner_vm_id=$1`, reservationID).Scan(&lockID, &lockedAt, &now)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && lockID == nil) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("%w: inspect Terraform state lock: %v", ErrUnavailable, err)
 	}
-	return locked, nil
+	if !s.isTerraformLockStale(lockedAt, now) {
+		return true, nil
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("%w: begin stale Terraform state lock expiry: %v", ErrUnavailable, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var curID *string
+	var curLockedAt sql.NullTime
+	var curNow time.Time
+	err = tx.QueryRow(ctx, `SELECT lock_id::text,locked_at,clock_timestamp() FROM runner_vm_terraform_states WHERE runner_vm_id=$1 FOR UPDATE`, reservationID).Scan(&curID, &curLockedAt, &curNow)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && curID == nil) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("%w: lock stale Terraform state for expiry: %v", ErrUnavailable, err)
+	}
+	if !s.isTerraformLockStale(curLockedAt, curNow) {
+		return true, nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE runner_vm_terraform_states SET lock_id=NULL,lock_info=NULL,locked_at=NULL,updated_at=clock_timestamp() WHERE runner_vm_id=$1`, reservationID); err != nil {
+		return false, fmt.Errorf("%w: expire stale Terraform state lock: %v", ErrUnavailable, err)
+	}
+	if err := appendAudit(ctx, tx, "system:terraform-lock-ttl", "runner_vm.terraform_state.stale_lock_expired", "runner_vm", reservationID, "ok", "locked", "unlocked", "", map[string]any{
+		"expired_lock_id": *curID,
+		"locked_at":       curLockedAt.Time.UTC().Format(time.RFC3339),
+		"ttl_seconds":     int64(s.terraformStateLockTTL() / time.Second),
+	}); err != nil {
+		return false, fmt.Errorf("%w: audit stale Terraform state lock expiry: %v", ErrUnavailable, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("%w: commit stale Terraform state lock expiry: %v", ErrUnavailable, err)
+	}
+	return false, nil
+}
+
+// ForceUnlockRunnerVMTerraformState clears any held Terraform state lock for
+// operator recovery and records an audit trail entry.
+func (s *Store) ForceUnlockRunnerVMTerraformState(ctx context.Context, actor, reservationID, reason string) (bool, error) {
+	if s == nil || s.pool == nil || actor == "" || len(actor) > 256 || !ValidID(reservationID) || strings.TrimSpace(reason) == "" {
+		return false, ErrInvalid
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("%w: begin force unlock Terraform state: %v", ErrUnavailable, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockStateRow(ctx, tx, reservationID); err != nil {
+		return false, err
+	}
+	var currentID *string
+	err = tx.QueryRow(ctx, `SELECT lock_id::text FROM runner_vm_terraform_states WHERE runner_vm_id=$1 FOR UPDATE`, reservationID).Scan(&currentID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && currentID == nil) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("%w: read Terraform state lock for force unlock: %v", ErrUnavailable, err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE runner_vm_terraform_states SET lock_id=NULL,lock_info=NULL,locked_at=NULL,updated_at=clock_timestamp() WHERE runner_vm_id=$1`, reservationID); err != nil {
+		return false, fmt.Errorf("%w: force unlock Terraform state: %v", ErrUnavailable, err)
+	}
+	if err := appendAudit(ctx, tx, actor, "runner_vm.terraform_state.force_unlocked", "runner_vm", reservationID, "ok", "locked", "unlocked", strings.TrimSpace(reason), map[string]any{"lock_id": *currentID}); err != nil {
+		return false, fmt.Errorf("%w: audit force unlock Terraform state: %v", ErrUnavailable, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("%w: commit force unlock Terraform state: %v", ErrUnavailable, err)
+	}
+	return true, nil
 }
 
 // LockRunnerVMTerraformState is idempotent for the same Terraform lock ID.
@@ -195,14 +308,25 @@ func (s *Store) LockRunnerVMTerraformState(ctx context.Context, actor, reservati
 	}
 	var currentID *string
 	var currentInfo []byte
-	if err := tx.QueryRow(ctx, `SELECT lock_id::text,lock_info FROM runner_vm_terraform_states WHERE runner_vm_id=$1 FOR UPDATE`, reservationID).Scan(&currentID, &currentInfo); err != nil {
+	var currentLockedAt sql.NullTime
+	var now time.Time
+	if err := tx.QueryRow(ctx, `SELECT lock_id::text,lock_info,locked_at,clock_timestamp() FROM runner_vm_terraform_states WHERE runner_vm_id=$1 FOR UPDATE`, reservationID).Scan(&currentID, &currentInfo, &currentLockedAt, &now); err != nil {
 		return nil, false, fmt.Errorf("%w: read Terraform state lock: %v", ErrUnavailable, err)
 	}
 	if currentID != nil {
 		if *currentID == lock.ID {
 			return currentInfo, true, nil
 		}
-		return currentInfo, false, nil
+		if !s.isTerraformLockStale(currentLockedAt, now) {
+			return currentInfo, false, nil
+		}
+		if err := appendAudit(ctx, tx, actor, "runner_vm.terraform_state.stale_lock_expired", "runner_vm", reservationID, "ok", "locked", "unlocked", "", map[string]any{
+			"expired_lock_id": *currentID,
+			"locked_at":       currentLockedAt.Time.UTC().Format(time.RFC3339),
+			"ttl_seconds":     int64(s.terraformStateLockTTL() / time.Second),
+		}); err != nil {
+			return nil, false, fmt.Errorf("%w: audit stale Terraform state lock expiry: %v", ErrUnavailable, err)
+		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE runner_vm_terraform_states SET lock_id=$2,lock_info=$3,locked_at=clock_timestamp(),updated_at=clock_timestamp() WHERE runner_vm_id=$1`, reservationID, lock.ID, raw)
 	if err != nil {

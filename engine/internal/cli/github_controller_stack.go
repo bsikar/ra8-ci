@@ -34,6 +34,7 @@ type controllerStack struct {
 	prepareGuestSSH func(context.Context, string, labsupply.RunnerProfile) (labsupply.GuestSSHTarget, error)
 	checkBudget     func(context.Context) (labsupply.BudgetSnapshot, error)
 	availableSlots  func(context.Context) (int, error)
+	reapOrphans     func(context.Context, time.Duration) (any, error)
 	closeGather     func()
 }
 
@@ -390,6 +391,7 @@ func openControllerStack(ctx context.Context, _ github.SessionConfig, st *store.
 		prepareGuestSSH: rt.PrepareGuestSSH,
 		checkBudget:     rt.CheckBudget,
 		availableSlots:  rt.AvailableSlots,
+		reapOrphans:     rt.ReapOrphans,
 		closeGather:     closeGather,
 	}, nil
 }

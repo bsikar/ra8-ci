@@ -81,6 +81,11 @@ func (h *Handler) ExpiredUnclaimed(ctx context.Context, now time.Time) ([]store.
 	if now.IsZero() {
 		return nil, errors.New("unclaimed queue needs a clock")
 	}
+	if h.config.Provider != "" {
+		if scopedProv, ok := h.ledger.(providerExpiredUnclaimedLister); ok {
+			return scopedProv.ListExpiredUnclaimedRunnerVMsForProvider(ctx, h.config.Repository, h.config.Provider, h.config.ScaleSetID, now.UTC(), h.unclaimedReapBatch())
+		}
+	}
 	if h.config.Repository != "" {
 		if scoped, ok := h.ledger.(repoExpiredUnclaimedLister); ok {
 			return scoped.ListExpiredUnclaimedRunnerVMsForRepo(ctx, h.config.Repository, h.config.ScaleSetID, now.UTC(), h.unclaimedReapBatch())

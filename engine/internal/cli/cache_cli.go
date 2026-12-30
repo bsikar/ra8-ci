@@ -27,7 +27,6 @@ import (
 
 func cacheServerCommand(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("cache-server", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 
 	listenAddr := flags.String("listen", envOrDefault("CACHE_LISTEN_ADDR", "127.0.0.1:8082"), "HTTP(S) listen address")
 	backend := flags.String("backend", envOrDefault("CACHE_BACKEND", "local"), "backing store: local, s3, or azure-blob")
@@ -58,8 +57,10 @@ func cacheServerCommand(ctx context.Context, args []string) error {
 	azureSASToken := flags.String("azure-sas-token", envnames.Get("CACHE_AZURE_SAS_TOKEN"), "Azure Blob SAS token")
 	azureCAFile := flags.String("azure-ca-file", envnames.Get("CACHE_AZURE_CA_FILE"), "optional Azure Blob CA PEM bundle")
 
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, os.Stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if flags.NArg() != 0 {
 		return errors.New("cache-server accepts no positional arguments")
@@ -216,8 +217,13 @@ func serveCacheHTTP(ctx context.Context, listenAddr, tlsCert, tlsKey, metricsFil
 }
 
 func cacheCommand(ctx context.Context, args []string) error {
+	const cacheUsage = "usage: ra8-ci cache <seed|prefetch|sync|pkg-get|pkg-put|artifact-get|artifact-put|get|put|metrics|mint-token> [flags]"
 	if len(args) == 0 {
-		return errors.New("usage: ra8-ci cache <seed|prefetch|sync|pkg-get|pkg-put|artifact-get|artifact-put|get|put|metrics|mint-token> [flags]")
+		return errors.New(cacheUsage)
+	}
+	if isHelpArg(args[0]) {
+		fmt.Fprintln(os.Stderr, cacheUsage)
+		return nil
 	}
 	sub := args[0]
 	rest := args[1:]
@@ -255,7 +261,6 @@ func cachePrefetchOrSync(ctx context.Context, isPrefetch bool, args []string) er
 		name = "cache prefetch"
 	}
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 
 	rawURL := flags.String("url", envnames.Get("CACHE_URL"), "cache server base URL")
 	tokenFile := flags.String("token-file", envnames.Get("CACHE_TOKEN_FILE"), "bearer token file")
@@ -275,8 +280,10 @@ func cachePrefetchOrSync(ctx context.Context, isPrefetch bool, args []string) er
 	strict := flags.Bool("strict", false, "return non-zero on offline or corrupt cache")
 	jsonOut := flags.Bool("json", false, "emit JSON result")
 
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, os.Stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if strings.TrimSpace(*workspace) == "" {
 		if cwd, err := os.Getwd(); err == nil {
@@ -348,7 +355,6 @@ func cachePrefetchOrSync(ctx context.Context, isPrefetch bool, args []string) er
 
 func cacheGetCommand(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("cache get", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	rawURL := flags.String("url", envnames.Get("CACHE_URL"), "cache server base URL")
 	tokenFile := flags.String("token-file", envnames.Get("CACHE_TOKEN_FILE"), "bearer token file")
 	tokenStr := flags.String("token", envnames.Get("CACHE_TOKEN"), "bearer token")
@@ -357,8 +363,10 @@ func cacheGetCommand(ctx context.Context, args []string) error {
 	shaHex := flags.String("sha256", "", "blob SHA-256")
 	key := flags.String("key", "", "manifest key")
 	outPath := flags.String("out", "", "output file path")
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, os.Stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if *outPath == "" || (*shaHex == "" && *key == "") {
 		return errors.New("cache get requires --out and either --sha256 or --key")
@@ -390,7 +398,6 @@ func cacheGetCommand(ctx context.Context, args []string) error {
 
 func cachePutCommand(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("cache put", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	rawURL := flags.String("url", envnames.Get("CACHE_URL"), "cache server base URL")
 	tokenFile := flags.String("token-file", envnames.Get("CACHE_TOKEN_FILE"), "bearer token file")
 	tokenStr := flags.String("token", envnames.Get("CACHE_TOKEN"), "bearer token")
@@ -398,8 +405,10 @@ func cachePutCommand(ctx context.Context, args []string) error {
 	repo := flags.String("repo", envnames.Get("CACHE_REPO"), "repository slug (owner/repo)")
 	filePath := flags.String("file", "", "input file path")
 	key := flags.String("key", "", "optional manifest key to bind")
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, os.Stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	if *filePath == "" {
 		return errors.New("cache put requires --file")
@@ -438,13 +447,14 @@ func cachePutCommand(ctx context.Context, args []string) error {
 
 func cacheMetricsCommand(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("cache metrics", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	rawURL := flags.String("url", envnames.Get("CACHE_URL"), "cache server base URL")
 	tokenFile := flags.String("token-file", envnames.Get("CACHE_TOKEN_FILE"), "bearer token file")
 	tokenStr := flags.String("token", envnames.Get("CACHE_TOKEN"), "bearer token")
 	caFile := flags.String("ca-file", envnames.Get("CACHE_CA_FILE"), "optional cache CA bundle")
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, os.Stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	client, err := cache.NewClient(cache.ClientConfig{
 		BaseURL:   *rawURL,
@@ -464,14 +474,15 @@ func cacheMetricsCommand(ctx context.Context, args []string) error {
 
 func cacheMintTokenCommand(args []string) error {
 	flags := flag.NewFlagSet("cache mint-token", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	keyFile := flags.String("key-file", envnames.Get("CACHE_KEY_FILE"), "HMAC signing key file")
 	repo := flags.String("repo", "*", "repository slug (owner/repo or * for metrics)")
 	scope := flags.String("scope", cache.ScopeReadWrite, "token scope: read, readwrite, or metrics")
 	resID := flags.String("reservation-id", "operator", "optional reservation identifier")
 	ttl := flags.Duration("ttl", 2*time.Hour, "token lifetime")
-	if err := flags.Parse(args); err != nil {
+	if helped, err := parseFlagSet(flags, args, os.Stderr); err != nil {
 		return err
+	} else if helped {
+		return nil
 	}
 	key, err := cache.LoadKeyFile(*keyFile)
 	if err != nil {

@@ -69,7 +69,11 @@ func countAvailableOverflowSlots(
 		return 0, nil
 	}
 	if ovStack != nil && ovStack.checkBudget != nil {
-		if snap, bErr := ovStack.checkBudget(ctx); bErr == nil && snap.LimitReached {
+		snap, bErr := ovStack.checkBudget(ctx)
+		if bErr != nil {
+			return 0, bErr
+		}
+		if snap.LimitReached {
 			return 0, nil
 		}
 	}

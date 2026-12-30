@@ -69,7 +69,47 @@
         <h2>Shared Zig Build &amp; Artifact Cache</h2>
         <span id="cache-status-note" class="section-note"></span>
       </div>
-      <div id="cache-card" class="provider-card"></div>
+      <div id="cache-grid" class="provider-grid">
+        <div id="cache-card" class="provider-card"></div>
+        <div id="cache-savings-card" class="provider-card hidden"></div>
+      </div>
+    </section>
+
+    <section id="ops-health-section" class="section hidden">
+      <div class="section-head">
+        <h2>Pipeline, MCP &amp; Spot Recovery</h2>
+        <span id="ops-health-note" class="section-note">RFC 0002 verification, hosted MCP hygiene &amp; Spot preemption recovery</span>
+      </div>
+      <div id="ops-health-grid" class="provider-grid">
+        <div id="mcp-card" class="provider-card hidden"></div>
+        <div id="pipeline-health-card" class="provider-card hidden"></div>
+        <div id="spot-recovery-card" class="provider-card hidden"></div>
+      </div>
+    </section>
+
+    <section id="boards-section" class="panel hidden">
+      <div class="panel-head">
+        <div class="panel-title">
+          <h2>HIL Boards</h2>
+          <span id="boards-count-pill" class="count-num num">0</span>
+        </div>
+        <span id="boards-status-note" class="section-note">Hardware-in-the-loop leases, heartbeats &amp; quarantine state</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Board</th>
+              <th>Phase</th>
+              <th>Holder / Lease</th>
+              <th>Expires</th>
+              <th>Heartbeat / Silence</th>
+              <th class="col-num">Generation</th>
+            </tr>
+          </thead>
+          <tbody id="boards-tbody"></tbody>
+        </table>
+      </div>
     </section>
 
     <section class="section">
@@ -163,6 +203,7 @@
         </div>
       </div>
 
+      <div id="telemetry-error" class="alert-item alert-warning hidden" role="alert"></div>
       <div id="telemetry-alerts-box" class="telemetry-alerts-list"></div>
 
       <div class="telemetry-kpi-grid">
@@ -188,7 +229,7 @@
         <div class="telemetry-card">
           <div class="telemetry-card-head">
             <h3>Flash &amp; RAM Size Trend</h3>
-            <span class="muted">Bytes per commit</span>
+            <span class="muted">KiB per commit</span>
           </div>
           <svg id="tel-chart-size" class="telemetry-chart-svg"></svg>
           <div class="telemetry-legend">
@@ -198,13 +239,22 @@
         </div>
         <div class="telemetry-card">
           <div class="telemetry-card-head">
-            <h3>Emulator MIPS &amp; Test Duration</h3>
-            <span class="muted">Perf trend</span>
+            <h3>Emulator MIPS Trend</h3>
+            <span class="muted">MIPS per commit</span>
           </div>
-          <svg id="tel-chart-perf" class="telemetry-chart-svg"></svg>
+          <svg id="tel-chart-mips" class="telemetry-chart-svg"></svg>
           <div class="telemetry-legend">
             <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-mips"></span>Emulator MIPS</span>
-            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-dur"></span>Test Duration (ms)</span>
+          </div>
+        </div>
+        <div class="telemetry-card">
+          <div class="telemetry-card-head">
+            <h3>Test Duration Trend</h3>
+            <span class="muted">Duration per commit</span>
+          </div>
+          <svg id="tel-chart-duration" class="telemetry-chart-svg"></svg>
+          <div class="telemetry-legend">
+            <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-dur"></span>Test Duration</span>
           </div>
         </div>
         <div class="telemetry-card">
@@ -217,7 +267,7 @@
             <span class="telemetry-legend-item"><span class="telemetry-swatch swatch-cov"></span>MC/DC %</span>
           </div>
         </div>
-        <div class="telemetry-card">
+        <div class="telemetry-card telemetry-card-wide">
           <div class="telemetry-card-head">
             <h3>Cloud Cost per PR</h3>
             <span class="muted">USD per pull request</span>
@@ -232,8 +282,8 @@
       <div class="telemetry-charts-grid">
         <div class="telemetry-card">
           <div class="telemetry-card-head">
-            <h3>4-Tier Provider Utilization</h3>
-            <span class="muted">Tier 1 Azure · Tier 2 GCP · Tier 3 Proxmox · Tier 4 Hyper-V</span>
+            <h3>Provider Tier Utilization</h3>
+            <span id="tel-tier-subtitle" class="muted">Observed provider tiers</span>
           </div>
           <div id="tel-tier-bars" class="tier-bars"></div>
         </div>
