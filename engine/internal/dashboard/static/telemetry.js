@@ -38,9 +38,28 @@
   function svgEl(tag, attrs) {
     const node = document.createElementNS(SVG_NS, tag);
     for (const [k, v] of Object.entries(attrs || {})) {
-      node.setAttribute(k, String(v));
+      if (v !== undefined && v !== null) {
+        node.setAttribute(k, String(v));
+      }
     }
     return node;
+  }
+
+  function setSvgA11yMetadata(svg, titleText, descText) {
+    const baseId = svg.id || "telemetry-chart";
+    const titleId = `${baseId}-title`;
+    const descId = `${baseId}-desc`;
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-labelledby", `${titleId} ${descId}`);
+    svg.removeAttribute("aria-label");
+
+    const titleNode = svgEl("title", { id: titleId });
+    titleNode.textContent = titleText;
+    svg.appendChild(titleNode);
+
+    const descNode = svgEl("desc", { id: descId });
+    descNode.textContent = descText;
+    svg.appendChild(descNode);
   }
 
   function providerLabel(name) {
@@ -117,41 +136,96 @@
     els.errorBox.classList.remove("hidden");
   }
 
-  function renderEmptySvg(svg, msg) {
+  function renderEmptySvg(svg, msg, chartTitle) {
     if (!svg) return;
     clearNode(svg);
+    setSvgA11yMetadata(svg, chartTitle || "Telemetry chart", msg);
     const txt = svgEl("text", {
       x: "50%",
       y: "50%",
       "text-anchor": "middle",
       "dominant-baseline": "middle",
-      fill: "#6e7a8a",
-      "font-size": "12",
+      class: "chart-empty-text",
     });
     txt.textContent = msg;
     svg.appendChild(txt);
+  }
+
+  function createSeriesMarker(markerType, x, y, color) {
+    const cx = Number(x.toFixed(1));
+    const cy = Number(y.toFixed(1));
+    if (markerType === "diamond") {
+      const r = 4.5;
+      const pts = `${cx},${(cy - r).toFixed(1)} ${(cx + r).toFixed(1)},${cy} ${cx},${(cy + r).toFixed(1)} ${(cx - r).toFixed(1)},${cy}`;
+      return svgEl("polygon", {
+        points: pts,
+        fill: color,
+        stroke: "var(--surface-recessed)",
+        "stroke-width": 1,
+      });
+    }
+    if (markerType === "square") {
+      const s = 7;
+      return svgEl("rect", {
+        x: (cx - s / 2).toFixed(1),
+        y: (cy - s / 2).toFixed(1),
+        width: s,
+        height: s,
+        fill: color,
+        stroke: "var(--surface-recessed)",
+        "stroke-width": 1,
+      });
+    }
+    if (markerType === "triangle") {
+      const r = 4.5;
+      const pts = `${cx},${(cy - r).toFixed(1)} ${(cx + r).toFixed(1)},${(cy + r).toFixed(1)} ${(cx - r).toFixed(1)},${(cy + r).toFixed(1)}`;
+      return svgEl("polygon", {
+        points: pts,
+        fill: color,
+        stroke: "var(--surface-recessed)",
+        "stroke-width": 1,
+      });
+    }
+    return svgEl("circle", {
+      cx: cx.toFixed(1),
+      cy: cy.toFixed(1),
+      r: 3.8,
+      fill: color,
+      stroke: "var(--surface-recessed)",
+      "stroke-width": 1,
+    });
   }
 
   function renderLineChart(svg, seriesList, options) {
     if (!svg) return;
     clearNode(svg);
     const opts = options || {};
+    const chartTitle = opts.title || "Telemetry trend chart";
     const formatY = typeof opts.formatY === "function" ? opts.formatY : (v) => v.toFixed(1);
     const formatTooltipVal = typeof opts.formatTooltipVal === "function" ? opts.formatTooltipVal : formatY;
     const points = Array.isArray(opts.points) ? opts.points : [];
 
     const nonEmpty = seriesList.filter((s) => s.values.length > 0 && s.values.some((v) => Number.isFinite(v)));
     if (nonEmpty.length === 0) {
-      renderEmptySvg(svg, "No telemetry points in selected window");
+      renderEmptySvg(svg, "No telemetry points in selected window", chartTitle);
       return;
     }
 
+    const summaryParts = nonEmpty.map((s) => {
+      const finite = s.values.filter((v) => Number.isFinite(v));
+      const sMin = Math.min(...finite);
+      const sMax = Math.max(...finite);
+      const sLast = finite[finite.length - 1];
+      return `${s.label}: ${finite.length} points, min ${formatY(sMin)}, max ${formatY(sMax)}, latest ${formatY(sLast)}`;
+    });
+    setSvgA11yMetadata(svg, chartTitle, `Line chart. ${summaryParts.join("; ")}.`);
+
     const width = 560;
-    const height = 180;
-    const padL = 60;
+    const height = 190;
+    const padL = 70;
     const padR = 16;
-    const padT = 14;
-    const padB = 28;
+    const padT = 16;
+    const padB = 30;
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
@@ -160,7 +234,7 @@
       const y = padT + (plotH * i) / 2;
       svg.appendChild(svgEl("line", {
         x1: padL, y1: y, x2: width - padR, y2: y,
-        stroke: "#1b222c", "stroke-width": 1,
+        class: "chart-grid-line",
       }));
     }
 
@@ -176,14 +250,14 @@
     const addYLabel = (yPos, text) => {
       const lbl = svgEl("text", {
         x: padL - 6, y: yPos, "text-anchor": "end",
-        fill: "#6e7a8a", "font-size": "10",
+        class: "chart-axis-label",
       });
       lbl.textContent = text;
       svg.appendChild(lbl);
     };
     addYLabel(padT + 4, formatY(maxV));
-    addYLabel(padT + plotH / 2 + 3, formatY(midV));
-    addYLabel(height - padB + 3, formatY(minV));
+    addYLabel(padT + plotH / 2 + 4, formatY(midV));
+    addYLabel(height - padB + 4, formatY(minV));
 
     // X-axis commit/date ticks (start, mid, end).
     const maxLen = Math.max(...nonEmpty.map((s) => s.values.length));
@@ -199,7 +273,7 @@
         const anchor = idx === 0 && maxLen > 1 ? "start" : (idx === maxLen - 1 && maxLen > 1 ? "end" : "middle");
         const t = svgEl("text", {
           x: x.toFixed(1), y: height - 8, "text-anchor": anchor,
-          fill: "#6e7a8a", "font-size": "10",
+          class: "chart-axis-label",
         });
         t.textContent = label;
         svg.appendChild(t);
@@ -215,14 +289,19 @@
       });
       if (coords.length > 1) {
         const d = coords.map((p, idx) => `${idx === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
-        svg.appendChild(svgEl("path", {
-          d, fill: "none", stroke: series.color, "stroke-width": 2,
-        }));
+        const pathAttrs = {
+          d,
+          fill: "none",
+          stroke: series.color,
+          "stroke-width": 2.2,
+        };
+        if (series.dash) {
+          pathAttrs["stroke-dasharray"] = series.dash;
+        }
+        svg.appendChild(svgEl("path", pathAttrs));
       }
       for (const [x, y, v, idx] of coords) {
-        const circle = svgEl("circle", {
-          cx: x.toFixed(1), cy: y.toFixed(1), r: 3.5, fill: series.color,
-        });
+        const marker = createSeriesMarker(series.marker || "circle", x, y, series.color);
         const pt = points[idx];
         const tipLines = [`${series.label}: ${formatTooltipVal(v)}`];
         if (pt) {
@@ -230,13 +309,13 @@
           const ts = formatPointTimestamp(pt);
           if (ts) tipLines.push(`Time: ${ts}`);
           if (pt.repository || pt.target) {
-            tipLines.push(`${pt.repository || ""}${pt.target ? " · " + pt.target : ""}`.trim());
+            tipLines.push(`${pt.repository || ""}${pt.target ? " \u00b7 " + pt.target : ""}`.trim());
           }
         }
         const titleNode = svgEl("title", {});
         titleNode.textContent = tipLines.join("\n");
-        circle.appendChild(titleNode);
-        svg.appendChild(circle);
+        marker.appendChild(titleNode);
+        svg.appendChild(marker);
       }
     }
   }
@@ -244,23 +323,61 @@
   function renderCostBarChart(svg, prCosts) {
     if (!svg) return;
     clearNode(svg);
+    const chartTitle = "Cloud Cost per PR";
     if (!Array.isArray(prCosts) || prCosts.length === 0) {
-      renderEmptySvg(svg, "No PR cloud cost data in selected window");
+      renderEmptySvg(svg, "No PR cloud cost data in selected window", chartTitle);
       return;
     }
     const items = prCosts.slice(0, 12).reverse();
+    const costs = items.map((p) => Number(p.total_cost_usd) || 0);
+    const minCost = Math.min(...costs);
+    const maxCostVal = Math.max(...costs);
+    const latest = items[items.length - 1];
+    setSvgA11yMetadata(
+      svg,
+      chartTitle,
+      `Bar chart of ${items.length} pull requests. Spend ranges from $${minCost.toFixed(2)} to $${maxCostVal.toFixed(2)}; latest PR #${latest.pr_number} is $${(Number(latest.total_cost_usd) || 0).toFixed(2)}.`
+    );
+
     const width = 560;
-    const height = 180;
-    const padL = 48;
+    const height = 190;
+    const padL = 58;
     const padR = 14;
-    const padT = 14;
-    const padB = 26;
+    const padT = 16;
+    const padB = 30;
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
 
-    const maxCost = Math.max(0.01, ...items.map((p) => Number(p.total_cost_usd) || 0));
-    const maxLbl = svgEl("text", { x: padL - 6, y: padT + 6, "text-anchor": "end", fill: "#6e7a8a", "font-size": "10" });
+    // Diagonal hatch SVG pattern so bars remain distinguishable without relying on color alone.
+    const patternId = `${svg.id || "tel-chart-cost"}-hatch`;
+    const defs = svgEl("defs", {});
+    const pattern = svgEl("pattern", {
+      id: patternId,
+      width: 6,
+      height: 6,
+      patternUnits: "userSpaceOnUse",
+      patternTransform: "rotate(45)",
+    });
+    pattern.appendChild(svgEl("rect", {
+      width: 6,
+      height: 6,
+      fill: "var(--chart-cost)",
+      "fill-opacity": "0.35",
+    }));
+    pattern.appendChild(svgEl("line", {
+      x1: 0,
+      y1: 0,
+      x2: 0,
+      y2: 6,
+      stroke: "var(--chart-cost)",
+      "stroke-width": 2.5,
+    }));
+    defs.appendChild(pattern);
+    svg.appendChild(defs);
+
+    const maxCost = Math.max(0.01, maxCostVal);
+    const maxLbl = svgEl("text", { x: padL - 6, y: padT + 4, "text-anchor": "end", class: "chart-axis-label" });
     maxLbl.textContent = `$${maxCost.toFixed(2)}`;
     svg.appendChild(maxLbl);
 
@@ -272,8 +389,14 @@
       const x = padL + idx * slotW + (slotW - barW) / 2;
       const y = padT + plotH - barH;
       const rect = svgEl("rect", {
-        x: x.toFixed(1), y: y.toFixed(1), width: barW.toFixed(1), height: barH.toFixed(1),
-        rx: 2, fill: "#f78166",
+        x: x.toFixed(1),
+        y: y.toFixed(1),
+        width: barW.toFixed(1),
+        height: barH.toFixed(1),
+        rx: 2,
+        fill: `url(#${patternId})`,
+        stroke: "var(--chart-cost)",
+        "stroke-width": 1.5,
       });
       const titleNode = svgEl("title", {});
       titleNode.textContent = `PR #${item.pr_number} (${item.repository || "unknown"})\nSpend: $${val.toFixed(2)}\nVMs: ${item.vm_runs || 0}`;
@@ -282,7 +405,7 @@
 
       const lbl = svgEl("text", {
         x: (x + barW / 2).toFixed(1), y: height - 8, "text-anchor": "middle",
-        fill: "#9ba6b5", "font-size": "10",
+        class: "chart-axis-label",
       });
       lbl.textContent = `#${item.pr_number}`;
       svg.appendChild(lbl);
@@ -295,10 +418,30 @@
     for (const a of alerts) {
       const sev = String(a.severity || "").toLowerCase();
       const isDanger = sev === "danger" || sev === "critical";
+      const tone = isDanger ? "danger" : "warn";
+      const sevLabel = isDanger ? "CRITICAL" : "WARNING";
+
       const row = document.createElement("div");
       row.className = `telemetry-alert-row is-${isDanger ? "danger" : "warning"}`;
+      row.setAttribute("role", "alert");
+
       const left = document.createElement("span");
-      left.textContent = `${a.repository || ""}: ${a.message || ""}`;
+      left.className = "telemetry-alert-main";
+
+      const dot = document.createElement("span");
+      dot.className = `status-dot dot-${tone}`;
+      dot.setAttribute("aria-hidden", "true");
+      left.appendChild(dot);
+
+      const badge = document.createElement("span");
+      badge.className = `pill pill-${tone} mono`;
+      badge.textContent = sevLabel;
+      left.appendChild(badge);
+
+      const msg = document.createElement("span");
+      msg.textContent = `${a.repository || ""}: ${a.message || ""}`;
+      left.appendChild(msg);
+
       const right = document.createElement("span");
       right.className = "mono muted";
       right.textContent = a.commit_sha ? a.commit_sha.slice(0, 8) : "";
@@ -317,7 +460,7 @@
       } else {
         els.tierSubtitle.textContent = list
           .map((t) => `Tier ${t.tier} ${providerLabel(t.provider)}`)
-          .join(" · ");
+          .join(" \u00b7 ");
       }
     }
     if (list.length === 0) {
@@ -328,24 +471,33 @@
       return;
     }
     for (const t of list) {
+      const pct = Math.min(100, Math.max(0, Number(t.utilization_pct) || 0));
       const row = document.createElement("div");
       row.className = "tier-row";
 
       const meta = document.createElement("div");
       meta.className = "tier-row-meta";
       const name = document.createElement("span");
-      name.textContent = `Tier ${t.tier} · ${providerLabel(t.provider)}`;
+      const tierTitle = `Tier ${t.tier} \u00b7 ${providerLabel(t.provider)}`;
+      name.textContent = tierTitle;
       const stats = document.createElement("span");
       stats.className = "num muted";
-      stats.textContent = `${t.vm_runs || 0} runs (${(Number(t.utilization_pct) || 0).toFixed(1)}%) · $${(Number(t.total_cost_usd) || 0).toFixed(2)}`;
+      stats.textContent = `${t.vm_runs || 0} runs (${pct.toFixed(1)}%) \u00b7 $${(Number(t.total_cost_usd) || 0).toFixed(2)}`;
       meta.appendChild(name);
       meta.appendChild(stats);
 
       const track = document.createElement("div");
       track.className = "bar-track";
+      track.setAttribute("role", "progressbar");
+      track.setAttribute("aria-valuemin", "0");
+      track.setAttribute("aria-valuemax", "100");
+      track.setAttribute("aria-valuenow", String(Math.round(pct)));
+      track.setAttribute("aria-label", `${tierTitle} utilization`);
+      track.setAttribute("aria-valuetext", `${pct.toFixed(1)}%`);
+
       const fill = document.createElement("div");
       fill.className = "bar-fill ok";
-      fill.style.width = `${Math.min(100, Math.max(0, Number(t.utilization_pct) || 0))}%`;
+      fill.style.width = `${pct}%`;
       track.appendChild(fill);
 
       row.appendChild(meta);
@@ -406,21 +558,25 @@
   }
 
   function reconcileSelect(selectEl, defaultLabel, values, preferred) {
-    clearNode(selectEl);
-    const defOpt = document.createElement("option");
-    defOpt.value = "";
-    defOpt.textContent = defaultLabel;
-    selectEl.appendChild(defOpt);
-    for (const val of values) {
-      const opt = document.createElement("option");
-      opt.value = val;
-      opt.textContent = val;
-      selectEl.appendChild(opt);
+    const desired = ["", ...values];
+    const current = Array.from(selectEl.options).map((o) => o.value);
+    const same = desired.length === current.length && desired.every((v, i) => v === current[i]);
+    if (!same) {
+      clearNode(selectEl);
+      const defOpt = document.createElement("option");
+      defOpt.value = "";
+      defOpt.textContent = defaultLabel;
+      selectEl.appendChild(defOpt);
+      for (const val of values) {
+        const opt = document.createElement("option");
+        opt.value = val;
+        opt.textContent = val;
+        selectEl.appendChild(opt);
+      }
     }
-    if (preferred && values.includes(preferred)) {
-      selectEl.value = preferred;
-    } else {
-      selectEl.value = "";
+    const targetVal = preferred && values.includes(preferred) ? preferred : "";
+    if (selectEl.value !== targetVal) {
+      selectEl.value = targetVal;
     }
   }
 
@@ -501,33 +657,67 @@
           : "--";
 
         renderLineChart(els.sizeSvg, [
-          { label: "Flash", color: "#58a6ff", values: pts.map((p) => (p.elf_sections ? Number(p.elf_sections.flash_bytes) || 0 : 0)) },
-          { label: "RAM", color: "#3fb950", values: pts.map((p) => (p.elf_sections ? Number(p.elf_sections.ram_bytes) || 0 : 0)) },
+          {
+            label: "Flash",
+            color: "var(--chart-flash)",
+            dash: "",
+            marker: "circle",
+            values: pts.map((p) => (p.elf_sections ? Number(p.elf_sections.flash_bytes) || 0 : 0)),
+          },
+          {
+            label: "RAM",
+            color: "var(--chart-ram)",
+            dash: "6,4",
+            marker: "diamond",
+            values: pts.map((p) => (p.elf_sections ? Number(p.elf_sections.ram_bytes) || 0 : 0)),
+          },
         ], {
+          title: "Flash and RAM Size Trend",
           points: pts,
           formatY: formatBytesKiB,
           formatTooltipVal: (v) => `${formatBytesKiB(v)} (${Math.round(v).toLocaleString()} B)`,
         });
 
         renderLineChart(els.mipsSvg, [
-          { label: "Emulator MIPS", color: "#d29922", values: pts.map((p) => Number(p.emulator_mips) || 0) },
+          {
+            label: "Emulator MIPS",
+            color: "var(--chart-mips)",
+            dash: "",
+            marker: "square",
+            values: pts.map((p) => Number(p.emulator_mips) || 0),
+          },
         ], {
+          title: "Emulator MIPS Trend",
           points: pts,
           formatY: formatMIPS,
           formatTooltipVal: (v) => `${formatMIPS(v)} MIPS`,
         });
 
         renderLineChart(els.durationSvg, [
-          { label: "Test Duration", color: "#a371f7", values: pts.map((p) => Number(p.test_duration_ms) || 0) },
+          {
+            label: "Test Duration",
+            color: "var(--chart-dur)",
+            dash: "8,3,2,3",
+            marker: "triangle",
+            values: pts.map((p) => Number(p.test_duration_ms) || 0),
+          },
         ], {
+          title: "Test Duration Trend",
           points: pts,
           formatY: formatDurationMS,
           formatTooltipVal: (v) => `${formatDurationMS(v)} (${Math.round(v).toLocaleString()} ms)`,
         });
 
         renderLineChart(els.covSvg, [
-          { label: "MC/DC Coverage", color: "#39d353", values: pts.map((p) => Number(p.mcdc_coverage_pct) || 0) },
+          {
+            label: "MC/DC Coverage",
+            color: "var(--chart-cov)",
+            dash: "",
+            marker: "circle",
+            values: pts.map((p) => Number(p.mcdc_coverage_pct) || 0),
+          },
         ], {
+          title: "MC/DC Coverage Trend",
           points: pts,
           formatY: formatPct,
           formatTooltipVal: formatPct,

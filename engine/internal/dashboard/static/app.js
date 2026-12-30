@@ -30,7 +30,9 @@
   };
 
   const els = {
+    liveStatus: document.getElementById("live-status"),
     liveDot: document.getElementById("live-dot"),
+    liveStatusText: document.getElementById("live-status-text"),
     repoCountBadge: document.getElementById("repo-count-badge"),
     lastUpdated: document.getElementById("last-updated"),
     toggleAuto: document.getElementById("toggle-auto"),
@@ -106,6 +108,19 @@
     while (node.firstChild) node.removeChild(node.firstChild);
   }
 
+  function setLiveStatus(tone, label) {
+    const safeTone = tone || "muted";
+    if (els.liveDot) {
+      els.liveDot.className = `status-dot dot-${safeTone}`;
+    }
+    if (els.liveStatus) {
+      els.liveStatus.className = `status-badge status-${safeTone}`;
+    }
+    if (els.liveStatusText) {
+      els.liveStatusText.textContent = label;
+    }
+  }
+
   function providerLabel(name) {
     const labels = {
       azure: "Azure",
@@ -127,7 +142,9 @@
   }
 
   function makeDot(tone) {
-    return el("span", `status-dot dot-${tone || "muted"}`);
+    const dot = el("span", `status-dot dot-${tone || "muted"}`);
+    dot.setAttribute("aria-hidden", "true");
+    return dot;
   }
 
   function makePill(text, tone) {
@@ -189,10 +206,16 @@
     return idx >= 0 ? repo.slice(idx + 1) : repo;
   }
 
-  function renderProgressBar(used, cap, warnThreshold) {
+  function renderProgressBar(used, cap, warnThreshold, label) {
     const track = el("div", "bar-track");
     const fill = el("div", "bar-fill");
     const pct = cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0;
+    track.setAttribute("role", "progressbar");
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "100");
+    track.setAttribute("aria-valuenow", String(pct));
+    track.setAttribute("aria-label", label || "Utilization");
+    track.setAttribute("aria-valuetext", `${pct}%`);
     fill.style.width = `${pct}%`;
     if (pct >= 95) fill.classList.add("danger");
     else if (pct >= (warnThreshold || 80)) fill.classList.add("warn");
@@ -292,20 +315,28 @@
     return card;
   }
 
-  function providerStatusTone(p) {
-    if (p.kill_switch && (p.kill_switch.triggered || p.kill_switch.billing_enabled === false)) return "danger";
-    if (p.unknown_outcome > 0) return "danger";
-    if (p.budget && p.budget.limit_reached) return "warn";
+  function providerStatusMeta(p) {
+    if (p.kill_switch && (p.kill_switch.triggered || p.kill_switch.billing_enabled === false)) {
+      return { tone: "danger", label: "Blocked" };
+    }
+    if (p.unknown_outcome > 0) {
+      return { tone: "danger", label: "Unresolved" };
+    }
+    if (p.budget && p.budget.limit_reached) {
+      return { tone: "warn", label: "Budget limit" };
+    }
     if (p.hosts && p.hosts.length > 0) {
       const anyReachable = p.hosts.some((h) => h.reachable && !h.draining && !h.disabled);
       const anyDraining = p.hosts.some((h) => h.draining);
       const allUnreachable = p.hosts.every((h) => !h.disabled && h.probe_error && !h.reachable);
-      if (allUnreachable) return "danger";
-      if (anyDraining) return "warn";
-      if (anyReachable) return "ok";
+      if (allUnreachable) return { tone: "danger", label: "Unreachable" };
+      if (anyDraining) return { tone: "warn", label: "Draining" };
+      if (anyReachable) return { tone: "ok", label: "Ready" };
     }
-    if (p.active_vms > 0) return "ok";
-    return "muted";
+    if (p.active_vms > 0) {
+      return { tone: "ok", label: "Active" };
+    }
+    return { tone: "muted", label: "Idle" };
   }
 
   function addKVRow(list, key, valNodeOrText, valClass) {
@@ -331,7 +362,7 @@
       label = "Triggered";
       tone = "danger";
     } else if (ks.enabled) {
-      label = ks.billing_enabled === true ? "Billing active Â· Armed" : "Armed";
+      label = ks.billing_enabled === true ? "Billing active \u00b7 Armed" : "Armed";
       tone = "ok";
     } else if (ks.billing_enabled === true) {
       label = "Billing active";
@@ -357,7 +388,9 @@
       const tone = sev === "critical" ? "danger" : (sev === "warning" ? "warn" : "info");
       const cls = sev === "critical" ? "alert-critical" : (sev === "warning" ? "alert-warning" : "alert-info");
       const item = el("div", `alert-item ${cls}`);
+      item.setAttribute("role", sev === "info" ? "status" : "alert");
       item.appendChild(makeDot(tone));
+      item.appendChild(makePill(sev.toUpperCase(), tone));
       item.appendChild(el("span", "alert-cat num", String(a.category || sev || "alert").replace(/_/g, " ")));
       item.appendChild(el("span", "alert-msg", a.message));
       els.alertsSection.appendChild(item);
@@ -377,7 +410,7 @@
     const unresolved = summary.unknown_outcome || 0;
     els.kpiUnknown.textContent = String(unresolved);
     els.kpiUnknown.classList.toggle("val-danger", unresolved > 0);
-    els.repoCountBadge.textContent = `${summary.active_providers || 0} providers Â· ${summary.configured_repositories || 0} controllers`;
+    els.repoCountBadge.textContent = `${summary.active_providers || 0} providers \u00b7 ${summary.configured_repositories || 0} controllers`;
   }
 
   function renderProviders(providers) {
@@ -388,11 +421,14 @@
     }
     for (const p of providers) {
       const card = el("div", "provider-card");
+      const provName = providerLabel(p.provider);
+      const status = providerStatusMeta(p);
 
       const head = el("div", "provider-head");
       const ident = el("div", "provider-identity");
-      ident.appendChild(makeDot(providerStatusTone(p)));
-      ident.appendChild(el("span", "provider-name", providerLabel(p.provider)));
+      ident.appendChild(makeDot(status.tone));
+      ident.appendChild(el("span", "provider-name", provName));
+      ident.appendChild(makePill(status.label, status.tone));
       head.appendChild(ident);
 
       const capText = p.configured_capacity > 0
@@ -402,7 +438,7 @@
       card.appendChild(head);
 
       if (p.configured_capacity > 0) {
-        card.appendChild(renderProgressBar(p.active_vms, p.configured_capacity, 80));
+        card.appendChild(renderProgressBar(p.active_vms, p.configured_capacity, 80, `${provName} VM capacity`));
       }
 
       const stats = el("div", `provider-stats${p.unknown_outcome > 0 ? " has-unresolved" : ""}`);
@@ -430,7 +466,7 @@
         addKVRow(kv, p.regions.length === 1 ? "Region" : "Regions", p.regions.join(", "), "mono");
       }
       if (p.machine_type || p.provisioning_model) {
-        const machineText = [p.machine_type, p.provisioning_model].filter(Boolean).join(" Â· ");
+        const machineText = [p.machine_type, p.provisioning_model].filter(Boolean).join(" \u00b7 ");
         addKVRow(kv, "Compute", machineText, "mono");
       }
       if (p.kill_switch) {
@@ -451,7 +487,7 @@
           addKVRow(kv, "Period Spend", totalTxt, `mono${b.limit_reached ? " kv-val-warn" : ""}`);
         }
       } else if (p.spend_24h_usd > 0 || p.spend_30d_usd > 0) {
-        addKVRow(kv, "Est. Spend", `${formatUSD(p.spend_24h_usd)} 24h Â· ${formatUSD(p.spend_30d_usd)} 30d`, "mono");
+        addKVRow(kv, "Est. Spend", `${formatUSD(p.spend_24h_usd)} 24h \u00b7 ${formatUSD(p.spend_30d_usd)} 30d`, "mono");
       }
       if (kv.childElementCount > 0) {
         card.appendChild(kv);
@@ -459,9 +495,9 @@
 
       if (p.budget && (p.budget.daily_limit_usd > 0 || p.budget.budget_limit_usd > 0)) {
         if (p.budget.daily_limit_usd > 0) {
-          card.appendChild(renderProgressBar(p.budget.daily_spend_usd, p.budget.daily_limit_usd, 85));
+          card.appendChild(renderProgressBar(p.budget.daily_spend_usd, p.budget.daily_limit_usd, 85, `${provName} daily budget`));
         } else {
-          card.appendChild(renderProgressBar(p.budget.effective_spend_usd, p.budget.budget_limit_usd, 85));
+          card.appendChild(renderProgressBar(p.budget.effective_spend_usd, p.budget.budget_limit_usd, 85, `${provName} period budget`));
         }
       }
 
@@ -501,7 +537,9 @@
       const chain = el("div", "tier-chain");
       (r.tiers || []).forEach((t, idx) => {
         if (idx > 0) {
-          chain.appendChild(el("div", "tier-arrow", "â†’"));
+          const arrow = el("div", "tier-arrow", "\u2192");
+          arrow.setAttribute("aria-hidden", "true");
+          chain.appendChild(arrow);
         }
         const tb = el("div", "tier-box");
         const tHead = el("div", "tier-head");
@@ -515,7 +553,12 @@
         tb.appendChild(tHead);
 
         if (t.max_concurrent_vms > 0) {
-          tb.appendChild(renderProgressBar(t.active_vms, t.max_concurrent_vms, 80));
+          tb.appendChild(renderProgressBar(
+            t.active_vms,
+            t.max_concurrent_vms,
+            80,
+            `${r.name || r.repository} Tier ${t.tier_index} ${providerLabel(t.provider)} capacity`
+          ));
         }
         const meta = [];
         meta.push(t.role === "primary" ? "primary" : `prio ${t.priority}`);
@@ -528,13 +571,117 @@
           const draining = t.hosts.filter((h) => h.draining).length;
           meta.push(draining > 0 ? `${draining}/${t.hosts.length} draining` : `${t.hosts.length} host ready`);
         }
-        tb.appendChild(el("div", "tier-meta num", meta.join(" Â· ")));
+        tb.appendChild(el("div", "tier-meta num", meta.join(" \u00b7 ")));
         chain.appendChild(tb);
       });
       row.appendChild(chain);
       els.reposGrid.appendChild(row);
     }
   }
+
+  function reconcileTabList(container, items, activeKey, baseClass, onSelect) {
+    if (!container) return;
+    const existingByKey = new Map();
+    for (const child of Array.from(container.children)) {
+      const k = child.dataset && child.dataset.filterKey;
+      if (k !== undefined) existingByKey.set(k, child);
+    }
+
+    const validKeys = new Set(items.map((it) => it.key));
+    let removedFocused = false;
+    for (const [k, node] of existingByKey.entries()) {
+      if (!validKeys.has(k)) {
+        if (document.activeElement === node) removedFocused = true;
+        container.removeChild(node);
+        existingByKey.delete(k);
+      }
+    }
+
+    items.forEach((item, idx) => {
+      let btn = existingByKey.get(item.key);
+      const isSelected = activeKey === item.key;
+      const cls = `${baseClass}${isSelected ? " active" : ""}`;
+      if (!btn) {
+        btn = el("button", cls, item.label);
+        btn.type = "button";
+        btn.dataset.filterKey = item.key;
+        btn.setAttribute("role", "tab");
+        btn.addEventListener("click", () => onSelect(item.key));
+      } else {
+        if (btn.className !== cls) btn.className = cls;
+        if (btn.textContent !== item.label) btn.textContent = item.label;
+      }
+      if (item.title) {
+        if (btn.title !== item.title) btn.title = item.title;
+      } else if (btn.title) {
+        btn.removeAttribute("title");
+      }
+      const selStr = String(isSelected);
+      if (btn.getAttribute("aria-selected") !== selStr) {
+        btn.setAttribute("aria-selected", selStr);
+      }
+      const desiredTabIndex = isSelected ? 0 : -1;
+      if (btn.tabIndex !== desiredTabIndex) {
+        btn.tabIndex = desiredTabIndex;
+      }
+
+      const currentAtIdx = container.children[idx];
+      if (currentAtIdx !== btn) {
+        container.insertBefore(btn, currentAtIdx || null);
+      }
+    });
+
+    if (removedFocused) {
+      const activeBtn = container.querySelector('[role="tab"][aria-selected="true"]');
+      if (activeBtn) activeBtn.focus();
+    }
+  }
+
+  function attachTablistKeyboard(container, onSelect) {
+    if (!container) return;
+    container.addEventListener("keydown", (ev) => {
+      const tabs = Array.from(container.querySelectorAll('[role="tab"]'));
+      if (tabs.length === 0) return;
+      const curIdx = tabs.indexOf(document.activeElement);
+      if (curIdx < 0) return;
+
+      let nextIdx = -1;
+      if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+        nextIdx = (curIdx + 1) % tabs.length;
+      } else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+        nextIdx = (curIdx - 1 + tabs.length) % tabs.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = tabs.length - 1;
+      } else {
+        return;
+      }
+      ev.preventDefault();
+      const target = tabs[nextIdx];
+      if (!target) return;
+      const key = target.dataset.filterKey;
+      onSelect(key);
+      target.focus();
+    });
+  }
+
+  function selectProviderFilter(key) {
+    if (state.providerFilter === key) return;
+    state.providerFilter = key;
+    syncFiltersToURL();
+    renderAll();
+  }
+
+  function selectRepoFilter(key) {
+    if (state.repoFilter === key) return;
+    state.repoFilter = key;
+    syncFiltersToURL();
+    renderAll();
+  }
+
+  attachTablistKeyboard(els.providerFilters, selectProviderFilter);
+  attachTablistKeyboard(els.repoFilters, selectRepoFilter);
 
   function renderFilterPills(data) {
     let filterChanged = false;
@@ -544,20 +691,11 @@
       filterChanged = true;
     }
 
-    clear(els.providerFilters);
-    for (const p of provs) {
-      const label = p === "all" ? "All Providers" : providerLabel(p);
-      const btn = el("button", `filter-tab${state.providerFilter === p ? " active" : ""}`, label);
-      btn.type = "button";
-      btn.setAttribute("role", "tab");
-      btn.setAttribute("aria-selected", String(state.providerFilter === p));
-      btn.addEventListener("click", () => {
-        state.providerFilter = p;
-        syncFiltersToURL();
-        renderAll();
-      });
-      els.providerFilters.appendChild(btn);
-    }
+    const providerItems = provs.map((p) => ({
+      key: p,
+      label: p === "all" ? "All Providers" : providerLabel(p),
+    }));
+    reconcileTabList(els.providerFilters, providerItems, state.providerFilter, "filter-tab", selectProviderFilter);
 
     const repoSet = new Set();
     for (const r of (data.repositories || [])) {
@@ -587,22 +725,16 @@
       syncFiltersToURL();
     }
 
-    clear(els.repoFilters);
-    for (const slug of repos) {
+    const repoItems = repos.map((slug) => {
       const sh = shortRepo(slug);
       const label = slug === "all" ? "All Repos" : ((shortCounts.get(sh) || 0) > 1 ? slug : sh);
-      const btn = el("button", `filter-tab mono${state.repoFilter === slug ? " active" : ""}`, label);
-      btn.type = "button";
-      if (slug !== "all") btn.title = slug;
-      btn.setAttribute("role", "tab");
-      btn.setAttribute("aria-selected", String(state.repoFilter === slug));
-      btn.addEventListener("click", () => {
-        state.repoFilter = slug;
-        syncFiltersToURL();
-        renderAll();
-      });
-      els.repoFilters.appendChild(btn);
-    }
+      return {
+        key: slug,
+        label,
+        title: slug !== "all" ? slug : "",
+      };
+    });
+    reconcileTabList(els.repoFilters, repoItems, state.repoFilter, "filter-tab mono", selectRepoFilter);
   }
 
   function matchesFilters(vm) {
@@ -629,8 +761,8 @@
       a.rel = "noopener noreferrer";
       td.appendChild(a);
       if (vm.job_id) {
-        const shortJob = vm.job_id.length > 22 ? vm.job_id.slice(0, 22) + "â€¦" : vm.job_id;
-        td.appendChild(el("span", "muted", ` Â· ${shortJob}`));
+        const shortJob = vm.job_id.length > 22 ? vm.job_id.slice(0, 22) + "\u2026" : vm.job_id;
+        td.appendChild(el("span", "muted", ` \u00b7 ${shortJob}`));
       }
     } else {
       td.textContent = vm.job_id || "--";
@@ -760,13 +892,15 @@
     els.cacheSection.classList.remove("hidden");
     clear(els.cacheCard);
     const tone = cache.status === "ok" ? "ok" : (cache.status === "offline" ? "danger" : "warn");
-    els.cacheStatusNote.textContent = `${cache.backend || "cache"} Â· ${cache.status || "unknown"}`;
+    const statusText = cache.status || "unknown";
+    els.cacheStatusNote.textContent = `${cache.backend || "cache"} \u00b7 ${statusText}`;
 
     const head = el("div", "provider-head");
     const left = el("div", "provider-identity");
     left.appendChild(makeDot(tone));
     left.appendChild(el("span", "provider-name", "Remote Zig Cache"));
-    left.appendChild(makePill(cache.backend || "local", tone));
+    left.appendChild(makePill(statusText, tone));
+    left.appendChild(makePill(cache.backend || "local", "info"));
     head.appendChild(left);
     head.appendChild(el("span", "num secondary", `${(Number(cache.hit_rate_percent) || 0).toFixed(1)}% hit rate`));
     els.cacheCard.appendChild(head);
@@ -777,7 +911,7 @@
     addKVRow(kvs, "Storage Used", `${formatBytes(cache.stored_bytes)} / ${formatBytes(cache.max_bytes)} (${(Number(cache.utilization_percent) || 0).toFixed(1)}%)`, "num");
     addKVRow(kvs, "Objects / Evictions / Corrupt", `${cache.object_count || 0} / ${cache.evictions || 0} / ${cache.corrupt_objects || 0}`, "num");
     els.cacheCard.appendChild(kvs);
-    els.cacheCard.appendChild(renderProgressBar(cache.stored_bytes || 0, cache.max_bytes || 0, 85));
+    els.cacheCard.appendChild(renderProgressBar(cache.stored_bytes || 0, cache.max_bytes || 0, 85, "Remote Zig Cache storage utilization"));
 
     const repos = Array.isArray(cache.repositories) ? cache.repositories : [];
     if (repos.length > 0) {
@@ -785,7 +919,7 @@
       for (const r of repos) {
         const row = el("div", "kv-row");
         row.appendChild(el("span", "mono", r.repository));
-        row.appendChild(el("span", "num secondary", `${(Number(r.hit_rate_percent) || 0).toFixed(1)}% (${r.hits}/${r.hits + r.misses}) Â· ${formatBytes(r.stored_bytes)}`));
+        row.appendChild(el("span", "num secondary", `${(Number(r.hit_rate_percent) || 0).toFixed(1)}% (${r.hits}/${r.hits + r.misses}) \u00b7 ${formatBytes(r.stored_bytes)}`));
         sub.appendChild(row);
       }
       els.cacheCard.appendChild(sub);
@@ -801,6 +935,7 @@
         const sLeft = el("div", "provider-identity");
         sLeft.appendChild(makeDot(tone));
         sLeft.appendChild(el("span", "provider-name", "Cache Savings"));
+        sLeft.appendChild(makePill(statusText, tone));
         sLeft.appendChild(makePill(`${(Number(savings.effective_compression_ratio) || 3.2).toFixed(1)}x zstd`, "info"));
         sHead.appendChild(sLeft);
         sHead.appendChild(el("span", "num secondary", `${(Number(savings.estimated_build_minutes_saved) || 0).toFixed(1)} min saved`));
@@ -821,9 +956,10 @@
             const lIdent = el("span", "state-inline");
             lIdent.appendChild(makeDot(layer.active ? "ok" : "muted"));
             lIdent.appendChild(el("span", "mono", layer.layer));
+            lIdent.appendChild(el("span", "sr-only", layer.active ? " (active)" : " (inactive)"));
             rHead.appendChild(lIdent);
             const stat = layer.hits > 0 || layer.bytes_served > 0
-              ? `${layer.hits} hits (${(Number(layer.share_pct) || 0).toFixed(0)}%) Â· ${formatBytes(layer.bytes_served)}`
+              ? `${layer.hits} hits (${(Number(layer.share_pct) || 0).toFixed(0)}%) \u00b7 ${formatBytes(layer.bytes_served)}`
               : (layer.active ? "active" : "inactive");
             rHead.appendChild(el("span", "num secondary", stat));
             row.appendChild(rHead);
@@ -872,10 +1008,10 @@
         if (issues.length > 0 || mcp.probe_error) {
           const box = el("div", "ops-issues");
           for (const msg of issues) {
-            box.appendChild(el("div", "", `â€¢ ${msg}`));
+            box.appendChild(el("div", "", `\u2022 ${msg}`));
           }
           if (mcp.probe_error && !issues.includes(mcp.probe_error)) {
-            box.appendChild(el("div", "", `â€¢ ${mcp.probe_error}`));
+            box.appendChild(el("div", "", `\u2022 ${mcp.probe_error}`));
           }
           els.mcpCard.appendChild(box);
         }
@@ -925,7 +1061,7 @@
           if (typeof t.cache_hit_rate_pct === "number") metaParts.push(`cache ${t.cache_hit_rate_pct.toFixed(1)}%`);
           if (t.latest_commit) metaParts.push(t.latest_commit.slice(0, 8));
           if (t.latest_branch) metaParts.push(t.latest_branch);
-          row.appendChild(el("div", "ops-sub-meta num", metaParts.join(" Â· ")));
+          row.appendChild(el("div", "ops-sub-meta num", metaParts.join(" \u00b7 ")));
           list.appendChild(row);
         }
         els.pipelineHealthCard.appendChild(list);
@@ -956,7 +1092,7 @@
         addKVRow(kvs, "Unrecovered / Overflow", `${sr.unrecovered_count || 0} / ${sr.overflow_fallback_count || 0}`, sr.unrecovered_count > 0 ? "num kv-val-danger" : "num");
         addKVRow(kvs, "Interruption / Recovery %", `${(Number(sr.interruption_rate_pct) || 0).toFixed(1)}% / ${(Number(sr.recovery_rate_pct) || 0).toFixed(1)}%`, "num");
         const recTime = sr.recovered_count > 0
-          ? `${formatDuration(sr.avg_recovery_seconds)} avg Â· ${formatDuration(sr.max_recovery_seconds)} max`
+          ? `${formatDuration(sr.avg_recovery_seconds)} avg \u00b7 ${formatDuration(sr.max_recovery_seconds)} max`
           : "--";
         addKVRow(kvs, "Recovery Time", recTime, "num");
         els.spotRecoveryCard.appendChild(kvs);
@@ -988,7 +1124,7 @@
     els.boardsCountPill.textContent = String(list.length);
     const leased = list.filter((b) => Boolean(b.holder)).length;
     const quarantined = list.filter((b) => String(b.phase || "").toLowerCase() === "quarantined").length;
-    els.boardsStatusNote.textContent = `${leased} leased Â· ${quarantined} quarantined`;
+    els.boardsStatusNote.textContent = `${leased} leased \u00b7 ${quarantined} quarantined`;
 
     clear(els.boardsTbody);
     for (const b of list) {
@@ -1059,11 +1195,11 @@
         throw new Error(`HTTP ${resp.status}`);
       }
       state.data = await resp.json();
-      els.liveDot.className = `status-dot ${state.autoRefresh ? "dot-ok" : "dot-warn"}`;
+      setLiveStatus(state.autoRefresh ? "ok" : "warn", state.autoRefresh ? "Live" : "Paused");
       els.lastUpdated.textContent = `Updated ${formatTimeShort(state.data.generated_at)}`;
       renderAll();
     } catch (err) {
-      els.liveDot.className = "status-dot dot-danger";
+      setLiveStatus("danger", "Error");
       els.lastUpdated.textContent = `Refresh error: ${err.message}`;
     } finally {
       if (forceTelemetry) {
@@ -1084,10 +1220,10 @@
       state.timerId = null;
     }
     if (state.autoRefresh) {
-      els.liveDot.className = "status-dot dot-ok";
+      setLiveStatus("ok", "Live");
       state.timerId = setInterval(() => refresh({ forceTelemetry: false }), 5000);
     } else {
-      els.liveDot.className = "status-dot dot-warn";
+      setLiveStatus("warn", "Paused");
     }
   }
 
@@ -1108,4 +1244,3 @@
   refresh({ forceTelemetry: true });
   schedule();
 })();
-
