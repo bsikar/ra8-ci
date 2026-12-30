@@ -23,7 +23,7 @@ usage() {
 Usage: switch_provider.sh [options]
 
 Options:
-  --provider <proxmox|azure|azure-students|gcp>
+  --provider <proxmox|azure|azure-students|gcp|hyperv>
                               Target runner provider to activate
   --controller <name>         Scale-set controller name (repeatable; defaults to
                               discovered controller-*.{env,json} in --config-dir)
@@ -100,6 +100,7 @@ expected_json_provider() {
     proxmox) printf 'proxmox\n' ;;
     azure | azure-students) printf 'azure\n' ;;
     gcp) printf 'gcp\n' ;;
+    hyperv) printf 'hyperv\n' ;;
     *) return 1 ;;
   esac
 }
@@ -112,6 +113,7 @@ suffix_from_path() {
     *-proxmox.json) printf 'proxmox\n' ;;
     *-azure.json) printf 'azure\n' ;;
     *-gcp.json) printf 'gcp\n' ;;
+    *-hyperv.json) printf 'hyperv\n' ;;
     *.azure.json) printf 'legacy-dot-azure\n' ;;
     *.proxmox.json) printf 'legacy-dot-proxmox\n' ;;
     *.json) printf 'legacy-unsuffixed\n' ;;
@@ -605,6 +607,12 @@ JSON
     die "selftest: accepted unsuffixed fallback_config_file"
   fi
 
+  # Allow direct switch to --provider hyperv and verify status output.
+  "$self" --config-dir "$tmp_dir" --controller ra8-firmware --provider hyperv --no-restart >/dev/null 2>&1 ||
+    die "selftest: rejected --provider hyperv"
+  "$self" --config-dir "$tmp_dir" --controller ra8-firmware --status 2>&1 | grep -q 'hyperv' ||
+    die "selftest: status did not report active hyperv provider"
+
   log "selftest passed"
 }
 
@@ -633,8 +641,8 @@ main() {
   fi
 
   case "$TARGET_PROVIDER" in
-    proxmox | azure | azure-students | gcp) ;;
-    *) die "--provider must be 'proxmox', 'azure', 'azure-students', or 'gcp'" ;;
+    proxmox | azure | azure-students | gcp | hyperv) ;;
+    *) die "--provider must be 'proxmox', 'azure', 'azure-students', 'gcp', or 'hyperv'" ;;
   esac
 
   local ctrl=""

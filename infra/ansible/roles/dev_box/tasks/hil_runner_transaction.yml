@@ -643,26 +643,48 @@
     - safe_sleep.sh
     - svc.sh
 
-- name: Download the pinned official Actions runner
+- name: Download and extract the pinned official Actions runner
   when: dev_box_hil_runner_install_needed | bool
   become: true
-  ansible.builtin.get_url:
-    url: "{{ dev_box_hil_runner_url }}"
-    dest: "/var/tmp/actions-runner-linux-x64-{{ dev_box_hil_runner_version }}.tar.gz"
-    checksum: "sha256:{{ dev_box_hil_runner_sha256 }}"
-    owner: root
-    group: root
-    mode: "0644"
+  block:
+    - name: Create private temporary directory for Actions runner download
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: ra8-hil-runner-dl.
+      register: dev_box_hil_runner_dl_tmp
 
-- name: Extract the pinned official Actions runner
-  when: dev_box_hil_runner_install_needed | bool
-  become: true
-  ansible.builtin.unarchive:
-    src: "/var/tmp/actions-runner-linux-x64-{{ dev_box_hil_runner_version }}.tar.gz"
-    dest: "{{ dev_box_hil_runner_root }}"
-    remote_src: true
-    owner: "{{ dev_box_hil_runner_user }}"
-    group: "{{ dev_box_hil_runner_group }}"
+    - name: Restrict Actions runner temporary directory permissions
+      ansible.builtin.file:
+        path: "{{ dev_box_hil_runner_dl_tmp.path }}"
+        state: directory
+        mode: "0700"
+
+    - name: Download the pinned official Actions runner
+      ansible.builtin.get_url:
+        url: "{{ dev_box_hil_runner_url }}"
+        dest: "{{ dev_box_hil_runner_dl_tmp.path }}/actions-runner-linux-x64-{{ dev_box_hil_runner_version }}.tar.gz"
+        checksum: "sha256:{{ dev_box_hil_runner_sha256 }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Extract the pinned official Actions runner
+      ansible.builtin.unarchive:
+        src: "{{ dev_box_hil_runner_dl_tmp.path }}/actions-runner-linux-x64-{{ dev_box_hil_runner_version }}.tar.gz"
+        dest: "{{ dev_box_hil_runner_root }}"
+        remote_src: true
+        owner: "{{ dev_box_hil_runner_user }}"
+        group: "{{ dev_box_hil_runner_group }}"
+  always:
+    - name: Remove temporary Actions runner download directory
+      when:
+        - dev_box_hil_runner_dl_tmp is defined
+        - dev_box_hil_runner_dl_tmp.path is defined
+        - dev_box_hil_runner_dl_tmp.path | length > 0
+      become: true
+      ansible.builtin.file:
+        path: "{{ dev_box_hil_runner_dl_tmp.path }}"
+        state: absent
 
 - name: Keep all runner state private to the isolated account
   become: true
@@ -685,10 +707,10 @@
 
 - name: Install the official service launcher beside the runner
   # actions/runner ships this under bin/; its own svc.sh copies it to the root
-  # before creating a unit.  This role owns the unit, so it owns the same
-  # explicit, idempotent copy rather than asking svc.sh to create a second
-  # service definition.
+  # before creating a unit.  Runs as the unprivileged runner account so a
+  # symlink planted inside the runner-owned tree can never read root secrets.
   become: true
+  become_user: "{{ dev_box_hil_runner_user }}"
   ansible.builtin.copy:
     src: "{{ dev_box_hil_runner_root }}/bin/runsvc.sh"
     dest: "{{ dev_box_hil_runner_root }}/runsvc.sh"
@@ -696,12 +718,6 @@
     owner: "{{ dev_box_hil_runner_user }}"
     group: "{{ dev_box_hil_runner_group }}"
     mode: "0755"
-
-- name: Remove the downloaded runner archive
-  become: true
-  ansible.builtin.file:
-    path: "/var/tmp/actions-runner-linux-x64-{{ dev_box_hil_runner_version }}.tar.gz"
-    state: absent
 
 - name: Read back the installed runner version
   become: true

@@ -103,11 +103,11 @@
     "server_ca_bundle_file": "{{ ra8_ci_controller_state_ca_file }}"
   },
   "policy": {
-    "repository": "ra8-emulator",
+    "repository": "{{ item.github_repo | default('ra8-emulator') }}",
     "labels": ["ra8-ci-windows"],
     "workflow_rules": [
       {
-        "workflow_ref": "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/dev",
+        "workflow_ref": "{{ item.github_owner | default(ra8_ci_github_owner | default('bsikar')) }}/{{ item.github_repo | default('ra8-emulator') }}/.github/workflows/ci.yml@refs/heads/dev",
         "events": ["pull_request", "push", "workflow_dispatch"],
         "job_names": [
           "windows-sr2",
@@ -117,7 +117,7 @@
         ]
       },
       {
-        "workflow_ref": "bsikar/ra8-emulator/.github/workflows/ci.yml@refs/heads/main",
+        "workflow_ref": "{{ item.github_owner | default(ra8_ci_github_owner | default('bsikar')) }}/{{ item.github_repo | default('ra8-emulator') }}/.github/workflows/ci.yml@refs/heads/main",
         "events": ["pull_request", "push", "workflow_dispatch"],
         "job_names": [
           "windows-sr2",

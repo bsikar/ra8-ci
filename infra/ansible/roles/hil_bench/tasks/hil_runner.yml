@@ -1,8 +1,44 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 ---
-# Provision the local self-hosted GitHub Actions HIL runner so workflows run
-# directly on the bench host as User={{ hil_bench_runner_user }} Group={{ hil_bench_custodian_group }}.
+# Provision the local self-hosted GitHub Actions HIL runner under a dedicated
+# unprivileged service account/group isolated from both the interactive login
+# user and the ra8-probe custodian group.
+
+- name: HIL Runner -- enforce unprivileged runner identity isolation
+  ansible.builtin.assert:
+    that:
+      - hil_bench_runner_user | length > 0
+      - hil_bench_runner_group | length > 0
+      - hil_bench_runner_user != 'root'
+      - hil_bench_runner_group != 'root'
+      - hil_bench_runner_user != (ansible_user | default('star'))
+      - hil_bench_runner_user != hil_bench_custodian_user
+      - hil_bench_runner_group != hil_bench_custodian_group
+      - not (hil_bench_runner_root is match('^/home/'))
+    fail_msg: >-
+      hil_bench_runner_user/group must be a dedicated unprivileged account
+      distinct from ansible_user, root, and the ra8-probe custodian identity,
+      with hil_bench_runner_root outside /home.
+
+- name: HIL Runner -- create dedicated unprivileged runner group
+  become: true
+  ansible.builtin.group:
+    name: "{{ hil_bench_runner_group }}"
+    system: true
+
+- name: HIL Runner -- create dedicated unprivileged runner account
+  become: true
+  ansible.builtin.user:
+    name: "{{ hil_bench_runner_user }}"
+    group: "{{ hil_bench_runner_group }}"
+    groups: []
+    append: false
+    system: true
+    shell: /usr/sbin/nologin
+    password: "!"
+    create_home: false
+    home: "{{ hil_bench_runner_root }}"
 
 - name: HIL Runner -- ensure /etc/ra8-ci/hil-runner exists
   become: true
@@ -10,7 +46,7 @@
     path: /etc/ra8-ci/hil-runner
     state: directory
     owner: root
-    group: "{{ hil_bench_custodian_group }}"
+    group: "{{ hil_bench_runner_group }}"
     mode: "0750"
 
 - name: HIL Runner -- install server CA and task catalog
@@ -20,7 +56,7 @@
     src: "{{ item.src }}"
     dest: "{{ item.dest }}"
     owner: "{{ hil_bench_runner_user }}"
-    group: "{{ hil_bench_runner_user }}"
+    group: "{{ hil_bench_runner_group }}"
     mode: "0644"
   loop:
     - src: "{{ hil_bench_runner_ca_src }}"
@@ -36,7 +72,7 @@
     src: "{{ item.src }}"
     dest: "{{ item.dest }}"
     owner: "{{ hil_bench_runner_user }}"
-    group: "{{ hil_bench_runner_user }}"
+    group: "{{ hil_bench_runner_group }}"
     mode: "0600"
   no_log: true
   loop:
@@ -52,7 +88,7 @@
     src: hil-runner.env.j2
     dest: /etc/ra8-ci/hil-runner/hil-runner.env
     owner: "{{ hil_bench_runner_user }}"
-    group: "{{ hil_bench_runner_user }}"
+    group: "{{ hil_bench_runner_group }}"
     mode: "0600"
   notify: Restart ra8ci hil runner
 
@@ -62,8 +98,8 @@
     path: "{{ hil_bench_runner_root }}"
     state: directory
     owner: "{{ hil_bench_runner_user }}"
-    group: "{{ hil_bench_runner_user }}"
-    mode: "0755"
+    group: "{{ hil_bench_runner_group }}"
+    mode: "0750"
 
 - name: HIL Runner -- check whether runner registration already exists
   ansible.builtin.stat:
@@ -116,14 +152,14 @@
           - --unattended
           - --url
           - "{{ hil_bench_runner_url }}"
-          - --token
-          - "{{ hil_bench_runner_registration_token }}"
           - --name
           - "{{ hil_bench_runner_name }}"
           - --labels
           - "{{ hil_bench_runner_labels }}"
           - --disableupdate
           - --replace
+      environment:
+        ACTIONS_RUNNER_INPUT_TOKEN: "{{ hil_bench_runner_registration_token }}"
       no_log: true
       changed_when: true
   always:

@@ -11,7 +11,7 @@
   hosts: "{{ target_hosts | default('hyperv_hosts') }}"
   gather_facts: false
   vars:
-    hyperv_root_dir: 'D:\Hyper-V'
+    hyperv_root_dir: "{{ ra8ci_hyperv_root_dir | default('C:\\Hyper-V') }}"
     hyperv_templates_dir: '{{ hyperv_root_dir }}\Templates'
     hyperv_vhds_dir: '{{ hyperv_root_dir }}\VHDs'
     hyperv_seeds_dir: '{{ hyperv_vhds_dir }}\seeds'

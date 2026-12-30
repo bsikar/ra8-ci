@@ -1,3 +1,10 @@
+variable "state_encryption_passphrase" {
+  description = "Per-environment OpenTofu state and plan key injected from protected operator storage."
+  type        = string
+  sensitive   = true
+  nullable    = false
+}
+
 variable "subscription_id" {
   description = "Target Azure subscription UUID (e.g., Free Trial or Azure for Students)."
   type        = string

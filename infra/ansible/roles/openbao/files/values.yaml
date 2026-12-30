@@ -1,45 +1,74 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
 ---
-# OpenBao Helm values -- single-replica HA with integrated raft storage.
+# OpenBao Helm values -- single-replica HA with integrated raft storage and TLS.
 #
-# Applied by the openbao Ansible role. These are exactly the user-supplied
-# values the live release carries, so `helm get values openbao -n openbao` and
-# this file can be diffed directly; if they disagree, someone changed the
-# release by hand and this file is the one to fix.
+# Applied by the openbao Ansible role. TLS is mandatory (global.tlsDisable:
+# false) and the web UI is disabled by default. Operators provision the
+# Kubernetes TLS secret (`openbao-tls` with tls.crt, tls.key, and ca.crt) out
+# of band before deploying.
 #
 # No credential appears here and none can: OpenBao generates its own unseal
 # keys and root token at `bao operator init` time, on the node, into the
 # operator's hands. See docs/INFRASTRUCTURE.md.
 global:
   enabled: true
+  tlsDisable: false
 
 # The sidecar injector and the CSI provider are both off. Nothing in this rig
 # consumes secrets through a mutating webhook or a volume -- every consumer
 # (the Ansible roles, the HIL tooling, the bench-network scripts) talks to the
-# HTTP API with an AppRole. Enabling them would add two more workloads to keep
-# alive for no reader.
+# HTTPS API with an AppRole.
 injector:
   enabled: false
 csi:
   enabled: false
 
 ui:
-  enabled: true
+  enabled: false
 
 server:
+  extraEnvironmentVars:
+    BAO_CACERT: /openbao/userconfig/openbao-tls/ca.crt
+  volumes:
+    - name: userconfig-openbao-tls
+      secret:
+        defaultMode: 420
+        secretName: openbao-tls
+  volumeMounts:
+    - mountPath: /openbao/userconfig/openbao-tls
+      name: userconfig-openbao-tls
+      readOnly: true
   dataStorage:
     enabled: true
     size: 1Gi
     storageClass: local-path
   service:
     enabled: true
+    type: ClusterIP
   ha:
     enabled: true
     replicas: 1
     raft:
       enabled: true
       setNodeId: true
+      config: |
+        ui = false
+
+        listener "tcp" {
+          tls_disable = 0
+          address = "[::]:8200"
+          cluster_address = "[::]:8201"
+          tls_cert_file = "/openbao/userconfig/openbao-tls/tls.crt"
+          tls_key_file = "/openbao/userconfig/openbao-tls/tls.key"
+          tls_min_version = "tls12"
+        }
+
+        storage "raft" {
+          path = "/openbao/data"
+        }
+
+        service_registration "kubernetes" {}
     # A PodDisruptionBudget on a single-replica statefulset only blocks node
     # drains: with one replica there is no disruption budget to satisfy, so the
     # PDB would refuse every eviction and make a node upgrade hang.

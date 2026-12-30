@@ -25,7 +25,9 @@ REQUIRED_SYSTEMD_DIRECTIVES = (
 )
 
 PERSONAL_HOME_RE = re.compile(r"/home/[A-Za-z0-9_.-]+/\.config/")
-PREDICTABLE_TMP_DEST_RE = re.compile(r"dest:\s*['\"]?/t" + r"mp/")
+PREDICTABLE_TMP_DEST_RE = re.compile(
+    r"^\s*(?:dest|src):\s*['\"]?/(?:var/)?t" + r"mp/", re.MULTILINE
+)
 DISABLED_DIRECTIVE_VALUES = frozenset({"", "no", "false", "off", "0"})
 
 
@@ -89,6 +91,22 @@ def check_yaml_files(root: Path = INFRA_DIR) -> int:
     return len(files)
 
 
+def check_ansible_tmp_paths(root: Path = INFRA_DIR / "ansible") -> int:
+    """Reject predictable /tmp or /var/tmp download/extract paths across all Ansible YAML."""
+    files = sorted(list(root.rglob("*.yml")) + list(root.rglob("*.yaml")))
+    _expect(cond=len(files) > 0, msg="no Ansible YAML files found")
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        _expect(
+            cond=PREDICTABLE_TMP_DEST_RE.search(text) is None,
+            msg=(
+                f"{_display_path(path)}: uses predictable /tmp or /var/tmp path "
+                "instead of ansible.builtin.tempfile"
+            ),
+        )
+    return len(files)
+
+
 def check_specific_hardening(repo_root: Path = REPO_ROOT) -> None:
     """Verify Traefik timeouts, nginx headers, Ansible no_log/tempfile, and reapers."""
     transport = (repo_root / "infra/k8s/dashboard/serverstransport.yaml").read_text(
@@ -132,6 +150,7 @@ def check_specific_hardening(repo_root: Path = REPO_ROOT) -> None:
         ),
         msg="hil_runner.yml must use ansible.builtin.tempfile instead of predictable temp dest",
     )
+    check_ansible_tmp_paths(repo_root / "infra/ansible")
 
     for rel in ("infra/azure/bootstrap_regions.sh",):
         body = (repo_root / rel).read_text(encoding="utf-8")
@@ -193,6 +212,22 @@ def _check_negative_fixtures() -> None:
         bad_yaml_dir.mkdir()
         (bad_yaml_dir / "broken.yml").write_text("key: [unclosed\n", encoding="utf-8")
         _expect_audit_error(check_yaml_files, bad_yaml_dir, "malformed YAML")
+
+        bad_tmp_dir = root / "badtmp"
+        bad_tmp_dir.mkdir()
+        (bad_tmp_dir / "tasks.yml").write_text(
+            "- name: bad\n  ansible.builtin.get_url:\n    dest: /tmp/predictable.tar.gz\n",
+            encoding="utf-8",
+        )
+        _expect_audit_error(check_ansible_tmp_paths, bad_tmp_dir, "predictable /tmp dest")
+
+        bad_vartmp_dir = root / "badvartmp"
+        bad_vartmp_dir.mkdir()
+        (bad_vartmp_dir / "tasks.yml").write_text(
+            "- name: bad\n  ansible.builtin.unarchive:\n    src: /var/tmp/predictable.tar.gz\n",
+            encoding="utf-8",
+        )
+        _expect_audit_error(check_ansible_tmp_paths, bad_vartmp_dir, "predictable /var/tmp src")
 
 
 def run_all() -> tuple[int, int]:

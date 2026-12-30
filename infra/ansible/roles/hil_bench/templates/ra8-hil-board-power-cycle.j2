@@ -1,48 +1,147 @@
-#!/bin/bash -p
+#!/usr/bin/python3 -I
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
-# Root-owned, zero-argument Tapo board-plug power-on-reset helper.
-# NEVER references or switches the Raspberry Pi host plug or auxiliary relay.
-set -euo pipefail
+"""Root-owned, zero-argument Tapo board-plug power-on-reset helper.
 
-tapo_env="{{ hil_bench_tapo_env_path }}"
-kasa_bin="{{ hil_bench_python_venv }}/bin/kasa"
-jlink_serial="{{ hil_bench_custodian_jlink_serial }}"
+NEVER references or switches the Raspberry Pi host plug or auxiliary relay.
+Reads root-only 0400/0600 KEY=VALUE credentials with O_NOFOLLOW (never shell
+sourced) and passes Tapo credentials via environment variables rather than
+CLI argv.
+"""
 
-if [ "$#" -ne 0 ]; then
-  printf 'ra8-hil-board-power-cycle: takes no arguments\n' >&2
-  exit 2
-fi
+from __future__ import annotations
 
-if [ ! -f "$tapo_env" ] || [ ! -x "$kasa_bin" ]; then
-  printf 'ra8-hil-board-power-cycle: missing tapo.env or kasa binary\n' >&2
-  exit 1
-fi
+import ipaddress
+import os
+import re
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
 
-set -a
-# shellcheck disable=SC1090
-source "$tapo_env"
-set +a
+TAPO_ENV_PATH = "{{ hil_bench_tapo_env_path }}"
+KASA_BIN = "{{ hil_bench_python_venv }}/bin/kasa"
+JLINK_SERIAL = "{{ hil_bench_custodian_jlink_serial }}"
+MAX_ENV_BYTES = 65536
+KASA_TIMEOUT_SECONDS = 30
+KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+ALLOWED_MODES = frozenset({0o400, 0o600})
 
-: "${TAPO_USER:?TAPO_USER missing in tapo.env}"
-: "${TAPO_PASS:?TAPO_PASS missing in tapo.env}"
-: "${TAPO_BOARD_IP:?TAPO_BOARD_IP missing in tapo.env}"
 
-"$kasa_bin" --host "$TAPO_BOARD_IP" --username "$TAPO_USER" --password "$TAPO_PASS" off >/dev/null
-sleep 5
-"$kasa_bin" --host "$TAPO_BOARD_IP" --username "$TAPO_USER" --password "$TAPO_PASS" on >/dev/null
+def _load_tapo_env(path: str) -> dict[str, str]:
+    """Open path with O_NOFOLLOW, verify root-only regular file, parse KEY=VALUE."""
+    flags = os.O_RDONLY | os.O_CLOEXEC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise RuntimeError("tapo.env must be a regular file")
+        if info.st_uid != 0 or info.st_gid != 0:
+            raise RuntimeError("tapo.env must be owned by root:root")
+        mode = stat.S_IMODE(info.st_mode)
+        if (mode & 0o077) != 0 or mode not in ALLOWED_MODES:
+            raise RuntimeError("tapo.env must have mode 0400 or 0600")
+        if info.st_size > MAX_ENV_BYTES:
+            raise RuntimeError("tapo.env exceeds maximum allowed size")
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            fd = -1
+            content = handle.read(MAX_ENV_BYTES + 1)
+    finally:
+        if fd >= 0:
+            os.close(fd)
 
-# Wait up to 15s for the board's J-Link OB USB device to re-enumerate cleanly.
-for _ in $(seq 1 30); do
-  for serial_file in /sys/bus/usb/devices/*/serial; do
-    [ -r "$serial_file" ] || continue
-    if [ "$(tr -d '[:space:]' <"$serial_file")" = "$jlink_serial" ]; then
-      sleep 1
-      exit 0
-    fi
-  done
-  sleep 0.5
-done
+    if len(content) > MAX_ENV_BYTES:
+        raise RuntimeError("tapo.env exceeds maximum allowed size")
 
-printf 'ra8-hil-board-power-cycle: J-Link serial %s did not re-enumerate within 15s\n' "$jlink_serial" >&2
-exit 1
+    values: dict[str, str] = {}
+    for line_no, raw_line in enumerate(content.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line:
+            raise RuntimeError(f"tapo.env:{line_no}: expected KEY=VALUE")
+        key, _, val = line.partition("=")
+        key = key.strip()
+        val = val.strip()
+        if not KEY_RE.fullmatch(key):
+            raise RuntimeError(f"tapo.env:{line_no}: invalid key {key!r}")
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            val = val[1:-1]
+        if "\n" in val or "\r" in val or "\x00" in val:
+            raise RuntimeError(f"tapo.env:{line_no}: invalid control character")
+        values[key] = val
+    return values
+
+
+def _run_kasa(action: str, env: dict[str, str]) -> None:
+    """Invoke kasa CLI with credentials strictly in environment, never argv."""
+    result = subprocess.run(
+        [KASA_BIN, action],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=KASA_TIMEOUT_SECONDS,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or f"exit {result.returncode}"
+        raise RuntimeError(f"kasa {action} failed: {detail}")
+
+
+def _wait_for_jlink(serial: str) -> bool:
+    """Wait up to 15s for the board J-Link OB USB device to re-enumerate."""
+    usb_root = Path("/sys/bus/usb/devices")
+    for _ in range(30):
+        for serial_file in usb_root.glob("*/serial"):
+            try:
+                observed = serial_file.read_text(encoding="utf-8", errors="ignore").strip()
+            except OSError:
+                continue
+            if observed == serial:
+                time.sleep(1)
+                return True
+        time.sleep(0.5)
+    return False
+
+
+def main() -> int:
+    if len(sys.argv) != 1:
+        sys.stderr.write("ra8-hil-board-power-cycle: takes no arguments\n")
+        return 2
+    if not (os.path.isfile(KASA_BIN) and os.access(KASA_BIN, os.X_OK)):
+        sys.stderr.write("ra8-hil-board-power-cycle: missing kasa binary\n")
+        return 1
+    try:
+        creds = _load_tapo_env(TAPO_ENV_PATH)
+        tapo_user = creds.get("TAPO_USER", "")
+        tapo_pass = creds.get("TAPO_PASS", "")
+        tapo_board_ip = creds.get("TAPO_BOARD_IP", "")
+        if not tapo_user or not tapo_pass or not tapo_board_ip:
+            raise RuntimeError("TAPO_USER, TAPO_PASS, and TAPO_BOARD_IP are required")
+        ipaddress.ip_address(tapo_board_ip)
+        kasa_env = {
+            "PATH": "/usr/bin:/bin",
+            "KASA_HOST": tapo_board_ip,
+            "KASA_USERNAME": tapo_user,
+            "KASA_PASSWORD": tapo_pass,
+        }
+        _run_kasa("off", kasa_env)
+        time.sleep(5)
+        _run_kasa("on", kasa_env)
+    except Exception as exc:
+        sys.stderr.write(f"ra8-hil-board-power-cycle: {exc}\n")
+        return 1
+
+    if _wait_for_jlink(JLINK_SERIAL):
+        return 0
+    sys.stderr.write(
+        f"ra8-hil-board-power-cycle: J-Link serial {JLINK_SERIAL} did not re-enumerate within 15s\n"
+    )
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -39,6 +39,7 @@ dev_box_home: "/home/{{ dev_box_user }}"
 # the ubsan and fuzz-sweep tasks link against.
 dev_box_llvm_keyring: /etc/apt/keyrings/llvm-snapshot.gpg
 dev_box_llvm_key_url: "https://apt.llvm.org/llvm-snapshot.gpg.key"
+dev_box_llvm_key_sha256: "8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d"
 dev_box_llvm_suites:
   - name: llvm-22
     suite: "llvm-toolchain-{{ ansible_distribution_release }}-22"
@@ -257,12 +258,11 @@ dev_box_hil_runner_bench_sysfs_device: ""
 dev_box_hil_runner_bench_phc_index: -1
 dev_box_hil_runner_bench_policy_sha256: ""
 dev_box_hil_runner_bench_test_address: ""
-# The dedicated account and pinned host key are security policy rather than
-# machine topology, so they remain role-owned.
+# The dedicated account is security policy; supply the pinned bench SSH public
+# host key in private fleet vars (group_vars / host_vars), never committed here.
 dev_box_hil_runner_bench_user: ra8-hil
 dev_box_hil_runner_bench_home: /var/lib/ra8-hil-client
-dev_box_hil_runner_bench_host_key: "ssh-ed25519 \
-  AAAAC3NzaC1lZDI1NTE5AAAAIE1+0oA11C2rWmew5suMyh3/DkN3T7qS+/DlwdSZw9eA"
+dev_box_hil_runner_bench_host_key: ""
 dev_box_hil_runner_packages:
   # Ansible connects as the human control account and becomes the isolated
   # unprivileged runner user for config/version probes; POSIX ACLs are its
