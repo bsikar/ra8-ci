@@ -63,7 +63,7 @@ jobs:
       - name: Enforce Go coverage floors (engine critical packages + adapters)
         run: |
           python3 scripts/checks/check_go.py --selftest
-          python3 scripts/checks/check_go.py --coverage --floor 85.0 --require
+          python3 scripts/checks/check_go.py --coverage --require
 
   go-integration:
     name: Go PostgreSQL integration tests (-race)
