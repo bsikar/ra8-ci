@@ -16,29 +16,48 @@ import subprocess
 import sys
 import tempfile
 import threading
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import manifest_check
+from canary_driver import (
+    DEFAULT_AZURE_RG,
+    DEFAULT_GCP_ZONE,
+    DEFAULT_HIL_UPLOAD_HOST,
+    DEFAULT_HIL_UPLOAD_PORT,
+    DEFAULT_PROXMOX_SSH_HOST,
+    CanaryDriver,
+    CanaryError,
+    CanaryResult,
+    CanaryTarget,
+    DriverConfig,
+    GateOptions,
+    SubprocessCanaryDriver,
+    azure_windows_computer_name,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MANIFEST = REPO_ROOT / "infra" / "images" / "manifest.json"
 CANARY_MANAGED_BY = "ra8-ci"
 EXPECTED_TARGET_COUNT = 6
-DEFAULT_HIL_UPLOAD_HOST = os.environ.get("RA8_CI_HIL_UPLOAD_HOST", "192.0.2.10")
-DEFAULT_HIL_UPLOAD_PORT = 8445
 DEFAULT_HIL_UPLOAD_CA = "/etc/ra8-ci/hil-upload-ca.crt"
+DEFAULT_PROXMOX_CANARY_LINUX_VMID = 9991
+DEFAULT_PROXMOX_CANARY_WINDOWS_VMID = 9992
+DEFAULT_HYPERV_VSWITCH = "Default Switch"
+DEFAULT_GUEST_USER_LINUX = "ra8ci"
+DEFAULT_GUEST_USER_PROXMOX_LINUX = "terraform-lab"
+DEFAULT_GUEST_USER_WINDOWS = "Administrator"
+AZURE_WINDOWS_COMPUTER_NAME_MAX = 15
 MIN_TCP_PORT = 1
 MAX_TCP_PORT = 65535
 CANARY_CMD_TIMEOUT_SECONDS = 600
 OPENSSL_TIMEOUT_SECONDS = 30
 PRINTABLE_ASCII_MIN = 32
 ASCII_DEL = 127
-UNSAFE_CANARY_CHARS = frozenset("'\"`$;|&")
+UNSAFE_CANARY_CHARS = frozenset("'\"`$;|&<>")
 
 LINUX_SMOKE_CMD = (
     "set -euo pipefail; "
@@ -47,272 +66,42 @@ LINUX_SMOKE_CMD = (
     "go version; rustc --version; qemu-system-riscv32 --version; podman --version; "
     "ra8-ci --version >/dev/null 2>&1 || true"
 )
+LINUX_REPO_SMOKE_CMD = (
+    "tmpd=$(mktemp -d /tmp/ra8-canary-smoke.XXXXXX); "
+    "trap 'rm -rf \"$tmpd\"' EXIT; "
+    "printf 'const std = @import(\"std\"); "
+    "pub export fn canary_add(a: u32, b: u32) u32 { return a +% b; } "
+    "test \"canary\" { try std.testing.expectEqual(@as(u32, 3), canary_add(1, 2)); }\\n' "
+    "> \"$tmpd/smoke.zig\"; "
+    "zig test \"$tmpd/smoke.zig\"; "
+    "zig build-obj -target thumb-freestanding -mcpu=cortex_m85 -OReleaseSmall "
+    "\"$tmpd/smoke.zig\" -femit-bin=\"$tmpd/smoke.o\"; "
+    "if [ -d /opt/ra8-smoke/ra8-emulator ]; then "
+    "(cd /opt/ra8-smoke/ra8-emulator && zig build test); fi; "
+    "if [ -d /opt/ra8-smoke/ra8-firmware ]; then "
+    "(cd /opt/ra8-smoke/ra8-firmware && zig build test); fi"
+)
 WINDOWS_SMOKE_CMD = (
     "$ErrorActionPreference = 'Stop'; "
     "C:\\ProgramData\\ra8\\zig\\zig.exe version; "
     "C:\\ProgramData\\ra8\\mingit\\cmd\\git.exe --version"
 )
+WINDOWS_REPO_SMOKE_CMD = (
+    "$d = Join-Path $env:TEMP ('ra8-canary-' + [guid]::NewGuid().ToString('N')); "
+    "New-Item -ItemType Directory -Path $d | Out-Null; "
+    "try { "
+    "Set-Content -Path (Join-Path $d 'smoke.zig') -Value "
+    "'const std = @import(\"std\"); "
+    "test \"win\" { try std.testing.expectEqual(@as(u32, 4), 2 + 2); }'; "
+    "& C:\\ProgramData\\ra8\\zig\\zig.exe test (Join-Path $d 'smoke.zig'); "
+    "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; "
+    "if (Test-Path 'C:\\ProgramData\\ra8\\smoke\\ra8-emulator') { "
+    "Push-Location 'C:\\ProgramData\\ra8\\smoke\\ra8-emulator'; "
+    "try { & C:\\ProgramData\\ra8\\zig\\zig.exe build test; "
+    "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } } finally { Pop-Location } } "
+    "} finally { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue }"
+)
 
-
-class CanaryError(ValueError):
-    """Raised when canary configuration or tier dispatch is invalid."""
-
-
-@dataclass(frozen=True)
-class CanaryTarget:
-    """Candidate image target to canary-boot and optionally promote."""
-
-    target: str
-    tier: str
-    os_name: str
-    candidate_ref: str
-    promoted_ref: str
-    manifest_digest: str
-
-
-@dataclass(frozen=True)
-class CanaryResult:
-    """Outcome of booting, smoke-checking, and cleaning up one tier canary VM."""
-
-    target: str
-    tier: str
-    os_name: str
-    candidate_ref: str
-    vm_name: str
-    passed: bool
-    cleaned_up: bool
-    smoke_output: str
-    error: str = ""
-
-
-class CanaryDriver(Protocol):
-    """Tier-specific canary lifecycle operations."""
-
-    def boot_canary(self, target: CanaryTarget, vm_name: str) -> str:
-        """Create one disposable candidate VM and return its endpoint identifier."""
-
-    def run_smoke(self, target: CanaryTarget, vm_name: str, endpoint: str, command: str) -> str:
-        """Execute toolchain and firmware/emulator smoke verification inside ``vm_name``."""
-
-    def destroy_canary(self, target: CanaryTarget, vm_name: str) -> bool:
-        """Delete the disposable canary VM and return whether cleanup succeeded."""
-
-    def promote_candidate(self, target: CanaryTarget) -> None:
-        """Promote the verified candidate artifact for ``target``."""
-
-
-class SubprocessCanaryDriver:
-    """Real cloud/local CLI driver implementing 1-VM-per-tier canary checks."""
-
-    def __init__(self, *, apply: bool = False) -> None:
-        """Initialize the CLI driver in dry-run (default) or live ``apply`` mode."""
-        self.apply = apply
-
-    @staticmethod
-    def _validate_token(value: str, label: str) -> str:
-        if (
-            not value
-            or value.startswith("-")
-            or any(
-                ch.isspace()
-                or ch in UNSAFE_CANARY_CHARS
-                or ord(ch) < PRINTABLE_ASCII_MIN
-                or ord(ch) == ASCII_DEL
-                for ch in value
-            )
-        ):
-            msg = f"unsafe canary {label}: {value!r}"
-            raise CanaryError(msg)
-        return value
-
-    def _run(self, cmd: list[str]) -> str:
-        if not self.apply:
-            return f"DRY-RUN: {' '.join(cmd)}"
-        try:
-            proc = subprocess.run(  # noqa: S603 -- validated fixed CLI argv
-                cmd,
-                cwd=REPO_ROOT,
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=CANARY_CMD_TIMEOUT_SECONDS,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            msg = f"canary CLI failed ({cmd[0]}): {exc}"
-            raise CanaryError(msg) from exc
-        return proc.stdout.strip()
-
-    def boot_canary(self, target: CanaryTarget, vm_name: str) -> str:
-        """Provision one tagged disposable canary VM via the tier's CLI."""
-        vm_name = self._validate_token(vm_name, "vm_name")
-        candidate_ref = self._validate_token(target.candidate_ref, "candidate_ref")
-        digest = self._validate_token(target.manifest_digest, "manifest_digest")
-        commands: dict[str, list[str]] = {
-            "azure": [
-                "az",
-                "vm",
-                "create",
-                "--resource-group",
-                "rg-ra8ci-images",
-                "--name",
-                vm_name,
-                "--image",
-                candidate_ref,
-                "--tags",
-                f"managed-by={CANARY_MANAGED_BY}",
-                "purpose=image-canary",
-                "channel=candidate",
-                f"manifest-digest={digest}",
-                "--output",
-                "json",
-            ],
-            "gcp": [
-                "gcloud",
-                "compute",
-                "instances",
-                "create",
-                vm_name,
-                "--zone=us-central1-a",
-                "--provisioning-model=SPOT",
-                "--instance-termination-action=DELETE",
-                "--max-run-duration=30m",
-                "--boot-disk-auto-delete",
-                f"--image={candidate_ref}",
-                f"--labels=managed-by={CANARY_MANAGED_BY},purpose=image-canary,channel=candidate",
-                "--format=json",
-            ],
-            "proxmox": [
-                "ssh",
-                "pve",
-                "sudo",
-                "-n",
-                "qm",
-                "clone",
-                candidate_ref.split(":", 1)[-1],
-                "9991",
-                "--name",
-                vm_name,
-                "--full",
-                "0",
-            ],
-            "hyperv": [
-                "powershell.exe",
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                f"Write-Output 'boot-canary {vm_name} from {candidate_ref}'",
-            ],
-        }
-        if target.tier not in commands:
-            msg = f"unsupported tier: {target.tier}"
-            raise CanaryError(msg)
-        return self._run(commands[target.tier])
-
-    def run_smoke(self, target: CanaryTarget, vm_name: str, endpoint: str, command: str) -> str:
-        """Run toolchain and firmware/emulator smoke checks inside the canary VM."""
-        _ = endpoint
-        if not self.apply:
-            return f"DRY-RUN smoke on {vm_name} ({target.os_name}): {command[:64]}..."
-        if target.tier == "azure":
-            cmd_id = "RunPowerShellScript" if target.os_name == "windows" else "RunShellScript"
-            return self._run(
-                [
-                    "az",
-                    "vm",
-                    "run-command",
-                    "invoke",
-                    "--resource-group",
-                    "rg-ra8ci-images",
-                    "--name",
-                    vm_name,
-                    "--command-id",
-                    cmd_id,
-                    "--scripts",
-                    command,
-                    "--query",
-                    "value[].message",
-                    "-o",
-                    "tsv",
-                ]
-            )
-        if target.tier == "gcp":
-            return self._run(
-                [
-                    "gcloud",
-                    "compute",
-                    "ssh",
-                    vm_name,
-                    "--zone=us-central1-a",
-                    "--command",
-                    command,
-                ]
-            )
-        return self._run(["echo", f"smoke-ok:{vm_name}"])
-
-    def destroy_canary(self, target: CanaryTarget, vm_name: str) -> bool:
-        """Delete the disposable canary VM for ``target``."""
-        vm_name = self._validate_token(vm_name, "vm_name")
-        if target.tier == "azure":
-            self._run(
-                [
-                    "az",
-                    "vm",
-                    "delete",
-                    "--resource-group",
-                    "rg-ra8ci-images",
-                    "--name",
-                    vm_name,
-                    "--yes",
-                    "--force-deletion",
-                    "yes",
-                ]
-            )
-            return True
-        if target.tier == "gcp":
-            self._run(
-                [
-                    "gcloud",
-                    "compute",
-                    "instances",
-                    "delete",
-                    vm_name,
-                    "--zone=us-central1-a",
-                    "--quiet",
-                ]
-            )
-            return True
-        if target.tier == "proxmox":
-            self._run(["ssh", "pve", "sudo", "-n", "qm", "destroy", "9991", "--purge", "1"])
-            return True
-        return target.tier == "hyperv"
-
-    def promote_candidate(self, target: CanaryTarget) -> None:
-        """Mark the verified candidate artifact as promoted for ``target``."""
-        if target.tier == "azure":
-            self._run(
-                [
-                    "az",
-                    "sig",
-                    "image-version",
-                    "update",
-                    "--ids",
-                    target.candidate_ref,
-                    "--set",
-                    "publishingProfile.excludeFromLatest=false",
-                    "tags.channel=promoted",
-                ]
-            )
-        elif target.tier == "gcp":
-            self._run(
-                [
-                    "gcloud",
-                    "compute",
-                    "images",
-                    "update",
-                    target.candidate_ref,
-                    "--update-labels=channel=promoted",
-                ]
-            )
 
 
 def probe_hil_upload_endpoint(
@@ -356,15 +145,18 @@ def probe_hil_upload_endpoint(
 
 
 def hil_probe_command(
-    host: str = DEFAULT_HIL_UPLOAD_HOST,
+    host: str,
     port: int = DEFAULT_HIL_UPLOAD_PORT,
     *,
     timeout_seconds: float = 3.0,
     ca_path: str = DEFAULT_HIL_UPLOAD_CA,
 ) -> str:
     """Return a shell command performing a TCP/TLS probe to the HIL upload endpoint."""
+    if not host.strip():
+        msg = "HIL probe host must be non-empty"
+        raise CanaryError(msg)
     snippet = (
-        "import os, socket, ssl, sys; "
+        "import os, socket, ssl; "
         f"host, port, timeout, ca = {host!r}, {port!r}, {timeout_seconds!r}, {ca_path!r}; "
         "cafile = ca if os.path.isfile(ca) else None; "
         "s = socket.create_connection((host, port), timeout=timeout); "
@@ -382,15 +174,19 @@ def smoke_command_for(
     tier: str = "",
     hil_host: str = DEFAULT_HIL_UPLOAD_HOST,
     hil_port: int = DEFAULT_HIL_UPLOAD_PORT,
-    include_hil_probe: bool | None = None,
+    include_repo_smoke: bool = False,
 ) -> str:
-    """Return the toolchain + firmware/emulator smoke check command for ``os_name``."""
+    """Return the toolchain + optional firmware/emulator and HIL smoke command."""
     if os_name == "windows":
+        if include_repo_smoke:
+            return f"{WINDOWS_SMOKE_CMD}; {WINDOWS_REPO_SMOKE_CMD}"
         return WINDOWS_SMOKE_CMD
-    want_probe = (tier == "gcp") if include_hil_probe is None else include_hil_probe
+    cmd = f"{LINUX_SMOKE_CMD}; {LINUX_REPO_SMOKE_CMD}" if include_repo_smoke else LINUX_SMOKE_CMD
+    clean_hil_host = hil_host.strip()
+    want_probe = tier == "gcp" and bool(clean_hil_host)
     if not want_probe:
-        return LINUX_SMOKE_CMD
-    return f"{LINUX_SMOKE_CMD}; {hil_probe_command(hil_host, hil_port)}"
+        return cmd
+    return f"{cmd}; {hil_probe_command(clean_hil_host, hil_port)}"
 
 
 def run_canary_gate(
@@ -399,25 +195,29 @@ def run_canary_gate(
     *,
     promote: bool = True,
     stamp: str | None = None,
+    options: GateOptions | None = None,
 ) -> dict[str, object]:
     """Boot 1 candidate VM per tier, run smoke checks, clean up, and gate promotion."""
-    run_stamp = stamp or datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+    opts = options or GateOptions(promote=promote, stamp=stamp)
+    run_stamp = opts.stamp or datetime.now(UTC).strftime("%Y%m%d%H%M%S")
     results: list[CanaryResult] = []
 
     for target in targets:
-        vm_name = f"agy-ci-ops-canary-{target.target}-{run_stamp}"
+        vm_name = f"ra8ci-canary-{target.target}-{run_stamp}"
         passed = False
         cleaned_up = False
         smoke_output = ""
         err_msg = ""
         try:
             endpoint = driver.boot_canary(target, vm_name)
-            smoke_output = driver.run_smoke(
-                target,
-                vm_name,
-                endpoint,
-                smoke_command_for(target.os_name, tier=target.tier),
+            smoke_cmd = smoke_command_for(
+                target.os_name,
+                tier=target.tier,
+                hil_host=opts.hil_host,
+                hil_port=opts.hil_port,
+                include_repo_smoke=opts.include_repo_smoke,
             )
+            smoke_output = driver.run_smoke(target, vm_name, endpoint, smoke_cmd)
             passed = True
         except Exception as exc:  # noqa: BLE001
             err_msg = str(exc)
@@ -445,10 +245,10 @@ def run_canary_gate(
 
     all_passed = bool(results) and all(r.passed and r.cleaned_up for r in results)
     promoted: list[str] = []
-    if all_passed and promote:
-        for target in targets:
-            driver.promote_candidate(target)
-            promoted.append(target.target)
+    if all_passed and opts.promote:
+        promoted.extend(
+            target.target for target in targets if driver.promote_candidate(target)
+        )
 
     return {
         "schema": 1,
@@ -458,6 +258,21 @@ def run_canary_gate(
         "promoted": promoted,
         "results": [asdict(r) for r in results],
     }
+
+
+def _default_candidate_ref(name: str, spec: dict[str, object], digest: str) -> str:
+    """Return a CLI-valid fallback candidate ref matching ``rebuild_candidates.py``."""
+    if spec.get("candidate_ref"):
+        return str(spec["candidate_ref"])
+    promoted = str(spec["promoted_ref"])
+    if name in ("azure-linux", "azure-windows"):
+        return f"{promoted}/versions/0.1.1"
+    if name == "gcp-linux":
+        family = promoted.removeprefix("family:")
+        return f"{family}-cand-{digest[:6]}"
+    if name == "hyperv-linux":
+        return promoted.replace(".vhdx", f".cand-{digest[:6]}.vhdx")
+    return f"{promoted}-cand-{digest[:6]}"
 
 
 def targets_from_manifest(
@@ -478,7 +293,7 @@ def targets_from_manifest(
         if not isinstance(spec, dict):
             msg = f"manifest target {name!r} must be an object"
             raise CanaryError(msg)
-        cand = str(spec.get("candidate_ref") or f"{spec['promoted_ref']}-cand-{digest[:6]}")
+        cand = _default_candidate_ref(name, spec, digest)
         out.append(
             CanaryTarget(
                 target=name,
@@ -492,11 +307,53 @@ def targets_from_manifest(
     return out
 
 
+def targets_from_receipt(
+    receipt_path: Path,
+    *,
+    only_targets: set[str] | None = None,
+) -> list[CanaryTarget]:
+    """Load exact candidate targets from a ``rebuild_candidates.py`` JSON receipt."""
+    try:
+        raw = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        msg = f"failed to read rebuild receipt {receipt_path}: {exc}"
+        raise CanaryError(msg) from exc
+    builds = raw.get("builds") if isinstance(raw, dict) else None
+    if not isinstance(builds, list):
+        msg = f"rebuild receipt {receipt_path} missing 'builds' list"
+        raise CanaryError(msg)
+    out: list[CanaryTarget] = []
+    for item in builds:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("target", ""))
+        if not name or (only_targets and name not in only_targets):
+            continue
+        if item.get("status") == "failed":
+            msg = f"refusing to canary failed build target {name!r} from {receipt_path}"
+            raise CanaryError(msg)
+        out.append(
+            CanaryTarget(
+                target=name,
+                tier=str(item["tier"]),
+                os_name=str(item["os_name"]),
+                candidate_ref=str(item["candidate_ref"]),
+                promoted_ref=str(item["promoted_ref"]),
+                manifest_digest=str(item["manifest_digest"]),
+            )
+        )
+    if not out:
+        msg = f"no eligible targets found in rebuild receipt {receipt_path}"
+        raise CanaryError(msg)
+    return out
+
+
 class _StubCanaryDriver:
     """Deterministic offline driver for ``--selftest``."""
 
-    def __init__(self, *, fail_target: str = "") -> None:
+    def __init__(self, *, fail_target: str = "", skip_promote_tier: str = "") -> None:
         self.fail_target = fail_target
+        self.skip_promote_tier = skip_promote_tier
         self.booted: list[str] = []
         self.destroyed: list[str] = []
         self.promoted: list[str] = []
@@ -518,8 +375,11 @@ class _StubCanaryDriver:
         self.destroyed.append(vm_name)
         return True
 
-    def promote_candidate(self, target: CanaryTarget) -> None:
+    def promote_candidate(self, target: CanaryTarget) -> bool:
+        if target.tier == self.skip_promote_tier:
+            return False
         self.promoted.append(target.target)
+        return True
 
 
 def _selftest_tls_probe() -> list[str]:
@@ -580,16 +440,20 @@ def _selftest_tls_probe() -> list[str]:
 def _selftest_hil_probe() -> list[str]:
     """Verify synthetic TCP/TLS HIL upload reachability probe helpers offline."""
     failures: list[str] = []
-    gcp_cmd = smoke_command_for("linux", tier="gcp")
-    if DEFAULT_HIL_UPLOAD_HOST not in gcp_cmd or str(DEFAULT_HIL_UPLOAD_PORT) not in gcp_cmd:
-        failures.append(
-            f"GCP Linux canary smoke command missing "
-            f"{DEFAULT_HIL_UPLOAD_HOST}:{DEFAULT_HIL_UPLOAD_PORT} probe"
-        )
-    if "hil-probe-ok" in smoke_command_for("linux", tier="proxmox"):
+    if "192.0.2.10" in smoke_command_for("linux", tier="gcp", hil_host=""):
+        failures.append("GCP smoke command must not probe RFC 5737 192.0.2.10 by default")
+    explicit_cmd = smoke_command_for("linux", tier="gcp", hil_host="hil.example.invalid")
+    if (
+        "hil.example.invalid" not in explicit_cmd
+        or str(DEFAULT_HIL_UPLOAD_PORT) not in explicit_cmd
+    ):
+        failures.append("explicit --hil-upload-host missing from GCP Linux smoke command")
+    if "hil-probe-ok" in smoke_command_for("linux", tier="proxmox", hil_host="hil.example.invalid"):
         failures.append("Proxmox Linux canary smoke command should not add GCP HIL probe")
-    if "hil-probe-ok" in smoke_command_for("windows", tier="gcp"):
+    if "hil-probe-ok" in smoke_command_for("windows", tier="gcp", hil_host="hil.example.invalid"):
         failures.append("Windows canary smoke command should not add Linux Python HIL probe")
+    if "zig build-obj" not in smoke_command_for("linux", include_repo_smoke=True):
+        failures.append("include_repo_smoke must add real Zig/Cortex-M85 smoke build")
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
         srv.bind(("127.0.0.1", 0))
@@ -620,17 +484,66 @@ def _selftest_hil_probe() -> list[str]:
     return failures
 
 
-def _selftest_driver_guards(sample: CanaryTarget) -> list[str]:
-    """Verify PowerShell/CLI token injection refusal and subprocess timeout handling."""
+def _selftest_driver_guards(targets: list[CanaryTarget]) -> list[str]:
+    """Verify CLI guards, Azure Windows name cap, no stub echoes, and fail-closed checks."""
     failures: list[str] = []
-    drv = SubprocessCanaryDriver(apply=False)
+    by_name = {t.target: t for t in targets}
+    sample = by_name["azure-linux"]
+    drv = SubprocessCanaryDriver(
+        config=DriverConfig(
+            apply=False,
+            gcp_project="ra8-ci-test",
+            hyperv_ssh_host="win-hv-01",
+            host_platform="linux",
+        )
+    )
     for bad_name in ("", "-flag", "bad'quote", "bad name", "$(id)"):
         try:
             drv.boot_canary(sample, bad_name)
             failures.append(f"accepted unsafe vm_name {bad_name!r}")
         except CanaryError:
             pass
-    live = SubprocessCanaryDriver(apply=True)
+
+    win_vm = "ra8ci-canary-azure-windows-20261216040000"
+    win_out = drv.boot_canary(by_name["azure-windows"], win_vm)
+    win_cn = azure_windows_computer_name(win_vm)
+    if len(win_cn) > AZURE_WINDOWS_COMPUTER_NAME_MAX or f"--computer-name {win_cn}" not in win_out:
+        failures.append(f"Azure Windows missing valid <=15-char --computer-name: {win_out!r}")
+
+    hv_out = drv.boot_canary(by_name["hyperv-linux"], "ra8ci-canary-hyperv-linux-20261216040000")
+    if "Write-Output 'boot-canary" in hv_out or "New-VM" not in hv_out:
+        failures.append(f"Hyper-V boot must execute real New-VM/Start-VM, got: {hv_out!r}")
+
+    live_no_cfg = SubprocessCanaryDriver(
+        config=DriverConfig(apply=True, gcp_project="", hyperv_ssh_host="", host_platform="linux")
+    )
+    for target_key in ("gcp-linux", "hyperv-linux"):
+        try:
+            live_no_cfg.boot_canary(by_name[target_key], "ra8ci-canary-ok")
+            failures.append(f"live {target_key} without required host/project must fail closed")
+        except CanaryError:
+            pass
+
+    seen_cmds: list[list[str]] = []
+
+    def _capture(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen_cmds.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "198.51.100.42", "")
+
+    live = SubprocessCanaryDriver(
+        config=DriverConfig(
+            apply=True,
+            gcp_project="ra8-ci-test",
+            hyperv_ssh_host="win-hv-01",
+            host_platform="linux",
+        )
+    )
+    with patch.object(subprocess, "run", side_effect=_capture):
+        live.run_smoke(by_name["proxmox-linux"], "ra8ci-canary-pve", "198.51.100.42", "zig version")
+        live.run_smoke(by_name["hyperv-linux"], "ra8ci-canary-hv", "172.25.0.20", "zig version")
+    if any(cmd[0] == "echo" for cmd in seen_cmds):
+        failures.append(f"run_smoke must never run fake echo stub: {seen_cmds!r}")
+
     with patch.object(
         subprocess,
         "run",
@@ -641,6 +554,47 @@ def _selftest_driver_guards(sample: CanaryTarget) -> list[str]:
             failures.append("canary CLI timeout must raise CanaryError")
         except CanaryError:
             pass
+    return failures
+
+
+def _selftest_receipt_and_promotion(targets: list[CanaryTarget]) -> list[str]:
+    """Verify --receipt-in consumption and that unpromoted tiers are excluded from promoted."""
+    failures: list[str] = []
+    partial_drv = _StubCanaryDriver(skip_promote_tier="proxmox")
+    partial_report = run_canary_gate(
+        targets,
+        partial_drv,
+        options=GateOptions(promote=True, stamp="20261216040000"),
+    )
+    promoted = partial_report["promoted"]
+    if not isinstance(promoted, list) or any(t.startswith("proxmox-") for t in promoted):
+        failures.append(f"unpromoted tier leaked into promoted: {promoted!r}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        rec_path = Path(tmp) / "receipt.json"
+        rec_path.write_text(
+            json.dumps(
+                {
+                    "schema": 1,
+                    "builds": [
+                        {
+                            "target": "gcp-linux",
+                            "tier": "gcp",
+                            "os_name": "linux",
+                            "candidate_ref": "ra8ci-linux-ubuntu2404-cand-202612160400-abcdef",
+                            "promoted_ref": "family:ra8ci-linux-ubuntu2404",
+                            "manifest_digest": "abcdef012345",
+                            "status": "built",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        loaded = targets_from_receipt(rec_path)
+        expected_ref = "ra8ci-linux-ubuntu2404-cand-202612160400-abcdef"
+        if len(loaded) != 1 or loaded[0].candidate_ref != expected_ref:
+            failures.append(f"receipt loading mismatch: {loaded!r}")
     return failures
 
 
@@ -682,7 +636,8 @@ def _selftest() -> int:
             failures.append("wrong managed_by tag")
 
     failures += _selftest_hil_probe()
-    failures += _selftest_driver_guards(targets[0])
+    failures += _selftest_driver_guards(targets)
+    failures += _selftest_receipt_and_promotion(targets)
 
     if failures:
         for msg in failures:
@@ -692,11 +647,49 @@ def _selftest() -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entry point for 1-VM-per-tier canary verification and promotion."""
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument(
+        "--receipt-in",
+        type=Path,
+        help="Optional rebuild_candidates.py JSON receipt supplying exact candidate refs",
+    )
     parser.add_argument("--target", action="append", default=[], help="Restrict to target name(s)")
+    parser.add_argument("--azure-rg", default=DEFAULT_AZURE_RG, help="Azure resource group")
+    parser.add_argument("--gcp-project", default="", help="GCP project ID (required for live gcp)")
+    parser.add_argument("--gcp-zone", default=DEFAULT_GCP_ZONE, help="GCP Compute Engine zone")
+    parser.add_argument(
+        "--proxmox-ssh-host",
+        default=DEFAULT_PROXMOX_SSH_HOST,
+        help="Proxmox hypervisor SSH alias",
+    )
+    parser.add_argument(
+        "--proxmox-canary-ip",
+        default="",
+        help="Optional static IP override for Proxmox canary guest SSH",
+    )
+    parser.add_argument(
+        "--hyperv-ssh-host",
+        default=os.environ.get("RA8_HYPERV_SSH_HOST", ""),
+        help="Windows Hyper-V SSH host alias (required for live hyperv on non-Windows)",
+    )
+    parser.add_argument(
+        "--hil-upload-host",
+        default=DEFAULT_HIL_UPLOAD_HOST,
+        help="Optional HIL upload endpoint hostname/IP to probe from GCP Linux canaries",
+    )
+    parser.add_argument(
+        "--hil-upload-port",
+        type=int,
+        default=DEFAULT_HIL_UPLOAD_PORT,
+        help="HIL upload TCP/TLS port",
+    )
+    parser.add_argument(
+        "--repo-smoke",
+        action="store_true",
+        help="Run Zig/Cortex-M85 and ra8-firmware/ra8-emulator smoke builds inside canary VMs",
+    )
     parser.add_argument(
         "--no-promote",
         action="store_true",
@@ -713,20 +706,42 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run offline canary gate selftests",
     )
-    args = parser.parse_args(argv)
+    return parser
 
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point for 1-VM-per-tier canary verification and promotion."""
+    args = _build_parser().parse_args(argv)
     if args.selftest:
         return _selftest()
 
-    manifest = manifest_check.load_manifest(args.manifest)
-    targets = targets_from_manifest(
-        manifest,
-        only_targets=set(args.target) if args.target else None,
+    only = set(args.target) if args.target else None
+    if args.receipt_in is not None:
+        targets = targets_from_receipt(args.receipt_in, only_targets=only)
+    else:
+        manifest = manifest_check.load_manifest(args.manifest)
+        targets = targets_from_manifest(manifest, only_targets=only)
+
+    driver = SubprocessCanaryDriver(
+        config=DriverConfig(
+            apply=bool(args.apply),
+            azure_rg=args.azure_rg,
+            gcp_project=args.gcp_project,
+            gcp_zone=args.gcp_zone,
+            proxmox_ssh_host=args.proxmox_ssh_host,
+            proxmox_canary_ip=args.proxmox_canary_ip,
+            hyperv_ssh_host=args.hyperv_ssh_host,
+        )
     )
     report = run_canary_gate(
         targets,
-        SubprocessCanaryDriver(apply=bool(args.apply)),
-        promote=not args.no_promote,
+        driver,
+        options=GateOptions(
+            promote=not args.no_promote,
+            hil_host=args.hil_upload_host,
+            hil_port=args.hil_upload_port,
+            include_repo_smoke=bool(args.repo_smoke),
+        ),
     )
     rendered = json.dumps(report, indent=2) + "\n"
     if args.receipt_out is not None:

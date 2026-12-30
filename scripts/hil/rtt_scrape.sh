@@ -118,12 +118,13 @@ if [[ "$-" == *p* ]]; then
     fi
   }
   pi_write() {
-    local remote="$1"
+    local remote="$1" q_remote
     if ((LOCAL_PI)); then
       cat >"$remote"
     else
-      # shellcheck disable=SC2029  # ${remote} is the local caller's chosen path; it must expand before ssh.
-      ssh "$PI_HOST" "cat > ${remote}"
+      printf -v q_remote '%q' "$remote"
+      # shellcheck disable=SC2029  # q_remote is shell-quoted locally before ssh.
+      ssh "$PI_HOST" "cat > ${q_remote}"
     fi
   }
 
@@ -183,6 +184,18 @@ if [[ "$-" == *p* ]]; then
   done
 
   [[ -z "$HEX" || -z "$EXPECT" ]] && usage
+  [[ "$TIMEOUT_S" =~ ^[1-9][0-9]*$ ]] || {
+    echo "[HIL-RTT] invalid --timeout: $TIMEOUT_S" >&2
+    exit 2
+  }
+  [[ "$BUF_BYTES" =~ ^[1-9][0-9]*$ ]] || {
+    echo "[HIL-RTT] invalid --rtt-buf-bytes: $BUF_BYTES" >&2
+    exit 2
+  }
+  [[ "$BUF_SYM" =~ ^[A-Za-z_][A-Za-z0-9_.]*$ ]] || {
+    echo "[HIL-RTT] invalid --rtt-buf-symbol: $BUF_SYM" >&2
+    exit 2
+  }
   [[ -f "$HEX" ]] || {
     echo "[HIL-RTT] hex not found: $HEX"
     exit 2
@@ -217,6 +230,10 @@ if [[ "$-" == *p* ]]; then
   BUF_ADDR="0x$BUF_ADDR_HEX"
 
   APP_NAME=$(basename "$HEX" .hex)
+  [[ "$APP_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || {
+    echo "[HIL-RTT] invalid firmware basename: $APP_NAME" >&2
+    exit 2
+  }
   LOCAL_TMP="$(umask 077 && mktemp -d)"
   REMOTE_TMP=""
   if ((LOCAL_PI == 0)); then
@@ -265,7 +282,8 @@ mem $BUF_ADDR $BUF_BYTES
 q
 JL
 
-  pi_run "JLinkExe -if SWD -CommanderScript '$REMOTE_SCRIPT'" >"$REMOTE_OUT.local" 2>&1 || true
+  printf -v q_remote_script '%q' "$REMOTE_SCRIPT"
+  pi_run "JLinkExe -if SWD -CommanderScript ${q_remote_script}" >"$REMOTE_OUT.local" 2>&1 || true
 
   # Pull the ASCII column of the mem dump and concatenate it so a
   # multi-byte expect string can match across the mem-dump 16-byte

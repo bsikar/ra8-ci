@@ -10,6 +10,7 @@ import json
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections import defaultdict
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
@@ -31,7 +32,7 @@ ASCII_DEL = 127
 
 
 class GCError(ValueError):
-    """Raised when retention settings are invalid."""
+    """Raised when retention settings or live CLI queries fail validation."""
 
 
 def _validate_cli_identifier(value: str, label: str) -> str:
@@ -191,7 +192,68 @@ def parse_timestamp(raw: str) -> datetime:
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
+def _extract_refs_from_obj(node: object, refs: set[str]) -> None:
+    """Recursively collect image/template references from controller config JSON."""
+    ref_keys = {
+        "gallery_image_id",
+        "image",
+        "image_id",
+        "image_family",
+        "source_image",
+        "template_path",
+    }
+    if isinstance(node, dict):
+        for key, val in node.items():
+            if key in ref_keys and isinstance(val, str) and val.strip():
+                refs.add(val.strip())
+            else:
+                _extract_refs_from_obj(val, refs)
+    elif isinstance(node, list):
+        for item in node:
+            _extract_refs_from_obj(item, refs)
+
+
+def collect_config_in_use_refs(config_dirs: list[Path]) -> set[str]:
+    """Scan JSON controller configs under ``config_dirs`` for active image references."""
+    refs: set[str] = set()
+    for directory in config_dirs:
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.rglob("*.json")):
+            try:
+                parsed = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            _extract_refs_from_obj(parsed, refs)
+    return refs
+
+
+def _matches_in_use(image_id: str, name: str, active_refs: set[str]) -> bool:
+    """Return True when ``image_id`` or ``name`` is referenced by active configs or VMs."""
+    if not active_refs:
+        return False
+    id_low = image_id.lower()
+    name_low = name.lower()
+    for ref in active_refs:
+        ref_low = ref.lower()
+        if ref_low in {id_low, name_low} or id_low.endswith("/" + ref_low):
+            return True
+    return False
+
+
 SUPPORTED_LIVE_TIERS = frozenset({"azure", "gcp"})
+
+
+@dataclass(frozen=True)
+class GCDriverConfig:
+    """Configuration bundle for :class:`LiveCLIGCDriver`."""
+
+    tiers: set[str] | None = None
+    gcp_project: str = ""
+    azure_rg: str = "rg-ra8ci-images"
+    azure_gallery: str = "ra8ci_gallery"
+    active_refs: set[str] | None = None
+    config_dirs: list[Path] | None = None
 
 
 class LiveCLIGCDriver:
@@ -199,23 +261,109 @@ class LiveCLIGCDriver:
 
     def __init__(
         self,
+        config: GCDriverConfig | None = None,
         *,
         tiers: set[str] | None = None,
         gcp_project: str = "",
-        azure_rg: str = "rg-ra8ci-images",
-        azure_gallery: str = "ra8ci_gallery",
+        config_dirs: list[Path] | None = None,
     ) -> None:
         """Initialize the live CLI driver scoped to ``tiers``."""
-        self.tiers = tiers or {"azure", "gcp"}
+        cfg = config or GCDriverConfig(
+            tiers=tiers, gcp_project=gcp_project, config_dirs=config_dirs
+        )
+        self.gcp_project = cfg.gcp_project.strip()
+        if cfg.tiers is None:
+            self.tiers = {"azure", "gcp"} if self.gcp_project else {"azure"}
+        else:
+            self.tiers = set(cfg.tiers)
         unsupported = sorted(self.tiers - SUPPORTED_LIVE_TIERS)
         if unsupported:
             msg = f"unsupported live GC tier(s) (not implemented): {', '.join(unsupported)}"
             raise GCError(msg)
-        self.gcp_project = gcp_project.strip()
         if "gcp" in self.tiers:
             self.gcp_project = _validate_cli_identifier(self.gcp_project, "gcp_project")
-        self.azure_rg = _validate_cli_identifier(azure_rg.strip(), "azure_rg")
-        self.azure_gallery = _validate_cli_identifier(azure_gallery.strip(), "azure_gallery")
+        self.azure_rg = _validate_cli_identifier(cfg.azure_rg.strip(), "azure_rg")
+        self.azure_gallery = _validate_cli_identifier(cfg.azure_gallery.strip(), "azure_gallery")
+        self.active_refs = set(cfg.active_refs or set())
+        if cfg.config_dirs:
+            self.active_refs.update(collect_config_in_use_refs(cfg.config_dirs))
+
+    def _run_json_cli(self, argv: list[str], label: str) -> list[object]:
+        """Run a cloud inventory CLI and raise ``GCError`` on failure or invalid JSON."""
+        try:
+            proc = subprocess.run(  # noqa: S603 -- validated fixed CLI argv
+                argv,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=CLI_TIMEOUT_SECONDS,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            msg = f"{label} CLI failed: {exc}"
+            raise GCError(msg) from exc
+        if proc.returncode != 0:
+            err_detail = (proc.stderr or proc.stdout).strip()[:240]
+            msg = f"{label} CLI exited {proc.returncode}: {err_detail or 'no output'}"
+            raise GCError(msg)
+        stdout = proc.stdout.strip()
+        if not stdout:
+            return []
+        try:
+            parsed = json.loads(stdout)
+        except json.JSONDecodeError as exc:
+            msg = f"{label} CLI returned invalid JSON: {exc}"
+            raise GCError(msg) from exc
+        if not isinstance(parsed, list):
+            msg = f"{label} CLI returned non-list JSON payload"
+            raise GCError(msg)
+        return parsed
+
+    def _active_azure_image_refs(self, az_bin: str) -> set[str]:
+        """Query active Azure VMs in ``azure_rg`` for currently referenced image IDs."""
+        rows = self._run_json_cli(
+            [
+                az_bin,
+                "vm",
+                "list",
+                "--resource-group",
+                self.azure_rg,
+                "--query",
+                "[].storageProfile.imageReference.id",
+                "-o",
+                "json",
+            ],
+            "azure active VM list",
+        )
+        return {str(r).strip() for r in rows if isinstance(r, str) and r.strip()}
+
+    def _active_gcp_image_refs(self, gcloud_bin: str) -> set[str]:
+        """Query active GCP instances for currently referenced boot disk source images."""
+        rows = self._run_json_cli(
+            [
+                gcloud_bin,
+                "compute",
+                "instances",
+                "list",
+                f"--project={self.gcp_project}",
+                "--format=json",
+            ],
+            "gcp active instance list",
+        )
+        refs: set[str] = set()
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            for disk in item.get("disks") or []:
+                if not isinstance(disk, dict):
+                    continue
+                for key in ("sourceImage", "source"):
+                    val = disk.get(key)
+                    if isinstance(val, str) and val.strip():
+                        refs.add(val.strip())
+                for lic in disk.get("licenses") or []:
+                    if isinstance(lic, str) and lic.strip():
+                        refs.add(lic.strip())
+        return refs
 
     def list_images(self) -> list[ImageRecord]:
         """List Azure Compute Gallery and GCP Compute Engine golden/candidate images."""
@@ -227,110 +375,96 @@ class LiveCLIGCDriver:
         return records
 
     def _list_azure(self) -> list[ImageRecord]:
+        az_bin = shutil.which("az")
+        if not az_bin:
+            msg = "az CLI not found on PATH (required for azure tier GC)"
+            raise GCError(msg)
+        active = set(self.active_refs) | self._active_azure_image_refs(az_bin)
         out: list[ImageRecord] = []
         for image_def, os_name in (
             ("ra8ci-linux-ubuntu2404", "linux"),
             ("ra8ci-win-2025", "windows"),
         ):
-            az_bin = shutil.which("az")
-            if not az_bin:
-                continue
-            try:
-                proc = subprocess.run(  # noqa: S603 -- fixed az CLI inventory command
-                    [
-                        az_bin,
-                        "sig",
-                        "image-version",
-                        "list",
-                        "--resource-group",
-                        self.azure_rg,
-                        "--gallery-name",
-                        self.azure_gallery,
-                        "--gallery-image-definition",
-                        image_def,
-                        "-o",
-                        "json",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=CLI_TIMEOUT_SECONDS,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                continue
-            if proc.returncode != 0 or not proc.stdout.strip():
-                continue
-            try:
-                parsed = json.loads(proc.stdout)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(parsed, list):
-                continue
+            parsed = self._run_json_cli(
+                [
+                    az_bin,
+                    "sig",
+                    "image-version",
+                    "list",
+                    "--resource-group",
+                    self.azure_rg,
+                    "--gallery-name",
+                    self.azure_gallery,
+                    "--gallery-image-definition",
+                    image_def,
+                    "-o",
+                    "json",
+                ],
+                f"azure gallery list ({image_def})",
+            )
             for item in parsed:
+                if not isinstance(item, dict):
+                    continue
                 tags = item.get("tags") or {}
                 pub = item.get("publishingProfile") or {}
                 excl = bool(pub.get("excludeFromLatest", False))
                 channel = str(tags.get("channel") or ("candidate" if excl else "promoted"))
                 created = parse_timestamp(str(pub.get("publishedDate") or "1970-01-01T00:00:00Z"))
+                image_id = str(item["id"])
+                name = f"{image_def}/{item['name']}"
                 out.append(
                     ImageRecord(
                         tier="azure",
                         os_name=os_name,
-                        image_id=str(item["id"]),
-                        name=f"{image_def}/{item['name']}",
+                        image_id=image_id,
+                        name=name,
                         channel=channel,
                         created_at=created,
                         pinned=str(tags.get("pinned", "")).lower() == "true",
+                        in_use=_matches_in_use(image_id, name, active),
                     )
                 )
         return out
 
     def _list_gcp(self) -> list[ImageRecord]:
-        out: list[ImageRecord] = []
         gcloud_bin = shutil.which("gcloud")
         if not gcloud_bin:
-            return out
-        try:
-            proc = subprocess.run(  # noqa: S603 -- fixed gcloud CLI inventory command
-                [
-                    gcloud_bin,
-                    "compute",
-                    "images",
-                    "list",
-                    f"--project={self.gcp_project}",
-                    "--no-standard-images",
-                    "--filter=labels.managed-by=ra8-ci",
-                    "--format=json",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=CLI_TIMEOUT_SECONDS,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            return out
-        if proc.returncode != 0 or not proc.stdout.strip():
-            return out
-        try:
-            parsed = json.loads(proc.stdout)
-        except json.JSONDecodeError:
-            return out
-        if not isinstance(parsed, list):
-            return out
+            msg = "gcloud CLI not found on PATH (required for gcp tier GC)"
+            raise GCError(msg)
+        active = set(self.active_refs) | self._active_gcp_image_refs(gcloud_bin)
+        parsed = self._run_json_cli(
+            [
+                gcloud_bin,
+                "compute",
+                "images",
+                "list",
+                f"--project={self.gcp_project}",
+                "--no-standard-images",
+                "--filter=labels.managed-by=ra8-ci",
+                "--format=json",
+            ],
+            "gcp image list",
+        )
+        out: list[ImageRecord] = []
         for item in parsed:
+            if not isinstance(item, dict):
+                continue
             labels = item.get("labels") or {}
             channel = str(
                 labels.get("channel") or ("promoted" if item.get("family") else "candidate")
             )
+            image_id = str(item["selfLink"])
+            name = str(item["name"])
             out.append(
                 ImageRecord(
                     tier="gcp",
                     os_name=str(labels.get("os") or "linux"),
-                    image_id=str(item["selfLink"]),
-                    name=str(item["name"]),
+                    image_id=image_id,
+                    name=name,
                     channel=channel,
                     created_at=parse_timestamp(str(item["creationTimestamp"])),
                     pinned=str(labels.get("pinned", "")).lower() == "true",
+                    in_use=_matches_in_use(image_id, name, active),
                 )
             )
         return out
@@ -339,7 +473,10 @@ class LiveCLIGCDriver:
         """Delete a stale Azure gallery version or GCP image via CLI."""
         if record.tier == "azure":
             image_id = _validate_cli_identifier(record.image_id, "azure image_id")
-            az_bin = shutil.which("az") or "az"
+            az_bin = shutil.which("az")
+            if not az_bin:
+                msg = "az CLI not found on PATH"
+                raise GCError(msg)
             subprocess.run(  # noqa: S603 -- fixed az CLI delete command
                 [az_bin, "sig", "image-version", "delete", "--ids", image_id],
                 check=True,
@@ -348,7 +485,10 @@ class LiveCLIGCDriver:
         elif record.tier == "gcp":
             project = _validate_cli_identifier(self.gcp_project, "gcp_project")
             name = _validate_cli_identifier(record.name, "gcp image name")
-            gcloud_bin = shutil.which("gcloud") or "gcloud"
+            gcloud_bin = shutil.which("gcloud")
+            if not gcloud_bin:
+                msg = "gcloud CLI not found on PATH"
+                raise GCError(msg)
             subprocess.run(  # noqa: S603 -- fixed gcloud CLI delete command
                 [
                     gcloud_bin,
@@ -414,6 +554,107 @@ class _StubGCDriver:
 
     def delete_image(self, record: ImageRecord) -> None:
         self.deleted.append(record.image_id)
+
+
+def _selftest_in_use_and_fail_loud() -> bool:
+    """Verify zero-arg default, fail-loud CLI errors, and config/VM ``in_use`` detection."""
+    failures: list[str] = []
+    zero_arg_drv = LiveCLIGCDriver()
+    if zero_arg_drv.tiers != {"azure"}:
+        failures.append(f"zero-arg driver tiers={zero_arg_drv.tiers!r}")
+
+    with patch.object(shutil, "which", return_value=None):
+        try:
+            zero_arg_drv.list_images()
+        except GCError:
+            pass
+        else:
+            failures.append("swallowed missing az CLI")
+
+    with (
+        patch.object(shutil, "which", return_value="/usr/bin/az"),
+        patch.object(
+            subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess(["az"], 1, "", "AADSTS expired token"),
+        ),
+    ):
+        try:
+            zero_arg_drv.list_images()
+        except GCError as exc:
+            if "AADSTS" not in str(exc):
+                failures.append(f"missing error detail: {exc}")
+        else:
+            failures.append("swallowed non-zero az exit")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg_dir = Path(tmp)
+        (cfg_dir / "controller.json").write_text(
+            json.dumps({"provider_config": {"gallery_image_id": "/subs/1/versions/0.1.0"}}),
+            encoding="utf-8",
+        )
+        drv = LiveCLIGCDriver(tiers={"azure"}, config_dirs=[cfg_dir])
+        if "/subs/1/versions/0.1.0" not in drv.active_refs:
+            failures.append("config in_use extraction missed ref")
+        if not _matches_in_use("/subs/1/versions/0.1.0", "ra8ci-linux/0.1.0", drv.active_refs):
+            failures.append("_matches_in_use false negative")
+
+    for msg in failures:
+        print(f"gc_images.py --selftest FAIL: {msg}", file=sys.stderr)
+    return not failures
+
+
+def _selftest_cli_guards(now: datetime) -> bool:
+    """Verify CLI delete option-injection refusal, project scoping, and tier validation."""
+    for bad_kwargs in (
+        {"tiers": {"gcp"}, "gcp_project": ""},
+        {"tiers": {"proxmox"}},
+        {"tiers": {"hyperv"}},
+    ):
+        try:
+            LiveCLIGCDriver(**bad_kwargs)  # type: ignore[arg-type]
+        except GCError:
+            continue
+        print(
+            f"gc_images.py --selftest FAIL: accepted unsafe config {bad_kwargs!r}", file=sys.stderr
+        )
+        return False
+
+    live = LiveCLIGCDriver(gcp_project="ra8-ci-burst-example")
+    for bad_tier, bad_id, bad_name in (
+        ("azure", "-flag", "ok"),
+        ("azure", "bad id", "ok"),
+        ("gcp", "ok", "--project=evil"),
+        ("gcp", "ok", ""),
+    ):
+        rec = ImageRecord(bad_tier, "linux", bad_id, bad_name, "candidate", now)
+        try:
+            live.delete_image(rec)
+        except GCError:
+            continue
+        print(f"gc_images.py --selftest FAIL: accepted unsafe {bad_tier} id", file=sys.stderr)
+        return False
+
+    seen: list[tuple[list[str], object]] = []
+
+    def _fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append((argv, kwargs.get("timeout")))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    with (
+        patch.object(shutil, "which", return_value="/usr/bin/gcloud"),
+        patch.object(subprocess, "run", side_effect=_fake_run),
+    ):
+        live.delete_image(ImageRecord("gcp", "linux", "self-1", "ra8-img-1", "candidate", now))
+    if (
+        not seen
+        or seen[0][1] != CLI_TIMEOUT_SECONDS
+        or "--" not in seen[0][0]
+        or "--project=ra8-ci-burst-example" not in seen[0][0]
+    ):
+        print(f"gc_images.py --selftest FAIL: unexpected delete argv {seen!r}", file=sys.stderr)
+        return False
+    return _selftest_in_use_and_fail_loud()
 
 
 def _selftest() -> int:
@@ -533,56 +774,6 @@ def _selftest() -> int:
     return 0
 
 
-def _selftest_cli_guards(now: datetime) -> bool:
-    """Verify CLI delete option-injection refusal, project scoping, and tier validation."""
-    for bad_kwargs in (
-        {"tiers": {"gcp"}, "gcp_project": ""},
-        {"tiers": {"proxmox"}},
-        {"tiers": {"hyperv"}},
-    ):
-        try:
-            LiveCLIGCDriver(**bad_kwargs)  # type: ignore[arg-type]
-        except GCError:
-            continue
-        print(
-            f"gc_images.py --selftest FAIL: accepted unsafe config {bad_kwargs!r}", file=sys.stderr
-        )
-        return False
-
-    live = LiveCLIGCDriver(gcp_project="ra8-ci-burst-example")
-    for bad_tier, bad_id, bad_name in (
-        ("azure", "-flag", "ok"),
-        ("azure", "bad id", "ok"),
-        ("gcp", "ok", "--project=evil"),
-        ("gcp", "ok", ""),
-    ):
-        rec = ImageRecord(bad_tier, "linux", bad_id, bad_name, "candidate", now)
-        try:
-            live.delete_image(rec)
-        except GCError:
-            continue
-        print(f"gc_images.py --selftest FAIL: accepted unsafe {bad_tier} id", file=sys.stderr)
-        return False
-
-    seen: list[tuple[list[str], object]] = []
-
-    def _fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        seen.append((argv, kwargs.get("timeout")))
-        return subprocess.CompletedProcess(argv, 0, "", "")
-
-    with patch.object(subprocess, "run", side_effect=_fake_run):
-        live.delete_image(ImageRecord("gcp", "linux", "self-1", "ra8-img-1", "candidate", now))
-    if (
-        not seen
-        or seen[0][1] != CLI_TIMEOUT_SECONDS
-        or "--" not in seen[0][0]
-        or "--project=ra8-ci-burst-example" not in seen[0][0]
-    ):
-        print(f"gc_images.py --selftest FAIL: unexpected delete argv {seen!r}", file=sys.stderr)
-        return False
-    return True
-
-
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for stale golden/candidate image garbage collection."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -616,6 +807,19 @@ def main(argv: list[str] | None = None) -> int:
         help="Azure Compute Gallery name",
     )
     parser.add_argument(
+        "--config-dir",
+        action="append",
+        type=Path,
+        default=[],
+        help="Directory of controller JSON configs scanned for in_use image refs",
+    )
+    parser.add_argument(
+        "--active-ref",
+        action="append",
+        default=[],
+        help="Additional image ID or name currently in use (never deleted)",
+    )
+    parser.add_argument(
         "--apply",
         action="store_true",
         help="Delete matched stale images (default dry-run)",
@@ -632,13 +836,32 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     keep = args.keep_promoted or int(retention["keep_promoted_generations"])
     ttl = args.candidate_max_age_hours or int(retention["candidate_max_age_hours"])
-    driver = LiveCLIGCDriver(
-        tiers=set(args.tier) if args.tier else None,
-        gcp_project=args.gcp_project,
-        azure_rg=args.azure_rg,
-        azure_gallery=args.azure_gallery,
-    )
-    result = run_gc(driver, keep_promoted=keep, candidate_max_age_hours=ttl, apply=bool(args.apply))
+    tiers = set(args.tier) if args.tier else None
+    if tiers is None and not args.gcp_project.strip():
+        sys.stderr.write(
+            "gc_images.py: note -- skipping gcp tier because --gcp-project was not provided "
+            "(scanning azure tier only).\n"
+        )
+    try:
+        driver = LiveCLIGCDriver(
+            GCDriverConfig(
+                tiers=tiers,
+                gcp_project=args.gcp_project,
+                azure_rg=args.azure_rg,
+                azure_gallery=args.azure_gallery,
+                active_refs=set(args.active_ref),
+                config_dirs=list(args.config_dir),
+            )
+        )
+        result = run_gc(
+            driver,
+            keep_promoted=keep,
+            candidate_max_age_hours=ttl,
+            apply=bool(args.apply),
+        )
+    except GCError as exc:
+        sys.stderr.write(f"gc_images.py: ERROR -- {exc}\n")
+        return 1
     sys.stdout.write(json.dumps(result, indent=2) + "\n")
     return 0
 

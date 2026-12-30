@@ -102,6 +102,11 @@ if [[ "$-" == *p* ]]; then
     *) usage ;;
   esac
 
+  case "$CMD" in
+    status | on | off | cycle) ;;
+    *) usage ;;
+  esac
+
   # PI_HOST is only needed for `board`, which uploads to and runs on the Pi. `pi`
   # and `relay` are driven directly from this workstation and never touch it.
   if [[ "$TARGET" == "board" ]]; then
@@ -229,8 +234,15 @@ if [[ "$-" == *p* ]]; then
     # to survive the cleanup and reach the caller -- `python3 ...; rm -rf` threw it
     # away and the unconditional DONE below then reported a failed power cycle as
     # a successful one.
-    # shellcheck disable=SC2029  # $REMOTE_DIR and $CMD are validated local values.
-    ssh "$PI_HOST" "cd '$REMOTE_DIR/scripts/hil' && /opt/ra8-hil-python/bin/python3 -B -E -s tapo_control.py board $CMD; rc=\$?; rm -rf -- '$REMOTE_DIR'; exit \$rc" ||
+    ssh "$PI_HOST" /bin/bash -p -s -- "$REMOTE_DIR" "$CMD" <<'REMOTE' ||
+set -u
+remote_dir="$1"
+cmd="$2"
+cd "$remote_dir/scripts/hil" && /opt/ra8-hil-python/bin/python3 -B -E -s tapo_control.py board "$cmd"
+rc=$?
+rm -rf -- "$remote_dir"
+exit "$rc"
+REMOTE
       {
         echo -e "${RED}[hil_tapo FAIL]${NC} ${TARGET} $CMD -- plug did not switch"
         exit 1

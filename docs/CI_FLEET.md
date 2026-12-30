@@ -1,6 +1,11 @@
-# The CI fleet: declared, not hand-built
+# The CI fleet: declared, not hand-built (optional reference deployment)
 
-Every static machine this project's CI and HIL tooling touches is declared in
+> **Self-hosting note:** This document describes the RA8 project's optional
+> multi-tier reference fleet (Azure, GCP Spot, Proxmox VE, Windows Hyper-V, and
+> physical HIL benches). For a standalone single-node Linux setup using the
+> built-in `container` driver, see [`SELF_HOSTING.md`](SELF_HOSTING.md).
+
+Every static machine this reference CI and HIL deployment touches is declared in
 **one private file** (default `~/.config/ra8ci/fleet.yml`, overridden via
 `RA8_FLEET_FILE`). Inventory, playbook selection, transport, and role variables
 are derived from it; the tracked [example](../infra/fleet.yml) uses
@@ -50,15 +55,6 @@ The Windows emulator suite (`ra8-ci-windows`) runs on Azure `ra8ci-win-2025`
 primary with Proxmox `9012` / Hyper-V overflow. Both disposable guest profiles
 run configuration self-tests under `just check`.
 
-**Windows Cutover Receipt (`RA8CI-322`):** Verified on `2026-12-14` via
-`bsikar/ra8-emulator` workflow run `49379525434` (`job/151974118752`, branch
-`main`, commit `032933b7de429accc9ca6a0ea6b9a80b315fd000`) on provisioned
-Azure Windows guest (`runner-01`, label `ra8-ci-windows`), running
-`C:\Program Files\ra8-ci\ra8-ci.exe emulator-windows` (`windows-sr2` host
-camera regression + `ReleaseFast` host history session suites, receipt
-`ra8-ci: local run c783cf1a456228718ee9c76c9378e422 unsynced`). Hosted
-`windows-latest` fallback in `bsikar/ra8-emulator` `.github/workflows/ci.yml`
-is retired.
 
 ---
 

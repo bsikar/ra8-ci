@@ -34,7 +34,7 @@
 
     <rect x="570" y="82" width="514" height="84" rx="5" fill="none" stroke="#0969da" stroke-width="1.2"/>
     <text x="827" y="101" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">Azure, GCP Spot &amp; Hyper-V Runners (SSH -R Tunnel)</text>
-    <text x="827" y="119" text-anchor="middle" fill="#1b1f24" font-size="9">pre-job: ra8-ci cache prefetch (SHA-256 verified .tar.gz unpack)</text>
+    <text x="827" y="119" text-anchor="middle" fill="#1b1f24" font-size="9">pre-job: ra8-ci cache prefetch (SHA-256 verified zstd 4-layer CAS)</text>
     <text x="827" y="135" text-anchor="middle" fill="#57606a" font-size="9">post-job: ra8-ci cache sync (content-addressed upload, fail-open)</text>
     <text x="827" y="151" text-anchor="middle" fill="#57606a" font-size="9">controller SSH reverse tunnel (-R) -&gt; ra8ci-plane 127.0.0.1:8082</text>
 
@@ -69,7 +69,7 @@
     <text x="560" y="332" text-anchor="middle" fill="#1b1f24" font-size="9">repos/&lt;o&gt;/&lt;r&gt;/blobs/&lt;sha256&gt; + manifests/</text>
     <text x="560" y="348" text-anchor="middle" fill="#8250df" font-size="9">HMAC-SHA256 repo-scoped bearer tokens</text>
     <text x="560" y="364" text-anchor="middle" fill="#57606a" font-size="9">20 GiB cap, 512 MiB/obj, 14d TTL, 15m LRU</text>
-    <text x="560" y="380" text-anchor="middle" fill="#1a7f37" font-size="9">zig_sync.go deterministic .tar.gz sync</text>
+    <text x="560" y="380" text-anchor="middle" fill="#1a7f37" font-size="9">4-layer zstd CAS + zig_sync.go</text>
     <text x="560" y="396" text-anchor="middle" fill="#57606a" font-size="9">RA8_CI_CACHE_METRICS_FILE -&gt; dashboard</text>
 
     <line x1="728" y1="345" x2="746" y2="345" stroke="#0969da" stroke-width="1.3" marker-end="url(#aAcc)"/>
@@ -108,7 +108,7 @@
     <rect x="304" y="516" width="244" height="208" rx="5" fill="none" stroke="#0969da" stroke-width="1.3"/>
     <text x="426" y="536" text-anchor="middle" fill="#0969da" font-size="10" font-weight="bold">PostgreSQL 17 (control-plane VM)</text>
     <text x="426" y="556" text-anchor="middle" fill="#1b1f24" font-size="9">ra8ci-plane control DB</text>
-    <text x="426" y="572" text-anchor="middle" fill="#57606a" font-size="9">migrations 0001..0038</text>
+    <text x="426" y="572" text-anchor="middle" fill="#57606a" font-size="9">migrations 0001..0039</text>
     <text x="426" y="588" text-anchor="middle" fill="#57606a" font-size="9">runs, runner_vms, leases</text>
     <text x="426" y="604" text-anchor="middle" fill="#0969da" font-size="9">runner_vm_terraform_states</text>
     <text x="426" y="620" text-anchor="middle" fill="#57606a" font-size="9">(encrypted runner tfstate)</text>

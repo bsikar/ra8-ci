@@ -153,12 +153,13 @@ if [[ "$-" == *p* ]]; then
     fi
   }
   pi_write() {
-    local remote="$1"
+    local remote="$1" q_remote
     if ((LOCAL_PI)); then
       cat >"$remote"
     else
-      # shellcheck disable=SC2029  # ${remote} is the local caller's chosen path; it must expand before ssh.
-      ssh "$PI_HOST" "cat > ${remote}"
+      printf -v q_remote '%q' "$remote"
+      # shellcheck disable=SC2029  # q_remote is shell-quoted locally before ssh.
+      ssh "$PI_HOST" "cat > ${q_remote}"
     fi
   }
 
@@ -203,7 +204,15 @@ if [[ "$-" == *p* ]]; then
     echo -e "${RED}[ERROR]${NC} hex not found: $HEX"
     exit 1
   }
+  [[ "$BOOT_S" =~ ^[1-9][0-9]*$ ]] || {
+    echo -e "${RED}[ERROR]${NC} invalid --boot-seconds: $BOOT_S" >&2
+    exit 2
+  }
   [[ -z "$APP_NAME" ]] && APP_NAME="$(basename "$HEX" .hex)"
+  [[ "$APP_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || {
+    echo -e "${RED}[ERROR]${NC} invalid --app-name: $APP_NAME" >&2
+    exit 2
+  }
 
   # 1. Flash the app.
   echo -e "${YELLOW}[alive]${NC} flashing ${APP_NAME}..."
@@ -252,8 +261,15 @@ REMOTE
     echo -e "${RED}[alive]${NC} could not resolve the board console"
     exit 1
   }
+  [[ "$UART_DEV" =~ ^/dev/[A-Za-z0-9._/-]+$ && "$UART_DEV" != *".."* ]] || {
+    echo -e "${RED}[alive]${NC} invalid resolved UART device: $UART_DEV" >&2
+    exit 2
+  }
+  printf -v q_uart_dev '%q' "$UART_DEV"
+  printf -v q_boot_s '%q' "$BOOT_S"
+  printf -v q_uart_cap '%q' "$REMOTE_UART_CAP"
   echo -e "${YELLOW}[alive]${NC} capturing UART on ${UART_DEV} for ${BOOT_S}s..."
-  pi_run "stty -F ${UART_DEV} 115200 raw -echo cs8 -cstopb -parenb 2>/dev/null; timeout ${BOOT_S} cat ${UART_DEV} > '${REMOTE_UART_CAP}' 2>/dev/null || true"
+  pi_run "stty -F ${q_uart_dev} 115200 raw -echo cs8 -cstopb -parenb 2>/dev/null; timeout ${q_boot_s} cat ${q_uart_dev} > ${q_uart_cap} 2>/dev/null || true"
   if ((LOCAL_PI == 0)); then
     pi_pull "${REMOTE_UART_CAP}" "${UART_CAP}"
   fi
@@ -292,7 +308,10 @@ EOF
     JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$PI_TMP" >"$PI_LOG" 2>&1 || true
   else
     pi_write "${PI_TMP}" <<<"$JLINK_SCRIPT"
-    pi_run "JLinkExe -nogui 1 -SelectEmuBySN ${JLINK_SN} -commanderscript '${PI_TMP}' > '${REMOTE_PI_LOG}' 2>&1 || true"
+    printf -v q_jlink_sn '%q' "$JLINK_SN"
+    printf -v q_pi_tmp '%q' "$PI_TMP"
+    printf -v q_pi_log '%q' "$REMOTE_PI_LOG"
+    pi_run "JLinkExe -nogui 1 -SelectEmuBySN ${q_jlink_sn} -commanderscript ${q_pi_tmp} > ${q_pi_log} 2>&1 || true"
     pi_pull "${REMOTE_PI_LOG}" "${PI_LOG}"
   fi
 

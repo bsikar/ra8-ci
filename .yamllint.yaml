@@ -11,7 +11,7 @@
 extends: default
 
 rules:
-  # 100 columns, matching .clang-format ColumnLimit and .editorconfig. The
+  # 100 columns, matching pyproject.toml Ruff line-length and .editorconfig. The
   # yamllint default of 80 is narrower than every other language in this tree.
   line-length:
     max: 100

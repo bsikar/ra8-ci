@@ -1,6 +1,12 @@
-# Project infrastructure
+# Project infrastructure (optional reference home-lab deployment)
 
-Overview of the static lab estate, how roles relate, and how to rebuild them.
+> **Self-hosting note:** This document describes the RA8 project's optional
+> multi-host home-lab reference deployment. For a standalone single-node Linux
+> installation without Proxmox, k3s, OpenBao, or physical HIL hardware, start
+> with [`SELF_HOSTING.md`](SELF_HOSTING.md) and
+> [`engine/docs/INTEGRATION.md`](../engine/docs/INTEGRATION.md).
+
+Overview of the reference static lab estate, how roles relate, and how to rebuild them.
 Deployment-specific inventory belongs in private operator configuration, never
 in this repository. For the per-role index see [`infra/README.md`](../infra/README.md);
 for host declarations and ephemeral runner lifecycle/failover see [`CI_FLEET.md`](CI_FLEET.md).
@@ -25,7 +31,7 @@ keep live coordinates outside Git.
 
 ### The single most load-bearing fact
 
-**`k3s-pve` and `dev` share the same 10-core / 16-thread i5-12600K (`pve1`) and
+**`k3s-pve` and `dev` share the same shared hypervisor host (`pve1`, 10 cores / 16 threads) and
 are allocated 28 vCPU combined (~1.75x oversubscribed before any load).**
 `k3s-pve` alone has been measured at load average 68-110 on its 16 vCPU while
 agents simultaneously ran gates on `dev`. Almost every "runner timed out"

@@ -154,6 +154,11 @@ check-scripts:
     python3 -B infra/terraform/lab-guest-policy.py --selftest
     python3 -B infra/k8s/mcp/verify_mcp_hosting.py --selftest
     python3 -B infra/k8s/mcp/verify_mcp_hosting.py
+    python3 -B scripts/checks/test_hil_privileged.py --selftest
+    python3 -B scripts/checks/check_powershell.py --selftest
+    python3 -B scripts/checks/check_powershell.py
+    python3 -B scripts/checks/run_selftests.py --selftest
+    python3 -B scripts/checks/run_selftests.py
 
 # Store integration tests against a throwaway loopback Postgres in podman (Linux)
 check-integration:

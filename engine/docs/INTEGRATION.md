@@ -41,7 +41,7 @@ reason.
 ## 2. A deployment file
 
 Board access is deny-by-default, and the deployment file is the only door.
-It is a versioned YAML document named by the `DEPLOYMENT_FILE` environment
+It is a versioned YAML document named by the `RA8_CI_DEPLOYMENT_FILE` environment
 variable:
 
 ```yaml
@@ -96,17 +96,17 @@ and the existing commit pin.
 
 ## 3. The serving environment
 
-The server (`serve`) requires: `RA8_CI_DATABASE_URL`, `RA8_CI_TLS_CERT`,
+The server (`server`) requires: `RA8_CI_DATABASE_URL`, `RA8_CI_TLS_CERT`,
 `RA8_CI_TLS_KEY`, `RA8_CI_CLIENT_CA`, `RA8_CI_LISTEN_ADDR`, and
-`RA8_CI_TERRAFORM_STATE_KEY_FILE`, plus `DEPLOYMENT_FILE` for the grant map
+`RA8_CI_TERRAFORM_STATE_KEY_FILE`, plus `RA8_CI_DEPLOYMENT_FILE` for the grant map
 above. Peers authenticate with client certificates signed by the client CA.
 
 ## 4. Lab scripts
 
 The lab side is the worker and board tooling the repository ships as CLIs:
 the runner agent (`agent`), the board agent and its lease flow
-(`board-agent`, `board`, `board-free`), the HIL sign/verify pair
-(`hil-sign-neutral`, `hil-verify`), and the run submission path (`run`).
+(`board-agent`, `board status|take|free|...`), the HIL sign/verify pair
+(`hil sign-neutral`, `hil verify-capture`), and the run submission path (`run`).
 A new project brings its own build scripts; the engine, the grant map and
 the catalog are the integration surface.
 

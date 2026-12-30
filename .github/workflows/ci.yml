@@ -20,19 +20,19 @@ concurrency:
 
 jobs:
   go:
-    name: Go (engine + adapters)
+    name: Go (engine + adapters, -race & coverage)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5
         with:
           go-version-file: engine/go.mod
           cache-dependency-path: |
             engine/go.sum
             tools/ra8-ci-adapter/go.sum
 
-      - name: Check engine (gofmt, cross-OS vet, tests, build)
+      - name: Check engine (gofmt, cross-OS vet, -race tests, build)
         run: |
           cd engine
           export GOWORK=off
@@ -44,10 +44,10 @@ jobs:
           for os in linux windows darwin; do
             GOOS="$os" go vet ./...
           done
-          go test -count=1 ./...
+          go test -race -count=1 ./...
           go build -o /dev/null .
 
-      - name: Check provider adapters (gofmt, vet, tests, build)
+      - name: Check provider adapters (gofmt, vet, -race tests, build)
         run: |
           cd tools/ra8-ci-adapter
           export GOWORK=off
@@ -57,20 +57,60 @@ jobs:
             exit 1
           fi
           go vet -mod=readonly ./...
-          go test -mod=readonly -count=1 ./...
+          go test -mod=readonly -race -count=1 ./...
           go build -mod=readonly -o /dev/null ./ra8-ci
+
+      - name: Enforce Go coverage floors (engine critical packages + adapters)
+        run: |
+          python3 scripts/checks/check_go.py --selftest
+          python3 scripts/checks/check_go.py --coverage --floor 85.0 --require
+
+  go-integration:
+    name: Go PostgreSQL integration tests (-race)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_integration_password
+          POSTGRES_DB: ra8ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ra8ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: |
+            engine/go.sum
+
+      - name: Run PostgreSQL integration test suite with -race
+        env:
+          GOWORK: "off"
+          RA8_CI_TEST_PG_DSN: >-
+            postgres://postgres:ci_integration_password@127.0.0.1:5432/ra8ci_test?sslmode=disable
+        run: |
+          cd engine
+          go test -race -tags integration -count=1 ./...
 
   scripts-and-lint:
     name: Python, scripts, YAML & Ansible
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86  # v5
         with:
           enable-cache: true
 
-      - uses: extractions/setup-just@v2
+      - uses: extractions/setup-just@dd310ad5a97d8e7b41793f8ef055398d51ad4de6  # v2
 
       - name: Install pinned shfmt
         run: |
@@ -87,7 +127,7 @@ jobs:
           uv sync --locked
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
-      - name: Run repository script checks and selftests
+      - name: Run repository script checks, HIL helper unit tests, and selftests
         run: |
           just check-scripts
           python3 -B infra/verify_deploy_hardening.py
@@ -103,7 +143,7 @@ jobs:
           just setup-ansible
           cd infra/ansible
           export ANSIBLE_CONFIG="$PWD/ansible.cfg"
-          for pb in playbooks/*.yml ra8ci-service/site.yml; do
+          for pb in playbooks/*.yml ra8ci-service/site.yml ra8-mcp/site.yml; do
             ansible-playbook --syntax-check -i "localhost," "$pb"
           done
 
@@ -111,9 +151,9 @@ jobs:
     name: OpenTofu validate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
-      - uses: opentofu/setup-opentofu@v1
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f  # v1
         with:
           tofu_wrapper: false
 

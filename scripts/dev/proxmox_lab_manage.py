@@ -49,7 +49,8 @@ LAB_CI_GATEWAY = os.environ.get("RA8_LAB_CI_GATEWAY", "198.51.100.1")
 LAB_CI_ADDRESS_PREFIX = os.environ.get("RA8_LAB_CI_ADDRESS_PREFIX", "198.51.100.")
 LAB_DEFAULT_LINUX_VM_ID = 9002
 DEV_VM_ID = 9000
-WINDOWS_VM_ID = 9021
+WINDOWS_VM_ID = 9010
+WINDOWS_GUEST_IP = os.environ.get("RA8_LAB_WIN_GUEST_IP", "192.0.2.20")
 PROTECTED_TEMPLATE_IDS = {9001, 9011, 9012}
 LINUX_RESERVED_IDS = {DEV_VM_ID, 9001, 9011, 9012, WINDOWS_VM_ID}
 
@@ -109,7 +110,9 @@ def vm_ip(vmid: int) -> str:
     """Resolve an approved lab VMID to its guest address."""
     in_range = LAB_VM_ID_MIN <= vmid <= LAB_VM_ID_MAX
     if in_range and vmid not in PROTECTED_TEMPLATE_IDS and vmid != DEV_VM_ID:
-        offset = 31 if vmid == WINDOWS_VM_ID else (vmid - 9000 + 10)
+        if vmid == WINDOWS_VM_ID:
+            return WINDOWS_GUEST_IP
+        offset = vmid - 9000 + 10
         return f"{LAB_CI_ADDRESS_PREFIX}{offset}"
     msg = f"VMID {vmid} is outside the guest address allowlist"
     raise ValueError(msg)
@@ -193,7 +196,7 @@ def linux_run_cleanup_script(vmid: int, run_id: str) -> str:
         'cleanup with a mismatched state marker\' >&2; exit 1; }\nif nft list table ip "$table" '
         '>/dev/null 2>&1; then\n    nft delete table ip "$table"\nfi\nother_tables=$(nft list '
         'tables | awk \'$1 == "table" && $2 == "ip" && '
-        '\'$3 ~ /^ra8_lab_ci_[0-9a-f]{16}$/ {print $3}\')\n'
+        '$3 ~ /^ra8_lab_ci_[0-9a-f]{16}$/ {print $3}\')\n'
         "children=$(ip -o link show master \"$bridge\" 2>/dev/null | awk -F': ' '{print $2}')\nif"
         ' [[ -n "$other_tables" || -n "$children" ]]; then\n    echo \'Preserving shared vmbr19; '
         "other run tables or guest ports remain.'\n    exit 0\nfi\n[[ \"$(ip -o -4 addr show dev "
@@ -607,6 +610,24 @@ def _prompt_ssh_vm(running_vms: list[dict[str, Any]]) -> dict[str, Any] | None:
     return None
 
 
+def _build_remote_key_ssh_cmd(
+    remote_key: str,
+    user: str,
+    ip: str,
+    remaining_cmd: list[str],
+) -> str:
+    """Build the hypervisor-side sudo ssh command with guest args shell-quoted."""
+    ssh_cmd = (
+        f"ssh -i {shlex.quote(remote_key)} "
+        "-o BatchMode=yes -o StrictHostKeyChecking=no "
+        "-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "
+        f"{shlex.quote(f'{user}@{ip}')}"
+    )
+    if remaining_cmd:
+        ssh_cmd += f" {shlex.quote(shlex.join(remaining_cmd))}"
+    return f"sudo {ssh_cmd}"
+
+
 def _exec_remote_key_ssh(selected_vm: dict[str, Any], remaining_cmd: list[str]) -> int:
     """Connect to the selected VM using the run key stored on the Proxmox host."""
     run_id = selected_vm["run_id"]
@@ -622,17 +643,10 @@ def _exec_remote_key_ssh(selected_vm: dict[str, Any], remaining_cmd: list[str]) 
     if probe.returncode == 0:
         ip = selected_vm["ip"]
         user = "Administrator" if selected_vm["type"] == "windows" else DEFAULT_USER
-        ssh_cmd = (
-            f"ssh -i {shlex.quote(remote_key)} "
-            "-o BatchMode=yes -o StrictHostKeyChecking=no "
-            "-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "
-            f"{user}@{ip}"
-        )
-        if remaining_cmd:
-            ssh_cmd += f" {' '.join(remaining_cmd)}"
+        remote_cmd = _build_remote_key_ssh_cmd(remote_key, user, ip, remaining_cmd)
         os.execvp(  # noqa: S606 -- replacing the process hands the terminal to interactive ssh
             "ssh",  # noqa: S607 -- ssh from PATH
-            ["ssh", "-t", SSH_ALIAS, f"sudo {ssh_cmd}"],
+            ["ssh", "-t", SSH_ALIAS, remote_cmd],
         )
         return 0
 
@@ -851,8 +865,9 @@ def _expect_value_error(fn: Callable[[int | str], object], arg: int | str, label
 
 def _run_selftest() -> None:
     """Run internal unit checks for VM identity, path layout, and cleanup guards."""
-    for vmid, exp in ((9002, "12"), (9099, "109"), (9021, "31"), (9010, "20")):
+    for vmid, exp in ((9002, "12"), (9099, "109"), (9021, "31")):
         _require(vm_ip(vmid) == f"{LAB_CI_ADDRESS_PREFIX}{exp}", "vm_ip")
+    _require(vm_ip(WINDOWS_VM_ID) == WINDOWS_GUEST_IP, "windows vm_ip")
     _require(linux_vm_identity("9002") == (9002, f"{LAB_CI_ADDRESS_PREFIX}12"), "linux_vm_identity")
     rid = "aaaaaaaaaaaaaaaa"
     pa = run_paths("linux", rid, LAB_DEFAULT_LINUX_VM_ID)
@@ -873,7 +888,7 @@ def _run_selftest() -> None:
     sp.add_argument("profile", nargs="?", default="all")
     sp.add_argument("run_id", nargs="?")
     _require(parser.parse_args(["stop", "linux", rid]).run_id == rid, "explicit stop run_id")
-    for bad_str in ("9000", "9001", "9011", "9012", "9021", "9100", "09002"):
+    for bad_str in ("9000", "9001", "9010", "9011", "9012", "9100", "09002"):
         _expect_value_error(
             linux_vm_identity, bad_str, f"accepted protected/out-of-range VMID {bad_str}"
         )
@@ -888,7 +903,17 @@ def _run_selftest() -> None:
     _require('nft delete table ip "$table"' in cs, "cleanup table")
     _require("other_tables=$(nft list tables" in cs, "cleanup other tables")
     _require('ip link delete "$bridge" type bridge' in cs, "cleanup bridge")
-    for bad_int in (9000, 9001, 9011, 9012, 9021, 9100):
+    bash_bin = shutil.which("bash")
+    if bash_bin is not None:
+        syntax = subprocess.run(  # noqa: S603 -- resolved bash binary validating generated script
+            [bash_bin, "-n"], input=cs, capture_output=True, text=True, check=False
+        )
+        _require(syntax.returncode == 0, f"cleanup bash -n failed: {syntax.stderr}")
+    cmd = ["echo", "$(id); rm -rf /"]
+    key = "/var/lib/ra8-lab/linux/0123456789abcdef/id_ed25519"
+    quoted = _build_remote_key_ssh_cmd(key, DEFAULT_USER, "198.51.100.12", cmd)
+    _require(shlex.quote(shlex.join(cmd)) in quoted, "quoted guest cmd")
+    for bad_int in (9000, 9001, 9010, 9011, 9012, 9100):
         _expect_value_error(
             lambda v: linux_run_cleanup_script(int(v), "0123456789abcdef"),
             bad_int,
@@ -897,38 +922,29 @@ def _run_selftest() -> None:
     print("proxmox_lab_manage.py --selftest: PASS")
 
 
-def _add_profile_keep_parser(
-    subparsers: argparse._SubParsersAction[argparse.ArgumentParser], name: str, help_text: str
-) -> None:
-    """Register one runner command taking optional profile and --keep flag."""
-    sub = subparsers.add_parser(name, help=help_text)
-    sub.add_argument(
-        "profile", nargs="?", default="linux", choices=["linux", "windows"], help="CI profile"
-    )
-    sub.add_argument("--keep", action="store_true", help="Keep VM after run finishes")
-
-
 def _build_parser() -> argparse.ArgumentParser:
     """Construct the CLI argument parser for Proxmox lab subcommands."""
     parser = argparse.ArgumentParser(description="Proxmox Lab CI & VM Management")
-    subparsers = parser.add_subparsers(dest="subcommand", required=True)
-    subparsers.add_parser("list", help="List active or preserved lab VMs")
-    _add_profile_keep_parser(subparsers, "ci", "Run CI on Proxmox and stream live logs")
-    _add_profile_keep_parser(subparsers, "start", "Start CI in background on Proxmox")
-    logs_p = subparsers.add_parser("logs", help="Stream live CI logs from Proxmox")
-    logs_p.add_argument(
-        "profile", nargs="?", default="linux", choices=["linux", "windows"], help="CI profile"
-    )
+    sp = parser.add_subparsers(dest="subcommand", required=True)
+    profiles = ["linux", "windows"]
+    sp.add_parser("list", help="List active or preserved lab VMs")
+    for name, text in (
+        ("ci", "Run CI on Proxmox and stream live logs"),
+        ("start", "Start CI in background on Proxmox"),
+    ):
+        sub = sp.add_parser(name, help=text)
+        sub.add_argument("profile", nargs="?", default="linux", choices=profiles, help="CI profile")
+        sub.add_argument("--keep", action="store_true", help="Keep VM after run finishes")
+    logs_p = sp.add_parser("logs", help="Stream live CI logs from Proxmox")
+    logs_p.add_argument("profile", nargs="?", default="linux", choices=profiles, help="CI profile")
     logs_p.add_argument("run_id", nargs="?", help="specific run ID")
-    subparsers.add_parser("status", help="Show status of running background CI jobs on Proxmox")
-    stop_p = subparsers.add_parser("stop", help="Stop and cancel active CI run(s) on Proxmox")
+    sp.add_parser("status", help="Show status of running background CI jobs on Proxmox")
+    stop_p = sp.add_parser("stop", help="Stop and cancel active CI run(s) on Proxmox")
     stop_p.add_argument("profile", nargs="?", default="all", help="linux, windows, or all")
     stop_p.add_argument("run_id", nargs="?", help="specific run ID to stop")
-    destroy_p = subparsers.add_parser("destroy", help="Tear down preserved lab VMs and network")
+    destroy_p = sp.add_parser("destroy", help="Tear down preserved lab VMs and network")
     destroy_p.add_argument("target", nargs="?", default="all", help="VM ID, type, or 'all'")
-    sweep_p = subparsers.add_parser(
-        "sweep-orphans", help="Sweep .tfstate-free runner guests in pool ra8-tf-lab"
-    )
+    sweep_p = sp.add_parser("sweep-orphans", help="Sweep .tfstate-free guests in pool ra8-tf-lab")
     sweep_p.add_argument("--dry-run", action="store_true", help="Report matches only")
     sweep_p.add_argument("target", nargs="?", default="all", help="VMID or ID prefix")
     return parser
@@ -949,17 +965,9 @@ def cmd_sweep_orphans(args: argparse.Namespace) -> int:
 
 def _dispatch(args: argparse.Namespace) -> int:
     """Dispatch parsed CLI arguments to the matching subcommand handler."""
-    handlers = {
-        "list": cmd_list,
-        "ci": cmd_ci,
-        "start": cmd_start,
-        "logs": cmd_logs,
-        "status": cmd_status,
-        "stop": cmd_stop,
-        "ssh": cmd_ssh,
-        "destroy": cmd_destroy,
-        "sweep-orphans": cmd_sweep_orphans,
-    }
+    handlers = {"list": cmd_list, "ci": cmd_ci, "start": cmd_start, "logs": cmd_logs,
+                "status": cmd_status, "stop": cmd_stop, "ssh": cmd_ssh, "destroy": cmd_destroy,
+                "sweep-orphans": cmd_sweep_orphans}
     return handlers[args.subcommand](args)
 
 

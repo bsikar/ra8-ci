@@ -9,25 +9,26 @@ default:
     @echo "WS - Isolated Git Agent Workspaces & CI Status"
     @echo ""
     @echo "COMMANDS:"
-    @echo "  just workspace::new <name>               Create isolated worktree workspace"
-    @echo "  just workspace::new <name> ref=<commit>  Create workspace branched from git ref"
-    @echo "  just workspace::free <name>              Delete and release an agent workspace"
-    @echo "  just workspace::list                     List all active agent workspaces"
-    @echo "  just workspace::reap                     Prune stale/orphaned workspaces"
-    @echo "  just workspace::doctor                   Check workspace environment sanity"
+    @echo "  just workspace::new <name> [ref]  Create isolated worktree workspace (optionally from ref)"
+    @echo "  just workspace::free <name>       Delete and release an agent workspace"
+    @echo "  just workspace::list              List all active agent workspaces"
+    @echo "  just workspace::reap              Prune stale/orphaned workspaces"
+    @echo "  just workspace::doctor            Check workspace environment sanity"
     @echo ""
 
 # Create isolated agent git-worktree workspace on shared verification box
 new name ref="":
     #!/bin/bash -p
     set -euo pipefail
+    name={{ quote(name) }}
+    ref={{ quote(ref) }}
     extra=()
-    [ -n "{{ ref }}" ] && extra=("{{ ref }}")
-    /bin/bash -p scripts/dev/agent_workspace.sh create "{{ name }}" "${extra[@]}"
+    [ -n "$ref" ] && extra=("$ref")
+    /bin/bash -p scripts/dev/agent_workspace.sh create "$name" "${extra[@]}"
 
 # Release and delete an agent workspace
 free name:
-    /bin/bash -p scripts/dev/agent_workspace.sh release "{{ name }}"
+    /bin/bash -p scripts/dev/agent_workspace.sh release {{ quote(name) }}
 
 # List all active agent workspaces
 list:
@@ -42,5 +43,6 @@ reap force="0":
     #!/bin/bash -p
     set -euo pipefail
     extra=()
-    [ "{{ force }}" = "1" ] && extra=(--force)
+    force={{ quote(force) }}
+    [ "$force" = "1" ] && extra=(--force)
     /bin/bash -p scripts/dev/agent_workspace.sh reap "${extra[@]}"

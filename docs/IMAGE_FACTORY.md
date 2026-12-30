@@ -50,8 +50,10 @@ Plan or execute candidate rebuilds on pin drift or scheduled cadence via
 
 ```sh
 python3 -B infra/images/rebuild_candidates.py --selftest
-python3 -B infra/images/rebuild_candidates.py --trigger scheduled --force
-python3 -B infra/images/rebuild_candidates.py --trigger pin-change --apply
+python3 -B infra/images/rebuild_candidates.py --trigger scheduled --force \
+  --hyperv-ssh-host <windows-host> --receipt-out /tmp/rebuild-receipt.json
+python3 -B infra/images/rebuild_candidates.py --trigger pin-change --apply \
+  --hyperv-ssh-host <windows-host> --receipt-out /tmp/rebuild-receipt.json
 ```
 
 ## 3. Automated 1-VM-per-Tier Canary Smoke Gate
@@ -67,8 +69,17 @@ canary resource, promotion is blocked across all tiers.
 
 ```sh
 python3 -B infra/images/canary_gate.py --selftest
-python3 -B infra/images/canary_gate.py --apply --receipt-out /tmp/canary-receipt.json
+python3 -B infra/images/canary_gate.py --apply \
+  --receipt-in /tmp/rebuild-receipt.json \
+  --azure-rg rg-ra8ci-images \
+  --gcp-project <gcp-project-id> --gcp-zone us-central1-a \
+  --proxmox-ssh-host pve --hyperv-ssh-host <windows-host> \
+  --repo-smoke --receipt-out /tmp/canary-receipt.json
 ```
+
+Pass `--hil-upload-host <hostname-or-ip>` (or set `RA8_CI_HIL_UPLOAD_HOST`) to
+include the synthetic TLS reachability probe from GCP Linux canaries to the HIL
+artifact upload endpoint.
 
 ## 4. Zero-Downtime Rollout & Rollback Procedure
 
@@ -104,15 +115,20 @@ Because the last **2 promoted generations** per `(tier, os)` are retained:
 ## 5. Stale-Image Garbage Collection (`keep=2`)
 
 [`infra/images/gc_images.py`](../infra/images/gc_images.py) enforces retention
-per `(tier, os)` bucket:
+per `(tier, os)` bucket across live cloud tiers (**Azure** and **GCP**; Proxmox
+and Hyper-V template retention is currently managed manually):
 
 - Always keeps the **last 2 promoted generations** (`retention.keep_promoted_generations: 2`).
-- Never deletes any image marked `pinned=true` or `in_use=true`.
+- Never deletes any image marked `pinned=true` or `in_use=true` (detected from
+  live cloud VM/instance references plus any JSON controller configs passed via
+  `--config-dir`).
 - Reaps unpinned candidate images older than `retention.candidate_max_age_hours` (`24h`).
-- Defaults to dry-run; pass `--apply` to delete.
+- Fails loudly on missing `az`/`gcloud` binaries or non-zero CLI/auth exits.
+- Defaults to dry-run (scanning `azure` when `--gcp-project` is omitted); pass
+  `--gcp-project <id>` to include `gcp` and `--apply` to delete.
 
 ```sh
 python3 -B infra/images/gc_images.py --selftest
-python3 -B infra/images/gc_images.py
-python3 -B infra/images/gc_images.py --apply
+python3 -B infra/images/gc_images.py --tier azure --config-dir /etc/ra8-ci
+python3 -B infra/images/gc_images.py --tier azure --tier gcp --gcp-project <gcp-project-id> --config-dir /etc/ra8-ci --apply
 ```

@@ -65,15 +65,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout ra8-ci tooling
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           repository: bsikar/ra8-ci
-          ref: main
+          ref: ${{ github.workflow_sha }}
           path: ra8-ci
           persist-credentials: false
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5
         with:
           go-version-file: ra8-ci/engine/go.mod
 
@@ -104,27 +104,45 @@ jobs:
           cd ra8-ci/engine
           GOWORK=off CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/ra8-ci" .
 
-      - name: Mint scoped GitHub App token
+      - name: Mint scoped GitHub App token(s)
         id: app_token
         env:
           RA8_PIN_BOT_APP_ID: ${{ secrets.RA8_PIN_BOT_APP_ID }}
           RA8_PIN_BOT_PRIVATE_KEY: ${{ secrets.RA8_PIN_BOT_PRIVATE_KEY }}
           RA8_PIN_BOT_INSTALLATION_ID: ${{ secrets.RA8_PIN_BOT_INSTALLATION_ID }}
           WAVE: ${{ inputs.wave }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
           case "$WAVE" in
             wave1)
               repos="ra8-emulator"
-              perms="contents=write,pull_requests=write"
+              if [[ "$DRY_RUN" == "true" ]]; then
+                perms="contents=read"
+              else
+                perms="contents=write,pull_requests=write"
+              fi
               ;;
             wave2)
-              repos="ra8-emulator,ra8-firmware"
-              perms="contents=write,pull_requests=write"
+              # Separate read-only token for ra8-emulator; write token scoped to ra8-firmware only.
+              emu_tok="$("$RUNNER_TEMP/ra8-ci" pin-bot mint-token \
+                --repos "ra8-emulator" --permissions "contents=read")"
+              echo "::add-mask::$emu_tok"
+              echo "emulator_token=$emu_tok" >> "$GITHUB_OUTPUT"
+              repos="ra8-firmware"
+              if [[ "$DRY_RUN" == "true" ]]; then
+                perms="contents=read"
+              else
+                perms="contents=write,pull_requests=write"
+              fi
               ;;
             silicon-parity)
               repos="ra8-firmware"
-              perms="actions=write,contents=read"
+              if [[ "$DRY_RUN" == "true" ]]; then
+                perms="contents=read"
+              else
+                perms="actions=write,contents=read"
+              fi
               ;;
             *)
               echo "Unsupported wave: $WAVE" >&2
@@ -138,16 +156,28 @@ jobs:
 
       - name: Checkout target repository (Wave 1)
         if: inputs.wave == 'wave1'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           repository: bsikar/ra8-emulator
           ref: dev
           token: ${{ steps.app_token.outputs.token }}
           path: target
 
+      - name: Checkout ra8-emulator manifest read-only (Wave 2)
+        if: inputs.wave == 'wave2'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          repository: bsikar/ra8-emulator
+          ref: ${{ inputs.emulator_sha }}
+          token: ${{ steps.app_token.outputs.emulator_token }}
+          sparse-checkout: build.zig.zon
+          sparse-checkout-cone-mode: false
+          path: emulator
+          persist-credentials: false
+
       - name: Checkout target repository (Wave 2)
         if: inputs.wave == 'wave2'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           repository: bsikar/ra8-firmware
           ref: dev
@@ -193,6 +223,7 @@ jobs:
           args=(
             pin-bot wave2
             --emulator-sha "$EMULATOR_SHA"
+            --emulator-zon "$PWD/emulator/build.zig.zon"
             --firmware-dir "$PWD/target"
             --json
           )
@@ -222,3 +253,25 @@ jobs:
             args+=(--dry-run)
           fi
           "$RUNNER_TEMP/ra8-ci" "${args[@]}"
+
+      - name: Revoke minted GitHub App installation tokens
+        if: always()
+        env:
+          APP_TOKEN: ${{ steps.app_token.outputs.token }}
+          EMU_TOKEN: ${{ steps.app_token.outputs.emulator_token }}
+        run: |
+          set -euo pipefail
+          revoke_one() {
+            local tok="$1"
+            if [[ -z "$tok" ]]; then
+              return 0
+            fi
+            curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+              --connect-timeout 10 --max-time 30 -fsS -X DELETE \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${tok}" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              https://api.github.com/installation/token || true
+          }
+          revoke_one "$APP_TOKEN"
+          revoke_one "$EMU_TOKEN"

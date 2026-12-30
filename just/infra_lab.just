@@ -25,35 +25,39 @@ default:
 check:
     scripts/dev/proxmox_lab_ci.sh check
 
+py := if path_exists(".venv/bin/python3") == "true" { ".venv/bin/python3" } else { "python3" }
+
 # Run disposable CI on Proxmox and stream live logs. Ctrl+C detaches cleanly without killing the run.
 ci profile="linux" keep="false":
     #!/bin/bash -p
-    keep_flag=""
+    set -euo pipefail
+    args=(ci {{ quote(profile) }})
     if [[ {{ quote(keep) }} == "true" ]]; then
-        keep_flag="--keep"
+        args+=(--keep)
     fi
-    python3 scripts/dev/proxmox_lab_manage.py ci {{ quote(profile) }} $keep_flag
+    exec {{ quote(py) }} -B scripts/dev/proxmox_lab_manage.py "${args[@]}"
 
 # Start disposable CI in the background on Proxmox and exit immediately.
 start profile="linux" keep="false":
     #!/bin/bash -p
-    keep_flag=""
+    set -euo pipefail
+    args=(start {{ quote(profile) }})
     if [[ {{ quote(keep) }} == "true" ]]; then
-        keep_flag="--keep"
+        args+=(--keep)
     fi
-    python3 scripts/dev/proxmox_lab_manage.py start {{ quote(profile) }} $keep_flag
+    exec {{ quote(py) }} -B scripts/dev/proxmox_lab_manage.py "${args[@]}"
 
 # Stream live logs from an active or recent Proxmox CI run. Ctrl+C only exits the log view.
 logs profile="linux" run_id="":
-    python3 scripts/dev/proxmox_lab_manage.py logs {{ quote(profile) }} {{ quote(run_id) }}
+    {{ quote(py) }} -B scripts/dev/proxmox_lab_manage.py logs {{ quote(profile) }} {{ quote(run_id) }}
 
 # Show status of running background CI jobs on Proxmox.
 status:
-    python3 scripts/dev/proxmox_lab_manage.py status
+    {{ quote(py) }} -B scripts/dev/proxmox_lab_manage.py status
 
 # Stop and tear down an active CI run on Proxmox.
 stop profile="all" run_id="":
-    python3 scripts/dev/proxmox_lab_manage.py stop {{ quote(profile) }} {{ quote(run_id) }}
+    {{ quote(py) }} -B scripts/dev/proxmox_lab_manage.py stop {{ quote(profile) }} {{ quote(run_id) }}
 
 # Run CI via the local Terraform/Ansible driver (synchronous foreground lifecycle)
 ci-terraform profile="linux" keep="false":
@@ -69,21 +73,22 @@ ci-terraform profile="linux" keep="false":
 
 # List active or preserved lab VMs on Proxmox
 list:
-    python3 scripts/dev/proxmox_lab_manage.py list
+    {{ quote(py) }} -B scripts/dev/proxmox_lab_manage.py list
 
 # SSH into a lab VM (selects automatically if 1, interactive menu if multiple, or specify VMID/run_id/type)
 ssh *args:
     #!/bin/bash -p
-    exec python3 scripts/dev/proxmox_lab_manage.py ssh "$@"
+    set -euo pipefail
+    exec {{ quote(py) }} -B scripts/dev/proxmox_lab_manage.py ssh "$@"
 
 # Destroy preserved lab guest VM(s) and tear down the lab network
 destroy target="all":
-    python3 scripts/dev/proxmox_lab_manage.py destroy {{ quote(target) }}
+    {{ quote(py) }} -B scripts/dev/proxmox_lab_manage.py destroy {{ quote(target) }}
 
-# Prepare the Windows Server 2025 lab template (VM 9012) on Proxmox
-[confirm("Build the protected Windows Server 2025 lab template (VM 9012) on Proxmox?")]
-prepare-windows-template:
-    scripts/dev/prepare_proxmox_lab_windows_template.sh 9012
+# Prepare the Windows Server 2025 lab template (default VM 9012; 9092 for candidate) on Proxmox
+[confirm("Build the protected Windows Server 2025 lab template on Proxmox?")]
+prepare-windows-template vmid="9012":
+    /bin/bash -p scripts/dev/prepare_proxmox_lab_windows_template.sh {{ quote(vmid) }}
 
 # Prepare the Debian 12 Linux cloud lab template (VM 9001) on Proxmox
 [confirm("Build the protected Debian 12 Linux lab template (VM 9001) on Proxmox?")]
@@ -99,7 +104,14 @@ setup target="all":
 setup-cache:
     scripts/dev/setup_lab_cache.sh
 
-# Pre-bake pinned CI toolchains directly into template VM 9001 for ~5s startup
-[confirm("Bake pinned CI toolchains into Debian template VM 9001 on Proxmox?")]
-bake-template:
-    scripts/dev/bake_proxmox_lab_template.sh
+# Pre-bake pinned CI toolchains into Debian template (pass candidate_vmid=9091 for staging)
+[confirm("Bake pinned CI toolchains into Debian Proxmox template?")]
+bake-template candidate_vmid="":
+    #!/bin/bash -p
+    set -euo pipefail
+    cand={{ quote(candidate_vmid) }}
+    args=()
+    if [[ -n "$cand" ]]; then
+        args+=(--candidate-vmid "$cand")
+    fi
+    exec /bin/bash -p scripts/dev/bake_proxmox_lab_template.sh "${args[@]}"

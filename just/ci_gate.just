@@ -33,5 +33,6 @@ run name:
     set -euo pipefail
     # shellcheck source=scripts/ci/lib/native_host_gates.sh
     . scripts/ci/lib/native_host_gates.sh
-    ra8_native_host_gate_announce "{{ name }}"
-    "{{ just_executable() }}" quality::local::gate "{{ name }}"
+    name={{ quote(name) }}
+    ra8_native_host_gate_announce "$name"
+    "{{ just_executable() }}" quality::local::gate "$name"

@@ -58,65 +58,101 @@ default:
 run apps="" wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
+    wait_val={{ quote(wait) }}
+    apps_val={{ quote(apps) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
     args=()
-    [ -n "{{ apps }}" ] && args=(--only "{{ apps }}")
+    [ -n "$apps_val" ] && args=(--only "$apps_val")
     /bin/bash -p scripts/hil/dev.sh "${args[@]}"
 
-# Run the HIL suite from the current checkout (normally on the bench host).
-suite app="" directory="examples/ek_ra8d2" skip_build="0" wait="":
+# Run the HIL suite from a firmware checkout (set directory or RA8_CI_FIRMWARE_ROOT).
+suite app="" directory="" skip_build="0" wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    args=(--dir "{{ directory }}")
-    [ -n "{{ app }}" ] && args+=(--only "{{ app }}")
-    [ "{{ skip_build }}" = "1" ] && args+=(--skip-build)
+    wait_val={{ quote(wait) }}
+    app_val={{ quote(app) }}
+    dir_val={{ quote(directory) }}
+    skip_val={{ quote(skip_build) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
+    if [ -z "$dir_val" ]; then
+        if [ -n "${RA8_CI_FIRMWARE_ROOT:-}" ]; then
+            dir_val="${RA8_CI_FIRMWARE_ROOT}/examples/ek_ra8d2"
+        else
+            echo "error: pass directory=<path> or set RA8_CI_FIRMWARE_ROOT" >&2
+            exit 2
+        fi
+    fi
+    args=(--dir "$dir_val")
+    [ -n "$app_val" ] && args+=(--only "$app_val")
+    [ "$skip_val" = "1" ] && args+=(--skip-build)
     /bin/bash -p scripts/hil/all.sh "${args[@]}"
 
 # Run the ESP32-C6 lane, which requires its documented SW4/harness topology.
-c6 app="" wait="":
+c6 app="" directory="" wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    args=(--dir examples/ek_ra8d2)
-    [ -n "{{ app }}" ] && args+=(--only "{{ app }}")
+    wait_val={{ quote(wait) }}
+    app_val={{ quote(app) }}
+    dir_val={{ quote(directory) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
+    if [ -z "$dir_val" ]; then
+        if [ -n "${RA8_CI_FIRMWARE_ROOT:-}" ]; then
+            dir_val="${RA8_CI_FIRMWARE_ROOT}/examples/ek_ra8d2"
+        else
+            echo "error: pass directory=<path> or set RA8_CI_FIRMWARE_ROOT" >&2
+            exit 2
+        fi
+    fi
+    args=(--dir "$dir_val")
+    [ -n "$app_val" ] && args+=(--only "$app_val")
     /bin/bash -p scripts/hil/all.sh "${args[@]}"
 
 # Flash an app to the Pi-attached board over SSH.
 flash app wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    /bin/bash -p scripts/hil/flash.sh "{{ app }}"
+    wait_val={{ quote(wait) }}
+    app_val={{ quote(app) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
+    /bin/bash -p scripts/hil/flash.sh "$app_val"
 
 # Power-cycle the target, then retry programming it.
 flash_retry app wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    /bin/bash -p scripts/hil/flash_retry.sh "{{ app }}"
+    wait_val={{ quote(wait) }}
+    app_val={{ quote(app) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
+    /bin/bash -p scripts/hil/flash_retry.sh "$app_val"
 
 # Recovery flash for a target that ordinary programming cannot reach.
 recover app wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    /bin/bash -p scripts/hil/recover.sh "{{ app }}"
+    wait_val={{ quote(wait) }}
+    app_val={{ quote(app) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
+    /bin/bash -p scripts/hil/recover.sh "$app_val"
 
 # Reset TrustZone/DLM/RoT state and flash a clean image under one bench hold.
 reflash app wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    /bin/bash -p scripts/hil/reflash.sh "{{ app }}"
+    wait_val={{ quote(wait) }}
+    app_val={{ quote(app) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
+    /bin/bash -p scripts/hil/reflash.sh "$app_val"
 
 # Run one app's HIL verifier against a board attached to this macOS host.
 run_local app uart="" wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    args=("{{ app }}")
-    [ -n "{{ uart }}" ] && args+=(--uart "{{ uart }}")
+    wait_val={{ quote(wait) }}
+    app_val={{ quote(app) }}
+    uart_val={{ quote(uart) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
+    args=("$app_val")
+    [ -n "$uart_val" ] && args+=(--uart "$uart_val")
     /bin/bash -p scripts/hil/run_local.sh "${args[@]}"
 
 # Validate UART/RTT output against its literal HIL manifest without board access.
@@ -129,21 +165,24 @@ verify_capture manifest capture:
 erase wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
+    wait_val={{ quote(wait) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
     /bin/bash -p scripts/hil/erase.sh
 
 # Probe J-Link and board connectivity without programming firmware.
 probe wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
+    wait_val={{ quote(wait) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
     /bin/bash -p scripts/hil/probe.sh
 
 # Reset DLM (Device Lifecycle Management) state on the board.
 dlm_reset wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
+    wait_val={{ quote(wait) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
     /bin/bash -p scripts/hil/dlm_reset.sh
 
 # Inspect a board attached directly to this host without modifying it.
@@ -179,10 +218,13 @@ selftest:
 hold why="" duration="" detached="0":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ why }}" ] || { echo 'usage: just hil::hold "description" [duration] [detached: 0|1]' >&2; exit 2; }
-    args=(hold --why "{{ why }}")
-    [ -n "{{ duration }}" ] && args+=(--for "{{ duration }}")
-    [ "{{ detached }}" = "1" ] && args+=(--detached)
+    why_val={{ quote(why) }}
+    dur_val={{ quote(duration) }}
+    det_val={{ quote(detached) }}
+    [ -n "$why_val" ] || { echo 'usage: just hil::hold "description" [duration] [detached: 0|1]' >&2; exit 2; }
+    args=(hold --why "$why_val")
+    [ -n "$dur_val" ] && args+=(--for "$dur_val")
+    [ "$det_val" = "1" ] && args+=(--detached)
     /bin/bash -p scripts/hil/bench.sh "${args[@]}"
 
 # Release a detached hold owned by this actor.
@@ -193,22 +235,26 @@ free:
 extend duration="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ duration }}" ] || { echo 'usage: just hil::extend 30m' >&2; exit 2; }
-    /bin/bash -p scripts/hil/bench.sh extend --for "{{ duration }}"
+    dur_val={{ quote(duration) }}
+    [ -n "$dur_val" ] || { echo 'usage: just hil::extend 30m' >&2; exit 2; }
+    /bin/bash -p scripts/hil/bench.sh extend --for "$dur_val"
 
 # Journaled preemption; taking from a human also requires the confirmation phrase.
 take reason="" duration="" confirm="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ reason }}" ] || { echo 'usage: just hil::take "reason" [duration] [confirmation]' >&2; exit 2; }
-    args=(take --reason "{{ reason }}")
-    [ -n "{{ duration }}" ] && args+=(--for "{{ duration }}")
-    [ -n "{{ confirm }}" ] && export CONFIRM="{{ confirm }}"
+    reason_val={{ quote(reason) }}
+    dur_val={{ quote(duration) }}
+    confirm_val={{ quote(confirm) }}
+    [ -n "$reason_val" ] || { echo 'usage: just hil::take "reason" [duration] [confirmation]' >&2; exit 2; }
+    args=(take --reason "$reason_val")
+    [ -n "$dur_val" ] && args+=(--for "$dur_val")
+    [ -n "$confirm_val" ] && export CONFIRM="$confirm_val"
     /bin/bash -p scripts/hil/bench.sh "${args[@]}"
 
 # Tail the append-only bench journal.
 log lines="25":
-    /bin/bash -p scripts/hil/bench.sh log "{{ lines }}"
+    /bin/bash -p scripts/hil/bench.sh log {{ quote(lines) }}
 
 # Check the deployed state directory, inode, permissions, clock, and SSH liveness bound.
 doctor:
@@ -218,27 +264,34 @@ doctor:
 contention phase="" rounds="" victim="" wait="":
     #!/bin/bash -p
     set -euo pipefail
+    phase_val={{ quote(phase) }}
+    rounds_val={{ quote(rounds) }}
+    victim_val={{ quote(victim) }}
+    wait_val={{ quote(wait) }}
     args=()
-    [ -n "{{ phase }}" ] && args+=(--phase "{{ phase }}")
-    [ -n "{{ rounds }}" ] && args+=(--rounds "{{ rounds }}")
-    [ -n "{{ victim }}" ] && args+=(--victim "{{ victim }}")
-    [ -n "{{ wait }}" ] && args+=(--wait "{{ wait }}")
+    [ -n "$phase_val" ] && args+=(--phase "$phase_val")
+    [ -n "$rounds_val" ] && args+=(--rounds "$rounds_val")
+    [ -n "$victim_val" ] && args+=(--victim "$victim_val")
+    [ -n "$wait_val" ] && args+=(--wait "$wait_val")
     /bin/bash -p scripts/hil/bench_contention.sh "${args[@]}"
 
 # Forward the rig-only camera UI to localhost.
 camera_tunnel ip="" port="8080":
     #!/bin/bash -p
     set -euo pipefail
+    ip_val={{ quote(ip) }}
+    port_val={{ quote(port) }}
     args=()
-    [ -n "{{ ip }}" ] && args+=("{{ ip }}")
-    [ -n "{{ port }}" ] && args+=("{{ port }}")
+    [ -n "$ip_val" ] && args+=("$ip_val")
+    [ -n "$port_val" ] && args+=("$port_val")
     /bin/bash -p scripts/hil/camera_tunnel.sh "${args[@]}"
 
 # Record guarded rig-camera frames and encode them as an MP4.
 camera_video frames="3" fps="1" output="camera_capture.mp4" wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
+    wait_val={{ quote(wait) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
     frames={{ quote(frames) }}
     fps={{ quote(fps) }}
     output={{ quote(output) }}
@@ -248,25 +301,31 @@ camera_video frames="3" fps="1" output="camera_capture.mp4" wait="":
 tapo target="board" action="status" wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
-    /bin/bash -p scripts/hil/tapo.sh "{{ target }}" "{{ action }}"
+    wait_val={{ quote(wait) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
+    /bin/bash -p scripts/hil/tapo.sh {{ quote(target) }} {{ quote(action) }}
 
 # Control a USB hub port. There is intentionally no destructive default action.
 ppps action="" port="2" soft="0" wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ action }}" ] || { echo 'usage: just hil::ppps <off|on|cycle> [port] [soft: 0|1]' >&2; exit 2; }
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
+    action_val={{ quote(action) }}
+    port_val={{ quote(port) }}
+    soft_val={{ quote(soft) }}
+    wait_val={{ quote(wait) }}
+    [ -n "$action_val" ] || { echo 'usage: just hil::ppps <off|on|cycle> [port] [soft: 0|1]' >&2; exit 2; }
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
     args=()
-    [ "{{ soft }}" = "1" ] && args+=(--soft)
-    args+=("{{ action }}" "{{ port }}")
+    [ "$soft_val" = "1" ] && args+=(--soft)
+    args+=("$action_val" "$port_val")
     /bin/bash -p scripts/hil/ppps.sh "${args[@]}"
 
 # Start or stop the guarded SSH tunnel used by IDE remote-debug configurations.
 remote_gdb action="run" port="2331" app="" wait="":
     #!/bin/bash -p
     set -euo pipefail
-    [ -n "{{ wait }}" ] && export RA8_BENCH_WAIT="{{ wait }}"
+    wait_val={{ quote(wait) }}
+    [ -n "$wait_val" ] && export RA8_BENCH_WAIT="$wait_val"
     action={{ quote(action) }}
     port={{ quote(port) }}
     app={{ quote(app) }}

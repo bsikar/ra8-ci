@@ -71,8 +71,12 @@ if [[ "$-" == *p* ]]; then
   # shellcheck source=scripts/dev/lib/lab_ci_network.sh
   source "$REPO_ROOT/scripts/dev/lib/lab_ci_network.sh"
 
-  SSH_ALIAS="${SSH_ALIAS:-pve}"
+  SSH_ALIAS="${SSH_ALIAS:-${RA8_PROXMOX_SSH_ALIAS:-pve}}"
   ORIGINAL_TEMPLATE_ID=9001
+  TARGET_TEMPLATE_ID="$ORIGINAL_TEMPLATE_ID"
+  STAGING_BACKUP_VM_ID=9099
+  MANIFEST_DIGEST=""
+  SELFTEST=0
   BAKER_VM_ID=9020
   STORAGE_ID="ra8-tf-lab"
   POOL_ID="ra8-tf-lab"
@@ -88,6 +92,79 @@ if [[ "$-" == *p* ]]; then
     printf '\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2
     exit 1
   }
+
+  usage() {
+    printf 'usage: %s [--candidate-vmid <9091>] [--manifest-digest <12-hex>] [--selftest]\n' "$0" >&2
+    exit 2
+  }
+
+  validate_candidate_vmid() {
+    local v="$1"
+    [[ "$v" =~ ^909[0-8]$ ]] || die "candidate VMID must be in 9090..9098 (refusing to target live template 9001): $v"
+  }
+
+  validate_manifest_digest() {
+    local d="$1"
+    [[ "$d" =~ ^[0-9a-f]{12}$ ]] || die "manifest digest must be 12 lowercase hex chars: $d"
+  }
+
+  parse_args() {
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --candidate-vmid)
+          [[ $# -ge 2 ]] || die "--candidate-vmid requires a value"
+          validate_candidate_vmid "$2"
+          TARGET_TEMPLATE_ID="$2"
+          shift 2
+          ;;
+        --manifest-digest)
+          [[ $# -ge 2 ]] || die "--manifest-digest requires a value"
+          validate_manifest_digest "$2"
+          MANIFEST_DIGEST="$2"
+          shift 2
+          ;;
+        --selftest)
+          SELFTEST=1
+          shift
+          ;;
+        -h | --help)
+          usage
+          ;;
+        *)
+          die "unknown argument: $1"
+          ;;
+      esac
+    done
+  }
+
+  run_selftest() {
+    validate_candidate_vmid 9091
+    for bad in 9001 9012 9099 bad ""; do
+      if (validate_candidate_vmid "$bad") >/dev/null 2>&1; then
+        die "selftest accepted invalid candidate VMID: $bad"
+      fi
+    done
+    validate_manifest_digest "0123456789ab"
+    for bad_d in "short" "ZZZZZZZZZZZZ" "0123456789ab;id"; do
+      if (validate_manifest_digest "$bad_d") >/dev/null 2>&1; then
+        die "selftest accepted invalid manifest digest: $bad_d"
+      fi
+    done
+    if (parse_args --unknown-flag) >/dev/null 2>&1; then
+      die "selftest accepted unknown flag"
+    fi
+    (
+      parse_args --candidate-vmid 9091 --manifest-digest 0123456789ab
+      [[ "$TARGET_TEMPLATE_ID" == "9091" && "$ORIGINAL_TEMPLATE_ID" == "9001" ]] || exit 1
+    ) || die "selftest candidate-vmid parse failed"
+    printf '%s\n' 'bake_proxmox_lab_template.sh --selftest: PASS'
+  }
+
+  parse_args "$@"
+  if ((SELFTEST)); then
+    run_selftest
+    exit 0
+  fi
 
   remote_root() {
     ssh -o BatchMode=yes -o RequestTTY=no "$SSH_ALIAS" sudo -n /bin/bash -s -- "$@"
@@ -302,9 +379,14 @@ sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq \
   gnupg xz-utils poppler-utils qemu-system-misc
 
 # LLVM 22 toolchain (matches host C23 + clang-format-22 gate expectations)
+llvm_gpg_sha="8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d"
+llvm_gpg_fpr="6084F3CF814B57C1CF12EFD515CF4D18AF4F7421"
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
   --connect-timeout 15 --max-time 60 -fsSL \
   https://apt.llvm.org/llvm-snapshot.gpg.key -o "${BAKE_STAGE}/llvm-snapshot.gpg.key"
+printf '%s  %s\n' "$llvm_gpg_sha" "${BAKE_STAGE}/llvm-snapshot.gpg.key" | sha256sum -c -
+gpg --show-keys --with-colons "${BAKE_STAGE}/llvm-snapshot.gpg.key" |
+  awk -F: '$1 == "fpr" {print $10}' | grep -qx "$llvm_gpg_fpr"
 sudo rm -f /usr/share/keyrings/llvm-snapshot.gpg
 sudo gpg --batch --dearmor -o /usr/share/keyrings/llvm-snapshot.gpg "${BAKE_STAGE}/llvm-snapshot.gpg.key"
 rm -f "${BAKE_STAGE}/llvm-snapshot.gpg.key"
@@ -583,21 +665,47 @@ uv_bin="$(sudo /usr/bin/python3 -B -I -S ~/ra8-bake/scripts/dev/bootstrap_uv.py 
 sudo ln -sfn "$uv_bin" /usr/local/bin/uv
 /usr/local/bin/uv --version
 
-# Pinned Rust toolchain + rust-docs (matches ra8-ci bootstrap guard so runners skip download)
-set +e
+# Pinned Rust toolchain + thumbv8m target via SHA-256-verified official archives (no curl | sh)
 rust_version="$(manifest_pin toolchains.rust.version)"
-set -e
-rust_version="${rust_version:-1.89.0}"
-sudo rm -rf /usr/local/rustup /usr/local/cargo
-sudo env RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo bash -c \
-  "set -o pipefail; curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain '${rust_version}' --component rust-docs --target thumbv8m.main-none-eabihf"
-sudo chmod -R a+rX /usr/local/rustup /usr/local/cargo
-sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/cargo" /usr/local/bin/cargo
-sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/rustc" /usr/local/bin/rustc
-sudo ln -sfn "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/rustdoc" /usr/local/bin/rustdoc
+rust_sha="$(manifest_pin toolchains.rust.sha256.linux_x86_64)"
+rust_std_target="$(manifest_pin toolchains.rust.target)"
+rust_std_sha="$(manifest_pin toolchains.rust.sha256.thumbv8m_main_none_eabihf)"
+[[ -n "$rust_version" && "$rust_sha" =~ ^[0-9a-f]{64}$ && "$rust_std_sha" =~ ^[0-9a-f]{64}$ ]]
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 600 \
+  -fsSL --retry 5 --retry-delay 2 -o "${BAKE_STAGE}/rust.tar.xz" \
+  "https://static.rust-lang.org/dist/rust-${rust_version}-x86_64-unknown-linux-gnu.tar.xz"
+printf '%s  %s\n' "$rust_sha" "${BAKE_STAGE}/rust.tar.xz" | sha256sum -c -
+rm -rf "${BAKE_STAGE}/rust-extract"
+mkdir -p "${BAKE_STAGE}/rust-extract"
+tar -xf "${BAKE_STAGE}/rust.tar.xz" --strip-components=1 -C "${BAKE_STAGE}/rust-extract"
+sudo "${BAKE_STAGE}/rust-extract/install.sh" --prefix=/usr/local --disable-ldconfig \
+  --components="rustc,cargo,rust-std-x86_64-unknown-linux-gnu,rust-docs,rustfmt-preview,clippy-preview"
+rm -rf "${BAKE_STAGE}/rust-extract" "${BAKE_STAGE}/rust.tar.xz"
+
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 300 \
+  -fsSL --retry 5 --retry-delay 2 -o "${BAKE_STAGE}/rust-std-target.tar.xz" \
+  "https://static.rust-lang.org/dist/rust-std-${rust_version}-${rust_std_target}.tar.xz"
+printf '%s  %s\n' "$rust_std_sha" "${BAKE_STAGE}/rust-std-target.tar.xz" | sha256sum -c -
+rm -rf "${BAKE_STAGE}/rust-std-extract"
+mkdir -p "${BAKE_STAGE}/rust-std-extract"
+tar -xf "${BAKE_STAGE}/rust-std-target.tar.xz" --strip-components=1 -C "${BAKE_STAGE}/rust-std-extract"
+sudo "${BAKE_STAGE}/rust-std-extract/install.sh" --prefix=/usr/local --disable-ldconfig
+rm -rf "${BAKE_STAGE}/rust-std-extract" "${BAKE_STAGE}/rust-std-target.tar.xz"
+
 /usr/local/bin/cargo --version | grep -q "^cargo ${rust_version} "
-"/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/bin/rustdoc" --version >/dev/null
-test -d "/usr/local/rustup/toolchains/${rust_version}-x86_64-unknown-linux-gnu/lib/rustlib/thumbv8m.main-none-eabihf"
+/usr/local/bin/rustc --version | grep -q "^rustc ${rust_version} "
+/usr/local/bin/rustdoc --version >/dev/null
+test -d "/usr/local/lib/rustlib/${rust_std_target}"
+
+# Stamp template manifest for canary gate verification
+python3 -B -I -c '
+import hashlib, json, sys
+data = json.loads(open(sys.argv[1], encoding="utf-8").read())
+canon = json.dumps(data["toolchains"], sort_keys=True, separators=(",", ":")).encode()
+digest = hashlib.sha256(canon).hexdigest()[:12]
+print(json.dumps({"schema": 1, "manifest_digest": digest, "tier": "proxmox", "os": "linux"}, indent=2))
+' ~/ra8-bake/infra/images/manifest.json | sudo tee /etc/ra8-ci-template-manifest.json >/dev/null
+sudo chmod 0644 /etc/ra8-ci-template-manifest.json
 /usr/bin/ld.lld --version | head -n 1
 qemu-system-riscv32 --version | head -n 1
 
@@ -617,10 +725,10 @@ GUEST_BAKE
   ssh "${SSH_OPTS[@]}" -p "$proxy_port" "$GUEST_USER@127.0.0.1" \
     'sudo nohup sh -c "sleep 1; sync; systemctl poweroff" >/dev/null 2>&1 &' >/dev/null 2>&1 || true
 
-  info "Sealing baker VM as new golden template $ORIGINAL_TEMPLATE_ID..."
-  remote_root "$ORIGINAL_TEMPLATE_ID" "$BAKER_VM_ID" "$POOL_ID" "$STORAGE_ID" <<'REMOTE'
+  info "Sealing baker VM as template $TARGET_TEMPLATE_ID (live template $ORIGINAL_TEMPLATE_ID preserved until replacement succeeds)..."
+  remote_root "$TARGET_TEMPLATE_ID" "$ORIGINAL_TEMPLATE_ID" "$BAKER_VM_ID" "$STAGING_BACKUP_VM_ID" "$POOL_ID" "$STORAGE_ID" "${MANIFEST_DIGEST:-unpinned}" <<'REMOTE'
 set -euo pipefail
-orig="$1"; baker="$2"; pool="$3"; storage="$4"
+target="$1"; orig="$2"; baker="$3"; staging="$4"; pool="$5"; storage="$6"; digest="$7"
 
 for _ in {1..60}; do
   [[ "$(qm status "$baker" 2>/dev/null | awk '{print $2}')" == "stopped" ]] && break
@@ -645,17 +753,34 @@ while IFS= read -r unused; do
   [[ -n "$unused" ]] && qm set "$baker" --delete "$unused"
 done < <(qm config "$baker" | awk -F: '/^unused[0-9]+:/ {print $1}')
 
-# Destroy old template
-qm set "$orig" --protection 0 >/dev/null 2>&1 || true
-qm destroy "$orig" --purge 1 >/dev/null 2>&1 || true
+# Always clone baker into a clean staging VMID first so replacement clone is proven
+# before any existing template is touched or replaced.
+qm set "$staging" --protection 0 >/dev/null 2>&1 || true
+qm destroy "$staging" --purge 1 >/dev/null 2>&1 || true
+qm clone "$baker" "$staging" --name "ra8-lab-debian-staging" --pool "$pool" --storage "$storage" --full 1
+qm template "$staging"
 
-# Clone baker cleanly to golden template ID
-qm clone "$baker" "$orig" --name "ra8-lab-debian-template" --pool "$pool" --storage "$storage" --full 1
-qm set "$orig" --description "Pre-baked Debian 12 amd64 template with pinned CI toolchains; RA8_LAB_TEMPLATE=linux-ci-v1"
-qm template "$orig"
-qm set "$orig" --protection 1
+if [[ "$target" != "$orig" ]]; then
+  # Candidate staging mode: NEVER touch, unprotect, or destroy live template $orig.
+  qm set "$target" --protection 0 >/dev/null 2>&1 || true
+  qm destroy "$target" --purge 1 >/dev/null 2>&1 || true
+  qm clone "$staging" "$target" --name "ra8-lab-debian-candidate-${target}" --pool "$pool" --storage "$storage" --full 1
+  qm set "$target" --description "Pre-baked Debian 12 amd64 candidate template; RA8_LAB_TEMPLATE=linux-ci-v1; channel=candidate; manifest_digest=${digest}"
+  qm template "$target"
+  qm set "$target" --protection 1
+else
+  # Direct template rebuild: staging template $staging is already built and verified,
+  # so even if replacing $orig is interrupted, $staging retains a complete full template.
+  qm set "$orig" --protection 0 >/dev/null 2>&1 || true
+  qm destroy "$orig" --purge 1 >/dev/null 2>&1 || true
+  qm clone "$staging" "$orig" --name "ra8-lab-debian-template" --pool "$pool" --storage "$storage" --full 1
+  qm set "$orig" --description "Pre-baked Debian 12 amd64 template with pinned CI toolchains; RA8_LAB_TEMPLATE=linux-ci-v1; manifest_digest=${digest}"
+  qm template "$orig"
+  qm set "$orig" --protection 1
+fi
 
-# Destroy temporary baker VM
+# Destroy temporary staging & baker VMs only after target template is protected.
+qm destroy "$staging" --purge 1
 qm destroy "$baker" --purge 1
 REMOTE
 
@@ -673,7 +798,7 @@ REMOTE
   rm -f "$KEY_FILE" "$KEY_FILE.pub"
   rm -f "$proxy_log"
   trap - EXIT
-  success "Template $ORIGINAL_TEMPLATE_ID pre-baked and sealed successfully!"
+  success "Template $TARGET_TEMPLATE_ID pre-baked and sealed successfully!"
 else
   [[ "$-" == *p* ]]
 fi
