@@ -74,7 +74,7 @@ EXPECTED_DOC_POISON_FINDINGS = 3
 EXPECTED_FENCE_POISON_FINDINGS = 4
 
 EXCLUDE_PREFIXES: tuple[str, ...] = ()
-# Vendored / generated doc trees. Not first-party prose, so out of scope --
+# Vendored / generated doc trees. Not prose, so out of scope --
 # named and reasoned rather than left to a positive root allowlist.
 DOC_EXCLUDE_PREFIXES = ("docs/doxygen_theme/", "libs/ra8_fonts/")
 DOC_EXTS = (".md", ".txt")

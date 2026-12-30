@@ -63,7 +63,7 @@ SHELLCHECK_ENABLE = (
     "useless-use-of-cat",
 )
 
-# Deliberately NOT enabled. Re-measured on the first-party shell files
+# Deliberately NOT enabled. Re-measured on the shell files
 # at ShellCheck 0.11.0, on top of the severity + opt-in set above:
 #
 #   check-set-e-suppressed (SC2310/SC2311) -- 90 findings / 24 files.
@@ -77,7 +77,7 @@ SHELLCHECK_ENABLE = (
 #     would mean ~90 inline disables and would push authors toward the form it
 #     cannot see. The signal is real, so it is covered instead by
 #     scripts/checks/check_errexit_masking.py, which fires only where a
-#     first-party function with two or more failable commands is invoked with
+#     function with two or more failable commands is invoked with
 #     its status masked. The runtime regression for the specific gate-suite
 #     failure remains asserted by suite_errexit_selftest in scripts/ci.sh.
 #   check-extra-masked-returns (SC2312) -- 163 findings / 34 files.
@@ -116,7 +116,7 @@ EXCLUDE_FRAGMENTS = (
 # enumeration returns less than this, something broke (a failed `git ls-files`,
 # a runaway EXCLUDE_FRAGMENTS) and reporting "clean" would be a lie -- the old
 # `no shell scripts to scan` branch exited 0 on exactly that. Measured
-# 2026-07-28: 122 first-party shell scripts. Same trip-wire as check_ruff.py.
+# 2026-07-28: 122 shell scripts. Same trip-wire as check_ruff.py.
 SCRIPT_FLOOR = 75
 
 

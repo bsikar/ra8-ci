@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Brighton Sikarskie
-"""Enforce the exhaustive typed first-party shell entry-point authority."""
+"""Enforce the exhaustive typed shell entry-point authority."""
 
 from __future__ import annotations
 
@@ -157,7 +157,7 @@ PINNED_INTERPRETER_BOUNDARIES = {
 
 
 def _shell_census() -> tuple[str, ...]:
-    """Return the canonical tracked-and-untracked first-party shell census."""
+    """Return the canonical tracked-and-untracked shell census."""
     return tuple(files_for(("shell",))["shell"])
 
 

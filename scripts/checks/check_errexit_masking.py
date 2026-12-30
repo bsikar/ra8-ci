@@ -239,7 +239,7 @@ def _body_span(lines: list[str], start: int) -> tuple[int, str]:
 
 
 def _scan_file(rel: str) -> list[str]:
-    """Return one message per errexit-masked first-party call in `rel`."""
+    """Return one message per errexit-masked call in `rel`."""
     text = (REPO_ROOT / rel).read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines()
     sizes = _function_sizes(lines)

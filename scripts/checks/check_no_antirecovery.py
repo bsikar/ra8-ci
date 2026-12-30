@@ -87,7 +87,7 @@ from lint_targets import repo_files  # sibling import needs the path above
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# First-party scope: everything git tracks, minus vendored / generated / binary
+# scope: everything git tracks, minus vendored / generated / binary
 # reference trees and the recovery scripts, which are pro-recovery by design.
 EXCLUDED_PREFIXES: tuple[str, ...] = (
     "libs/ra8_fonts/",

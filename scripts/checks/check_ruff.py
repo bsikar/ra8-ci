@@ -64,9 +64,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Floor on the number of files ruff reports it will check. The tree has 96
-# first-party Python files today. This is not a target to keep in sync file by
+# Python files today. This is not a target to keep in sync file by
 # file -- it is a trip-wire for a scope that collapses wholesale. Lower it
-# deliberately, with a reason, if first-party Python genuinely shrinks.
+# deliberately, with a reason, if Python genuinely shrinks.
 FILE_FLOOR = 80
 
 
@@ -368,7 +368,7 @@ def _lint_stdin(ruff: str, source: str, filename: str) -> set[str]:
 
 
 # Virtual filenames handed to `ruff --stdin-filename`. Ruff resolves per-file
-# configuration against the name, so it has to look like a first-party .py
+# configuration against the name, so it has to look like a .py
 # path; nothing is ever created on disk at either location.
 BAD_FIXTURE_NAME = "scripts/checks/ruff_selftest_bad.py"  # PATHREF-OK: virtual
 GOOD_FIXTURE_NAME = "scripts/checks/ruff_selftest_good.py"  # PATHREF-OK: virtual

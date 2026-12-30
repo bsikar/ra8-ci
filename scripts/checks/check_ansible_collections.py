@@ -32,7 +32,7 @@ CALLBACK_RE = re.compile(r"([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)\.[a-z][a-z0-9_]*")
 
 
 def _callback_collections(root: Path) -> set[str]:
-    """Discover collection callbacks selected by first-party Python transports."""
+    """Discover collection callbacks selected by Python transports."""
     scripts = root / "scripts" / "dev"
     search = scripts if scripts.is_dir() else root
     found: set[str] = set()

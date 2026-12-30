@@ -442,7 +442,7 @@ def _scan_file(
 
 
 def scan_repo(root: Path = REPO_ROOT) -> list[Finding]:
-    """Every unresolved ``scripts/...`` reference in the first-party tree."""
+    """Every unresolved ``scripts/...`` reference in the tree."""
     cross_repo_scripts = _catalog_cross_repo_scripts(root)
     findings: list[Finding] = []
     for rel in _git_ls_files(root):

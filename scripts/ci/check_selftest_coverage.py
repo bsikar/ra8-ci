@@ -68,7 +68,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 GATE_DIR = REPO_ROOT / "scripts" / "ci" / "gates"
 BASELINE_FILE = REPO_ROOT / ".github" / "selftest-baseline.txt"
 
-# A first-party script path as one shell argv token. An optional prefix covers
+# A script path as one shell argv token. An optional prefix covers
 # the normal ``$REPO_ROOT/scripts/...`` spelling without treating prose in a
 # quoted argument as an invocation.
 SCRIPT_TOKEN_RE = re.compile(r"(?:^|.*/)(scripts/[\w./-]+\.(?:py|sh))$")
@@ -88,7 +88,7 @@ DETECTOR_META_RE = re.compile(r"^scripts/ci/check_[\w.]+\.py$")  # PATHREF-OK: a
 
 # A tree with no gate-invoked scripts means the parser stopped matching, not
 # that the gates stopped calling checkers. Refuse to report clean against
-# nothing. Measured 94 gate-invoked first-party scripts on 2026-07-28.
+# nothing. Measured 94 gate-invoked scripts on 2026-07-28.
 MIN_INVOKED = 20
 
 EXIT_OK = 0

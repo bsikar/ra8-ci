@@ -331,7 +331,7 @@ SHEBANG_CLASS: tuple[tuple[str, str], ...] = (
 )
 
 # ---------------------------------------------------------------------------
-# EXEMPTIONS -- paths no first-party checker is expected to reach.
+# EXEMPTIONS -- paths no checker is expected to reach.
 #
 # Every entry is a path prefix with a one-line reason. A prefix without a
 # reason is not accepted by the loader below: an exemption list that grows
@@ -351,8 +351,7 @@ EXEMPT_PREFIXES: tuple[tuple[str, str], ...] = (
     ),
     # NOT tests/fixtures/ as a whole. A blanket exemption there hid
     # apps/shared_libs/epub/tests/src/epub_probe.c and tests/fixtures/epub/run_probe.sh -- real
-    # first-party
-    # code that clang-format and shellcheck were in fact already covering. An
+    #     # code that clang-format and shellcheck were in fact already covering. An
     # exemption that conceals covered code makes the matrix understate reality,
     # which is the same class of wrongness as one that conceals uncovered code.
     # Everything else under fixtures/ classifies as data on its own merits.

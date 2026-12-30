@@ -213,7 +213,7 @@ def _is_authored_doc(path: Path) -> bool:
 
 
 def scoped_files() -> list[Path]:
-    """Return first-party authored docs and automation files."""
+    """Return authored docs and automation files."""
     git_bin = shutil.which("git") or "git"
     proc = subprocess.run(  # noqa: S603 -- fixed argv, trusted tool path
         [git_bin, "ls-files", "--cached", "--others", "--exclude-standard"],

@@ -510,7 +510,7 @@ def _is_generated(rel: str) -> bool:
 
 
 def enumerate_all() -> list[tuple[str, str]]:
-    """Every first-party file this gate judges, as ``(path, style)`` pairs."""
+    """Every file this gate judges, as ``(path, style)`` pairs."""
     out: list[tuple[str, str]] = []
     for lang, rels in files_for(ENFORCED_LANGS).items():
         style = LANG_STYLE[lang]

@@ -39,7 +39,7 @@ from selftest_assert import expect, report
 # Configuration
 # --------------------------------------------------------------------------
 
-# + sweep brought first-party source to 0 violations and the gate is
+# + sweep brought source to 0 violations and the gate is
 # now strict (False). If a future agent reintroduces a violation the gate
 # fails the commit; either rewrite the wording (preferred for our own
 # prose and symbols) or, only where an upstream string must appear
@@ -84,7 +84,7 @@ SCAN_BASENAMES: frozenset[str] = frozenset({"justfile", "Justfile", "Dockerfile"
 # A tree this size cannot legitimately collapse to a handful of files. A scan
 # that enumerates almost nothing reports a clean tree because it read almost
 # nothing -- the exact failure the gate-honesty epic exists to prevent.
-# Measured 2026-08-02: 3415 first-party files in the derived scope. Same
+# Measured 2026-08-02: 3415 files in the derived scope. Same
 # trip-wire as check_ruff.py.
 FILE_FLOOR = 250
 
@@ -115,7 +115,7 @@ IDENT_RE: re.Pattern[str] = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # underscore (so `MASTEREN`, `ra8_spi_master_init`, `_slave` all match, while
 # camelCase `offsetFromMaster` and substrings like `enslave` do not).
 IDENT_TERM_RE: re.Pattern[str] = re.compile(r"(?:^|_)(?:master|slave)", re.IGNORECASE)
-# Upstream namespaces whose symbols legitimately appear in first-party glue
+# Upstream namespaces whose symbols legitimately appear in glue
 # and are cited verbatim: Express Logic USBX / ThreadX / NetX / FileX /
 # LevelX, Renesas FSP (r_iic_* / r_sce_*), Mbed TLS, NimBLE / Mynewt, and
 # Espressif esp-hosted. Matched at the identifier head.
