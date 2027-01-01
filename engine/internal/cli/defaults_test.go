@@ -67,7 +67,7 @@ func TestLoadLocalCatalogDiscoversFromRepoWhenEnvUnset(t *testing.T) {
 	if out, err := exec.Command("git", "-C", root, "remote", "add", "origin", "https://github.com/example/repo.git").CombinedOutput(); err != nil {
 		t.Fatalf("git remote: %v: %s", err, out)
 	}
-	const tasksJSON = `{"schema_version":1,"tasks":[{"name":"smoke","version":1,"tier":"required","scope":"safe-local-read-only","os":["linux"],"capabilities":[],"args_schema":{"positional":[],"flags":[]},"deadline_seconds":60,"board_policy":"none","steps":[{"name":"newline","program":"ra8ci:final-newline","args":["--selftest"]}],"outputs":[],"retry":{"max_attempts":1},"resource_hints":{}}]}`
+	const tasksJSON = `{"schema_version":1,"tasks":[{"name":"smoke","version":1,"tier":"required","scope":"safe-local-read-only","os":["linux"],"capabilities":[],"args_schema":{"positional":[],"flags":[]},"deadline_seconds":60,"board_policy":"none","steps":[{"name":"newline","program":"ra8ci:runner-clock","args":["--selftest"]}],"outputs":[],"retry":{"max_attempts":1},"resource_hints":{}}]}`
 	digest, err := catalog.CanonicalDigest([]byte(tasksJSON))
 	if err != nil {
 		t.Fatal(err)

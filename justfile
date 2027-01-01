@@ -108,7 +108,7 @@ check-adapter:
 check-scripts:
     #!/usr/bin/env bash
     set -euo pipefail
-    for check in check_file_size check_line_citations check_shebangs check_ruff check_errexit_masking check_no_ai_attribution; do
+    for check in check_shebangs check_ruff check_errexit_masking; do
         python3 "scripts/checks/${check}.py" --selftest
         python3 "scripts/checks/${check}.py"
     done

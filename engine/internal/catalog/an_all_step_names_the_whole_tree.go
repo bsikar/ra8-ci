@@ -45,9 +45,7 @@ const allFlag = "all"
 
 // allModeCompanions names, per tool, the options that may sit beside --all.
 // Only ascii has one.
-var allModeCompanions = map[string]map[string]bool{
-	"ra8ci:ascii": {"check": true},
-}
+var allModeCompanions = map[string]map[string]bool{}
 
 // checkAnAllStepNamesTheWholeTree refuses a reviewed step that asks a tool for
 // the whole tree and then names something beside it. It is an admission rule,

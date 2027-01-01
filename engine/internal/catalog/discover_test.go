@@ -25,7 +25,7 @@ const sampleLocalCatalogJSON = `{
       "deadline_seconds": 60,
       "board_policy": "none",
       "steps": [
-        {"name": "newline", "program": "ra8ci:final-newline", "args": ["--selftest"]}
+        {"name": "clock", "program": "ra8ci:runner-clock", "args": ["--selftest"]}
       ],
       "outputs": [],
       "retry": {"max_attempts": 1},

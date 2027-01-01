@@ -105,12 +105,12 @@ func TestCatalogToolAndScriptPolicyHelpers(t *testing.T) {
 	_ = ToolReadsFileArguments("zig-build")
 	_, _ = ToolOptionStandsAlone("zig-build", "--summary")
 	_ = ToolRequiresAScopeSelector("zig-build")
-	_, _ = ScriptOptionValues("scripts/checks/check_file_size.py", "--selftest")
-	_ = ScriptOptionCarriesAValue("scripts/checks/check_file_size.py", "--selftest")
-	_, _ = ScriptReportingModes("scripts/checks/check_file_size.py")
-	_ = ScriptTakesABoundFlag("scripts/checks/check_file_size.py", "--selftest")
-	_, _ = ScriptOptionCompanion("scripts/checks/check_file_size.py", "--selftest")
-	_ = ReviewedScriptStatesItsOptions("scripts/checks/check_file_size.py")
+	_, _ = ScriptOptionValues("scripts/checks/check_shebangs.py", "--selftest")
+	_ = ScriptOptionCarriesAValue("scripts/checks/check_shebangs.py", "--selftest")
+	_, _ = ScriptReportingModes("scripts/checks/check_shebangs.py")
+	_ = ScriptTakesABoundFlag("scripts/checks/check_shebangs.py", "--selftest")
+	_, _ = ScriptOptionCompanion("scripts/checks/check_shebangs.py", "--selftest")
+	_ = ReviewedScriptStatesItsOptions("scripts/checks/check_shebangs.py")
 }
 
 func FuzzCatalogArgsAndRepoValues(f *testing.F) {

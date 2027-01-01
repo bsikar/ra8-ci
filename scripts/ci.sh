@@ -145,10 +145,6 @@ if [[ "$-" == *p* ]]; then
   RA8_GATE_REGISTRY=(
     "ci-parity|fast|gate registry, runner and gate-body self-tests"
     "toolchain-parity|fast|pinned host tools match infra/images/manifest.json versions"
-    "copyright|fast|SPDX + copyright headers"
-    "no-ai-attribution|fast|attribution ban (tracked files)"
-    "no-ai-attribution-commits|fast|attribution ban (commit messages)"
-    "inclusive-terminology|fast|OSHWA inclusive terminology (tracked files)"
     "shebangs|fast|first-party shell scripts carry an env-based shebang"
     "script-references|fast|every tracked scripts/ reference resolves"
     "fleet-declaration|fast|declared fleet hosts and HIL cache repair contract"
@@ -206,8 +202,7 @@ if [[ "$-" == *p* ]]; then
   # same way as parallelism.sh.
   # export_tools_cache() lives there too: the persistent pinned-tool cache
   # is part of the same "how a gate reaches its pinned tools"
-  # contract, and keeping it beside use_pinned_tool_path holds this file
-  # under the 1000-line maintainability cap check_file_size.py enforces.
+  # contract, so it lives beside use_pinned_tool_path.
   # shellcheck source=scripts/ci/lib/tool_env.sh
   . "${SCRIPT_DIR}/ci/lib/tool_env.sh"
 

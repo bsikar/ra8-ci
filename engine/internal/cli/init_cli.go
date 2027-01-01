@@ -40,8 +40,8 @@ const initDefaultTasksJSON = `{
       "board_policy": "none",
       "steps": [
         {
-          "name": "terminology-selftest",
-          "program": "ra8ci:inclusive-terminology-commits",
+          "name": "clock-selftest",
+          "program": "ra8ci:runner-clock",
           "args": ["--selftest"]
         }
       ],

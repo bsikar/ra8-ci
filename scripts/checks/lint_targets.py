@@ -5,7 +5,7 @@
 
 Four checkers in this tree have now had the same defect: a hand-written
 ``SCAN_ROOTS`` / ``SOURCE_SUFFIXES`` tuple that quietly stopped describing the
-repository.  ``check_file_size.py`` and ``check_function_size.py`` were the
+repository.  Earlier per-check scripts were the
 worst of them -- their roots omitted ``scripts/`` and their suffixes covered
 only C/C++, so the documented 1000-line file cap and the 60-line NASA Rule 4
 function cap had never once applied to a Python or shell file.

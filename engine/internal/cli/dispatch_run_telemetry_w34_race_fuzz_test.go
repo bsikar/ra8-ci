@@ -942,7 +942,7 @@ func TestW34CLIDispatchLocalTaskDBPruneAndMigrate(t *testing.T) {
 	if code := runLocalTask(context.Background(), []string{"worker-smoke"}); code != 0 {
 		t.Fatalf("runLocalTask(worker-smoke) = %d, want 0", code)
 	}
-	if code := runCheckoutGate(context.Background(), "ascii", []string{"--check"}, func(_ context.Context, _ string, _ []string, _, _ io.Writer) int {
+	if code := runCheckoutGate(context.Background(), "tests-readme", []string{"--selftest"}, func(_ context.Context, _ string, _ []string, _, _ io.Writer) int {
 		return 0
 	}); code != 0 {
 		t.Fatalf("runCheckoutGate = %d, want 0", code)
