@@ -100,26 +100,58 @@ if [[ "$-" == *p* ]]; then
   fi
   ok "Pi reachable"
 
-  # ---- 2. J-Link USB device visible on Pi? -------------------------------------
+  # ---- 2. Debug probe USB device visible on Pi? --------------------------------
   tag "checking USB devices on Pi..."
-  USB_INFO=$(ssh "$PI_HOST" "lsusb 2>/dev/null | grep -i 'segger\|j-link\|1366:' || echo 'NOT_FOUND'")
+  USB_INFO=$(ssh "$PI_HOST" "lsusb 2>/dev/null | grep -iE 'segger|j-link|1366:|cmsis-dap|daplink|0d28:|2e8a:' || echo 'NOT_FOUND'")
   echo "    lsusb : ${USB_INFO}"
   if [[ "$USB_INFO" == "NOT_FOUND" ]]; then
-    err "J-Link USB device not found on Pi -- recheck USB cable or replug the board"
+    err "Debug probe USB device not found on Pi -- recheck USB cable or replug the board"
     exit 1
   fi
-  ok "J-Link USB device visible"
+  ok "Debug probe USB device visible"
 
-  # ---- 3. JLinkExe present on Pi? ----------------------------------------------
-  tag "checking JLinkExe on Pi..."
-  if ! ssh "$PI_HOST" "command -v JLinkExe >/dev/null 2>&1"; then
-    err "JLinkExe not found in PATH on ${PI_HOST}"
+  # ---- 3. Select probe backend on Pi (prefer ra8_probe; jlink fallback) --------
+  PROBE_BACKEND="${RA8_PROBE_BACKEND:-}"
+  if [[ "$PROBE_BACKEND" != "jlink" ]] && ssh "$PI_HOST" "command -v ra8_probe >/dev/null 2>&1"; then
+    PROBE_BACKEND="ra8_probe"
+    ok "ra8_probe found"
+  elif [[ "$PROBE_BACKEND" != "ra8_probe" ]] && ssh "$PI_HOST" "command -v JLinkExe >/dev/null 2>&1"; then
+    PROBE_BACKEND="jlink"
+    ok "JLinkExe found (legacy fallback)"
+  else
+    err "Neither ra8_probe nor JLinkExe found in PATH on ${PI_HOST} (RA8_PROBE_BACKEND=${RA8_PROBE_BACKEND:-auto})"
     exit 1
   fi
-  ok "JLinkExe found"
 
-  # ---- 4. Run probe script on Pi (all parsing done remotely) -------------------
-  tag "connecting to J-Link SN=${JLINK_SN}, device=${JLINK_DEVICE}..."
+  # ---- 4. Run probe check on Pi (all parsing done remotely) --------------------
+  tag "connecting via ${PROBE_BACKEND} SN=${JLINK_SN}, device=${JLINK_DEVICE}..."
+
+  if [[ "$PROBE_BACKEND" == "ra8_probe" ]]; then
+    # shellcheck disable=SC2087  # client-side substitution of JLINK_SN/JLINK_DEVICE is intentional
+    ssh "$PI_HOST" /bin/bash -p <<REMOTE
+set -euo pipefail
+LOG=\$(mktemp)
+trap 'rm -f "\$LOG"' EXIT
+if ra8_probe info --target '${JLINK_DEVICE}' --serial '${JLINK_SN}' --speed 4000 >"\$LOG" 2>&1; then
+  echo ""
+  echo "---- ra8_probe info ----"
+  cat "\$LOG"
+  echo "------------------------"
+  echo ""
+  echo "OK   probe healthy -- ready to flash"
+  exit 0
+else
+  echo ""
+  echo "---- ra8_probe info (FAILED) ----"
+  cat "\$LOG"
+  echo "---------------------------------"
+  echo ""
+  echo "FAIL probe issues detected -- see above"
+  exit 1
+fi
+REMOTE
+    exit $?
+  fi
 
   # shellcheck disable=SC2087  # client-side substitution of JLINK_SN/JLINK_DEVICE is intentional
   ssh "$PI_HOST" /bin/bash -p <<REMOTE

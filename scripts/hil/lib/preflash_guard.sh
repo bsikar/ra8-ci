@@ -6,9 +6,9 @@
 # preflash_guard.sh -- the anti-recovery pre-flash safety gate.
 #
 # Owner policy (2026-07-23): every script that programs the physical board runs
-# this BEFORE the JLinkExe / rfp-cli program step, so a bad image can never
-# brick the owner's board -- even one that came from outside the tree. `source`
-# this (do not execute it) and call `ra8_preflash_guard <image.hex|.elf>`
+# this BEFORE the ra8_probe / JLinkExe / rfp-cli program step, so a bad image
+# can never brick the owner's board -- even one that came from outside the tree.
+# `source` this (do not execute it) and call `ra8_preflash_guard <image.hex|.elf>`
 # immediately before programming; if it returns non-zero, the caller MUST exit
 # without flashing.
 #

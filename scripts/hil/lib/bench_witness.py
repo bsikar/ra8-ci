@@ -80,6 +80,7 @@ DEFAULT_LOCK_DIR = Path("/var/lib/ra8-bench")
 # the full command line for the interpreted ones, whose comm is `python3`.
 TOOL_COMMS = frozenset(
     {
+        "ra8_probe",
         "JLinkExe",
         "JLinkGDBServer",
         "JLinkGDBServerCLExe",
@@ -535,14 +536,32 @@ def selftest() -> int:
     if parse_stat("1 (init) S 0") != (0, 0):
         failures.append("parse_stat accepted a truncated stat line")
 
-    if not is_tool("JLinkExe", []):
-        failures.append("is_tool missed a bare JLinkExe")
-    if not is_tool("python3", ["python3", "/x/esptool.py", "flash"]):
-        failures.append("is_tool missed esptool under an interpreter")
-    if is_tool("bash", ["bash", "-c", "echo JLinkExe"]):
-        failures.append("is_tool matched a mention of JLinkExe rather than an invocation")
-    if is_tool("sshd", []):
-        failures.append("is_tool matched sshd")
+    tool_cases = (
+        ("ra8_probe", [], True, "is_tool missed a bare ra8_probe"),
+        (
+            "bash",
+            ["bash", "-c", "echo ra8_probe"],
+            False,
+            "is_tool matched a mention of ra8_probe rather than an invocation",
+        ),
+        ("JLinkExe", [], True, "is_tool missed a bare JLinkExe"),
+        (
+            "python3",
+            ["python3", "/x/esptool.py", "flash"],
+            True,
+            "is_tool missed esptool under an interpreter",
+        ),
+        (
+            "bash",
+            ["bash", "-c", "echo JLinkExe"],
+            False,
+            "is_tool matched a mention of JLinkExe rather than an invocation",
+        ),
+        ("sshd", [], False, "is_tool matched sshd"),
+    )
+    failures.extend(
+        msg for comm, argv, expected, msg in tool_cases if is_tool(comm, argv) is not expected
+    )
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)

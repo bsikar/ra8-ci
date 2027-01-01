@@ -378,6 +378,22 @@ func TestNeutralLinuxActivityInspectorCheckIdleW23(t *testing.T) {
 		t.Fatalf("truncated comm protected = %v, want errHardwareBusy", err)
 	}
 
+	// Protected ra8_probe in comm under defaultProtectedProcesses -> errHardwareBusy.
+	hasRa8Probe := false
+	for _, proc := range defaultProtectedProcesses {
+		if proc == "ra8_probe" {
+			hasRa8Probe = true
+			break
+		}
+	}
+	if !hasRa8Probe {
+		t.Fatalf("defaultProtectedProcesses must include ra8_probe, got %v", defaultProtectedProcesses)
+	}
+	_ = os.WriteFile(filepath.Join(p100, "comm"), []byte("ra8_probe\n"), 0o600)
+	if err := insp.CheckIdle(ctx, defaultProtectedProcesses, []string{"/dev/null"}); !errors.Is(err, errHardwareBusy) {
+		t.Fatalf("ra8_probe comm protected = %v, want errHardwareBusy", err)
+	}
+
 	// numericPID edge cases.
 	if numericPID("") || numericPID("12a") || !numericPID("12345") {
 		t.Fatal("numericPID mismatch")
@@ -385,6 +401,7 @@ func TestNeutralLinuxActivityInspectorCheckIdleW23(t *testing.T) {
 }
 
 func FuzzNeutralLinuxObserverW23(f *testing.F) {
+	f.Add("1234", "board/id", "ra8_probe")
 	f.Add("1234", "board/id", "JLinkExe")
 	f.Add("self", "../escape", "custom-flasher-tool-longname")
 	f.Add("", "a/b/c", "")

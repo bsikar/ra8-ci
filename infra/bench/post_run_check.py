@@ -17,7 +17,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import patch
 
+DEFAULT_RA8_PROBE_BIN = "/usr/local/bin/ra8_probe"
 DEFAULT_JLINK_BIN = "/usr/bin/JLinkExe"
+DEFAULT_PROBE_BACKEND = "ra8_probe"
+PROBE_BACKEND_ENV = "RA8_PROBE_BACKEND"
+VALID_PROBE_BACKENDS = frozenset({"ra8_probe", "jlink"})
+MV_PER_VOLT = 1000.0
 DEFAULT_TIMEOUT_S = 20
 DEFAULT_SUITE_TIMEOUT_S = 3600
 SUITE_TIMEOUT_RC = 124
@@ -45,6 +50,7 @@ class TargetPostRunSpec:
     """Declared non-destructive post-run verification expectations for a target."""
 
     board_id: str
+    ra8_probe_target: str
     jlink_device: str
     expected_cpuid: int
     min_vtref_v: float
@@ -55,6 +61,7 @@ class TargetPostRunSpec:
 TARGET_CHECKS: dict[str, TargetPostRunSpec] = {
     "ek-ra8d2": TargetPostRunSpec(
         board_id="ek-ra8d2",
+        ra8_probe_target="ra8d2",
         jlink_device="Cortex-M85",
         expected_cpuid=0x411FD231,
         min_vtref_v=MIN_VTREF_V,
@@ -63,6 +70,7 @@ TARGET_CHECKS: dict[str, TargetPostRunSpec] = {
     ),
     "fpb-ra8e1": TargetPostRunSpec(
         board_id="fpb-ra8e1",
+        ra8_probe_target="ra8e1",
         jlink_device="Cortex-M85",
         expected_cpuid=0x410FD232,
         min_vtref_v=MIN_VTREF_V,
@@ -71,6 +79,7 @@ TARGET_CHECKS: dict[str, TargetPostRunSpec] = {
     ),
     "fpb-ra4t1": TargetPostRunSpec(
         board_id="fpb-ra4t1",
+        ra8_probe_target="ra4t1",
         jlink_device="Cortex-M33",
         expected_cpuid=0x410FD214,
         min_vtref_v=MIN_VTREF_V,
@@ -160,6 +169,79 @@ def resolve_board_spec(
     return spec, bound_serial
 
 
+def resolve_probe_backend(explicit_backend: str | None = None) -> str:
+    """Resolve SWD probe backend, preferring ra8_probe unless jlink is requested."""
+    raw = explicit_backend
+    if raw is None:
+        raw = os.environ.get(PROBE_BACKEND_ENV, "").strip()
+    backend = raw.lower() if raw else DEFAULT_PROBE_BACKEND
+    if backend not in VALID_PROBE_BACKENDS:
+        msg = f"unsupported probe backend {backend!r} (expected 'ra8_probe' or 'jlink')"
+        raise RuntimeError(msg)
+    return backend
+
+
+def _is_strict_int(value: object) -> bool:
+    """Return True for integers while rejecting booleans."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _check_ra8_probe_vtref(
+    payload: dict[str, object],
+    spec: TargetPostRunSpec,
+    reasons: list[str],
+) -> float | None:
+    """Validate optional vtref_mv field and return volts when present."""
+    raw_vtref = payload.get("vtref_mv")
+    if raw_vtref is None:
+        return None
+    if not _is_strict_int(raw_vtref):
+        reasons.append(f"invalid vtref_mv value: {raw_vtref!r}")
+        return None
+    vtref_v = int(raw_vtref) / MV_PER_VOLT  # type: ignore[arg-type]
+    if vtref_v < spec.min_vtref_v:
+        reasons.append(f"VTref {vtref_v:.3f}V < {spec.min_vtref_v:.3f}V")
+    return vtref_v
+
+
+def parse_ra8_probe_info_output(output: str, spec: TargetPostRunSpec) -> dict[str, object]:
+    """Validate non-destructive `ra8_probe info --json` output against target expectations."""
+    json_line = next((line.strip() for line in output.splitlines() if line.strip()), "")
+    try:
+        payload = json.loads(json_line)
+    except json.JSONDecodeError as exc:
+        return {"passed": False, "reason": f"invalid ra8_probe JSON output: {exc}"}
+    if not isinstance(payload, dict):
+        return {"passed": False, "reason": "ra8_probe JSON output must be an object"}
+    cpuid = payload.get("cpuid")
+    dhcsr = payload.get("dhcsr")
+    if not _is_strict_int(cpuid) or not _is_strict_int(dhcsr):
+        return {"passed": False, "reason": "missing CPUID or DHCSR register read in ra8_probe JSON"}
+    reasons: list[str] = []
+    vtref_v = _check_ra8_probe_vtref(payload, spec, reasons)
+    target = payload.get("target")
+    if target is not None and target not in {spec.ra8_probe_target, spec.board_id}:
+        reasons.append(f"target {target!r} != expected {spec.ra8_probe_target!r}")
+    if cpuid != spec.expected_cpuid:
+        reasons.append(f"CPUID 0x{cpuid:08X} != expected 0x{spec.expected_cpuid:08X}")
+    if bool(payload.get("lockup")) or (int(dhcsr) & S_LOCKUP_MASK) != 0:  # type: ignore[arg-type]
+        reasons.append(f"core S_LOCKUP bit set in DHCSR=0x{dhcsr:08X}")
+    if payload.get("status") != "PASS":
+        reasons.append(f"ra8_probe status={payload.get('status')!r}")
+    result: dict[str, object] = {
+        "passed": len(reasons) == 0,
+        "backend": "ra8_probe",
+        "cpuid": f"0x{cpuid:08X}",
+        "dhcsr": f"0x{dhcsr:08X}",
+        "reason": "; ".join(reasons) if reasons else "SWD sanity OK",
+    }
+    if vtref_v is not None:
+        result["vtref_v"] = vtref_v
+    if isinstance(payload.get("pnr"), str):
+        result["pnr"] = payload["pnr"]
+    return result
+
+
 def parse_swd_output(output: str, spec: TargetPostRunSpec) -> dict[str, object]:
     """Validate non-destructive J-Link SWD read output against target expectations."""
     vtref_match = VTREF_RE.search(output)
@@ -182,6 +264,7 @@ def parse_swd_output(output: str, spec: TargetPostRunSpec) -> dict[str, object]:
         reasons.append(f"core S_LOCKUP bit set in DHCSR=0x{dhcsr:08X}")
     return {
         "passed": len(reasons) == 0,
+        "backend": "jlink",
         "vtref_v": vtref_v,
         "cpuid": f"0x{cpuid:08X}",
         "dhcsr": f"0x{dhcsr:08X}",
@@ -191,12 +274,7 @@ def parse_swd_output(output: str, spec: TargetPostRunSpec) -> dict[str, object]:
 
 def _build_jlink_cmd_script() -> str:
     """Return strictly read-only SWD probe script (no flash, erase, or reset)."""
-    return (
-        "connect\n"
-        f"mem32 0x{CPUID_REG} 1\n"
-        f"mem32 0x{DHCSR_REG} 1\n"
-        "q\n"
-    )
+    return f"connect\nmem32 0x{CPUID_REG} 1\nmem32 0x{DHCSR_REG} 1\nq\n"
 
 
 def _resolve_trusted_executable(bin_path: str, *, expected_uid: int | None = 0) -> str:
@@ -223,13 +301,63 @@ def _resolve_trusted_executable(bin_path: str, *, expected_uid: int | None = 0) 
     return resolved
 
 
-def run_swd_check(
+def _run_ra8_probe_swd_check(
+    spec: TargetPostRunSpec,
+    probe_serial: str,
+    probe_bin: str = DEFAULT_RA8_PROBE_BIN,
+    timeout_s: int = DEFAULT_TIMEOUT_S,
+) -> dict[str, object]:
+    """Execute read-only `ra8_probe info --json` check against pinned target probe."""
+    resolved_bin = _resolve_trusted_executable(probe_bin)
+    min_vtref_mv = round(spec.min_vtref_v * MV_PER_VOLT)
+    argv = [
+        resolved_bin,
+        "info",
+        "--target",
+        spec.ra8_probe_target,
+        "--serial",
+        probe_serial,
+        "--speed",
+        str(SWD_SPEED_KHZ),
+        "--min-vtref-mv",
+        str(min_vtref_mv),
+        "--json",
+    ]
+    try:
+        proc = subprocess.run(  # noqa: S603 -- validated fixed ra8_probe binary and args
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            env=SAFE_ENV,
+            timeout=timeout_s,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "passed": False,
+            "backend": "ra8_probe",
+            "probe_serial": probe_serial,
+            "reason": "ra8_probe timed out",
+        }
+    parsed = parse_ra8_probe_info_output(proc.stdout, spec)
+    parsed["probe_serial"] = probe_serial
+    parsed["ra8_probe_exit_code"] = proc.returncode
+    if proc.returncode != 0:
+        parsed["passed"] = False
+        err_tail = proc.stderr.strip()
+        detail = f"{parsed['reason']} ({err_tail})" if err_tail else str(parsed["reason"])
+        parsed["reason"] = f"ra8_probe exited {proc.returncode}: {detail}"
+    return parsed
+
+
+def _run_jlink_swd_check(
     spec: TargetPostRunSpec,
     probe_serial: str,
     jlink_bin: str = DEFAULT_JLINK_BIN,
     timeout_s: int = DEFAULT_TIMEOUT_S,
 ) -> dict[str, object]:
-    """Execute read-only J-Link SWD check against pinned target probe."""
+    """Execute legacy read-only J-Link SWD check against pinned target probe."""
     resolved_bin = _resolve_trusted_executable(jlink_bin)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".jlink", delete=True) as cmdf:
         cmdf.write(_build_jlink_cmd_script())
@@ -264,7 +392,12 @@ def run_swd_check(
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            return {"passed": False, "probe_serial": probe_serial, "reason": "JLinkExe timed out"}
+            return {
+                "passed": False,
+                "backend": "jlink",
+                "probe_serial": probe_serial,
+                "reason": "JLinkExe timed out",
+            }
     combined = f"{proc.stdout}\n{proc.stderr}"
     parsed = parse_swd_output(combined, spec)
     parsed["probe_serial"] = probe_serial
@@ -273,6 +406,29 @@ def run_swd_check(
         parsed["passed"] = False
         parsed["reason"] = f"JLinkExe exited {proc.returncode}: {parsed['reason']}"
     return parsed
+
+
+@dataclass(frozen=True)
+class SwdCheckOptions:
+    """Backend and executable selection for read-only SWD post-run checks."""
+
+    probe_bin: str = DEFAULT_RA8_PROBE_BIN
+    jlink_bin: str = DEFAULT_JLINK_BIN
+    timeout_s: int = DEFAULT_TIMEOUT_S
+    backend: str | None = None
+
+
+def run_swd_check(
+    spec: TargetPostRunSpec,
+    probe_serial: str,
+    options: SwdCheckOptions | None = None,
+) -> dict[str, object]:
+    """Execute read-only SWD check preferring ra8_probe unless jlink is requested."""
+    cfg = options or SwdCheckOptions()
+    selected = resolve_probe_backend(cfg.backend)
+    if selected == "jlink":
+        return _run_jlink_swd_check(spec, probe_serial, cfg.jlink_bin, cfg.timeout_s)
+    return _run_ra8_probe_swd_check(spec, probe_serial, cfg.probe_bin, cfg.timeout_s)
 
 
 def verify_uart_capture(captured_text: str, expect: str, forbid_regex: str) -> dict[str, object]:
@@ -312,7 +468,16 @@ def evaluate_post_run(args: argparse.Namespace) -> tuple[bool, dict[str, object]
     mode = args.mode or spec.default_mode
     checks: dict[str, object] = {}
     if mode in {"swd", "both"}:
-        checks["swd"] = run_swd_check(spec, serial, args.jlink_bin, args.timeout_s)
+        checks["swd"] = run_swd_check(
+            spec,
+            serial,
+            SwdCheckOptions(
+                probe_bin=getattr(args, "probe_bin", DEFAULT_RA8_PROBE_BIN),
+                jlink_bin=args.jlink_bin,
+                timeout_s=args.timeout_s,
+                backend=getattr(args, "backend", None),
+            ),
+        )
     if mode in {"uart", "both"}:
         if not args.uart_log or not args.expect:
             msg = "uart mode requires both --uart-log and --expect"
@@ -399,8 +564,8 @@ def _assert_selftest_bindings(tmp_path: Path) -> None:
     """Assert deployment binding lookup, mismatch refusal, and duplicate serial refusal."""
     dep = tmp_path / "deployment.yml"
     dep.write_text(
-        "version: 1\ntargets:\n  ek-ra8d2:\n    probe_serial: \"000123456789\"\n"
-        "  fpb-ra4t1:\n    probe_serial: \"001088957027\"\n",
+        'version: 1\ntargets:\n  ek-ra8d2:\n    probe_serial: "000123456789"\n'
+        '  fpb-ra4t1:\n    probe_serial: "001088957027"\n',
         encoding="utf-8",
     )
     _, sn = resolve_board_spec("fpb-ra4t1", str(dep))
@@ -417,8 +582,8 @@ def _assert_selftest_bindings(tmp_path: Path) -> None:
             raise AssertionError(msg)
     dup = tmp_path / "dup.yml"
     dup.write_text(
-        "version: 1\ntargets:\n  ek-ra8d2:\n    probe_serial: \"001\"\n"
-        "  fpb-ra4t1:\n    probe_serial: \"001\"\n",
+        'version: 1\ntargets:\n  ek-ra8d2:\n    probe_serial: "001"\n'
+        '  fpb-ra4t1:\n    probe_serial: "001"\n',
         encoding="utf-8",
     )
     try:
@@ -434,7 +599,7 @@ def _assert_selftest_uart_and_gate(tmp_path: Path) -> None:
     """Assert UART assertions and failure propagation through gate mode."""
     dep = tmp_path / "dep.yml"
     dep.write_text(
-        "version: 1\ntargets:\n  fpb-ra4t1:\n    probe_serial: \"001088957027\"\n",
+        'version: 1\ntargets:\n  fpb-ra4t1:\n    probe_serial: "001088957027"\n',
         encoding="utf-8",
     )
     good_log = tmp_path / "good.log"
@@ -523,12 +688,149 @@ def _assert_selftest_gate_errors(tmp_path: Path) -> None:
         raise AssertionError(msg)
 
 
+def _assert_selftest_ra8_probe() -> None:
+    """Assert ra8_probe JSON parser and backend dispatch pass valid reads and reject faults."""
+    d2 = TARGET_CHECKS["ek-ra8d2"]
+    e1 = TARGET_CHECKS["fpb-ra8e1"]
+    t1 = TARGET_CHECKS["fpb-ra4t1"]
+    ok_samples = (
+        (
+            d2,
+            json.dumps(
+                {
+                    "status": "PASS",
+                    "target": "ra8d2",
+                    "vtref_mv": 3300,
+                    "dpidr": 0x6BA02477,
+                    "cpuid": 0x411FD231,
+                    "dhcsr": 0x01150001,
+                    "lockup": False,
+                    "halted": False,
+                    "pnr": "R7KA8D2KFLCAC",
+                }
+            ),
+        ),
+        (
+            e1,
+            json.dumps(
+                {
+                    "status": "PASS",
+                    "target": "ra8e1",
+                    "vtref_mv": 3300,
+                    "cpuid": 0x410FD232,
+                    "dhcsr": 0x00150001,
+                    "lockup": False,
+                }
+            ),
+        ),
+        (
+            t1,
+            json.dumps(
+                {
+                    "status": "PASS",
+                    "target": "ra4t1",
+                    "cpuid": 0x410FD214,
+                    "dhcsr": 0x00140001,
+                    "lockup": False,
+                }
+            ),
+        ),
+    )
+    for spec, sample in ok_samples:
+        if not parse_ra8_probe_info_output(sample, spec)["passed"]:
+            msg = f"valid ra8_probe JSON sample rejected for {spec.board_id}"
+            raise AssertionError(msg)
+
+    bad_samples = (
+        json.dumps(
+            {
+                "status": "PASS",
+                "target": "ra8e1",
+                "vtref_mv": 3300,
+                "cpuid": 0x411FD231,
+                "dhcsr": 0x00000001,
+                "lockup": False,
+            }
+        ),
+        json.dumps(
+            {
+                "status": "PASS",
+                "target": "ra8d2",
+                "vtref_mv": 1800,
+                "cpuid": 0x411FD231,
+                "dhcsr": 0x00000001,
+                "lockup": False,
+            }
+        ),
+        json.dumps(
+            {
+                "status": "PASS",
+                "target": "ra8d2",
+                "vtref_mv": 3300,
+                "cpuid": 0x411FD231,
+                "dhcsr": 0x00080001,
+                "lockup": False,
+            }
+        ),
+        json.dumps(
+            {
+                "status": "FAIL",
+                "target": "ra8d2",
+                "vtref_mv": 3300,
+                "cpuid": 0x411FD231,
+                "dhcsr": 0x00000001,
+                "lockup": True,
+            }
+        ),
+        "not json",
+    )
+    for sample in bad_samples:
+        if parse_ra8_probe_info_output(sample, d2)["passed"]:
+            msg = f"accepted invalid ra8_probe JSON sample: {sample!r}"
+            raise AssertionError(msg)
+
+    called_argv: list[list[str]] = []
+
+    def fake_run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        called_argv.append(argv)
+        if argv[0] == "/usr/local/bin/ra8_probe":
+            return subprocess.CompletedProcess(argv, 0, ok_samples[0][1] + "\n", "")
+        return subprocess.CompletedProcess(
+            argv, 0, "VTref=3.300V\nE000ED00 = 411FD231\nE000EDF0 = 01150001\n", ""
+        )
+
+    with (
+        patch.dict(os.environ, {}, clear=False),
+        patch.object(sys.modules[__name__], "_resolve_trusted_executable", side_effect=lambda p: p),
+        patch.object(subprocess, "run", side_effect=fake_run),
+    ):
+        os.environ.pop(PROBE_BACKEND_ENV, None)
+        res_native = run_swd_check(d2, "001086567198")
+        os.environ[PROBE_BACKEND_ENV] = "jlink"
+        res_jlink = run_swd_check(d2, "001086567198")
+    if (
+        not res_native["passed"]
+        or res_native.get("backend") != "ra8_probe"
+        or called_argv[0][0] != DEFAULT_RA8_PROBE_BIN
+    ):
+        msg = f"default backend did not invoke ra8_probe: {res_native}, {called_argv}"
+        raise AssertionError(msg)
+    if (
+        not res_jlink["passed"]
+        or res_jlink.get("backend") != "jlink"
+        or called_argv[1][0] != DEFAULT_JLINK_BIN
+    ):
+        msg = f"RA8_PROBE_BACKEND=jlink fallback failed: {res_jlink}, {called_argv}"
+        raise AssertionError(msg)
+
+
 def _run_selftest() -> None:
     """Run all offline self-tests for post_run_check.py."""
     if sorted(TARGET_CHECKS) != ["ek-ra8d2", "fpb-ra4t1", "fpb-ra8e1"]:
         msg = f"unexpected TARGET_CHECKS keys: {sorted(TARGET_CHECKS)}"
         raise AssertionError(msg)
     _assert_selftest_swd()
+    _assert_selftest_ra8_probe()
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         _assert_selftest_executable(tmp_path)
@@ -549,7 +851,9 @@ def _build_parser() -> argparse.ArgumentParser:
         cmd.add_argument("--deployment-file", required=True)
         cmd.add_argument("--mode", choices=("swd", "uart", "both"), default=None)
         cmd.add_argument("--jlink-serial", default=None)
+        cmd.add_argument("--probe-bin", default=DEFAULT_RA8_PROBE_BIN)
         cmd.add_argument("--jlink-bin", default=DEFAULT_JLINK_BIN)
+        cmd.add_argument("--backend", choices=("ra8_probe", "jlink"), default=None)
         cmd.add_argument("--uart-log", default=None)
         cmd.add_argument("--expect", default=None)
         cmd.add_argument("--forbid-regex", default=None)

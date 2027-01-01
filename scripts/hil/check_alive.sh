@@ -274,10 +274,14 @@ REMOTE
     pi_pull "${REMOTE_UART_CAP}" "${UART_CAP}"
   fi
 
-  # 3. Re-attach via J-Link, snapshot PC + fault status registers.
+  # 3. Re-attach via ra8_probe (default) or J-Link (fallback), snapshot PC +
+  # fault status registers.
   # 0x02000000 = MRAM base, 0x02100000 = MRAM end (RA8D2 has 1MB MRAM).
   # 0xE000ED28 = SCB->CFSR (Configurable Fault Status).
   # 0xE000ED2C = SCB->HFSR (Hard Fault Status).
+  # 0xE000EDFC = CoreDebug->DEMCR (bit 24 TRCENA enables DWT).
+  # 0xE0001000 = DWT->CTRL (bit 0 CYCCNTENA), 0xE0001004 = DWT->CYCCNT,
+  # 0xE000101C = DWT->PCSR (non-halting PC sample register).
   # 1500ms `go` window: shorter values (200ms) sometimes captured a
   # CycleCnt that hadn't advanced enough to distinguish "running" from
   # "spinning on the same wfi" -- 1.5s is comfortably above the slowest
@@ -303,7 +307,43 @@ q
 EOF
   )
 
-  if ((LOCAL_PI)); then
+  ALIVE_RA8_PROBE_SCRIPT=$(
+    cat <<EOF
+set -uo pipefail
+ra8_probe info --target '${JLINK_DEVICE}' --serial '${JLINK_SN}' --speed 1000 || exit 1
+ra8_probe memprobe read32 0xE000ED28 1 --serial '${JLINK_SN}' --speed 1000 --text || exit 1
+ra8_probe memprobe read32 0xE000ED2C 1 --serial '${JLINK_SN}' --speed 1000 --text || exit 1
+demcr_hex=\$(ra8_probe memprobe read32 0xE000EDFC 1 --serial '${JLINK_SN}' --speed 1000 --text | awk '{print \$3}')
+if [[ -n "\$demcr_hex" ]]; then
+  demcr_val=\$((16#\${demcr_hex} | 0x01000000))
+  ra8_probe memprobe write32 0xE000EDFC "\$(printf '0x%08X' "\$demcr_val")" --target '${JLINK_DEVICE}' --serial '${JLINK_SN}' --speed 1000 --text >/dev/null 2>&1 || true
+fi
+dwt_hex=\$(ra8_probe memprobe read32 0xE0001000 1 --serial '${JLINK_SN}' --speed 1000 --text | awk '{print \$3}')
+if [[ -n "\$dwt_hex" ]]; then
+  dwt_val=\$((16#\${dwt_hex} | 0x00000001))
+  ra8_probe memprobe write32 0xE0001000 "\$(printf '0x%08X' "\$dwt_val")" --target '${JLINK_DEVICE}' --serial '${JLINK_SN}' --speed 1000 --text >/dev/null 2>&1 || true
+fi
+pc1=\$(ra8_probe memprobe read32 0xE000101C 1 --serial '${JLINK_SN}' --speed 1000 --text | awk '{print \$3}')
+cyc1=\$(ra8_probe memprobe read32 0xE0001004 1 --serial '${JLINK_SN}' --speed 1000 --text | awk '{print \$3}')
+printf 'PC = %s, CycleCnt = %s\n' "\${pc1}" "\${cyc1}"
+sleep 1.5
+pc2=\$(ra8_probe memprobe read32 0xE000101C 1 --serial '${JLINK_SN}' --speed 1000 --text | awk '{print \$3}')
+cyc2=\$(ra8_probe memprobe read32 0xE0001004 1 --serial '${JLINK_SN}' --speed 1000 --text | awk '{print \$3}')
+printf 'PC = %s, CycleCnt = %s\n' "\${pc2}" "\${cyc2}"
+EOF
+  )
+
+  USE_RA8_PROBE=0
+  if [[ "${RA8_PROBE_BACKEND:-}" != "jlink" ]] &&
+    pi_run "command -v ra8_probe >/dev/null 2>&1"; then
+    USE_RA8_PROBE=1
+  fi
+
+  if ((USE_RA8_PROBE)); then
+    set +e
+    pi_run_stdin <<<"$ALIVE_RA8_PROBE_SCRIPT" >"$PI_LOG" 2>&1
+    set -e
+  elif ((LOCAL_PI)); then
     echo "$JLINK_SCRIPT" >"$PI_TMP"
     JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$PI_TMP" >"$PI_LOG" 2>&1 || true
   else

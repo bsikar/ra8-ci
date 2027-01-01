@@ -3,7 +3,8 @@
 # Copyright (c) 2026 Brighton Sikarskie
 # SHEBANG-SECURITY: -p blocks BASH_ENV and exported-function startup injection.
 #
-# Hold the shared bench while forwarding a J-Link GDB server from the rig.
+# Hold the shared bench while forwarding a GDB server (ra8_probe gdb by default,
+# or legacy J-Link GDB server with RA8_PROBE_BACKEND=jlink) from the rig.
 # IDEs run this as a background process and call `stop` after debugging. An
 # optional app selector flashes through the guarded HIL path after taking the
 # lock and before opening the server, with no race between flash and attach.
@@ -117,6 +118,15 @@ if [[ "$-" == *p* ]]; then
   "$PYTHON" -I "$ARGS_GUARD" validate \
     --host "$PI_HOST" --serial "$JLINK_SN" --device "$JLINK_DEVICE" --port "$PORT"
 
+  PROBE_BACKEND="${RA8_PROBE_BACKEND:-ra8_probe}"
+  case "$PROBE_BACKEND" in
+    ra8_probe | jlink) ;;
+    *)
+      echo "remote_gdb_server: invalid RA8_PROBE_BACKEND='$PROBE_BACKEND' (expected ra8_probe or jlink)" >&2
+      exit 2
+      ;;
+  esac
+
   APP_ID=""
   if [[ -n "$APP_SELECTOR" ]]; then
     APP_ID="$(
@@ -124,10 +134,17 @@ if [[ "$-" == *p* ]]; then
         --root "$ROOT" --selector "$APP_SELECTOR"
     )"
   fi
-  REMOTE_START_COMMAND="$(
-    "$PYTHON" -I "$ARGS_GUARD" remote-command \
-      --device "$JLINK_DEVICE" --serial "$JLINK_SN" --port "$PORT"
-  )"
+  if [[ "$PROBE_BACKEND" == "jlink" ]]; then
+    REMOTE_START_COMMAND="$(
+      "$PYTHON" -I "$ARGS_GUARD" remote-command \
+        --device "$JLINK_DEVICE" --serial "$JLINK_SN" --port "$PORT"
+    )"
+  else
+    printf -v remote_device_q '%q' "$JLINK_DEVICE"
+    printf -v remote_serial_q '%q' "$JLINK_SN"
+    printf -v remote_port_q '%q' "$PORT"
+    REMOTE_START_COMMAND="if command -v ra8_probe >/dev/null 2>&1; then exec ra8_probe gdb --host 127.0.0.1 --port ${remote_port_q} --target ${remote_device_q} --serial ${remote_serial_q} --speed 1000; elif [ -x /usr/local/bin/ra8_probe ]; then exec /usr/local/bin/ra8_probe gdb --host 127.0.0.1 --port ${remote_port_q} --target ${remote_device_q} --serial ${remote_serial_q} --speed 1000; else echo 'remote_gdb_server: ra8_probe not found on bench host' >&2; exit 127; fi"
+  fi
 
   ssh_pid=""
   broker_pid=""
@@ -156,18 +173,25 @@ if [[ "$-" == *p* ]]; then
 
   # shellcheck source=scripts/hil/lib/bench_lock.sh
   source "$ROOT/scripts/hil/lib/bench_lock.sh"
-  ra8_bench_require "remote IDE J-Link GDB session on port $PORT" 2h || exit $?
+  ra8_bench_require "remote IDE ${PROBE_BACKEND} GDB session on port $PORT" 2h || exit $?
 
   if [[ -n "$APP_ID" ]]; then
     echo "remote_gdb_server: guarded flash of $APP_ID before attach" >&2
     /bin/bash -p "$ROOT/scripts/hil/flash.sh" "$APP_ID"
   fi
 
-  echo "remote_gdb_server: opening guarded tunnel on 127.0.0.1:$PORT" >&2
-  /usr/bin/ssh -o BatchMode=yes -o ExitOnForwardFailure=yes \
-    -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
-    -L "127.0.0.1:${PORT}:127.0.0.1:${PORT}" \
-    -- "$PI_HOST" "$REMOTE_START_COMMAND" <"$REMOTE_GUARD" &
+  echo "remote_gdb_server: opening guarded ${PROBE_BACKEND} tunnel on 127.0.0.1:$PORT" >&2
+  if [[ "$PROBE_BACKEND" == "jlink" ]]; then
+    /usr/bin/ssh -o BatchMode=yes -o ExitOnForwardFailure=yes \
+      -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
+      -L "127.0.0.1:${PORT}:127.0.0.1:${PORT}" \
+      -- "$PI_HOST" "$REMOTE_START_COMMAND" <"$REMOTE_GUARD" &
+  else
+    /usr/bin/ssh -o BatchMode=yes -o ExitOnForwardFailure=yes \
+      -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
+      -L "127.0.0.1:${PORT}:127.0.0.1:${PORT}" \
+      -- "$PI_HOST" "$REMOTE_START_COMMAND" </dev/null &
+  fi
   ssh_pid=$!
   wait "$ssh_pid"
 else

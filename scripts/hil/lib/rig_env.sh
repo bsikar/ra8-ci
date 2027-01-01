@@ -69,6 +69,7 @@ RA8_BENCH_WAIT_S="${RA8_BENCH_WAIT_S:-}"
 RA8_BENCH_ACTORS="${RA8_BENCH_ACTORS:-}"
 RA8_CONSOLE_TTY="${RA8_CONSOLE_TTY:-}"
 C6_CONSOLE_TTY="${C6_CONSOLE_TTY:-}"
+RA8_PROBE_BACKEND="${RA8_PROBE_BACKEND:-}"
 
 if [[ -n "${_rig_env_file}" ]]; then
   _rig_parser="$_rig_root/scripts/hil/rig_env_parse.py"
@@ -118,6 +119,7 @@ if [[ -n "${_rig_env_file}" ]]; then
 fi
 export C6_CONSOLE_TTY PI_HOST JLINK_SN JLINK_DEVICE PI_REPO
 export RA8_BENCH_ACTORS RA8_BENCH_WAIT RA8_BENCH_WAIT_S RA8_CONSOLE_TTY
+export RA8_PROBE_BACKEND
 unset _rig_config_home _rig_env_file _rig_import_ok _rig_name _rig_parser _rig_python
 unset _rig_result _rig_result_dir _rig_root _rig_value
 
@@ -145,12 +147,12 @@ PI_BAREHOST="${PI_HOST##*@}"
 PI_BAREHOST="${PI_BAREHOST%%.*}"
 
 # rig_is_local_pi -- succeed (return 0) when this script is running ON the bench
-# Pi itself, so callers run JLinkExe/rfp-cli locally instead of over ssh. True
-# when the hostname matches PI_HOST's bare host, or on any aarch64 box with a
-# CDC device attached. The second test used to require /dev/ttyACM0 by name,
-# which made "am I on the bench" depend on USB enumeration order: after a power
-# cycle that started numbering at ttyACM1, an aarch64 bench stopped recognising
-# itself.
+# Pi itself, so callers run ra8_probe/JLinkExe/rfp-cli locally instead of over
+# ssh. True when the hostname matches PI_HOST's bare host, or on any aarch64
+# box with a CDC device attached. The second test used to require /dev/ttyACM0
+# by name, which made "am I on the bench" depend on USB enumeration order:
+# after a power cycle that started numbering at ttyACM1, an aarch64 bench
+# stopped recognising itself.
 rig_is_local_pi() {
   local _h _d
   _h="$(hostname 2>/dev/null || true)"
@@ -163,6 +165,18 @@ rig_is_local_pi() {
     [ -e "$_d" ] && return 0
   done
   return 1
+}
+
+# ra8_probe_use_native -- succeed (return 0) when native ra8_probe should be
+# used locally instead of legacy JLinkExe. Explicit RA8_PROBE_BACKEND=jlink
+# selects the legacy fallback; RA8_PROBE_BACKEND=ra8_probe forces ra8_probe;
+# unset/auto prefers ra8_probe whenever it is installed on PATH.
+ra8_probe_use_native() {
+  case "${RA8_PROBE_BACKEND:-}" in
+    jlink) return 1 ;;
+    ra8_probe) return 0 ;;
+    *) command -v ra8_probe >/dev/null 2>&1 ;;
+  esac
 }
 
 # rig_require VAR... -- validate and require declared typed coordinates.

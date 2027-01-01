@@ -27,14 +27,22 @@ func TestNeutralInvariantsSignalFileAndConcurrency(t *testing.T) {
 	}
 
 	// truncatedProtectedNames & commNamesAProtectedProcess.
-	names := []string{"JLinkExe", "ra8-hil-privileged", "ra8-hil-privileged.py"}
-	protected := map[string]bool{"jlinkexe": true, "ra8-hil-privileged": true, "ra8-hil-privileged.py": true}
+	names := []string{"ra8_probe", "JLinkExe", "ra8-hil-privileged", "ra8-hil-privileged.py"}
+	protected := map[string]bool{
+		"ra8_probe":             true,
+		"jlinkexe":              true,
+		"ra8-hil-privileged":    true,
+		"ra8-hil-privileged.py": true,
+	}
 	truncated := truncatedProtectedNames(names)
 	if !truncated["ra8-hil-privile"] {
 		t.Fatalf("expected 15-byte truncated prefix, got %v", truncated)
 	}
 	if !commNamesAProtectedProcess("ra8-hil-privile", protected, truncated) {
 		t.Fatalf("15-byte truncated comm must match protected tool")
+	}
+	if !commNamesAProtectedProcess("ra8_probe\n", protected, truncated) {
+		t.Fatalf("exact protected ra8_probe comm must match")
 	}
 	if !commNamesAProtectedProcess("JLinkExe\n", protected, truncated) {
 		t.Fatalf("exact protected comm must match")

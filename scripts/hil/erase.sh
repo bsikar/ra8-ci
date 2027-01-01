@@ -115,7 +115,23 @@ set -euo pipefail
 STAGE_TMP=\$(umask 077 && mktemp -d)
 TMP="\$STAGE_TMP/erase.jlink"
 LOG="\$STAGE_TMP/erase.log"
+BACKEND="${RA8_PROBE_BACKEND:-}"
 trap 'rm -rf -- "\$STAGE_TMP"' EXIT
+
+if [[ "\$BACKEND" != "jlink" ]] && command -v ra8_probe >/dev/null 2>&1; then
+    if ra8_probe erase --target '${JLINK_DEVICE}' --serial '${JLINK_SN}' --speed 1000 --chip > "\$LOG" 2>&1; then
+        echo "---- ra8_probe erase log ----"
+        cat "\$LOG"
+        echo "-----------------------------"
+        echo "ERASE_OK"
+    else
+        echo "---- ra8_probe erase log ----"
+        cat "\$LOG"
+        echo "-----------------------------"
+        echo "ERASE_FAIL"
+    fi
+    exit 0
+fi
 
 cat > "\$TMP" <<JLINK
 device ${JLINK_DEVICE}

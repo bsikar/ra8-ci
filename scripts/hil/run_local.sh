@@ -142,10 +142,18 @@ if [[ "$-" == *p* ]]; then
   done
   [[ -n "${APP_ID:-}" ]] || usage
 
-  command -v JLinkExe >/dev/null 2>&1 || {
-    echo -e "${RED}[local]${NC} JLinkExe not in PATH"
+  USE_RA8_PROBE=0
+  if ra8_probe_use_native; then
+    USE_RA8_PROBE=1
+  elif [[ "${RA8_PROBE_BACKEND:-}" == "ra8_probe" ]]; then
+    echo -e "${RED}[local]${NC} ra8_probe not in PATH (RA8_PROBE_BACKEND=ra8_probe)"
     exit 2
-  }
+  else
+    command -v JLinkExe >/dev/null 2>&1 || {
+      echo -e "${RED}[local]${NC} neither ra8_probe nor JLinkExe found in PATH"
+      exit 2
+    }
+  fi
   OBJCOPY_BIN="$(ra8_hil_find_binutil arm-none-eabi-objcopy llvm-objcopy objcopy)" || {
     echo -e "${RED}[local]${NC} objcopy not in PATH (tried arm-none-eabi-objcopy, llvm-objcopy, objcopy)"
     exit 2
@@ -318,6 +326,16 @@ g
 q
 EOF
     echo -e "${YELLOW}[local]${NC} flashing ${APP}..."
+    if ((USE_RA8_PROBE)); then
+      if ! ra8_probe flash "${stripped}" --target "${JLINK_DEVICE}" --serial "${JLINK_SN}" \
+        --speed "${JLINK_SPEED}" --verify --reset --run >"$log" 2>&1; then
+        echo -e "${RED}[local]${NC} ra8_probe flash error -- log tail:" >&2
+        tail -20 "$log" >&2
+        return 1
+      fi
+      echo -e "${YELLOW}[local]${NC} flash OK (ra8_probe)"
+      return 0
+    fi
     JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$jl" >"$log" 2>&1 || true
     if grep -qiE "Could not connect to the target device|RAMCode did not respond|Could not load|Could not find core in Coresight|could not be halted" "$log"; then
       echo -e "${RED}[local]${NC} J-Link flash error -- log tail:" >&2
@@ -563,7 +581,18 @@ mem32 0x${saddr} 1"
     echo -e "${YELLOW}[local]${NC} memprobe symbol=${sym}@0x${saddr} min_advance=${min} window=${win}s boot_dwell=${boot}s${fsym:+ fail=${fsym}@0x${faddr}}"
     if ! flash_local; then return 1; fi
     local log="${RUN_LOCAL_TMP}/${APP}_memprobe.log"
-    jlink_run "$(_memprobe_script "$saddr" "$faddr" "$boot" "$win")" "$log"
+    if ((USE_RA8_PROBE)); then
+      ((boot > 0)) && sleep "$boot"
+      {
+        ra8_probe memprobe read32 "0x${saddr}" 1 --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text
+        [[ -n "$faddr" ]] && ra8_probe memprobe read32 "0x${faddr}" 1 --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text
+        sleep "$win"
+        ra8_probe memprobe read32 "0x${saddr}" 1 --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text
+        [[ -n "$faddr" ]] && ra8_probe memprobe read32 "0x${faddr}" 1 --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text
+      } >"$log" 2>&1 || true
+    else
+      jlink_run "$(_memprobe_script "$saddr" "$faddr" "$boot" "$win")" "$log"
+    fi
 
     # Declared here, filled by _memprobe_pair through a nameref. They were
     # undeclared globals before; scoping them also lets shellcheck see the write.
@@ -705,7 +734,33 @@ q"
     sleep "$boot_s"
     stop_reader
     local log="${RUN_LOCAL_TMP}/${APP}_alive.log"
-    jlink_run "$(_alive_jlink_script)" "$log"
+    if ((USE_RA8_PROBE)); then
+      {
+        ra8_probe info --target "${JLINK_DEVICE}" --serial "${JLINK_SN}" --speed "${JLINK_SPEED}"
+        ra8_probe memprobe read32 0xE000ED28 1 --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text
+        ra8_probe memprobe read32 0xE000ED2C 1 --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text
+        local demcr_hex dwt_hex pc1_raw cyc1_raw pc2_raw cyc2_raw
+        demcr_hex="$(ra8_probe memprobe read32 0xE000EDFC 1 --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text | awk '{print $3}')"
+        if [[ -n "$demcr_hex" ]]; then
+          ra8_probe memprobe write32 0xE000EDFC "$(printf '0x%08X' "$((16#${demcr_hex} | 0x01000000))")" \
+            --target "${JLINK_DEVICE}" --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text >/dev/null 2>&1 || true
+        fi
+        dwt_hex="$(ra8_probe memprobe read32 0xE0001000 1 --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text | awk '{print $3}')"
+        if [[ -n "$dwt_hex" ]]; then
+          ra8_probe memprobe write32 0xE0001000 "$(printf '0x%08X' "$((16#${dwt_hex} | 0x00000001))")" \
+            --target "${JLINK_DEVICE}" --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text >/dev/null 2>&1 || true
+        fi
+        pc1_raw="$(ra8_probe memprobe read32 0xE000101C 1 --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text | awk '{print $3}')"
+        cyc1_raw="$(ra8_probe memprobe read32 0xE0001004 1 --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text | awk '{print $3}')"
+        printf 'PC = %s, CycleCnt = %s\n' "${pc1_raw}" "${cyc1_raw}"
+        sleep 1.5
+        pc2_raw="$(ra8_probe memprobe read32 0xE000101C 1 --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text | awk '{print $3}')"
+        cyc2_raw="$(ra8_probe memprobe read32 0xE0001004 1 --serial "${JLINK_SN}" --speed "${JLINK_SPEED}" --text | awk '{print $3}')"
+        printf 'PC = %s, CycleCnt = %s\n' "${pc2_raw}" "${cyc2_raw}"
+      } >"$log" 2>&1 || true
+    else
+      jlink_run "$(_alive_jlink_script)" "$log"
+    fi
     local txt
     txt="$(cat "$log")"
     mapfile -t PCS < <(echo "$txt" | grep -oE 'PC[ ]*=[ ]*[0-9A-Fa-f]+' | grep -oE '[0-9A-Fa-f]+$' | tr 'a-f' 'A-F' | awk '!seen[$0]++')

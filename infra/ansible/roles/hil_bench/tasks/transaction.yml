@@ -126,13 +126,72 @@
     state: link
     force: false
 
-- name: Assert the non-apt vendor tools are present (fail loud, never skip)
+- name: Stat controller-supplied ra8_probe binary before transfer
+  when: hil_bench_ra8_probe_binary_src | length > 0
+  delegate_to: localhost
+  become: false
+  ansible.builtin.stat:
+    path: "{{ hil_bench_ra8_probe_binary_src }}"
+    checksum_algorithm: sha256
+    follow: false
+  register: hil_bench_ra8_probe_local_stat
+  changed_when: false
+  check_mode: false
+
+- name: Validate controller-supplied ra8_probe binary digest before transfer
+  when:
+    - hil_bench_ra8_probe_binary_src | length > 0
+    - hil_bench_ra8_probe_binary_sha256 | length > 0
+  ansible.builtin.assert:
+    that:
+      - hil_bench_ra8_probe_binary_sha256 is match('^[0-9a-f]{64}$')
+      - hil_bench_ra8_probe_local_stat.stat.exists
+      - hil_bench_ra8_probe_local_stat.stat.isreg
+      - hil_bench_ra8_probe_local_stat.stat.checksum == hil_bench_ra8_probe_binary_sha256
+    fail_msg: Controller-supplied ra8_probe binary does not match hil_bench_ra8_probe_binary_sha256.
+
+- name: Install verified ra8_probe binary when provided
+  when: hil_bench_ra8_probe_binary_src | length > 0
+  become: true
+  ansible.builtin.copy:
+    src: "{{ hil_bench_ra8_probe_binary_src }}"
+    dest: "{{ hil_bench_ra8_probe_bin }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Check whether native ra8_probe is installed on the bench
+  # Suppression rationale: command -v is a Bash builtin, so shell is required here.
+  ansible.builtin.shell: "command -v ra8_probe || test -x {{ hil_bench_ra8_probe_bin | quote }}"  # noqa: command-instead-of-shell
+  args:
+    executable: /bin/bash
+  environment:
+    PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  register: hil_bench_ra8_probe_check
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Assert at least one SWD probe backend is present (prefer ra8_probe; allow JLinkExe fallback)
+  # Suppression rationale: command -v is a Bash builtin, so shell is required here.
+  ansible.builtin.shell: "command -v ra8_probe || test -x {{ hil_bench_ra8_probe_bin | quote }} || command -v JLinkExe"  # noqa: command-instead-of-shell
+  args:
+    executable: /bin/bash
+  environment:
+    PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  register: hil_bench_probe_backend_check
+  check_mode: false
+  changed_when: false
+  failed_when: hil_bench_probe_backend_check.rc != 0
+
+- name: Assert the non-apt vendor tools are present (JLinkExe optional when ra8_probe is installed)
   # Suppression rationale: command -v is a Bash builtin, so shell is required here.
   ansible.builtin.shell: "command -v {{ item }}"  # noqa: command-instead-of-shell
   args:
     executable: /bin/bash
   environment:
     PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  when: item != 'JLinkExe' or hil_bench_ra8_probe_check.rc != 0
   loop: "{{ hil_bench_required_vendor_tools }}"
   register: hil_bench_vendor_check
   check_mode: false
@@ -854,32 +913,47 @@
   register: hil_bench_jlink_device
   changed_when: false
 
-- name: Health check -- the EK-RA8D2 must be reachable over J-Link (EIL==HIL ground truth)
-  # This RESETS AND HALTS the target. The fleet dispatcher already holds and
-  # supervises the authoritative wrapped lock around the whole play, including
-  # c6_toolchain and ad2_tools. Taking a second lock here would deadlock against
-  # our own transaction; direct playbook applies were refused before task one.
-  # Once the custodian owns the probe only it can reach the board, so the check
-  # runs as the custodian then; otherwise as the login user.
+- name: Health check -- the EK-RA8D2 must be reachable over SWD via ra8_probe (default) or J-Link
+  # The fleet dispatcher already holds and supervises the authoritative wrapped
+  # lock around the whole play, including c6_toolchain and ad2_tools. Taking a
+  # second lock here would deadlock against our own transaction; direct playbook
+  # applies were refused before task one. Once the custodian owns the probe only
+  # it can reach the board, so the check runs as the custodian then; otherwise
+  # as the login user.
   become: "{{ hil_bench_custodian_enabled | bool }}"
   become_user: "{{ hil_bench_custodian_user }}"
   ansible.builtin.shell:
+    executable: /bin/bash
     cmd: >-
+      if [ "{{ hil_bench_ra8_probe_check.rc }}" = "0" ]; then
+      {{ hil_bench_ra8_probe_bin | quote }} info
+      --target {{ hil_bench_jlink_device.stdout | trim | quote }}
+      {% if hil_bench_custodian_jlink_serial | string | length > 0 %}
+      --serial {{ hil_bench_custodian_jlink_serial | string | quote }}
+      {% endif %}
+      --speed {{ hil_bench_jlink_speed }} --json;
+      else
       script=$(mktemp) &&
       printf 'si 1\nspeed {{ hil_bench_jlink_speed }}\nr\nh\nq\n' > "$script" &&
       { JLinkExe -device {{ hil_bench_jlink_device.stdout | trim | quote }} -if SWD
       -speed {{ hil_bench_jlink_speed }} -autoconnect 1
-      -CommandFile "$script"; rc=$?; rm -f "$script"; exit "$rc"; }
+      -CommandFile "$script"; rc=$?; rm -f "$script"; exit "$rc"; };
+      fi
   register: hil_bench_jlink_probe
   changed_when: false
-  failed_when: "'Cortex-M85' not in hil_bench_jlink_probe.stdout"
+  failed_when: >-
+    (hil_bench_ra8_probe_check.rc == 0 and
+     (hil_bench_jlink_probe.rc != 0 or '"status":"PASS"' not in hil_bench_jlink_probe.stdout)) or
+    (hil_bench_ra8_probe_check.rc != 0 and
+     'Cortex-M85' not in hil_bench_jlink_probe.stdout)
 
 - name: Report bench state
   ansible.builtin.debug:
     msg: >-
       HIL bench ready: repo at {{ hil_bench_ref }} in {{ hil_bench_repo_dir }},
-      toolchain + vendor tools present, board reachable
-      ({{ 'Cortex-M85 found' if 'Cortex-M85' in hil_bench_jlink_probe.stdout else 'NOT found' }});
+      toolchain + probe backend ({{ 'ra8_probe ' ~ hil_bench_ra8_probe_version if hil_bench_ra8_probe_check.rc == 0 else 'JLinkExe' }}) present,
+      board reachable
+      ({{ 'OK' if (hil_bench_jlink_probe.rc == 0) else 'NOT found' }});
       linuxptp {{ hil_bench_linuxptp_installed.stdout | trim }} with
       {{ hil_bench_linuxptp_binaries | join(', ') }}, board-facing port
       {{ hil_bench_eth_iface }}

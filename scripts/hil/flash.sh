@@ -207,7 +207,7 @@ if [[ "$-" == *p* ]]; then
     fi
   fi
 
-  # ---- 4. Flash via J-Link (local on Pi, or via SSH) ---------------------------
+  # ---- 4. Flash via ra8_probe (default) or J-Link (fallback) -------------------
   echo -e "${YELLOW}[hil_flash]${NC} flashing..."
   flash_cmds() {
     cat <<EOF
@@ -254,8 +254,9 @@ EOF
   # AHB-AP. See scripts/hil/dlm_reset.sh for the full DLM recovery flow.
   attempt_recover() {
     local log="$1"
-    if grep -qiE "could not be halted|Failed to configure AP|Failed to power up DAP|Failed to initialize DAP|Could not read CPUID register|Attach to CPU failed|Could not find core in Coresight" "$log"; then
-      echo "[hil_flash] J-Link halt/DAP failure detected -- running rfp-cli -erase-chip (Initialize) auto-recovery..." >&2
+    if command -v rfp-cli >/dev/null 2>&1 &&
+      grep -qiE "could not be halted|Failed to configure AP|Failed to power up DAP|Failed to initialize DAP|Could not read CPUID register|Attach to CPU failed|Could not find core in Coresight|SwdFault|AckFault|TargetLocked|Timeout" "$log"; then
+      echo "[hil_flash] SWD halt/DAP failure detected -- running rfp-cli -erase-chip (Initialize) auto-recovery..." >&2
       rfp-cli -d ra -t "jlink:${JLINK_SN}" -if swd -s 1000000 -erase-chip \
         >"${INIT_LOG}" 2>&1 || true
       if grep -q "Operation successful" "${INIT_LOG}"; then
@@ -270,15 +271,33 @@ EOF
   }
 
   if ((RUN_LOCAL)); then
-    TMP=$(mktemp)
-    flash_cmds >"$TMP"
-    JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$TMP" >"$LOG" 2>&1 || true
-    if ! post_check "$LOG"; then
-      if attempt_recover "$LOG"; then
-        JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$TMP" >"$LOG" 2>&1 || true
-        post_check "$LOG" || exit 1
-      else
-        exit 1
+    if ra8_probe_use_native; then
+      if ! ra8_probe flash "${REMOTE_HEX}" --target "${JLINK_DEVICE}" --serial "${JLINK_SN}" \
+        --speed 1000 --verify --reset --run >"$LOG" 2>&1; then
+        if attempt_recover "$LOG"; then
+          ra8_probe flash "${REMOTE_HEX}" --target "${JLINK_DEVICE}" --serial "${JLINK_SN}" \
+            --speed 1000 --verify --reset --run >"$LOG" 2>&1 || {
+            cat "$LOG" >&2
+            exit 1
+          }
+        else
+          cat "$LOG" >&2
+          exit 1
+        fi
+      fi
+      echo "    backend: ra8_probe"
+      echo "    log   : ${LOG}"
+    else
+      TMP=$(mktemp)
+      flash_cmds >"$TMP"
+      JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$TMP" >"$LOG" 2>&1 || true
+      if ! post_check "$LOG"; then
+        if attempt_recover "$LOG"; then
+          JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$TMP" >"$LOG" 2>&1 || true
+          post_check "$LOG" || exit 1
+        else
+          exit 1
+        fi
       fi
     fi
   else
@@ -287,12 +306,38 @@ EOF
 set -uo pipefail
 TMP=\$(mktemp)
 LOG="${LOG}"
+BACKEND="${RA8_PROBE_BACKEND:-}"
 trap 'rm -f "\$TMP"' EXIT
+
+if [[ "\$BACKEND" != "jlink" ]] && command -v ra8_probe >/dev/null 2>&1; then
+    echo "    backend: ra8_probe"
+    echo "    log   : \${LOG}"
+    if ra8_probe flash "${REMOTE_HEX}" --target "${JLINK_DEVICE}" --serial "${JLINK_SN}" \
+        --speed 1000 --verify --reset --run > "\$LOG" 2>&1; then
+        exit 0
+    fi
+    if command -v rfp-cli >/dev/null 2>&1 && grep -qiE "SwdFault|AckFault|TargetLocked|Timeout|could not be halted|DAP" "\$LOG"; then
+        echo "[hil_flash] ra8_probe halt/DAP failure detected -- running rfp-cli -erase-chip auto-recovery..." >&2
+        rfp-cli -d ra -t jlink:${JLINK_SN} -if swd -s 1000000 -erase-chip > "${INIT_LOG}" 2>&1 || true
+        if grep -q "Operation successful" "${INIT_LOG}"; then
+            echo "[hil_flash] Initialize succeeded -- retrying ra8_probe flash..." >&2
+            if ra8_probe flash "${REMOTE_HEX}" --target "${JLINK_DEVICE}" --serial "${JLINK_SN}" \
+                --speed 1000 --verify --reset --run > "\$LOG" 2>&1; then
+                exit 0
+            fi
+        fi
+    fi
+    echo "---- ra8_probe log (flash failed) ----" >&2
+    cat "\$LOG" >&2
+    echo "--------------------------------------" >&2
+    exit 1
+fi
+
 cat > "\$TMP" <<JLINK
 $(flash_cmds)
 JLINK
 
-# ---- attempt 1: regular flash --------------------------------------------------
+# ---- attempt 1: regular flash (legacy J-Link fallback) -------------------------
 JLinkExe -nogui 1 -SelectEmuBySN ${JLINK_SN} -commanderscript "\$TMP" > "\$LOG" 2>&1 || true
 VTREF=\$(grep -oP 'VTref=\K[0-9.]+V' "\$LOG" | head -1 || echo "unknown")
 echo "    VTref : \${VTREF}"

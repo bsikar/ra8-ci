@@ -9,8 +9,9 @@
 # erases, or programs a target.
 #
 # Detection order on the selected host:
-#   1. JLinkExe ShowEmuList (the serial JLinkExe/rfp-cli expect).
-#   2. Native USB enumeration: system_profiler on macOS, /sys on Linux.
+#   1. ra8_probe list (native SWD/CMSIS-DAP/J-Link OB enumerator, default).
+#   2. JLinkExe ShowEmuList (legacy fallback / RA8_PROBE_BACKEND=jlink).
+#   3. Native USB enumeration: system_profiler on macOS, /sys on Linux.
 #
 # Usage:
 #   /bin/bash -p scripts/hil/find_jlink.sh
@@ -85,7 +86,13 @@ if [[ "$-" == *p* ]]; then
   # Print serial numbers only, one per line. Keeping routing and presentation out
   # of this function lets its exact implementation run on the far side of SSH.
   find_jlink_scan_local() {
-    local out d
+    local out d vid
+    if [ "${RA8_PROBE_BACKEND:-}" != "jlink" ] && command -v ra8_probe >/dev/null 2>&1; then
+      out="$(ra8_probe list 2>/dev/null || true)"
+      printf '%s\n' "$out" | awk 'NF >= 2 && $1 ~ /^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$/ { print $2 }'
+      return 0
+    fi
+
     if command -v JLinkExe >/dev/null 2>&1; then
       out="$(printf 'ShowEmuList\nexit\n' | JLinkExe -nogui 1 2>/dev/null || true)"
       printf '%s\n' "$out" | grep -oE 'Serial number: [0-9]+' | grep -oE '[0-9]+'
@@ -95,12 +102,16 @@ if [[ "$-" == *p* ]]; then
     case "$(uname -s)" in
       Darwin)
         system_profiler SPUSBDataType 2>/dev/null |
-          awk '/J-Link/{f=1} f&&/Serial Number:/{print $NF; f=0}'
+          awk '/J-Link|CMSIS-DAP|DAPLink/{f=1} f&&/Serial Number:/{print $NF; f=0}'
         ;;
       Linux)
         for d in /sys/bus/usb/devices/*; do
           [ -r "$d/idVendor" ] || continue
-          [ "$(cat "$d/idVendor" 2>/dev/null)" = "1366" ] || continue
+          vid="$(cat "$d/idVendor" 2>/dev/null)"
+          case "$vid" in
+            1366 | 0d28 | 2e8a) ;;
+            *) continue ;;
+          esac
           [ -r "$d/serial" ] && cat "$d/serial"
         done
         ;;
@@ -109,6 +120,9 @@ if [[ "$-" == *p* ]]; then
 
   find_jlink_scan_remote() {
     {
+      if [ -n "${RA8_PROBE_BACKEND:-}" ]; then
+        printf 'RA8_PROBE_BACKEND=%q\n' "$RA8_PROBE_BACKEND"
+      fi
       declare -f find_jlink_scan_local
       printf '%s\n' find_jlink_scan_local
     } | ssh -o ConnectTimeout=5 -o BatchMode=yes "$PI_HOST" /bin/bash -p -s
@@ -186,8 +200,37 @@ if [[ "$-" == *p* ]]; then
     find_jlink_assert_absent "$output" "$JLINK_SN" "configured serial leaked to output"
   }
 
+  find_jlink_selftest_local_ra8_probe() {
+    local tmp output rc PI_HOST='remote-host-secret' JLINK_SN='configured-serial-secret'
+    local RA8_PROBE_BACKEND=''
+    tmp="$1"
+    rig_is_local_pi() { return 0; }
+    ssh() {
+      cat >/dev/null
+      printf 'remote\n' >>"$tmp/routes"
+      return 1
+    }
+    ra8_probe() {
+      printf 'local-ra8-probe\n' >>"$tmp/routes"
+      printf '1366:1024 001086567198 jlink_ob_usb vcom=/dev/ttyACM0\n'
+    }
+    JLinkExe() {
+      printf 'local-jlink\n' >>"$tmp/routes"
+      return 1
+    }
+
+    if output="$(find_jlink_run 2>&1)"; then rc=0; else rc=$?; fi
+    [ "$rc" -eq 0 ] || return 1
+    find_jlink_assert_contains "$(cat "$tmp/routes")" local-ra8-probe "local route did not prefer ra8_probe"
+    find_jlink_assert_absent "$(cat "$tmp/routes")" local-jlink "local route fell through to JLinkExe"
+    find_jlink_assert_contains "$output" 'JLINK_SN=001086567198' "ra8_probe serial was not emitted"
+    find_jlink_assert_absent "$output" "$PI_HOST" "local ra8_probe route leaked configured host"
+    find_jlink_assert_absent "$output" "$JLINK_SN" "local ra8_probe route leaked configured serial"
+  }
+
   find_jlink_selftest_local() {
     local tmp output rc PI_HOST='remote-host-secret' JLINK_SN='configured-serial-secret'
+    local RA8_PROBE_BACKEND='jlink'
     tmp="$1"
     rig_is_local_pi() { return 0; }
     ssh() {
@@ -238,11 +281,13 @@ if [[ "$-" == *p* ]]; then
     : >"$tmp/routes"
     (find_jlink_selftest_remote "$tmp")
     : >"$tmp/routes"
+    (find_jlink_selftest_local_ra8_probe "$tmp")
+    : >"$tmp/routes"
     (find_jlink_selftest_local "$tmp")
     : >"$tmp/routes"
     (find_jlink_selftest_failure "$tmp")
     printf '%s\n' \
-      'find_jlink.sh --selftest: PASS (6 must-fire, 8 must-stay-quiet assertions)'
+      'find_jlink.sh --selftest: PASS (8 must-fire, 11 must-stay-quiet assertions)'
   )
 
   case "${1:-}" in

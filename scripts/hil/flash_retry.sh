@@ -164,6 +164,7 @@ JLINK_DEVICE="${JLINK_DEVICE}"
 REMOTE_DIR="${REMOTE_DIR}"
 REMOTE_HEX="${REMOTE_HEX}"
 APP="${APP}"
+PROBE_BACKEND="${RA8_PROBE_BACKEND:-}"
 MAX_ATTEMPTS=30
 
 GREEN='\033[0;32m'
@@ -190,21 +191,37 @@ for serial_file in /sys/bus/usb/devices/*/serial; do
   matches+=("\$(basename "\$(dirname "\$serial_file")")")
 done
 if ((\${#matches[@]} != 1)); then
-  printf "${RED}[hil_flash_retry FAIL]${NC} expected one USB J-Link; found %d\n" \
+  printf "${RED}[hil_flash_retry FAIL]${NC} expected one USB probe; found %d\n" \
       "\${#matches[@]}" >&2
   exit 1
 fi
 # Port 3 is the fixed J-Link OB control path; target USB tests use the other
 # declared downstream ports and must never cycle this one.
 if [[ "\${matches[0]}" != "2-1.3.3" ]]; then
-  echo "${RED}[hil_flash_retry FAIL]${NC} J-Link is outside the declared bench USB topology" >&2
+  echo "${RED}[hil_flash_retry FAIL]${NC} probe is outside the declared bench USB topology" >&2
   exit 1
 fi
 
 sudo -n -- /usr/local/libexec/ra8-hil-privileged usb-root-cycle >/dev/null 2>&1
 
+USE_RA8_PROBE=0
+if [[ "\$PROBE_BACKEND" != "jlink" ]] && command -v ra8_probe >/dev/null 2>&1; then
+  USE_RA8_PROBE=1
+fi
+
 for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
       LOG="\${REMOTE_DIR}/attempt.log"
+
+      if ((USE_RA8_PROBE)); then
+          if timeout 8s ra8_probe flash "\$REMOTE_HEX" --target "\$JLINK_DEVICE" \
+              --serial "\$JLINK_SN" --speed 1000 --verify --reset --run > "\$LOG" 2>&1; then
+              printf "\n${GREEN}[hil_flash_retry DONE]${NC} flashed ${APP} via ra8_probe on attempt \$attempt/%s\n" "\$MAX_ATTEMPTS"
+              exit 0
+          fi
+          printf "\r[attempt %3d] ra8_probe retrying..." "\$attempt"
+          sleep 0.1
+          continue
+      fi
 
       TMP=\$(mktemp)
       cat > "\$TMP" <<JLINK

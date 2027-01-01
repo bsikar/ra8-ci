@@ -103,7 +103,7 @@ type LinuxObserver struct {
 }
 
 var defaultProtectedProcesses = []string{
-	"JLinkExe", "JLinkGDBServer", "rfp-cli", "openocd", "esptool", "esptool.py",
+	"ra8_probe", "JLinkExe", "JLinkGDBServer", "rfp-cli", "openocd", "esptool", "esptool.py",
 	"bench.sh", "bench_host.sh", "tapo_control.py", "ra8-hil-privileged", "ra8-hil-privileged.py",
 }
 

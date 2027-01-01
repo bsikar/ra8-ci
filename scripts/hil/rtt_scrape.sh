@@ -253,10 +253,54 @@ if [[ "$-" == *p* ]]; then
   }
   _ra8_bench_add_exit_trap cleanup_rtt_tmp
   REMOTE_HEX="${REMOTE_TMP:-$LOCAL_TMP}/${APP_NAME}.hex"
+  REMOTE_ELF="${REMOTE_TMP:-$LOCAL_TMP}/${APP_NAME}.elf"
   REMOTE_SCRIPT="${REMOTE_TMP:-$LOCAL_TMP}/${APP_NAME}.rtt.jlink"
   REMOTE_OUT="${LOCAL_TMP}/${APP_NAME}.rtt.out"
 
   echo -e "${YELLOW}[HIL-RTT]${NC} app=${APP_NAME}  expect='${EXPECT}'  buf=${BUF_SYM}@${BUF_ADDR}  timeout=${TIMEOUT_S}s"
+
+  USE_RA8_PROBE=0
+  if [[ "${RA8_PROBE_BACKEND:-}" != "jlink" ]] &&
+    pi_run "command -v ra8_probe >/dev/null 2>&1"; then
+    USE_RA8_PROBE=1
+  fi
+
+  if ((USE_RA8_PROBE)); then
+    pi_push "$ELF" "$REMOTE_ELF"
+    ra8_rtt_args=(
+      ra8_probe rtt
+      --target "$JLINK_DEVICE"
+      --speed 4000
+      --elf "$REMOTE_ELF"
+      --flash
+      --buf-symbol "$BUF_SYM"
+      --buf-bytes "$BUF_BYTES"
+      --expect "$EXPECT"
+      --timeout "$TIMEOUT_S"
+    )
+    if [[ -n "${JLINK_SN:-}" ]]; then
+      ra8_rtt_args+=(--serial "$JLINK_SN")
+    fi
+    if [[ -n "$EXPECT_NEG" ]]; then
+      ra8_rtt_args+=(--expect-negative "$EXPECT_NEG")
+    fi
+    printf -v q_ra8_rtt_cmd '%q ' "${ra8_rtt_args[@]}"
+    rtt_rc=0
+    set +e
+    pi_run "${q_ra8_rtt_cmd}" >"$REMOTE_OUT.local" 2>&1
+    rtt_rc=$?
+    set -e
+    captured="$(tr -d '\0' <"$REMOTE_OUT.local")"
+    echo "--- captured RTT (ra8_probe) ---"
+    echo "$captured" | tr '\r' '\n' | sed -e 's/^/[rtt] /' | head -10
+    echo "--- end ---"
+    if ((rtt_rc == 0)); then
+      echo -e "${GREEN}[HIL-RTT PASS]${NC} ${APP_NAME}: saw '${EXPECT}'"
+      exit 0
+    fi
+    echo -e "${RED}[HIL-RTT FAIL]${NC} ${APP_NAME}: ra8_probe rtt exited ${rtt_rc}"
+    exit 1
+  fi
 
   pi_push "$HEX" "$REMOTE_HEX"
 
