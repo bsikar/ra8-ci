@@ -142,13 +142,5 @@
     "agent_binary_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
     "listener_version": "2.336.0"
   },
-  "hil_artifact_upload": {
-    "server_url": "https://ra8ci-plane.lab.internal:8445",
-    "server_ca_bundle_file": "/etc/ra8-ci/ca.crt",
-    "upload_key_file": "/etc/ra8-ci/hil-upload.key",
-    "allowed_workflow_refs": [
-      "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
-    ]
-  },
   "fallback_config_file": "/etc/ra8-ci/controller-ra8-firmware-proxmox.json"
 }

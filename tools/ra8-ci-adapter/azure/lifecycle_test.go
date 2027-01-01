@@ -164,7 +164,7 @@ func TestLinuxEphemeralLifecycleAndSafeguards(t *testing.T) {
 	}
 
 	// Start -> Stop -> Destroy.
-	startRes, err := c.Start(ctx, scaleset.Action{ID: testOpID2}, id)
+	startRes, err := c.Start(ctx, scaleset.Action{ID: "0195a3f1-7b4d-7000-8000-000000000802"}, id)
 	if err != nil || startRes.VM.Status != "running" {
 		t.Fatalf("Start = (%+v, %v)", startRes, err)
 	}
@@ -243,7 +243,7 @@ func TestWindowsCustomDataSSHInjectionAndManagedDiskDestroy(t *testing.T) {
 		InstanceID: "az-1", ReservationID: id.ReservationID, EvidenceID: testEvidenceID,
 		ObservedAt: c.now(), Drained: true, NoActiveJob: true,
 	}
-	if _, err := c.Destroy(ctx, scaleset.Action{ID: testOpID2}, id, scaleset.DestroyProof{
+	if _, err := c.Destroy(ctx, scaleset.Action{ID: "0195a3f1-7b4d-7000-8000-000000000802"}, id, scaleset.DestroyProof{
 		IdleProof: idle, ApprovalID: testApprovalID, ExpectedConfigDigest: res.VM.ConfigDigest,
 		RunnerDeregistered: true, StateReconciled: true,
 	}); err != nil {
@@ -322,6 +322,58 @@ func TestMultiRegionQuotaFailoverAndCooldown(t *testing.T) {
 	}
 }
 
+func TestMultiRegionPublicIPLimitFailoverAndQuotaExhausted(t *testing.T) {
+	ctx := context.Background()
+	c, backend, _ := openTestClient(t, "linux", func(cfg *ProviderConfig) {
+		cfg.MaxTotalVCPUs = 8
+		cfg.MaxConcurrentVMs = 2
+		cfg.CooldownSeconds = 60
+	})
+	tpl, err := c.GetTemplate(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pipLimitErr := &azcore.ResponseError{
+		StatusCode: http.StatusBadRequest,
+		ErrorCode:  "PublicIPCountLimitReached",
+	}
+	backend.createPIPErrByRG["rg-ra8ci-runners-centralus"] = pipLimitErr
+
+	id1 := makeIdentity(c, "az-1", testResID1, testOpID1)
+	if err := c.sshKeys.Set(id1.ReservationID, testSSHPubKey); err != nil {
+		t.Fatal(err)
+	}
+
+	// centralus hits PublicIPCountLimitReached -> must cool down centralus and land in eastus2.
+	if _, err := c.Clone(ctx, scaleset.Action{ID: testOpID1}, scaleset.CloneSpec{
+		Target: id1, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
+	}); err != nil {
+		t.Fatalf("Clone with centralus PublicIPCountLimitReached = %v, want failover to eastus2", err)
+	}
+	if _, ok := backend.vms[resKey("rg-ra8ci-runners-eastus2", id1.Name)]; !ok {
+		t.Fatal("expected az-1 to fail over to eastus2 on PublicIPCountLimitReached")
+	}
+	if !c.inCooldown("centralus", c.now()) {
+		t.Fatal("expected centralus to enter cooldown after PublicIPCountLimitReached")
+	}
+
+	// When every configured region hits PublicIPCountLimitReached, Clone must
+	// return ErrQuotaExhausted so hybridControllerHandler overflows to Tier 2 Proxmox.
+	backend.createPIPErrByRG["rg-ra8ci-runners-eastus2"] = pipLimitErr
+	c.clearVMRegion(id1.Name)
+	delete(backend.vms, resKey("rg-ra8ci-runners-eastus2", id1.Name))
+	id2 := makeIdentity(c, "az-2", "0195a3f1-7b4d-7000-8000-000000000702", "0195a3f1-7b4d-7000-8000-000000000802")
+	if err := c.sshKeys.Set(id2.ReservationID, testSSHPubKey); err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Clone(ctx, scaleset.Action{ID: "0195a3f1-7b4d-7000-8000-000000000802"}, scaleset.CloneSpec{
+		Target: id2, TemplateID: tpl.ID, TemplateName: tpl.Name, TemplateDigest: tpl.ConfigDigest,
+	})
+	if !errors.Is(err, ErrQuotaExhausted) {
+		t.Fatalf("Clone with all regions hitting PublicIPCountLimitReached = %v, want ErrQuotaExhausted", err)
+	}
+}
+
 func TestReconcileAndReapOrphans(t *testing.T) {
 	ctx := context.Background()
 	c, backend, _ := openTestClient(t, "linux", nil)
@@ -341,7 +393,7 @@ func TestReconcileAndReapOrphans(t *testing.T) {
 		t.Fatalf("Reconcile(clone) = (%+v, %v)", recClone, err)
 	}
 	// Reconcile start while stopped completes the interrupted start instead of looping forever.
-	recStart, err := c.Reconcile(ctx, testOpID2, id, "start", "t-1")
+	recStart, err := c.Reconcile(ctx, "0195a3f1-7b4d-7000-8000-000000000802", id, "start", "t-1")
 	if err != nil || !recStart.AlreadySatisfied || recStart.VM == nil || recStart.VM.Status != "running" {
 		t.Fatalf("Reconcile(start while stopped) = (%+v, %v), want running", recStart, err)
 	}
@@ -460,7 +512,7 @@ func TestPowerOffUsesSkipShutdown(t *testing.T) {
 			}); err != nil {
 				t.Fatalf("Clone: %v", err)
 			}
-			if _, err := c.Start(ctx, scaleset.Action{ID: testOpID2}, id); err != nil {
+			if _, err := c.Start(ctx, scaleset.Action{ID: "0195a3f1-7b4d-7000-8000-000000000802"}, id); err != nil {
 				t.Fatalf("Start: %v", err)
 			}
 			idle := scaleset.IdleProof{
@@ -619,7 +671,7 @@ func TestSplitQuotaAndAllocationCooldowns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get before destroy: %v", err)
 	}
-	if _, err := c.Destroy(ctx, scaleset.Action{ID: testOpID2}, id1, scaleset.DestroyProof{
+	if _, err := c.Destroy(ctx, scaleset.Action{ID: "0195a3f1-7b4d-7000-8000-000000000802"}, id1, scaleset.DestroyProof{
 		IdleProof: scaleset.IdleProof{
 			InstanceID:    id1.InstanceID,
 			ReservationID: id1.ReservationID,

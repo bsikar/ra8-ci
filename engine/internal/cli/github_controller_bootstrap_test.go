@@ -247,9 +247,10 @@ func TestHILReverseTunnelHelpersAndArgs(t *testing.T) {
 		provider string
 		want     bool
 	}{
-		{"azure", true},
-		{"gcp", true},
-		{"aws", true},
+		{"azure", false},
+		{"gcp", false},
+		{"aws", false},
+		{"hyperv", true},
 		{"proxmox", false},
 		{"container", false},
 		{"", false},
@@ -475,9 +476,35 @@ exit 0
 	}
 	t.Cleanup(func() { cleanupStaleHILTunnels(runtimeDir, "az-us-01", "") })
 
+	// Remote cloud providers (Azure/GCP/AWS) must reject HIL upload fail-closed
+	// and never open a reverse tunnel or install HIL tokens.
+	for _, cloudProv := range []string{"azure", "gcp", "aws"} {
+		cloudBoot := &sshGuestBootstrapper{
+			cfg: controllerConfig{
+				Provider:         cloudProv,
+				RuntimeDirectory: runtimeDir,
+				HILArtifactUpload: &controllerHILArtifactUploadCfg{
+					ServerURL: "https://192.0.2.10:8445",
+				},
+			},
+			keys: keys,
+		}
+		cloudVM := store.RunnerVM{
+			ID: mainRes,
+			RunnerVMInput: store.RunnerVMInput{
+				InstanceID: "az-us-01",
+				Repository: "bsikar/ra8-firmware",
+			},
+		}
+		if env, err := cloudBoot.configureLinuxHILUpload(context.Background(), cloudVM, "ra8ci", "ra8ci@203.0.113.20", 22, idFile, khFile, true, "tok-main", []byte("CA")); err == nil || env != "" {
+			t.Fatalf("configureLinuxHILUpload(%s main) = (%q, %v), want error", cloudProv, env, err)
+		}
+	}
+
+	// On-prem NAT hardware (hyperv) uses the reverse tunnel when HIL is explicitly configured.
 	boot := &sshGuestBootstrapper{
 		cfg: controllerConfig{
-			Provider:         "azure",
+			Provider:         "hyperv",
 			RuntimeDirectory: runtimeDir,
 			HILArtifactUpload: &controllerHILArtifactUploadCfg{
 				ServerURL: "https://192.0.2.10:8445",
@@ -494,13 +521,13 @@ exit 0
 	}
 	env, err := boot.configureLinuxHILUpload(context.Background(), mainVM, "ra8ci", "ra8ci@203.0.113.20", 22, idFile, khFile, true, "tok-main", []byte("CA"))
 	if err != nil {
-		t.Fatalf("configureLinuxHILUpload(azure main) error = %v", err)
+		t.Fatalf("configureLinuxHILUpload(hyperv main) error = %v", err)
 	}
 	if !strings.Contains(env, "RA8_CI_HIL_ARTIFACTS_URL=https://192.0.2.10:8445") {
 		t.Fatalf("missing HIL URL env: %q", env)
 	}
 	if !hilTunnelPIDAlive(filepath.Join(runtimeDir, "tunnels", mainRes)) {
-		t.Fatal("expected Azure main HIL reverse tunnel to be running")
+		t.Fatal("expected Hyper-V main HIL reverse tunnel to be running")
 	}
 	callsRaw, err := os.ReadFile(logFile)
 	if err != nil {
@@ -514,11 +541,11 @@ exit 0
 		"/run/ra8-ci-hil/upload.token",
 	} {
 		if !strings.Contains(calls, want) {
-			t.Fatalf("Azure main SSH calls missing %q:\n%s", want, calls)
+			t.Fatalf("Hyper-V main SSH calls missing %q:\n%s", want, calls)
 		}
 	}
 
-	// dev/PR run on the same Azure slot must stop the prior tunnel, skip lo/tunnel, and scrub /run/ra8-ci-hil.
+	// dev/PR run on the same slot must stop the prior tunnel, skip lo/tunnel, and scrub /run/ra8-ci-hil.
 	if err := os.WriteFile(logFile, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -528,7 +555,7 @@ exit 0
 	}
 	env, err = boot.configureLinuxHILUpload(context.Background(), devVM, "ra8ci", "ra8ci@203.0.113.20", 22, idFile, khFile, false, "", nil)
 	if err != nil || env != "" {
-		t.Fatalf("configureLinuxHILUpload(azure dev) = (%q, %v), want empty/nil", env, err)
+		t.Fatalf("configureLinuxHILUpload(hyperv dev) = (%q, %v), want empty/nil", env, err)
 	}
 	if _, err := os.Stat(filepath.Join(runtimeDir, "tunnels", mainRes)); !os.IsNotExist(err) {
 		t.Fatalf("prior tunnel dir still present after dev/PR scrub: err=%v", err)
@@ -539,11 +566,11 @@ exit 0
 	}
 	devCalls := string(devCallsRaw)
 	if !strings.Contains(devCalls, "/bin/rm -rf /run/ra8-ci-hil") {
-		t.Fatalf("Azure dev/PR missing /run/ra8-ci-hil scrub:\n%s", devCalls)
+		t.Fatalf("dev/PR missing /run/ra8-ci-hil scrub:\n%s", devCalls)
 	}
 	for _, forbidden := range []string{"ip addr add", "GatewayPorts", "-R 192.0.2.10:8445"} {
 		if strings.Contains(devCalls, forbidden) {
-			t.Fatalf("Azure dev/PR unexpectedly ran %q:\n%s", forbidden, devCalls)
+			t.Fatalf("dev/PR unexpectedly ran %q:\n%s", forbidden, devCalls)
 		}
 	}
 

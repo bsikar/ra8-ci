@@ -259,14 +259,16 @@ func isQuotaOrRateLimitError(err error) bool {
 	}
 	msg := strings.ToLower(err.Error())
 	switch code {
-	case "quotaexceeded":
+	case "quotaexceeded", "publicipcountlimitreached", "subscriptionpublicipcountlimitreached":
 		return true
 	case "operationnotallowed":
-		if strings.Contains(msg, "quota") || strings.Contains(msg, "vcpu") || strings.Contains(msg, "exceed") {
+		if strings.Contains(msg, "quota") || strings.Contains(msg, "vcpu") || strings.Contains(msg, "exceed") || strings.Contains(msg, "public ip") {
 			return true
 		}
 	}
 	return strings.Contains(msg, "quotaexceeded") ||
+		strings.Contains(msg, "publicipcountlimitreached") ||
+		(strings.Contains(msg, "cannot create more than") && strings.Contains(msg, "public ip")) ||
 		strings.Contains(msg, "exceeded") && strings.Contains(msg, "quota")
 }
 

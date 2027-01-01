@@ -69,8 +69,9 @@ func (b *sshGuestBootstrapper) configureLinuxHILUpload(ctx context.Context, vm s
 	if b == nil {
 		return "", errors.New("HIL upload configuration requires a non-nil guest bootstrapper")
 	}
+	prov := strings.ToLower(strings.TrimSpace(b.cfg.Provider))
 	if !hilUploadEnabled {
-		if hilUploadNeedsTunnel(b.cfg.Provider) {
+		if hilUploadNeedsTunnel(prov) {
 			cleanupStaleHILTunnels(b.cfg.RuntimeDirectory, vm.InstanceID, "")
 		}
 		if out, err := guestSSHRun(ctx, userHost, port, identityFile, knownHosts, nil, "sudo -n /bin/rm -rf /run/ra8-ci-hil"); err != nil {
@@ -78,10 +79,13 @@ func (b *sshGuestBootstrapper) configureLinuxHILUpload(ctx context.Context, vm s
 		}
 		return "", nil
 	}
+	if isRemoteCloudProvider(prov) {
+		return "", fmt.Errorf("HIL artifact upload is forbidden on remote cloud provider %q (use on-prem hardware tiers only)", prov)
+	}
 	if b.cfg.HILArtifactUpload == nil || strings.TrimSpace(b.cfg.HILArtifactUpload.ServerURL) == "" {
 		return "", errors.New("HIL artifact upload is enabled without a configured server_url")
 	}
-	if hilUploadNeedsTunnel(b.cfg.Provider) {
+	if hilUploadNeedsTunnel(prov) {
 		if err := b.ensureHILReverseTunnel(ctx, vm, userHost, port, identityFile, knownHosts); err != nil {
 			return "", err
 		}
@@ -99,7 +103,16 @@ func (b *sshGuestBootstrapper) configureLinuxHILUpload(ctx context.Context, vm s
 }
 
 func hilUploadNeedsTunnel(provider string) bool {
-	return provider != "" && provider != "proxmox" && provider != "container"
+	prov := strings.ToLower(strings.TrimSpace(provider))
+	if prov == "" || prov == "proxmox" || prov == "container" || isRemoteCloudProvider(prov) {
+		return false
+	}
+	return true
+}
+
+func cacheNeedsReverseTunnel(provider string) bool {
+	prov := strings.ToLower(strings.TrimSpace(provider))
+	return prov != "" && prov != "proxmox" && prov != "container"
 }
 
 func parseHILServerHostPort(rawURL string) (string, string, error) {

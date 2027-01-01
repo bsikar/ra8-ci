@@ -53,6 +53,7 @@ type controllerHILArtifactUploadCfg struct {
 	ServerCABundleFile  string   `json:"server_ca_bundle_file"`
 	UploadKeyFile       string   `json:"upload_key_file"`
 	AllowedWorkflowRefs []string `json:"allowed_workflow_refs"`
+	AllowedJobNames     []string `json:"allowed_job_names,omitempty"`
 	uploadKey           []byte
 }
 
@@ -225,6 +226,9 @@ func validateControllerConfigWithDepth(cfg *controllerConfig, depth int) error {
 		return errors.New("controller runner_package configuration is incomplete")
 	}
 	if err := validateDemandAdapters(cfg.DemandAdapters); err != nil {
+		return err
+	}
+	if err := validateHILArtifactUploadProvider(cfg.Provider, cfg.HILArtifactUpload); err != nil {
 		return err
 	}
 	if err := validateHILArtifactUploadCfg(cfg.HILArtifactUpload); err != nil {
@@ -523,6 +527,24 @@ func sha256FileHex(path string, maxBytes int64) (string, error) {
 	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
+// isRemoteCloudProvider reports whether provider runs on remote cloud
+// infrastructure (Azure/GCP/AWS/etc.) rather than on-prem hardware.
+func isRemoteCloudProvider(provider string) bool {
+	prov := strings.ToLower(strings.TrimSpace(provider))
+	return prov != "" && prov != "proxmox" && prov != "hyperv" && prov != "container"
+}
+
+func validateHILArtifactUploadProvider(provider string, hilCfg *controllerHILArtifactUploadCfg) error {
+	if hilCfg == nil {
+		return nil
+	}
+	prov := strings.ToLower(strings.TrimSpace(provider))
+	if isRemoteCloudProvider(prov) {
+		return fmt.Errorf("controller hil_artifact_upload is forbidden on remote cloud provider %q (use on-prem hardware tiers only)", prov)
+	}
+	return nil
+}
+
 func validateHILArtifactUploadCfg(hilCfg *controllerHILArtifactUploadCfg) error {
 	if hilCfg == nil {
 		return nil
@@ -540,6 +562,11 @@ func validateHILArtifactUploadCfg(hilCfg *controllerHILArtifactUploadCfg) error 
 	for _, ref := range hilCfg.AllowedWorkflowRefs {
 		if strings.TrimSpace(ref) != ref || ref == "" {
 			return errors.New("controller hil_artifact_upload allowed_workflow_refs contains an invalid entry")
+		}
+	}
+	for _, name := range hilCfg.AllowedJobNames {
+		if strings.TrimSpace(name) != name || name == "" {
+			return errors.New("controller hil_artifact_upload allowed_job_names contains an invalid entry")
 		}
 	}
 	key, err := hilstore.LoadKeyFile(hilCfg.UploadKeyFile)

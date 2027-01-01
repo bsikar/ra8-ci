@@ -187,6 +187,18 @@ func TestEdgeCasesErrorClassificationAndLeftoverCleanup(t *testing.T) {
 	if !isQuotaOrAllocationError(&azcore.ResponseError{StatusCode: http.StatusTooManyRequests}) {
 		t.Fatal("429 should match quota/allocation error")
 	}
+	if !isQuotaOrRateLimitError(&azcore.ResponseError{
+		StatusCode: http.StatusBadRequest,
+		ErrorCode:  "PublicIPCountLimitReached",
+	}) {
+		t.Fatal("PublicIPCountLimitReached must be classified as quota/rate-limit error")
+	}
+	if !isQuotaOrAllocationError(&azcore.ResponseError{
+		StatusCode: http.StatusBadRequest,
+		ErrorCode:  "PublicIPCountLimitReached",
+	}) {
+		t.Fatal("PublicIPCountLimitReached must trigger multi-region/tier failover")
+	}
 	if !isQuotaOrAllocationError(&azcore.ResponseError{ErrorCode: "AllocationFailed"}) {
 		t.Fatal("AllocationFailed should match quota/allocation error")
 	}
