@@ -18,7 +18,7 @@ import (
 	"github.com/bsikar/ra8-ci/engine/internal/pinbot"
 )
 
-const pinBotUsage = "usage: ra8-ci pin-bot <check-diamond|wave1|wave2|mint-token|parity-dispatch> [flags]"
+const pinBotUsage = "usage: ra8-ci pin-bot <check-diamond|wave1|wave2|wave3|mint-token|parity-dispatch> [flags]"
 
 func pinBotCommand(ctx context.Context, args []string) error {
 	return runPinBotCommand(ctx, args, os.Stdout, os.Stderr)
@@ -39,6 +39,8 @@ func runPinBotCommand(ctx context.Context, args []string, stdout, stderr io.Writ
 		return pinBotWave1(ctx, args[1:], stdout, stderr)
 	case "wave2":
 		return pinBotWave2(ctx, args[1:], stdout, stderr)
+	case "wave3":
+		return pinBotWave3(ctx, args[1:], stdout, stderr)
 	case "mint-token":
 		return pinBotMintToken(ctx, args[1:], stdout, stderr)
 	case "parity-dispatch":
@@ -76,6 +78,7 @@ func pinBotCheckDiamond(_ context.Context, args []string, stdout, stderr io.Writ
 	fwPath := fs.String("firmware-zon", "", "Path to firmware build.zig.zon")
 	emuPath := fs.String("emulator-zon", "", "Path to emulator build.zig.zon")
 	harnessPath := fs.String("harness-zon", "", "Optional path to harness build.zig.zon")
+	testsEILPath := fs.String("tests-eil-zon", "", "Optional path to tests/eil/build.zig.zon")
 	allowLocal := fs.Bool("allow-local-path", false, "Allow local .path dependencies without .hash")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	var leafPaths multiStringFlag
@@ -110,6 +113,13 @@ func pinBotCheckDiamond(_ context.Context, args []string, stdout, stderr io.Writ
 			return err
 		}
 		input.Harness = &hMan
+	}
+	if *testsEILPath != "" {
+		tMan, err := pinbot.ParseZonFile(*testsEILPath)
+		if err != nil {
+			return err
+		}
+		input.TestsEIL = &tMan
 	}
 	for _, lp := range leafPaths {
 		lMan, err := pinbot.ParseZonFile(lp)
@@ -208,6 +218,52 @@ func pinBotWave2(ctx context.Context, args []string, stdout, stderr io.Writer) e
 		EmulatorSHA:     *emuSHA,
 		EmulatorZonPath: *emuZon,
 		FirmwareDir:     *fwDir,
+		TargetBranch:    *targetBranch,
+		DryRun:          *dryRun,
+		GitHub:          gh,
+	})
+	if err != nil {
+		return err
+	}
+	return writePinBotOutput(stdout, res, *asJSON)
+}
+
+func pinBotWave3(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("pin-bot wave3", flag.ContinueOnError)
+	consumerRepo := fs.String("consumer-repo", pinBotEnv("CONSUMER_REPO"), "Downstream consumer repo (bsikar/ra8-dap-ereader or bsikar/ra8-espresso-controller)")
+	consumerDir := fs.String("consumer-dir", pinBotEnv("CONSUMER_DIR"), "Path to downstream consumer checkout")
+	emuSHA := fs.String("emulator-sha", "", "Optional 40-hex ra8-emulator commit SHA")
+	emuZon := fs.String("emulator-zon", "", "Optional local path to ra8-emulator build.zig.zon")
+	fwSHA := fs.String("firmware-sha", "", "Optional 40-hex ra8-firmware commit SHA")
+	leafRepo := fs.String("leaf-repo", "", "Optional Level-0 leaf repository slug (owner/repo)")
+	tag := fs.String("tag", "", "Optional Level-0 release semver tag (vX.Y.Z)")
+	targetBranch := fs.String("target-branch", "", "Target base branch (defaults to consumer default branch)")
+	dryRun := fs.Bool("dry-run", false, "Plan Wave 3 without mutating files or GitHub")
+	asJSON := fs.Bool("json", false, "Emit JSON result")
+	if helped, err := parseFlagSet(fs, args, stderr); err != nil {
+		return err
+	} else if helped {
+		return nil
+	}
+	if fs.NArg() != 0 {
+		return errors.New("pin-bot wave3 accepts no positional arguments")
+	}
+	var gh pinbot.GitHubAPI
+	if !*dryRun {
+		var err error
+		gh, err = pinBotGitHubFromEnv()
+		if err != nil {
+			return err
+		}
+	}
+	res, err := pinbot.RunWave3(ctx, pinbot.Wave3Request{
+		ConsumerRepo:    *consumerRepo,
+		ConsumerDir:     *consumerDir,
+		EmulatorSHA:     *emuSHA,
+		EmulatorZonPath: *emuZon,
+		FirmwareSHA:     *fwSHA,
+		LeafRepo:        *leafRepo,
+		Tag:             *tag,
 		TargetBranch:    *targetBranch,
 		DryRun:          *dryRun,
 		GitHub:          gh,

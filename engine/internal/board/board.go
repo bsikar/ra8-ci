@@ -21,6 +21,11 @@ const (
 	ClassHuman
 )
 
+// RestorePolicyHaltPreservedHuman is the reviewed inspect-in-place handoff
+// policy permitted exclusively for ClassCI/ClassAI -> ClassHuman transitions.
+// ClassHuman -> Ready handbacks always require full cryptographic neutralization.
+const RestorePolicyHaltPreservedHuman = "halt_preserved_human"
+
 // maxWaiters bounds the durable in-memory queue for one board.
 const maxWaiters = 1024
 
@@ -69,14 +74,15 @@ func IsCode(err error, code Code) bool {
 // Waiter is a durable queue entry. ID and LeaseID are distinct caller-issued
 // opaque IDs; exact duplicate requests are idempotent.
 type Waiter struct {
-	ID       string
-	LeaseID  string
-	Holder   string
-	Class    Class
-	Reason   string
-	Duration time.Duration
-	Sequence uint64
-	QueuedAt time.Time
+	ID            string
+	LeaseID       string
+	Holder        string
+	Class         Class
+	Reason        string
+	Duration      time.Duration
+	Sequence      uint64
+	QueuedAt      time.Time
+	RestorePolicy string `json:",omitempty"`
 }
 
 // Lease is the sole pending or active grant for a board.
@@ -93,6 +99,7 @@ type Lease struct {
 	DeadlineVersion        uint64
 	YieldRequestedAt       time.Time
 	ContendedExtensionUsed time.Duration
+	RestorePolicy          string `json:",omitempty"`
 
 	// LastHeartbeatAt is when the holder last reported itself alive. Zero
 	// means it has not reported since the grant, which the grant itself
@@ -246,6 +253,7 @@ type Release struct {
 	LeaseID        string
 	Generation     uint64
 	NeutralReceipt string
+	RestorePolicy  string
 }
 
 func (Release) boardCommand() {}

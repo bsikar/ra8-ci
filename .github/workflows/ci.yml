@@ -22,6 +22,7 @@ jobs:
   go:
     name: Go (engine + adapters, -race & coverage)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
@@ -68,6 +69,7 @@ jobs:
   go-integration:
     name: Go PostgreSQL integration tests (-race)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17-alpine
@@ -103,6 +105,7 @@ jobs:
   scripts-and-lint:
     name: Python, scripts, YAML & Ansible
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
@@ -150,6 +153,7 @@ jobs:
   terraform:
     name: OpenTofu validate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 

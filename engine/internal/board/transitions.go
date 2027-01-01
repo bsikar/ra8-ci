@@ -11,7 +11,7 @@ import (
 
 func enqueue(s *Snapshot, c Enqueue, now time.Time, events *[]Event) error {
 	w := c.Waiter
-	if c.Actor == "" || w.ID == "" || w.LeaseID == "" || w.Holder == "" || w.Reason == "" || !validClass(w.Class) || w.Duration <= 0 || w.Duration > classCeiling(w.Class) {
+	if c.Actor == "" || w.ID == "" || w.LeaseID == "" || w.Holder == "" || w.Reason == "" || !validClass(w.Class) || !validWaiterRestorePolicy(w.Class, w.RestorePolicy) || w.Duration <= 0 || w.Duration > classCeiling(w.Class) {
 		return &Error{InvalidArgument, "invalid board request"}
 	}
 	if s.Lease != nil && (w.ID == s.Lease.WaiterID || w.LeaseID == s.Lease.ID) {
@@ -51,11 +51,55 @@ func enqueue(s *Snapshot, c Enqueue, now time.Time, events *[]Event) error {
 }
 
 func sameWaiter(a, b Waiter) bool {
-	return a.ID == b.ID && a.LeaseID == b.LeaseID && a.Holder == b.Holder && a.Class == b.Class && a.Reason == b.Reason && a.Duration == b.Duration
+	return a.ID == b.ID && a.LeaseID == b.LeaseID && a.Holder == b.Holder && a.Class == b.Class && a.Reason == b.Reason && a.Duration == b.Duration && a.RestorePolicy == b.RestorePolicy
 }
 
 func sameLeaseRequest(lease Lease, w Waiter) bool {
-	return lease.WaiterID == w.ID && lease.ID == w.LeaseID && lease.Holder == w.Holder && lease.Class == w.Class && lease.Reason == w.Reason && lease.RequestedDuration == w.Duration
+	return lease.WaiterID == w.ID && lease.ID == w.LeaseID && lease.Holder == w.Holder && lease.Class == w.Class && lease.Reason == w.Reason && lease.RequestedDuration == w.Duration && lease.RestorePolicy == w.RestorePolicy
+}
+
+func validWaiterRestorePolicy(class Class, policy string) bool {
+	switch policy {
+	case "":
+		return true
+	case RestorePolicyHaltPreservedHuman:
+		return class == ClassHuman
+	default:
+		return false
+	}
+}
+
+// NextWaiter returns the waiter that grantNext would select next (highest
+// priority, then earliest arrival sequence).
+func NextWaiter(queue []Waiter) (Waiter, bool) {
+	if len(queue) == 0 {
+		return Waiter{}, false
+	}
+	best := 0
+	for i := 1; i < len(queue); i++ {
+		if queue[i].Class > queue[best].Class || (queue[i].Class == queue[best].Class && queue[i].Sequence < queue[best].Sequence) {
+			best = i
+		}
+	}
+	return queue[best], true
+}
+
+// HaltPreservedHandoffEligible reports whether releasing the current lease is
+// eligible for the reviewed halt_preserved_human inspect-in-place handoff.
+// Only ClassCI/ClassAI -> ClassHuman(halt_preserved_human) transitions qualify;
+// ClassHuman -> Ready handbacks are NEVER eligible.
+func HaltPreservedHandoffEligible(s Snapshot) bool {
+	if s.Lease == nil {
+		return false
+	}
+	if s.Phase != Active && s.Phase != YieldRequested && s.Phase != Draining {
+		return false
+	}
+	if s.Lease.Class != ClassCI && s.Lease.Class != ClassAI {
+		return false
+	}
+	next, ok := NextWaiter(s.Queue)
+	return ok && next.Class == ClassHuman && next.RestorePolicy == RestorePolicyHaltPreservedHuman
 }
 
 func cancel(s *Snapshot, c CancelWaiter, now time.Time, events *[]Event) error {
@@ -200,6 +244,12 @@ func release(s *Snapshot, c Release, now time.Time, events *[]Event) error {
 	}
 	if s.Phase != Active && s.Phase != YieldRequested && s.Phase != Draining {
 		return &Error{conflict, "lease is not active"}
+	}
+	if c.RestorePolicy != "" && c.RestorePolicy != RestorePolicyHaltPreservedHuman {
+		return &Error{InvalidArgument, "unsupported release restore policy"}
+	}
+	if c.RestorePolicy == RestorePolicyHaltPreservedHuman && !HaltPreservedHandoffEligible(*s) {
+		return &Error{Denied, "halt_preserved_human release is only permitted for CI/AI to human_inspect handoffs"}
 	}
 	if c.NeutralReceipt == "" {
 		s.Phase = RecoveryRequired
@@ -355,7 +405,7 @@ func grantNext(s *Snapshot, now time.Time, actor string, events *[]Event) error 
 	w := s.Queue[best]
 	s.Queue = append(s.Queue[:best], s.Queue[best+1:]...)
 	s.Generation++
-	s.Lease = &Lease{ID: w.LeaseID, WaiterID: w.ID, Holder: w.Holder, Class: w.Class, Reason: w.Reason, Generation: s.Generation, GrantedAt: now, ExpiresAt: now.Add(w.Duration), RequestedDuration: w.Duration, DeadlineVersion: 1}
+	s.Lease = &Lease{ID: w.LeaseID, WaiterID: w.ID, Holder: w.Holder, Class: w.Class, Reason: w.Reason, Generation: s.Generation, GrantedAt: now, ExpiresAt: now.Add(w.Duration), RequestedDuration: w.Duration, DeadlineVersion: 1, RestorePolicy: w.RestorePolicy}
 	s.Phase = GrantPending
 	*events = append(*events, event(s, grantCreated, now, actor, w.ID, w.LeaseID, w.Reason))
 	return nil
@@ -499,7 +549,7 @@ func Validate(s Snapshot) error {
 	}
 	if s.Lease != nil {
 		lease := s.Lease
-		if lease.ID == "" || lease.WaiterID == "" || lease.Holder == "" || lease.Reason == "" || lease.Generation == 0 || !validClass(lease.Class) || lease.GrantedAt.IsZero() || lease.RequestedDuration <= 0 || lease.RequestedDuration > classCeiling(lease.Class) || lease.DeadlineVersion == 0 || !lease.ExpiresAt.After(lease.GrantedAt) || lease.ExpiresAt.After(lease.GrantedAt.Add(classCeiling(lease.Class))) || lease.ContendedExtensionUsed < 0 || lease.ContendedExtensionUsed > 10*time.Minute {
+		if lease.ID == "" || lease.WaiterID == "" || lease.Holder == "" || lease.Reason == "" || lease.Generation == 0 || !validClass(lease.Class) || !validWaiterRestorePolicy(lease.Class, lease.RestorePolicy) || lease.GrantedAt.IsZero() || lease.RequestedDuration <= 0 || lease.RequestedDuration > classCeiling(lease.Class) || lease.DeadlineVersion == 0 || !lease.ExpiresAt.After(lease.GrantedAt) || lease.ExpiresAt.After(lease.GrantedAt.Add(classCeiling(lease.Class))) || lease.ContendedExtensionUsed < 0 || lease.ContendedExtensionUsed > 10*time.Minute {
 			return &Error{conflict, "invalid retained lease"}
 		}
 		if lease.Generation > s.Generation {
@@ -595,7 +645,7 @@ func Validate(s Snapshot) error {
 	leaseIDs := make(map[string]struct{}, len(s.Queue))
 	sequences := make(map[uint64]struct{}, len(s.Queue))
 	for _, w := range s.Queue {
-		if w.ID == "" || w.LeaseID == "" || w.Holder == "" || w.Reason == "" || !validClass(w.Class) || w.Duration <= 0 || w.Duration > classCeiling(w.Class) || w.QueuedAt.IsZero() || w.Sequence == 0 || w.Sequence > s.NextSequence {
+		if w.ID == "" || w.LeaseID == "" || w.Holder == "" || w.Reason == "" || !validClass(w.Class) || !validWaiterRestorePolicy(w.Class, w.RestorePolicy) || w.Duration <= 0 || w.Duration > classCeiling(w.Class) || w.QueuedAt.IsZero() || w.Sequence == 0 || w.Sequence > s.NextSequence {
 			return &Error{conflict, "invalid waiter"}
 		}
 		if s.Lease != nil && (w.ID == s.Lease.WaiterID || w.LeaseID == s.Lease.ID) {

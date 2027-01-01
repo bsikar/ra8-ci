@@ -29,8 +29,29 @@ const (
 	// FirmwareHarnessZonPath is the isolated sub-package ZON holding ra8_emulator.
 	FirmwareHarnessZonPath = "tools/eil_harness/build.zig.zon"
 
+	// FirmwareTestsEILZonPath is the tier-2 EIL test suite ZON inside ra8-firmware.
+	FirmwareTestsEILZonPath = "tests/eil/build.zig.zon"
+
+	// DAPReaderRepo is the downstream RA8P1 DAP/e-reader product repository.
+	DAPReaderRepo = "bsikar/ra8-dap-ereader"
+
+	// EspressoControllerRepo is the downstream EK-RA8D2 espresso controller repository.
+	EspressoControllerRepo = "bsikar/ra8-espresso-controller"
+
+	// ConsumerDefaultBranch is the default branch for downstream product repos.
+	ConsumerDefaultBranch = "main"
+
+	// FirmwareDepName is the Zig package identifier for ra8-firmware.
+	FirmwareDepName = "ra8_firmware"
+
 	// EmulatorDepName is the Zig package identifier for ra8-emulator.
 	EmulatorDepName = "ra8_emulator"
+
+	// FWPDFDepName is the Zig package identifier for fw-pdf.
+	FWPDFDepName = "fw_pdf"
+
+	// FWTranslateDepName is the Zig package identifier for fw-translate.
+	FWTranslateDepName = "fw_translate"
 
 	// ZigMCPDepName is the Zig package identifier for zig-mcp.
 	ZigMCPDepName = "zig_mcp"
@@ -103,6 +124,92 @@ func LookupLeafByDep(depName string) (LeafSpec, bool) {
 		}
 	}
 	return LeafSpec{}, false
+}
+
+// EcosystemLeaves returns all 5 zero-dependency Level-0 leaf repositories across
+// the RA8 ecosystem, including product-only leaves (fw-pdf, fw-translate).
+func EcosystemLeaves() []LeafSpec {
+	leaves := CanonicalLeaves()
+	return append(leaves,
+		LeafSpec{
+			DepName:              FWPDFDepName,
+			Repo:                 "bsikar/fw-pdf",
+			Fingerprint:          0x46426c5136c5cb35,
+			EmulatorLazy:         false,
+			PropagatesToFirmware: false,
+			SiliconParityGated:   false,
+		},
+		LeafSpec{
+			DepName:              FWTranslateDepName,
+			Repo:                 "bsikar/fw-translate",
+			Fingerprint:          0x8fa5e2eb1b157fb6,
+			EmulatorLazy:         false,
+			PropagatesToFirmware: false,
+			SiliconParityGated:   false,
+		},
+	)
+}
+
+// LookupEcosystemLeafByRepo finds any Level-0 ecosystem leaf by "owner/repo".
+func LookupEcosystemLeafByRepo(repo string) (LeafSpec, bool) {
+	for _, leaf := range EcosystemLeaves() {
+		if leaf.Repo == repo {
+			return leaf, true
+		}
+	}
+	return LeafSpec{}, false
+}
+
+// DownstreamConsumerSpec describes a Level-3 product repository that consumes
+// pinned Zig packages from the RA8 DAG via Wave 3 propagation.
+type DownstreamConsumerSpec struct {
+	Repo          string
+	ShortName     string
+	DefaultBranch string
+	PreserveLazy  bool
+	AllowedDeps   []string
+}
+
+// CanonicalDownstreamConsumers returns the supported Wave 3 consumer repos.
+func CanonicalDownstreamConsumers() []DownstreamConsumerSpec {
+	return []DownstreamConsumerSpec{
+		{
+			Repo:          DAPReaderRepo,
+			ShortName:     "ra8-dap-ereader",
+			DefaultBranch: ConsumerDefaultBranch,
+			PreserveLazy:  true,
+			AllowedDeps: []string{
+				FirmwareDepName,
+				EmulatorDepName,
+				FWRPCDepName,
+				TargetModelDepName,
+				FWPDFDepName,
+				FWTranslateDepName,
+			},
+		},
+		{
+			Repo:          EspressoControllerRepo,
+			ShortName:     "ra8-espresso-controller",
+			DefaultBranch: ConsumerDefaultBranch,
+			PreserveLazy:  true,
+			AllowedDeps: []string{
+				EmulatorDepName,
+				FirmwareDepName,
+				FWRPCDepName,
+				TargetModelDepName,
+			},
+		},
+	}
+}
+
+// LookupDownstreamConsumer finds a supported Wave 3 downstream consumer repo.
+func LookupDownstreamConsumer(repo string) (DownstreamConsumerSpec, bool) {
+	for _, c := range CanonicalDownstreamConsumers() {
+		if c.Repo == repo {
+			return c, true
+		}
+	}
+	return DownstreamConsumerSpec{}, false
 }
 
 // SharedDiamondLeaves returns the Level-0 leaves shared by both ra8-emulator

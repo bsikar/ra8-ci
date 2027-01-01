@@ -44,6 +44,8 @@ type boardAuthPolicy struct {
 	// because a deployment that asked for a slower beat than the board
 	// will judge should hear so.
 	HeartbeatInterval time.Duration
+	StreamKeepalive   time.Duration
+	StreamBuffer      int
 }
 
 type boardHTTP struct {
@@ -55,40 +57,67 @@ type boardHTTP struct {
 	repository        string
 	repositories      map[string]string
 	heartbeatInterval time.Duration
+	streamKeepalive   time.Duration
+	eventsHub         *boardEventHub
+	telemetryHub      *boardTelemetryHub
 }
 
 // registerBoardRoutes adds authenticated board endpoints to the server mux.
 // A missing neutral verifier deliberately leaves release and recovery closed.
 func registerBoardRoutes(mux *http.ServeMux, st boardStore, verifier store.NeutralReceiptVerifier, repository string, boardPolicy ...boardAuthPolicy) error {
+	_, err := registerBoardRoutesWithHandler(mux, st, verifier, repository, boardPolicy...)
+	return err
+}
+
+func registerBoardRoutesWithHandler(mux *http.ServeMux, st boardStore, verifier store.NeutralReceiptVerifier, repository string, boardPolicy ...boardAuthPolicy) (*boardHTTP, error) {
 	if mux == nil || st == nil || strings.TrimSpace(repository) != repository {
-		return store.ErrInvalid
+		return nil, store.ErrInvalid
 	}
 	if len(boardPolicy) > 1 {
-		return store.ErrInvalid
+		return nil, store.ErrInvalid
 	}
 	var policy boardAuthPolicy
 	if len(boardPolicy) == 1 {
 		policy = boardPolicy[0]
 	}
 	if policy.Repositories == nil && repository == "" {
-		return store.ErrInvalid
+		return nil, store.ErrInvalid
 	}
 	for id, ownerRepo := range policy.Repositories {
 		if !validHTTPBoardID(id) || !boardRepositoryPattern.MatchString(ownerRepo) {
-			return store.ErrInvalid
+			return nil, store.ErrInvalid
 		}
 	}
 	if policy.HeartbeatInterval < 0 || policy.HeartbeatInterval > board.MaxHeartbeatInterval {
-		return store.ErrInvalid
+		return nil, store.ErrInvalid
 	}
 	interval := policy.HeartbeatInterval
 	if interval == 0 {
 		interval = defaultHolderHeartbeatInterval
 	}
-	h := &boardHTTP{store: st, verifier: verifier, repository: repository,
-		repositories: maps.Clone(policy.Repositories), catalog: policy.Catalog, trustedCommit: policy.TrustedCommit, budget: policy.YieldBudget,
-		heartbeatInterval: interval}
+	keepalive := policy.StreamKeepalive
+	if keepalive <= 0 {
+		keepalive = defaultStreamKeepalive
+	}
+	h := &boardHTTP{
+		store:             st,
+		verifier:          verifier,
+		repository:        repository,
+		repositories:      maps.Clone(policy.Repositories),
+		catalog:           policy.Catalog,
+		trustedCommit:     policy.TrustedCommit,
+		budget:            policy.YieldBudget,
+		heartbeatInterval: interval,
+		streamKeepalive:   keepalive,
+		eventsHub:         newBoardEventHub(policy.StreamBuffer),
+		telemetryHub:      newBoardTelemetryHub(policy.StreamBuffer),
+	}
+	mux.HandleFunc("GET /v1/boards", h.listBoards)
 	mux.HandleFunc("GET /v1/boards/{board_id}", h.status)
+	mux.HandleFunc("GET /v1/boards/{board_id}/overview", h.overview)
+	mux.HandleFunc("GET /v1/boards/{board_id}/events/stream", h.eventsStream)
+	mux.HandleFunc("GET /v1/boards/{board_id}/telemetry/stream", h.telemetryStream)
+	mux.HandleFunc("POST /v1/boards/{board_id}/telemetry", h.telemetryPublish)
 	mux.HandleFunc("GET /v1/boards/{board_id}/liveness", h.liveness)
 	mux.HandleFunc("POST /v1/boards/{board_id}/take", h.take)
 	mux.HandleFunc("POST /v1/boards/{board_id}/waiters/{waiter_id}/cancel", h.cancel)
@@ -110,7 +139,7 @@ func registerBoardRoutes(mux *http.ServeMux, st boardStore, verifier store.Neutr
 	mux.HandleFunc("POST /v1/boards/{board_id}/hil-observations", h.hilObservationHistory)
 	mux.HandleFunc("POST /v1/boards/{board_id}/segments/begin", h.segmentBegin)
 	mux.HandleFunc("POST /v1/boards/{board_id}/segments/{segment_id}/finish", h.segmentFinish)
-	return nil
+	return h, nil
 }
 
 func validHTTPBoardID(id string) bool {
@@ -207,6 +236,7 @@ func (h *boardHTTP) apply(w http.ResponseWriter, r *http.Request, actor store.Bo
 		writeBoardError(w, err)
 		return
 	}
+	h.eventsHub.publish(r.PathValue("board_id"), snapshot, events)
 	writeJSON(w, http.StatusOK, struct {
 		Snapshot board.Snapshot `json:"snapshot"`
 		Events   []board.Event  `json:"events"`
@@ -226,15 +256,41 @@ func (h *boardHTTP) status(w http.ResponseWriter, r *http.Request) {
 }
 
 func takeClass(name string) board.Class {
-	switch name {
-	case "human":
-		return board.ClassHuman
-	case "ci":
-		return board.ClassCI
-	case "agent":
-		return board.ClassAI
-	default:
+	class, _, ok := parseTakeClassAndPolicy(name, "")
+	if !ok {
 		return 0
+	}
+	return class
+}
+
+func parseTakeClassAndPolicy(name, restorePolicy string) (board.Class, string, bool) {
+	switch name {
+	case "human_inspect":
+		if restorePolicy != "" && restorePolicy != board.RestorePolicyHaltPreservedHuman {
+			return 0, "", false
+		}
+		return board.ClassHuman, board.RestorePolicyHaltPreservedHuman, true
+	case "human":
+		switch restorePolicy {
+		case "", "neutral":
+			return board.ClassHuman, "", true
+		case board.RestorePolicyHaltPreservedHuman:
+			return board.ClassHuman, board.RestorePolicyHaltPreservedHuman, true
+		default:
+			return 0, "", false
+		}
+	case "ci":
+		if restorePolicy != "" && restorePolicy != "neutral" {
+			return 0, "", false
+		}
+		return board.ClassCI, "", true
+	case "agent":
+		if restorePolicy != "" && restorePolicy != "neutral" {
+			return 0, "", false
+		}
+		return board.ClassAI, "", true
+	default:
+		return 0, "", false
 	}
 }
 
@@ -247,15 +303,17 @@ func (h *boardHTTP) take(w http.ResponseWriter, r *http.Request) {
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
+	class, restorePolicy, validClass := parseTakeClassAndPolicy(req.Class, req.RestorePolicy)
 	if !store.ValidID(req.RequestID) || !store.ValidID(req.LeaseID) || req.RequestID == req.LeaseID ||
-		takeClass(req.Class) == 0 || req.DurationSeconds <= 0 || req.DurationSeconds > 8*60*60 ||
+		!validClass || req.DurationSeconds <= 0 || req.DurationSeconds > 8*60*60 ||
 		len(req.Why) == 0 || len(req.Why) > 500 || strings.TrimSpace(req.Why) != req.Why {
 		problem(w, http.StatusBadRequest, "invalid_argument", "invalid board take request", false)
 		return
 	}
 	h.apply(w, r, actor, board.Enqueue{Waiter: board.Waiter{
 		ID: req.RequestID, LeaseID: req.LeaseID, Holder: actor.ID(),
-		Class: takeClass(req.Class), Reason: req.Why, Duration: time.Duration(req.DurationSeconds) * time.Second,
+		Class: class, Reason: req.Why, Duration: time.Duration(req.DurationSeconds) * time.Second,
+		RestorePolicy: restorePolicy,
 	}}, req.ExpectedVersion, nil)
 }
 
@@ -308,7 +366,25 @@ func (h *boardHTTP) free(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "invalid_argument", "invalid neutral release submission", false)
 		return
 	}
-	h.apply(w, r, actor, board.Release{LeaseID: leaseID, Generation: req.Generation}, req.ExpectedVersion,
+	releasePolicy := ""
+	switch req.RestorePolicy {
+	case "", "neutral":
+	case board.RestorePolicyHaltPreservedHuman:
+		snap, err := h.store.GetBoard(r.Context(), r.PathValue("board_id"))
+		if err != nil {
+			writeBoardError(w, err)
+			return
+		}
+		if !board.HaltPreservedHandoffEligible(snap) {
+			problem(w, http.StatusForbidden, "denied", "halt_preserved_human is only permitted for CI/AI to human_inspect handoffs; human handbacks require full neutral receipt", false)
+			return
+		}
+		releasePolicy = board.RestorePolicyHaltPreservedHuman
+	default:
+		problem(w, http.StatusBadRequest, "invalid_argument", "unsupported restore policy", false)
+		return
+	}
+	h.apply(w, r, actor, board.Release{LeaseID: leaseID, Generation: req.Generation, RestorePolicy: releasePolicy}, req.ExpectedVersion,
 		&store.NeutralSubmission{ChallengeID: req.ChallengeID, Receipt: req.Receipt})
 }
 
@@ -322,12 +398,29 @@ func (h *boardHTTP) extend(w http.ResponseWriter, r *http.Request) {
 	if !decodeBoardJSON(w, r, &req) {
 		return
 	}
-	if !store.ValidID(leaseID) || req.Generation == 0 || req.NewExpiry.IsZero() || req.Why == "" || len(req.Why) > 500 {
+	newExpiry := req.NewExpiry
+	why := req.Why
+	if newExpiry.IsZero() && req.DurationSeconds > 0 && req.DurationSeconds <= 8*60*60 {
+		snap, err := h.store.GetBoard(r.Context(), r.PathValue("board_id"))
+		if err != nil {
+			writeBoardError(w, err)
+			return
+		}
+		base := time.Now().UTC()
+		if snap.Lease != nil && !snap.Lease.ExpiresAt.IsZero() {
+			base = snap.Lease.ExpiresAt
+		}
+		newExpiry = base.Add(time.Duration(req.DurationSeconds) * time.Second)
+		if why == "" {
+			why = "lease extend"
+		}
+	}
+	if !store.ValidID(leaseID) || req.Generation == 0 || newExpiry.IsZero() || why == "" || len(why) > 500 {
 		problem(w, http.StatusBadRequest, "invalid_argument", "invalid extension request", false)
 		return
 	}
 	h.apply(w, r, actor, board.Extend{LeaseID: leaseID, Generation: req.Generation,
-		NewExpiry: req.NewExpiry, Reason: req.Why}, req.ExpectedVersion, nil)
+		NewExpiry: newExpiry, Reason: why}, req.ExpectedVersion, nil)
 }
 
 func (h *boardHTTP) challenge(w http.ResponseWriter, r *http.Request) {
@@ -345,6 +438,26 @@ func (h *boardHTTP) challenge(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Purpose != "release" && req.Purpose != "recovery" {
 		problem(w, http.StatusBadRequest, "invalid_argument", "invalid neutral challenge purpose", false)
+		return
+	}
+	switch req.RestorePolicy {
+	case "", "neutral":
+	case board.RestorePolicyHaltPreservedHuman:
+		if req.Purpose != "release" {
+			problem(w, http.StatusBadRequest, "invalid_argument", "halt_preserved_human is only valid for release challenges", false)
+			return
+		}
+		snap, err := h.store.GetBoard(r.Context(), r.PathValue("board_id"))
+		if err != nil {
+			writeBoardError(w, err)
+			return
+		}
+		if !board.HaltPreservedHandoffEligible(snap) {
+			problem(w, http.StatusForbidden, "denied", "halt_preserved_human is only permitted for CI/AI to human_inspect handoffs; human handbacks require full neutral receipt", false)
+			return
+		}
+	default:
+		problem(w, http.StatusBadRequest, "invalid_argument", "unsupported restore policy", false)
 		return
 	}
 	challenge, err := h.store.IssueBoardNeutralChallenge(r.Context(), actor, req.ExpectedVersion, req.Purpose)

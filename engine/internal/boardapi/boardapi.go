@@ -22,6 +22,7 @@ type TakeRequest struct {
 	Class           string `json:"class"`
 	Why             string `json:"why"`
 	DurationSeconds int64  `json:"duration_seconds"`
+	RestorePolicy   string `json:"restore_policy,omitempty"`
 }
 
 // VersionRequest is the request payload to cancel a queued waiter (POST /v1/boards/{board_id}/waiters/{waiter_id}/cancel).
@@ -42,20 +43,23 @@ type FreeRequest struct {
 	Generation      uint64 `json:"generation"`
 	ChallengeID     string `json:"challenge_id"`
 	Receipt         []byte `json:"receipt"`
+	RestorePolicy   string `json:"restore_policy,omitempty"`
 }
 
 // ExtendRequest is the request payload to extend a lease's expiry (POST /v1/boards/{board_id}/leases/{lease_id}/extend).
 type ExtendRequest struct {
 	ExpectedVersion uint64    `json:"expected_version"`
 	Generation      uint64    `json:"generation"`
-	NewExpiry       time.Time `json:"new_expiry"`
-	Why             string    `json:"why"`
+	NewExpiry       time.Time `json:"new_expiry,omitempty"`
+	DurationSeconds int64     `json:"duration_seconds,omitempty"`
+	Why             string    `json:"why,omitempty"`
 }
 
 // ChallengeRequest is the request payload to issue a neutral challenge (POST /v1/boards/{board_id}/neutral-challenge).
 type ChallengeRequest struct {
 	ExpectedVersion uint64 `json:"expected_version"`
 	Purpose         string `json:"purpose"`
+	RestorePolicy   string `json:"restore_policy,omitempty"`
 }
 
 // AckRequest is the request payload to acknowledge a granted lease (POST /v1/boards/{board_id}/agent/ack).
@@ -148,4 +152,14 @@ type SegmentFinishRequest struct {
 type YieldRequest struct {
 	ExpectedVersion uint64 `json:"expected_version"`
 	WaiterID        string `json:"waiter_id"`
+}
+
+// TelemetryFrameRequest is the ingest payload for publishing one read-only
+// VCOM/telemetry frame to a board's SSE tee (POST /v1/boards/{board_id}/telemetry).
+type TelemetryFrameRequest struct {
+	Channel    string `json:"channel,omitempty"`
+	Encoding   string `json:"encoding,omitempty"`
+	Data       string `json:"data"`
+	Generation uint64 `json:"generation,omitempty"`
+	LeaseID    string `json:"lease_id,omitempty"`
 }

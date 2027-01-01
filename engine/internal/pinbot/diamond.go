@@ -30,6 +30,7 @@ type DiamondInput struct {
 	Firmware       ZonManifest
 	Emulator       ZonManifest
 	Harness        *ZonManifest
+	TestsEIL       *ZonManifest
 	Leaves         []ZonManifest
 	AllowLocalPath bool
 }
@@ -148,6 +149,38 @@ func CheckDiamondPins(in DiamondInput) DiamondReport {
 					addViolation("harness_leaf_skew", leaf.DepName,
 						fmt.Sprintf("%s %q pin (%s, %s) diverges from root ra8-firmware (%s, %s)",
 							FirmwareHarnessZonPath, leaf.DepName, hDep.Hash, hDep.URL, fwDep.Hash, fwDep.URL))
+				}
+			}
+		}
+	}
+
+	if in.TestsEIL != nil {
+		if _, hasMCP := in.TestsEIL.Dependencies[ZigMCPDepName]; hasMCP {
+			addViolation("tests_eil_zig_mcp_pin", ZigMCPDepName,
+				FirmwareTestsEILZonPath+" must never pin zig_mcp")
+		}
+		if emuPin, hasEmu := in.TestsEIL.Dependencies[EmulatorDepName]; hasEmu {
+			if !in.AllowLocalPath && emuPin.Hash == "" {
+				addViolation("missing_tests_eil_emulator_hash", EmulatorDepName,
+					FirmwareTestsEILZonPath+" ra8_emulator pin must specify non-empty .hash")
+			}
+			if in.Harness != nil {
+				if hEmu, hasHEmu := in.Harness.Dependencies[EmulatorDepName]; hasHEmu {
+					if emuPin.Hash != hEmu.Hash || emuPin.URL != hEmu.URL {
+						addViolation("tests_eil_emulator_skew", EmulatorDepName,
+							fmt.Sprintf("%s ra8_emulator pin (%s, %s) diverges from %s (%s, %s)",
+								FirmwareTestsEILZonPath, emuPin.Hash, emuPin.URL, FirmwareHarnessZonPath, hEmu.Hash, hEmu.URL))
+					}
+				}
+			}
+		}
+		for _, leaf := range SharedDiamondLeaves() {
+			if tDep, hasLeaf := in.TestsEIL.Dependencies[leaf.DepName]; hasLeaf {
+				fwDep := in.Firmware.Dependencies[leaf.DepName]
+				if tDep.Hash != fwDep.Hash || tDep.URL != fwDep.URL {
+					addViolation("tests_eil_leaf_skew", leaf.DepName,
+						fmt.Sprintf("%s %q pin (%s, %s) diverges from root ra8-firmware (%s, %s)",
+							FirmwareTestsEILZonPath, leaf.DepName, tDep.Hash, tDep.URL, fwDep.Hash, fwDep.URL))
 				}
 			}
 		}

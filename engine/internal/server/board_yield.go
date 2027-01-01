@@ -133,6 +133,7 @@ func (h *boardHTTP) yield(w http.ResponseWriter, r *http.Request) {
 		writeBoardError(w, err)
 		return
 	}
+	h.eventsHub.publish(r.PathValue("board_id"), applied, events)
 	writeJSON(w, http.StatusOK, struct {
 		Snapshot board.Snapshot `json:"snapshot"`
 		Events   []board.Event  `json:"events"`

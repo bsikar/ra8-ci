@@ -89,6 +89,7 @@ type Server struct {
 	hilUploadKey         []byte
 	hilUploadAllowedRefs []string
 	dashboard            *dashboard.Handler
+	boardHandler         *boardHTTP
 	readinessChecks      []func(context.Context) error
 }
 
@@ -227,9 +228,11 @@ func NewWithDeployment(st *store.Store, cat *catalog.Catalog, verifier store.Neu
 	if budgetStore, ok := any(st).(yieldBudgetStore); ok {
 		policy.YieldBudget = newStoreYieldBudget(budgetStore)
 	}
-	if err := registerBoardRoutes(s.mux, st, verifier, "", policy); err != nil {
+	boardHandler, err := registerBoardRoutesWithHandler(s.mux, st, verifier, "", policy)
+	if err != nil {
 		return nil, fmt.Errorf("register board routes: %w", err)
 	}
+	s.boardHandler = boardHandler
 	return s, nil
 }
 
