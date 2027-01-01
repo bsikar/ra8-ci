@@ -66,10 +66,7 @@ import (
 // the dispatch list, so a tool cannot be added in one place and forgotten
 // here.
 var toolsRequiringAScopeSelector = map[string]bool{
-	"ra8ci:ascii":        true, // parseOptions: no --all and NArg() != 1 is an error
 	"ra8ci:assert-casts": true, // len(args) == 0 prints usage and returns 1
-	"ra8ci:no-null":      true, // len(args) == 0 prints usage and returns 2
-	"ra8ci:since":        true, // empty argv falls to the usage branch
 }
 
 // ToolRequiresAScopeSelector reports whether a reviewed ra8ci: tool refuses an

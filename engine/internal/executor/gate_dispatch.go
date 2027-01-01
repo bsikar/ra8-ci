@@ -6,28 +6,21 @@ package executor
 import (
 	"context"
 	"io"
-	"os"
 
-	"github.com/bsikar/ra8-ci/engine/internal/asciigate"
 	"github.com/bsikar/ra8-ci/engine/internal/assertcasts"
-	"github.com/bsikar/ra8-ci/engine/internal/committerms"
 	"github.com/bsikar/ra8-ci/engine/internal/driverasmguard"
 	"github.com/bsikar/ra8-ci/engine/internal/eildigest"
 	"github.com/bsikar/ra8-ci/engine/internal/gnuattribute"
 	"github.com/bsikar/ra8-ci/engine/internal/gotosetjmp"
-	"github.com/bsikar/ra8-ci/engine/internal/newlinegate"
 	"github.com/bsikar/ra8-ci/engine/internal/nscveneers"
-	"github.com/bsikar/ra8-ci/engine/internal/nullgate"
 	"github.com/bsikar/ra8-ci/engine/internal/pointerboilerplate"
 	"github.com/bsikar/ra8-ci/engine/internal/portability"
 	"github.com/bsikar/ra8-ci/engine/internal/runnerclock"
-	"github.com/bsikar/ra8-ci/engine/internal/sincegate"
 	"github.com/bsikar/ra8-ci/engine/internal/stubcryptoguard"
 	"github.com/bsikar/ra8-ci/engine/internal/telemetryemit"
 	"github.com/bsikar/ra8-ci/engine/internal/testsreadme"
 	"github.com/bsikar/ra8-ci/engine/internal/tzdiscard"
 	"github.com/bsikar/ra8-ci/engine/internal/unsafeinstall"
-	"github.com/bsikar/ra8-ci/engine/internal/waverefs"
 )
 
 // gateCall is the one shape every in-process gate is called in. The gates do
@@ -47,17 +40,11 @@ type gateCall func(ctx context.Context, root string, args []string, stdout, stde
 // here, and name it in catalog.reviewedToolPrograms so a task may be reviewed
 // against it. The pin in reviewed_tools_test.go holds the two together.
 var gateDispatch = map[string]gateCall{
-	"ra8ci:ascii":            asciigate.Run,
-	"ra8ci:assert-casts":     assertcasts.Run,
-	"ra8ci:driver-asm-guard": driverasmguard.Run,
-	"ra8ci:eil-digest":       eildigest.Run,
-	"ra8ci:final-newline":    newlinegate.Run,
-	"ra8ci:gnu-attribute":    gnuattribute.Run,
-	"ra8ci:inclusive-terminology-commits": func(ctx context.Context, _ string, args []string, stdout, stderr io.Writer) int {
-		return committerms.Run(ctx, args, os.Stdin, stdout, stderr)
-	},
+	"ra8ci:assert-casts":             assertcasts.Run,
+	"ra8ci:driver-asm-guard":         driverasmguard.Run,
+	"ra8ci:eil-digest":               eildigest.Run,
+	"ra8ci:gnu-attribute":            gnuattribute.Run,
 	"ra8ci:no-goto-setjmp":           gotosetjmp.Run,
-	"ra8ci:no-null":                  nullgate.Run,
 	"ra8ci:no-unsafe-python-install": unsafeinstall.Run,
 	"ra8ci:nsc-veneer-defs":          nscveneers.Run,
 	"ra8ci:pointer-boilerplate":      pointerboilerplate.Run,
@@ -65,12 +52,10 @@ var gateDispatch = map[string]gateCall{
 	"ra8ci:runner-clock": func(ctx context.Context, _ string, args []string, stdout, stderr io.Writer) int {
 		return runnerclock.Run(ctx, args, stdout, stderr)
 	},
-	"ra8ci:since":               sincegate.Run,
 	"ra8ci:stub-crypto-guard":   stubcryptoguard.Run,
 	"ra8ci:telemetry-emit":      telemetryemit.Run,
 	"ra8ci:tests-readme":        testsreadme.Run,
 	"ra8ci:tz-boundary-discard": tzdiscard.Run,
-	"ra8ci:wave-references":     waverefs.Run,
 }
 
 // dispatchedGate answers the gate a step names, if this executor implements

@@ -601,8 +601,8 @@ def _registered_fixture_commands(repo_root: Path) -> tuple[tuple[str, tuple[str,
     return (
         _python_selftest(
             repo_root,
-            "line-citations",
-            "scripts/checks/check_line_citations.py",
+            "script-references",
+            "scripts/checks/check_script_references.py",
             "--selftest",
         ),
     )

@@ -460,7 +460,7 @@ func TestCatalogProgramsZigDefinesAndPolicyDoorsW21(t *testing.T) {
 	if excl, ok := ToolOptionStandsAlone("ra8ci:runner-clock", "ci-scan"); !ok || len(excl) != 3 {
 		t.Fatalf("ToolOptionStandsAlone = (%v, %v)", excl, ok)
 	}
-	if _, ok := ToolOptionStandsAlone("ra8ci:ascii", "ci-scan"); ok {
+	if _, ok := ToolOptionStandsAlone("ra8ci:assert-casts", "ci-scan"); ok {
 		t.Fatal("unexpected ToolOptionStandsAlone for ascii")
 	}
 	if err := checkNoToolOptionStandsBesideOneItExcludes(Step{Name: "rc", Program: "ra8ci:runner-clock", Args: []string{"--ci-scan", "--hours=0"}}, "ra8ci:runner-clock"); !errors.Is(err, ErrInvalidCatalog) {

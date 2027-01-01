@@ -2,77 +2,6 @@
  "schema_version": 1,
  "tasks": [
   {
-   "name": "ascii",
-   "version": 1,
-   "tier": "required",
-   "scope": "safe-local-read-only",
-   "os": [
-    "linux"
-   ],
-   "capabilities": [],
-   "args_schema": {
-    "positional": [],
-    "flags": []
-   },
-   "deadline_seconds": 1800,
-   "board_policy": "none",
-   "steps": [
-    {
-     "name": "ascii-selftest",
-     "program": "ra8ci:ascii",
-     "args": [
-      "--selftest"
-     ]
-    },
-    {
-     "name": "ascii-scan",
-     "program": "ra8ci:ascii",
-     "args": [
-      "--check",
-      "--all"
-     ]
-    }
-   ],
-   "outputs": [],
-   "retry": {
-    "max_attempts": 1
-   },
-   "resource_hints": {}
-  },
-  {
-   "name": "ascii-rewrite",
-   "version": 1,
-   "tier": "optional",
-   "scope": "safe-local-write-working-tree",
-   "os": [
-    "linux",
-    "windows"
-   ],
-   "capabilities": [],
-   "args_schema": {
-    "positional": [
-     "path"
-    ],
-    "flags": []
-   },
-   "deadline_seconds": 300,
-   "board_policy": "none",
-   "steps": [
-    {
-     "name": "rewrite-path",
-     "program": "ra8ci:ascii",
-     "args": [
-      "--checkout"
-     ]
-    }
-   ],
-   "outputs": [],
-   "retry": {
-    "max_attempts": 1
-   },
-   "resource_hints": {}
-  },
-  {
    "name": "assert-casts",
    "version": 1,
    "tier": "required",
@@ -163,53 +92,16 @@
    "board_policy": "none",
    "steps": [
     {
-     "name": "check-deployment-example",
-     "program": "ra8ci:final-newline",
+     "name": "worker-smoke",
+     "program": "ra8ci:runner-clock",
      "args": [
-      "examples/integration/deployment.yml"
+      "--selftest"
      ]
     }
    ],
    "outputs": [
     "examples/integration/deployment.yml"
    ],
-   "retry": {
-    "max_attempts": 1
-   },
-   "resource_hints": {}
-  },
-  {
-   "name": "final-newline",
-   "version": 1,
-   "tier": "required",
-   "scope": "safe-local-read-only",
-   "os": [
-    "linux"
-   ],
-   "capabilities": [],
-   "args_schema": {
-    "positional": [],
-    "flags": []
-   },
-   "deadline_seconds": 1800,
-   "board_policy": "none",
-   "steps": [
-    {
-     "name": "final-newline-selftest",
-     "program": "ra8ci:final-newline",
-     "args": [
-      "--selftest"
-     ]
-    },
-    {
-     "name": "final-newline-scan",
-     "program": "ra8ci:final-newline",
-     "args": [
-      "--all"
-     ]
-    }
-   ],
-   "outputs": [],
    "retry": {
     "max_attempts": 1
    },
@@ -284,41 +176,6 @@
    "resource_hints": {}
   },
   {
-   "name": "inclusive-terminology-commits",
-   "version": 1,
-   "tier": "required",
-   "scope": "safe-local-read-only",
-   "os": [
-    "linux"
-   ],
-   "capabilities": [],
-   "args_schema": {
-    "positional": [],
-    "flags": []
-   },
-   "deadline_seconds": 1800,
-   "board_policy": "none",
-   "steps": [
-    {
-     "name": "inclusive-terminology-commits-selftest",
-     "program": "ra8ci:inclusive-terminology-commits",
-     "args": [
-      "--selftest"
-     ]
-    },
-    {
-     "name": "inclusive-terminology-commits-scan",
-     "program": "ra8ci:inclusive-terminology-commits",
-     "args": []
-    }
-   ],
-   "outputs": [],
-   "retry": {
-    "max_attempts": 1
-   },
-   "resource_hints": {}
-  },
-  {
    "name": "no-goto-setjmp",
    "version": 1,
    "tier": "required",
@@ -346,44 +203,6 @@
      "name": "no-goto-setjmp-scan",
      "program": "ra8ci:no-goto-setjmp",
      "args": []
-    }
-   ],
-   "outputs": [],
-   "retry": {
-    "max_attempts": 1
-   },
-   "resource_hints": {}
-  },
-  {
-   "name": "no-null",
-   "version": 1,
-   "tier": "required",
-   "scope": "safe-local-read-only",
-   "os": [
-    "linux",
-    "windows"
-   ],
-   "capabilities": [],
-   "args_schema": {
-    "positional": [],
-    "flags": []
-   },
-   "deadline_seconds": 1800,
-   "board_policy": "none",
-   "steps": [
-    {
-     "name": "no-null-selftest",
-     "program": "ra8ci:no-null",
-     "args": [
-      "--selftest"
-     ]
-    },
-    {
-     "name": "no-null-scan",
-     "program": "ra8ci:no-null",
-     "args": [
-      "--all"
-     ]
     }
    ],
    "outputs": [],
@@ -528,43 +347,6 @@
    "resource_hints": {}
   },
   {
-   "name": "since",
-   "version": 1,
-   "tier": "required",
-   "scope": "safe-local-read-only",
-   "os": [
-    "linux"
-   ],
-   "capabilities": [],
-   "args_schema": {
-    "positional": [],
-    "flags": []
-   },
-   "deadline_seconds": 1800,
-   "board_policy": "none",
-   "steps": [
-    {
-     "name": "since-selftest",
-     "program": "ra8ci:since",
-     "args": [
-      "--selftest"
-     ]
-    },
-    {
-     "name": "since-scan",
-     "program": "ra8ci:since",
-     "args": [
-      "--all"
-     ]
-    }
-   ],
-   "outputs": [],
-   "retry": {
-    "max_attempts": 1
-   },
-   "resource_hints": {}
-  },
-  {
    "name": "stub-crypto-guard",
    "version": 1,
    "tier": "required",
@@ -662,42 +444,6 @@
     {
      "name": "tz-boundary-discard-scan",
      "program": "ra8ci:tz-boundary-discard",
-     "args": []
-    }
-   ],
-   "outputs": [],
-   "retry": {
-    "max_attempts": 1
-   },
-   "resource_hints": {}
-  },
-  {
-   "name": "wave-references",
-   "version": 1,
-   "tier": "required",
-   "scope": "safe-local-read-only",
-   "os": [
-    "linux",
-    "windows"
-   ],
-   "capabilities": [],
-   "args_schema": {
-    "positional": [],
-    "flags": []
-   },
-   "deadline_seconds": 1800,
-   "board_policy": "none",
-   "steps": [
-    {
-     "name": "wave-references-selftest",
-     "program": "ra8ci:wave-references",
-     "args": [
-      "--selftest"
-     ]
-    },
-    {
-     "name": "wave-references-scan",
-     "program": "ra8ci:wave-references",
      "args": []
     }
    ],

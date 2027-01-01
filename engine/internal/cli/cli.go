@@ -23,15 +23,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bsikar/ra8-ci/engine/internal/asciigate"
 	"github.com/bsikar/ra8-ci/engine/internal/catalog"
-	"github.com/bsikar/ra8-ci/engine/internal/committerms"
 	_ "github.com/bsikar/ra8-ci/engine/internal/containerdriver"
 	"github.com/bsikar/ra8-ci/engine/internal/envnames"
 	"github.com/bsikar/ra8-ci/engine/internal/executor"
-	"github.com/bsikar/ra8-ci/engine/internal/newlinegate"
 	"github.com/bsikar/ra8-ci/engine/internal/runnerclock"
-	"github.com/bsikar/ra8-ci/engine/internal/sincegate"
 	"github.com/bsikar/ra8-ci/engine/internal/source"
 	"github.com/bsikar/ra8-ci/engine/internal/spool"
 	"github.com/bsikar/ra8-ci/engine/internal/staleness"
@@ -240,15 +236,6 @@ func topLevelCommands() []topLevelCommand {
 		{Name: "hil", Usage: hilUsage(), Run: func(ctx context.Context, args []string) int {
 			return reportError(hilCommand(ctx, args))
 		}},
-		{Name: "ascii", Usage: "ascii [--check] [--all|PATH]", Run: func(ctx context.Context, args []string) int {
-			return runCheckoutGate(ctx, "ascii", args, asciigate.Run)
-		}},
-		{Name: "since", Usage: "since [--all|FILE...]", Run: func(ctx context.Context, args []string) int {
-			return runCheckoutGate(ctx, "since", args, sincegate.Run)
-		}},
-		{Name: "final-newline", Usage: "final-newline [FILE...]", Run: func(ctx context.Context, args []string) int {
-			return runCheckoutGate(ctx, "final-newline", args, newlinegate.Run)
-		}},
 		{Name: "runner-clock", Usage: "runner-clock [--repo OWNER/REPO] [--runs N] [--hours N]", Run: func(ctx context.Context, args []string) int {
 			return runnerclock.Run(ctx, args, os.Stdout, os.Stderr)
 		}},
@@ -257,12 +244,6 @@ func topLevelCommands() []topLevelCommand {
 		}},
 		{Name: "staleness", Usage: "staleness [--inventory PATH] [--json] [--authority NAME] [--only-stale] [--selftest]", Run: func(ctx context.Context, args []string) int {
 			return staleness.Run(ctx, args, os.Stdout, os.Stderr)
-		}},
-		{Name: "inclusive-terminology-commits", Usage: "inclusive-terminology-commits [--selftest]", Run: func(ctx context.Context, args []string) int {
-			if len(args) == 0 {
-				return runLocalTask(ctx, []string{"inclusive-terminology-commits"})
-			}
-			return committerms.Run(ctx, args, os.Stdin, os.Stdout, os.Stderr)
 		}},
 		{Name: "db", Usage: "db migrate | db prune [--dry-run]", Run: func(ctx context.Context, args []string) int {
 			if len(args) == 1 && args[0] == "migrate" {

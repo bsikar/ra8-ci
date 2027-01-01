@@ -47,7 +47,6 @@ import (
 // executor imports the catalog, so the catalog cannot ask a tool how it
 // parses. Each entry below was read out of that tool's own parser this slice.
 var toolsStoppingAtTheFirstTarget = map[string]bool{
-	"ra8ci:ascii":          true, // asciigate.go:122-130, flag.NewFlagSet then flags.Parse(args)
 	"ra8ci:runner-clock":   true, // runnerclock.go:89-96, same, and NArg() != 0 is exit 2
 	"ra8ci:telemetry-emit": true,
 	"ra8ci:tests-readme":   true, // testsreadme.go:50-56, same, and NArg() != 0 is exit 2

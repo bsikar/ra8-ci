@@ -52,9 +52,7 @@ import (
 //
 // Restated, not imported, like every table on this seam: the executor imports
 // the catalog, so the catalog cannot ask a tool what its parser accepts.
-var toolsTakingOneTarget = map[string]int{
-	"ra8ci:ascii": 1, // parseOptions: (!*all && flags.NArg() != 1) is a usage error
-}
+var toolsTakingOneTarget = map[string]int{}
 
 // ToolTargetCeiling reports how many file arguments a reviewed ra8ci: tool
 // takes, and whether it states a ceiling at all. A tool that reads file

@@ -37,7 +37,7 @@ func w21MakeTestRepoAndCatalog(t *testing.T, extraTaskJSON string) (string, *cat
 
 	tasks := []string{
 		`{"name":"runner-clock-w21","version":1,"tier":"required","scope":"safe-local-read-only","os":["linux","windows"],"capabilities":[],"args_schema":{"positional":[],"flags":[]},"deadline_seconds":30,"board_policy":"none","steps":[{"name":"clock","program":"ra8ci:runner-clock","args":["--selftest"]}],"outputs":[],"retry":{"max_attempts":1},"resource_hints":{}}`,
-		`{"name":"ascii-w21","version":1,"tier":"required","scope":"safe-local-read-only","os":["linux","windows"],"capabilities":[],"args_schema":{"positional":[],"flags":[]},"deadline_seconds":30,"board_policy":"none","steps":[{"name":"ascii","program":"ra8ci:ascii","args":["--selftest"]}],"outputs":[],"retry":{"max_attempts":1},"resource_hints":{}}`,
+		`{"name":"ascii-w21","version":1,"tier":"required","scope":"safe-local-read-only","os":["linux","windows"],"capabilities":[],"args_schema":{"positional":[],"flags":[]},"deadline_seconds":30,"board_policy":"none","steps":[{"name":"ascii","program":"ra8ci:runner-clock","args":["--selftest"]}],"outputs":[],"retry":{"max_attempts":1},"resource_hints":{}}`,
 		`{"name":"non-safe-w21","version":1,"tier":"required","scope":"runner","os":["linux","windows"],"capabilities":[],"args_schema":{"positional":[],"flags":[]},"deadline_seconds":30,"board_policy":"none","steps":[{"name":"clock","program":"ra8ci:runner-clock","args":["--selftest"]}],"outputs":[],"retry":{"max_attempts":1},"resource_hints":{}}`,
 	}
 	if extraTaskJSON != "" {
@@ -127,11 +127,11 @@ func TestExecutorRunRunWithArgumentsAndFrontDoorW21(t *testing.T) {
 	}
 
 	// boundStep validation.
-	bs, err := boundStep(catalog.Step{Name: "s1", Program: "ra8ci:ascii", Args: []string{"--selftest"}}, nil)
+	bs, err := boundStep(catalog.Step{Name: "s1", Program: "ra8ci:runner-clock", Args: []string{"--selftest"}}, nil)
 	if err != nil || len(bs.Args) != 1 || bs.Args[0] != "--selftest" {
 		t.Fatalf("boundStep valid = (%+v, %v)", bs, err)
 	}
-	if _, err := boundStep(catalog.Step{Name: "s1", Program: "ra8ci:ascii", Args: []string{"bad\x00arg"}}, nil); !errors.Is(err, ErrUnreviewedTask) {
+	if _, err := boundStep(catalog.Step{Name: "s1", Program: "ra8ci:runner-clock", Args: []string{"bad\x00arg"}}, nil); !errors.Is(err, ErrUnreviewedTask) {
 		t.Fatalf("boundStep bad arg = %v, want ErrUnreviewedTask", err)
 	}
 
@@ -296,7 +296,7 @@ func TestExecutorPathsEnvResolveProgramAndIsolationW21(t *testing.T) {
 	}
 
 	// sandboxStep branches.
-	if argv, err := sandboxStep(root, catalog.Step{Name: "g", Program: "ra8ci:ascii", Args: []string{"--selftest"}}, &sandboxConfig{toolchain: tcReal}); err != nil || len(argv) == 0 {
+	if argv, err := sandboxStep(root, catalog.Step{Name: "g", Program: "ra8ci:runner-clock", Args: []string{"--selftest"}}, &sandboxConfig{toolchain: tcReal}); err != nil || len(argv) == 0 {
 		t.Fatalf("sandboxStep gate = (%v, %v)", argv, err)
 	}
 	if argv, err := sandboxStep(root, catalog.Step{Name: "s", Program: catalog.DispatchShell, Args: []string{"scripts/ci.sh"}}, &sandboxConfig{}); err != nil || len(argv) == 0 {
@@ -346,7 +346,7 @@ func TestExecutorPathsEnvResolveProgramAndIsolationW21(t *testing.T) {
 					t.Errorf("worker %d RunGateStep = (%d, %v)", id, code, err)
 				}
 			}
-			_, _ = sandboxStep(root, catalog.Step{Name: "g", Program: "ra8ci:ascii", Args: []string{"--selftest"}}, &sandboxConfig{toolchain: tcReal})
+			_, _ = sandboxStep(root, catalog.Step{Name: "g", Program: "ra8ci:runner-clock", Args: []string{"--selftest"}}, &sandboxConfig{toolchain: tcReal})
 			_, _ = resolveTaskProgram(root, "scripts/ci.sh")
 		}(i)
 	}
@@ -357,7 +357,7 @@ func FuzzExecutorPathsAndEnvW21(f *testing.F) {
 	f.Add("scripts/ci.sh", "HOME", "/tmp/work", "linux")
 	f.Add("../escape.sh", "Path", "relative", "windows")
 	f.Add("", "USERPROFILE", "/usr/bin", "darwin")
-	f.Add("ra8ci:ascii", "TMPDIR", "/var/tmp/nonexistent", "linux")
+	f.Add("ra8ci:runner-clock", "TMPDIR", "/var/tmp/nonexistent", "linux")
 
 	root := f.TempDir()
 	_ = os.Mkdir(filepath.Join(root, ".git"), 0o755)

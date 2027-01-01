@@ -102,7 +102,7 @@ func TestRepositoryCatalogManifestIsValidAndCoversReviewedTools(t *testing.T) {
 		t.Fatal("catalog still carries retired legacy-make task")
 	}
 
-	// Verify pure-Zig EIL tasks dispatch zig build eil -Dboard=... (zero smoke.sh).
+	// Verify Zig EIL tasks dispatch zig build eil -Dboard=... (zero smoke.sh).
 	for taskName, board := range map[string]string{
 		"eil-ek-ra8d2":  "ek-ra8d2",
 		"eil-fpb-ra8e1": "fpb-ra8e1",

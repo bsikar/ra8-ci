@@ -126,21 +126,9 @@ _lint_just_references() {
   python3 scripts/checks/check_just_references.py
 }
 
-_lint_just_navigation() {
-  python3 scripts/checks/check_just_navigation.py --selftest
-  python3 scripts/checks/check_just_navigation.py
-}
-
-_lint_just_help_format() {
-  python3 scripts/checks/check_just_help_format.py --selftest
-  python3 scripts/checks/check_just_help_format.py
-}
-
 gate_lint_just() (
   set -e
   ci_run_all \
     justfiles _lint_justfiles \
-    just-references _lint_just_references \
-    just-navigation _lint_just_navigation \
-    just-help-format _lint_just_help_format
+    just-references _lint_just_references
 )

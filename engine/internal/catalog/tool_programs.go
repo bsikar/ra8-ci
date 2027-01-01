@@ -34,26 +34,20 @@ import "fmt"
 // executor.runStep and name it here, in the same change that reviews the task
 // using it.
 var reviewedToolPrograms = []string{
-	"ra8ci:ascii",
 	"ra8ci:assert-casts",
 	"ra8ci:driver-asm-guard",
 	"ra8ci:eil-digest",
-	"ra8ci:final-newline",
 	"ra8ci:gnu-attribute",
-	"ra8ci:inclusive-terminology-commits",
 	"ra8ci:no-goto-setjmp",
-	"ra8ci:no-null",
 	"ra8ci:no-unsafe-python-install",
 	"ra8ci:nsc-veneer-defs",
 	"ra8ci:pointer-boilerplate",
 	"ra8ci:portability",
 	"ra8ci:runner-clock",
-	"ra8ci:since",
 	"ra8ci:stub-crypto-guard",
 	"ra8ci:telemetry-emit",
 	"ra8ci:tests-readme",
 	"ra8ci:tz-boundary-discard",
-	"ra8ci:wave-references",
 }
 
 // ReviewedToolPrograms returns every ra8ci: program the executor implements.

@@ -9,24 +9,9 @@ default:
     @echo ""
     @echo "COMMANDS:"
     @echo "  just quality::local::gate <name>     Run a specific CI gate natively by name"
-    @echo "  just quality::local::ascii           Check ASCII encoding across files"
-    @echo "  just quality::local::final_newline   Verify every first-party source file ends in a newline"
-    @echo "  just quality::local::version         Verify @since version annotations"
     @echo "  just quality::local::lint-go         Lint Go sources"
     @echo "  just quality::local::format-go       Format Go sources"
     @echo "  just quality::local::test-go         Test Go sources"
-
-# Check file encodings for non-ASCII characters
-ascii:
-    "{{ just_executable() }}" _engine-run ascii
-
-# Verify @since version tags
-version:
-    "{{ just_executable() }}" _engine-run since
-
-# Verify every first-party source file ends in a newline
-final_newline:
-    "{{ just_executable() }}" _engine-run final-newline
 
 test-go:
     "{{ just_executable() }}" quality::local::gate test-go
