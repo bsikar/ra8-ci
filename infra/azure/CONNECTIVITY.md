@@ -3,6 +3,18 @@
 Zero-fixed-cost connectivity design between `ra8ci-plane` (Proxmox control
 plane VM) and ephemeral Azure CI runners across all provisioned regions.
 
+## Security Boundary: Remote Cloud Runners Are EIL-Only (No HIL / No Tailscale)
+
+- Remote cloud ephemeral VMs (Azure, GCP, AWS) **never** deploy Tailscale or
+  Headscale and **never** receive HIL artifact upload tokens or reverse tunnels
+  to `ra8ci-plane:8445`.
+- `ra8-ci` enforces this in both config validation (`hil_artifact_upload` is
+  forbidden on cloud providers) and hybrid routing: HIL-publishing jobs (for
+  example `eil-ek-ra8d2`, `eil-fpb-ra8e1`, `eil-fpb-ra4t1` on `main`) skip
+  cloud primaries and dispatch directly to on-prem Tier 2 Proxmox (`pve1`),
+  which reaches `ra8ci-plane:8445` directly over the isolated lab bridge.
+- Remote cloud runners handle EIL, host builds, and non-HIL test suites only.
+
 ## Traffic Flows Required
 
 1. **SSH bootstrap (`ra8ci-plane` -> Azure runner `22/TCP`):**
@@ -12,11 +24,6 @@ plane VM) and ephemeral Azure CI runners across all provisioned regions.
    2025 (`OpenSSH.Server`).
 2. **GitHub Actions + toolchain egress (Azure runner -> Internet `443/TCP`):**
    Pulls jobs, fetches packages, and streams logs.
-3. **HIL ELF artifact upload (Azure runner -> `ra8ci-plane:8445`, `RA8_CI_HIL_ARTIFACTS_URL`):**
-   `github_controller_bootstrap.go` mints a short-lived HMAC-SHA256 upload
-   token (`/run/ra8-ci-hil/upload.token`) and installs
-   `/etc/ra8-ci/hil-upload-ca.crt` **only** for allowlisted `main` workflow
-   refs (never PR/`dev`), uploading ELFs over TLS to `<plane-ip>:8445`.
 
 ## Plane Firewall Constraints
 
@@ -24,15 +31,14 @@ plane VM) and ephemeral Azure CI runners across all provisioned regions.
 (`PLANE_BRIDGE`; see [`infra/proxmox/plane/README.md`](../proxmox/plane/README.md)):
 outbound permits `udp/{53,123}`, `tcp/{53,80,443}`, and explicit
 `PLANE_EGRESS_ENDPOINTS` while dropping all private/CGNAT ranges, and `:8445`
-is not exposed on WAN.
+is never exposed on WAN.
 
-## Zero-Fixed-Cost Connectivity Options
+## Zero-Fixed-Cost Connectivity (Direct Per-VM Public IP + Locked-Down NSG)
 
-To avoid Azure NAT Gateways (`~$32/mo`/region) and VPN Gateways (`~$27+/mo`),
-runners use per-VM dynamic Standard Public IPs (`~$0.005/hr` only while live,
-`DeleteOption=Delete`) or an ephemeral Tailscale overlay (`$0/mo`).
-
-### Path A: Direct Per-VM Public IP + Locked-Down NSG (Default)
+To avoid Azure NAT Gateways (`~$32/mo`/region), Standard Load Balancer outbound
+rules (`~$18/mo`/region), and VPN Gateways (`~$27+/mo`), cloud runners use
+per-VM dynamic Standard Public IPs (`~$0.005/hr` only while live,
+`DeleteOption=Delete`):
 
 1. **Runner VNet / NSG (`nsg-ra8ci-runners-<region>`):**
    - Priority `100` (`AllowLabSSH`): allow `22/TCP` inbound **only** from
@@ -41,34 +47,20 @@ runners use per-VM dynamic Standard Public IPs (`~$0.005/hr` only while live,
    - Priority `4000` (`DenyInternetInbound`): deny all other inbound traffic
      (blocks world `22`, `3389` RDP, `5985/5986` WinRM).
    - Standard dynamic PIP (`DeleteOption=Delete`) enables outbound `443/TCP`
-     without a NAT Gateway and deletes atomically with the VM.
-2. **`ra8ci-plane` -> Azure `22/TCP` SSH bootstrap:** permit outbound
+     when `defaultOutboundAccess` is disabled on the subnet and deletes
+     atomically with the VM.
+2. **Regional Public IP quota failover:** subscriptions such as Azure for
+   Students cap Public IPs per region (for example 3 PIPs/region). The Azure
+   adapter classifies `PublicIPCountLimitReached` as a regional quota error so
+   a PIP-full region enters cooldown, fails over across configured regions, and
+   overflows cleanly to Tier 2 Proxmox if all Azure regions are full.
+3. **`ra8ci-plane` -> Azure `22/TCP` SSH bootstrap:** permit outbound
    `tcp dport 22` (excluding private ranges) in `ra8ci_plane_firewall.py` or
    route through a restricted `ProxyJump` over `PLANE_EGRESS_ENDPOINTS`.
-3. **HIL upload (`8445/TCP`) & Zig cache (`8082/TCP`):**
-   - **Recommended (SSH reverse tunnel, zero router forwards):** during
-     bootstrap, `github_controller_bootstrap.go` binds `<plane-ip>/32` on
-     guest `lo` and opens `ssh -R <plane-ip>:8445:<plane-ip>:8445` (and
-     `-R` for `:8082` Zig cache).
-   - **Alternative (WAN DNAT):** forward external `8445/TCP` -> Proxmox
-     `LAN_IP:8445` -> `PLANE_IP:8445`; `HILUploadHandler` enforces TLS +
-     HMAC-SHA256 tokens bound to `(reservation_id, workflow_run_id, commit_sha,
-     workflow_ref)` and audits unauthorized callers as `unverified-hil-uploader`.
-
-### Path B: Ephemeral Tailscale Overlay (Zero Open Inbound Ports)
-
-1. Run `bootstrap_regions.sh --ssh-source-cidrs none` so NSGs deny all inbound
-   internet traffic.
-2. Guest cloud-init / CustomData runs `tailscale up --ephemeral --auth-key=<key>`
-   (`tag:ra8ci-ephemeral`), auto-deregistering on teardown.
-3. Allow Tailscale UDP `41641`, `443/TCP`, and `100.64.0.0/10` on
-   `PLANE_BRIDGE`, with Headscale ACLs restricting `tag:ra8ci-ephemeral` strictly
-   to inbound `22/TCP` from `ra8ci-plane` and outbound `8445/TCP` to
-   `ra8ci-plane` (blocking `k3s-pve`, `star`, `dev`, and LAN subnets).
 
 ## Secret and Inventory Hygiene
 
-- Never commit lab egress IPs, Tailscale auth keys, or SP secrets.
+- Never commit lab egress IPs or SP secrets.
 - Store Azure SP credentials at mode `0600` (`/etc/ra8-ci/azure-sp.json` on
   `ra8ci-plane`, `~/.config/ra8-ci/azure-sp.json` on operator hosts).
 - Provider-suffixed controller configs and `switch_provider.sh` conventions live

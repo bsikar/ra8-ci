@@ -105,7 +105,8 @@
     "server_url": "{{ ra8_ci_controller_hil_upload_url }}",
     "server_ca_bundle_file": "{{ ra8_ci_controller_state_ca_file }}",
     "upload_key_file": "{{ ra8_ci_controller_hil_upload_key_file | default('/etc/ra8-ci/hil-upload.key') }}",
-    "allowed_workflow_refs": {{ ra8_ci_controller_hil_upload_allowed_workflow_refs | default([(item.github_owner | default(ra8_ci_github_owner | default('bsikar'))) ~ '/' ~ (item.github_repo | default('ra8-firmware')) ~ '/.github/workflows/ci.yml@refs/heads/main']) | to_json }}
+    "allowed_workflow_refs": {{ ra8_ci_controller_hil_upload_allowed_workflow_refs | default([(item.github_owner | default(ra8_ci_github_owner | default('bsikar'))) ~ '/' ~ (item.github_repo | default('ra8-firmware')) ~ '/.github/workflows/ci.yml@refs/heads/main']) | to_json }},
+    "allowed_job_names": {{ ra8_ci_controller_hil_upload_allowed_job_names | default(['eil-ek-ra8d2', 'eil-fpb-ra8e1', 'eil-fpb-ra4t1']) | to_json }}
   }{% endif %}{% if item.cache_enabled | default(ra8_ci_cache_enabled | default(false)) | bool %},
   "cache": {
     "server_url": "{{ item.cache_server_url | default(ra8_ci_cache_server_url | default('http://127.0.0.1:8082')) }}",

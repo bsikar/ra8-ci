@@ -164,10 +164,9 @@ func runSingleControllerSession(
 		return err
 	}
 	policy.SetPullRequestBaseResolver(deps.metadata.ResolvePullRequestBaseBranch)
-	var hilAllowedRefs []string
-	if ctrlCfg.HILArtifactUpload != nil {
-		hilAllowedRefs = ctrlCfg.HILArtifactUpload.AllowedWorkflowRefs
-	}
+	primaryHILMatcher := hilJobMatcherFromCfg(ctrlCfg.Provider, ctrlCfg.HILArtifactUpload)
+	hilAllowedRefs := append([]string(nil), primaryHILMatcher.allowedRefs...)
+	fleetHILMatcher := primaryHILMatcher
 	stack, err := openControllerStack(ctx, sessionCfg, st, ctrlCfg)
 	if err != nil {
 		return err
@@ -257,6 +256,16 @@ func runSingleControllerSession(
 				priority: prio,
 			})
 		}
+	}
+	{
+		matchers := make([]hilJobMatcher, 0, 1+len(overflowTiers))
+		matchers = append(matchers, primaryHILMatcher)
+		for _, tier := range overflowTiers {
+			if tier != nil {
+				matchers = append(matchers, hilJobMatcherFromCfg(tier.cfg.Provider, tier.cfg.HILArtifactUpload))
+			}
+		}
+		hilAllowedRefs, fleetHILMatcher = mergeHILJobMatchers(matchers...)
 	}
 
 	var (
@@ -350,10 +359,8 @@ func runSingleControllerSession(
 						catalogManifest: deps.manifest,
 						catalogDigest:   deps.taskCatalog.Digest(),
 					}
-					var ovHILRefs []string
-					if ovCfg.HILArtifactUpload != nil {
-						ovHILRefs = ovCfg.HILArtifactUpload.AllowedWorkflowRefs
-					}
+					ovHILMatcher := hilJobMatcherFromCfg(ovCfg.Provider, ovCfg.HILArtifactUpload)
+					ovHILRefs := append([]string(nil), ovHILMatcher.allowedRefs...)
 					ovPolicy, err := ovCfg.Policy.newPolicy(sessionCfg.Owner)
 					if err != nil {
 						return nil, err
@@ -412,12 +419,8 @@ func runSingleControllerSession(
 					ovCap := tier.slots
 					ovStackRef := ovStack
 					ovCfgRef := ovCfg
-					var blockedHILRefs []string
-					if len(hilAllowedRefs) > 0 && len(ovHILRefs) == 0 {
-						blockedHILRefs = append([]string(nil), hilAllowedRefs...)
-					}
 					restrictDispatch := store.IsCloudProvider(strings.ToLower(strings.TrimSpace(ctrlCfg.Provider))) && !ctrlCfg.AllowNonCloudDispatchOverflow
-					eligibleFn := buildOverflowJobEligibility(ovProv, blockedHILRefs, restrictDispatch)
+					eligibleFn := buildOverflowJobEligibilityWithHIL(ovProv, fleetHILMatcher, ovHILMatcher, restrictDispatch)
 					hybridTiers = append(hybridTiers, &overflowTier{
 						provider: ovProv,
 						priority: tier.priority,
@@ -516,9 +519,12 @@ func runSingleControllerSession(
 					hilAllowedRefs:        hilAllowedRefs,
 					checkBranchConflict:   checkBranchConflict,
 					primaryAvailableSlots: primaryAvailableSlots,
-					primaryEligibleForJob: nightlyPrimaryEligibilityProbe(ctrlCfg, ctrlCfg.NightlyBudgetThresholdPercent, func(callCtx context.Context) (store.CloudSpendSummary, error) {
-						return st.CloudSpendSummary(callCtx, time.Time{})
-					}, stack.checkBudget, encodeEvent),
+					primaryEligibleForJob: combinePrimaryEligibilityProbes(
+						hilPrimaryEligibilityProbe(ctrlCfg.Provider, primaryHILMatcher, fleetHILMatcher),
+						nightlyPrimaryEligibilityProbe(ctrlCfg, ctrlCfg.NightlyBudgetThresholdPercent, func(callCtx context.Context) (store.CloudSpendSummary, error) {
+							return st.CloudSpendSummary(callCtx, time.Time{})
+						}, stack.checkBudget, encodeEvent),
+					),
 					encodeEvent: encodeEvent,
 				}
 				activeHybrid = hybrid

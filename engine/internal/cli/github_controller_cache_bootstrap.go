@@ -165,7 +165,7 @@ func buildCacheSpecForVM(cfg *controllerCacheCfg, provider string, vm store.Runn
 		syncSecs = 60
 	}
 	needsTunnel := cfg.UseReverseTunnel
-	if !needsTunnel && hilUploadNeedsTunnel(provider) {
+	if !needsTunnel && cacheNeedsReverseTunnel(provider) {
 		if u, err := url.Parse(cfg.ServerURL); err == nil {
 			if ip := net.ParseIP(u.Hostname()); ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
 				needsTunnel = true

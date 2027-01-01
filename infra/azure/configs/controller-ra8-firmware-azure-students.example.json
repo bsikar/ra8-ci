@@ -38,7 +38,7 @@
       "local_ledger_file": "/var/lib/ra8-ci/azure-students-budget-ledger.json",
       "sku_hourly_rates_usd": {
         "Standard_B2as_v2": 0.0752,
-        "Standard_B4as_v2": 0.150,
+        "Standard_B4as_v2": 0.15,
         "Standard_B4als_v2": 0.133,
         "Standard_B4s_v2": 0.166,
         "Standard_F4s_v2": 0.194
@@ -163,13 +163,5 @@
     "agent_binary_path": "/usr/local/bin/ra8-ci",
     "agent_binary_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
     "listener_version": "2.323.0"
-  },
-  "hil_artifact_upload": {
-    "server_url": "https://ra8ci-plane.lab.internal:8445",
-    "server_ca_bundle_file": "/etc/ra8-ci/ca.crt",
-    "upload_key_file": "/etc/ra8-ci/hil-upload.key",
-    "allowed_workflow_refs": [
-      "bsikar/ra8-firmware/.github/workflows/ci.yml@refs/heads/main"
-    ]
   }
 }

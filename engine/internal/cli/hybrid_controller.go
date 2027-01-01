@@ -564,6 +564,111 @@ func boundPrimaryAvailableSlots(
 	}
 }
 
+type hilJobMatcher struct {
+	allowedRefs     []string
+	allowedJobNames []string
+}
+
+func hilJobMatcherFromCfg(provider string, cfg *controllerHILArtifactUploadCfg) hilJobMatcher {
+	if cfg == nil || isRemoteCloudProvider(provider) {
+		return hilJobMatcher{}
+	}
+	return hilJobMatcher{
+		allowedRefs:     append([]string(nil), cfg.AllowedWorkflowRefs...),
+		allowedJobNames: append([]string(nil), cfg.AllowedJobNames...),
+	}
+}
+
+func (m hilJobMatcher) active() bool {
+	return len(m.allowedRefs) > 0
+}
+
+func (m hilJobMatcher) matches(job github.Job) bool {
+	ref := strings.TrimSpace(job.WorkflowRef)
+	if len(m.allowedRefs) == 0 || ref == "" || !slices.Contains(m.allowedRefs, ref) {
+		return false
+	}
+	if len(m.allowedJobNames) == 0 {
+		return true
+	}
+	name := strings.TrimSpace(job.DisplayName)
+	return name != "" && slices.Contains(m.allowedJobNames, name)
+}
+
+func mergeHILJobMatchers(matchers ...hilJobMatcher) ([]string, hilJobMatcher) {
+	var refs []string
+	var jobNames []string
+	hasWildcardJobs := false
+	for _, m := range matchers {
+		if !m.active() {
+			continue
+		}
+		for _, r := range m.allowedRefs {
+			if !slices.Contains(refs, r) {
+				refs = append(refs, r)
+			}
+		}
+		if len(m.allowedJobNames) == 0 {
+			hasWildcardJobs = true
+		} else {
+			for _, n := range m.allowedJobNames {
+				if !slices.Contains(jobNames, n) {
+					jobNames = append(jobNames, n)
+				}
+			}
+		}
+	}
+	if hasWildcardJobs {
+		jobNames = nil
+	}
+	return refs, hilJobMatcher{
+		allowedRefs:     refs,
+		allowedJobNames: jobNames,
+	}
+}
+
+// hilPrimaryEligibilityProbe routes HIL-producing jobs away from cloud or
+// non-HIL primaries so they dispatch directly to on-prem HIL-capable tiers.
+func hilPrimaryEligibilityProbe(primaryProvider string, primaryHIL, fleetHIL hilJobMatcher) func(context.Context, github.Job) (bool, string) {
+	if !fleetHIL.active() {
+		return nil
+	}
+	primaryIsCloud := isRemoteCloudProvider(primaryProvider)
+	return func(_ context.Context, job github.Job) (bool, string) {
+		if !fleetHIL.matches(job) {
+			return true, ""
+		}
+		if primaryIsCloud || !primaryHIL.matches(job) {
+			return false, "hil_requires_onprem"
+		}
+		return true, ""
+	}
+}
+
+func combinePrimaryEligibilityProbes(probes ...func(context.Context, github.Job) (bool, string)) func(context.Context, github.Job) (bool, string) {
+	var active []func(context.Context, github.Job) (bool, string)
+	for _, p := range probes {
+		if p != nil {
+			active = append(active, p)
+		}
+	}
+	if len(active) == 0 {
+		return nil
+	}
+	if len(active) == 1 {
+		return active[0]
+	}
+	return func(ctx context.Context, job github.Job) (bool, string) {
+		for _, p := range active {
+			ok, reason := p(ctx, job)
+			if !ok {
+				return false, reason
+			}
+		}
+		return true, ""
+	}
+}
+
 // buildOverflowJobEligibility enforces both HIL branch isolation and the
 // RFC 0002 section 1.4 security boundary: workflow_dispatch (untrusted
 // --test-only candidate overrides) must never overflow from cloud tiers onto
@@ -574,6 +679,27 @@ func buildOverflowJobEligibility(provider string, blockedHILRefs []string, restr
 	return func(job github.Job) bool {
 		if len(blocked) > 0 && job.WorkflowRef != "" && slices.Contains(blocked, job.WorkflowRef) {
 			return false
+		}
+		if restrictDispatchToCloud && isNonCloud && strings.EqualFold(strings.TrimSpace(job.EventName), "workflow_dispatch") {
+			return false
+		}
+		return true
+	}
+}
+
+// buildOverflowJobEligibilityWithHIL enforces on-prem-only HIL routing (never
+// dispatching HIL jobs to cloud or non-HIL tiers, while routing HIL-authorized
+// jobs on trusted refs directly to on-prem HIL-capable tiers even on
+// workflow_dispatch). Non-HIL jobs retain the cloud workflow_dispatch guard.
+func buildOverflowJobEligibilityWithHIL(provider string, fleetHIL, tierHIL hilJobMatcher, restrictDispatchToCloud bool) func(github.Job) bool {
+	isRemoteCloud := isRemoteCloudProvider(provider)
+	isNonCloud := !store.IsCloudProvider(strings.ToLower(strings.TrimSpace(provider)))
+	return func(job github.Job) bool {
+		if fleetHIL.matches(job) {
+			if isRemoteCloud || !tierHIL.matches(job) {
+				return false
+			}
+			return true
 		}
 		if restrictDispatchToCloud && isNonCloud && strings.EqualFold(strings.TrimSpace(job.EventName), "workflow_dispatch") {
 			return false

@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/bsikar/ra8-ci/engine/internal/store"
 )
 
 // Only explicitly allowlisted, non-secret fields are decoded from controller
@@ -496,7 +498,7 @@ func buildDiscoveredTier(path string, cfg rawControllerConfig, priority int, rol
 		Provider:          prov,
 		MaxConcurrentVMs:  maxConc,
 		ConfiguredSlots:   slots,
-		AllowsHIL:         len(cfg.HILArtifactUpload) > 0 && string(cfg.HILArtifactUpload) != "null",
+		AllowsHIL:         !store.IsCloudProvider(prov) && len(cfg.HILArtifactUpload) > 0 && string(cfg.HILArtifactUpload) != "null",
 		ProjectLabel:      sanitizeProjectLabel(pc.ProjectLabel, pc.ProjectID),
 		Regions:           regions,
 		MachineType:       strings.TrimSpace(pc.MachineType),

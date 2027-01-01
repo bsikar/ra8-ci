@@ -98,6 +98,7 @@ type fakeAzureBackend struct {
 	putRuleCalls          []string
 	galleryVersions       map[string]armcompute.GalleryImageVersion
 	createVMErrByRG       map[string]error
+	createPIPErrByRG      map[string]error
 	powerOffCount         int
 	powerOffSkipShutdowns []bool
 	deleteVMCount         int
@@ -141,10 +142,11 @@ func newFakeAzureBackend() *fakeAzureBackend {
 				},
 			},
 		},
-		nsgRules:        defaultTestNSGRules("198.51.100.10/32"),
-		getRuleErrByRG:  make(map[string]error),
-		putRuleErrByRG:  make(map[string]error),
-		createVMErrByRG: make(map[string]error),
+		nsgRules:         defaultTestNSGRules("198.51.100.10/32"),
+		getRuleErrByRG:   make(map[string]error),
+		putRuleErrByRG:   make(map[string]error),
+		createVMErrByRG:  make(map[string]error),
+		createPIPErrByRG: make(map[string]error),
 	}
 }
 
@@ -418,6 +420,9 @@ func (f *fakeAzureBackend) DeleteNIC(_ context.Context, rg, name string) error {
 func (f *fakeAzureBackend) CreateOrUpdatePublicIP(_ context.Context, rg, name string, params armnetwork.PublicIPAddress) (armnetwork.PublicIPAddress, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.createPIPErrByRG[rg]; err != nil {
+		return armnetwork.PublicIPAddress{}, err
+	}
 	f.ipCounter++
 	id := fmt.Sprintf("/subscriptions/%s/resourceGroups/%s/providers/Microsoft.Network/publicIPAddresses/%s", testSubID, rg, name)
 	params.ID = &id
