@@ -46,7 +46,22 @@ Live fleet inventory (`RA8_FLEET_FILE`, sample in [`infra/fleet.yml`](infra/flee
 | [`ci_cache_storage.svg`](docs/diagrams/ci_cache_storage.svg) | Distributed Zig build cache, offline spool sync, PostgreSQL state store, and recovery |
 | [`engine_architecture.svg`](docs/diagrams/engine_architecture.svg) | Task catalog, Go engine packages, provider adapters, dashboard, and telemetry |
 
-Part of the [RA8 ecosystem](https://github.com/search?q=user%3Absikar+topic%3Ara8&type=repositories).
+## RA8 Ecosystem
+
+| Repository | Description |
+| :--- | :--- |
+| [`bsikar/ra8-firmware`](https://github.com/bsikar/ra8-firmware) | Bare-metal Zig firmware for Renesas RA MCUs (`EK-RA8D2`, `FPB-RA8E1`, `FPB-RA4T1`, `RA8P1`): register-level HAL, RTOS/USB/TCP-IP/BLE/TLS stacks, EIL & HIL |
+| [`bsikar/ra8-emulator`](https://github.com/bsikar/ra8-emulator) | Cortex-M85/M55/M33 emulator & time-travel debugger in Zig (Ethos-U55 NPU, GDB/DAP, WebSocket RPC, MCP) |
+| [`bsikar/ra8-hardware`](https://github.com/bsikar/ra8-hardware) | Rev 1.1 RA8P1 6" E-Ink e-reader, DAP & 12 MP camera open-hardware design (23 KiCad sheets, 16-layer PCB, `ngspice` sims, CNC enclosure) |
+| [`bsikar/ra8-dap-ereader`](https://github.com/bsikar/ra8-dap-ereader) | Dual-core RA8P1 e-reader & DAP product firmware, board BSP, `fw_os` apps, and 25-IC `ra8-emulator` virtual twin |
+| [`bsikar/ra8-espresso-controller`](https://github.com/bsikar/ra8-espresso-controller) | Dual-core `EK-RA8D2` espresso controller firmware, PID/profiling UI, and `ra8-emulator` virtual twin |
+| [`bsikar/ra8-ci`](https://github.com/bsikar/ra8-ci) | Self-hosted multi-tier GitHub Actions scale-set plane (Azure, GCP Spot, Proxmox, Hyper-V), shared Zig cache, telemetry dashboard & leased HIL bench |
+| [`bsikar/ra8-vscode`](https://github.com/bsikar/ra8-vscode) | VS Code companion extension for `ra8-emulator` (DAP debugger, live GLCDC/e-paper board panel, target UART) |
+| [`bsikar/ra8-target-model`](https://github.com/bsikar/ra8-target-model) | Zero-dependency Zig Renesas RA (RA8/RA4) target memory map, bus, device, peripheral, IRQ & seam symbol model |
+| [`bsikar/fw-rpc`](https://github.com/bsikar/fw-rpc) | Freestanding zero-heap Zig RPC core shared by `ra8-firmware`, `ra8-emulator`, and `ra8-dap-ereader` |
+| [`bsikar/zig-mcp`](https://github.com/bsikar/zig-mcp) | Zero-dependency Zig Model Context Protocol (MCP 2025-11-25) server SDK (stdio & Streamable HTTP/SSE) |
+| [`bsikar/fw-pdf`](https://github.com/bsikar/fw-pdf) | Standalone freestanding zero-heap Zig PDF 1.7/2.0 & DjVu rendering engine |
+| [`bsikar/fw-translate`](https://github.com/bsikar/fw-translate) | Standalone freestanding zero-heap Zig offline manga/comic translation runtime (Cortex-M85 / Ethos-U55) & model/eval tools |
 
 ## License
 

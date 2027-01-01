@@ -10,7 +10,7 @@ on:
   workflow_call:
     inputs:
       wave:
-        description: "Propagation wave: wave1 | wave2 | silicon-parity"
+        description: "Propagation wave: wave1 | wave2 | wave3 | silicon-parity"
         required: true
         type: string
       leaf_repo:
@@ -24,7 +24,19 @@ on:
         type: string
         default: ""
       emulator_sha:
-        description: "Wave 2 40-hex bsikar/ra8-emulator commit SHA"
+        description: "Wave 2/3 40-hex bsikar/ra8-emulator commit SHA"
+        required: false
+        type: string
+        default: ""
+      firmware_sha:
+        description: "Wave 3 optional 40-hex bsikar/ra8-firmware commit SHA"
+        required: false
+        type: string
+        default: ""
+      consumer_repo:
+        description: >-
+          Wave 3 consumer repo (bsikar/ra8-dap-ereader or
+          bsikar/ra8-espresso-controller)
         required: false
         type: string
         default: ""
@@ -59,6 +71,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ inputs.wave }}-${{
+    inputs.consumer_repo || inputs.leaf_repo || inputs.emulator_sha ||
+    inputs.firmware_sha || inputs.target_model_sha || github.ref }}
+  cancel-in-progress: false
+
 jobs:
   propagate:
     runs-on: ubuntu-latest
@@ -78,7 +97,7 @@ jobs:
           go-version-file: ra8-ci/engine/go.mod
 
       - name: Install pinned Zig toolchain
-        if: inputs.wave == 'wave1' || inputs.wave == 'wave2'
+        if: inputs.wave == 'wave1' || inputs.wave == 'wave2' || inputs.wave == 'wave3'
         run: |
           set -euo pipefail
           read -r zig_ver zig_sha < <(python3 -c '
@@ -111,6 +130,8 @@ jobs:
           RA8_PIN_BOT_PRIVATE_KEY: ${{ secrets.RA8_PIN_BOT_PRIVATE_KEY }}
           RA8_PIN_BOT_INSTALLATION_ID: ${{ secrets.RA8_PIN_BOT_INSTALLATION_ID }}
           WAVE: ${{ inputs.wave }}
+          CONSUMER_REPO: ${{ inputs.consumer_repo }}
+          EMULATOR_SHA: ${{ inputs.emulator_sha }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
@@ -130,6 +151,31 @@ jobs:
               echo "::add-mask::$emu_tok"
               echo "emulator_token=$emu_tok" >> "$GITHUB_OUTPUT"
               repos="ra8-firmware"
+              if [[ "$DRY_RUN" == "true" ]]; then
+                perms="contents=read"
+              else
+                perms="contents=write,pull_requests=write"
+              fi
+              ;;
+            wave3)
+              case "$CONSUMER_REPO" in
+                bsikar/ra8-dap-ereader)
+                  repos="ra8-dap-ereader"
+                  ;;
+                bsikar/ra8-espresso-controller)
+                  repos="ra8-espresso-controller"
+                  ;;
+                *)
+                  echo "Unsupported Wave 3 consumer_repo: $CONSUMER_REPO" >&2
+                  exit 2
+                  ;;
+              esac
+              if [[ -n "$EMULATOR_SHA" ]]; then
+                emu_tok="$("$RUNNER_TEMP/ra8-ci" pin-bot mint-token \
+                  --repos "ra8-emulator" --permissions "contents=read")"
+                echo "::add-mask::$emu_tok"
+                echo "emulator_token=$emu_tok" >> "$GITHUB_OUTPUT"
+              fi
               if [[ "$DRY_RUN" == "true" ]]; then
                 perms="contents=read"
               else
@@ -163,8 +209,10 @@ jobs:
           token: ${{ steps.app_token.outputs.token }}
           path: target
 
-      - name: Checkout ra8-emulator manifest read-only (Wave 2)
-        if: inputs.wave == 'wave2'
+      - name: Checkout ra8-emulator manifest read-only (Wave 2/3)
+        if: >-
+          inputs.wave == 'wave2' ||
+          (inputs.wave == 'wave3' && inputs.emulator_sha != '')
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           repository: bsikar/ra8-emulator
@@ -184,8 +232,17 @@ jobs:
           token: ${{ steps.app_token.outputs.token }}
           path: target
 
+      - name: Checkout target repository (Wave 3)
+        if: inputs.wave == 'wave3'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          repository: ${{ inputs.consumer_repo }}
+          ref: main
+          token: ${{ steps.app_token.outputs.token }}
+          path: target
+
       - name: Configure bot git identity
-        if: inputs.wave == 'wave1' || inputs.wave == 'wave2'
+        if: inputs.wave == 'wave1' || inputs.wave == 'wave2' || inputs.wave == 'wave3'
         run: |
           set -euo pipefail
           git -C target config user.name "ra8-pin-bot"
@@ -227,6 +284,38 @@ jobs:
             --firmware-dir "$PWD/target"
             --json
           )
+          if [[ "$DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          "$RUNNER_TEMP/ra8-ci" "${args[@]}"
+
+      - name: Execute Wave 3 (downstream consumer pin propagation)
+        if: inputs.wave == 'wave3'
+        env:
+          RA8_PIN_BOT_TOKEN: ${{ steps.app_token.outputs.token }}
+          CONSUMER_REPO: ${{ inputs.consumer_repo }}
+          EMULATOR_SHA: ${{ inputs.emulator_sha }}
+          FIRMWARE_SHA: ${{ inputs.firmware_sha }}
+          LEAF_REPO: ${{ inputs.leaf_repo }}
+          TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(
+            pin-bot wave3
+            --consumer-repo "$CONSUMER_REPO"
+            --consumer-dir "$PWD/target"
+            --json
+          )
+          if [[ -n "$EMULATOR_SHA" ]]; then
+            args+=(--emulator-sha "$EMULATOR_SHA" --emulator-zon "$PWD/emulator/build.zig.zon")
+          fi
+          if [[ -n "$FIRMWARE_SHA" ]]; then
+            args+=(--firmware-sha "$FIRMWARE_SHA")
+          fi
+          if [[ -n "$LEAF_REPO" ]]; then
+            args+=(--leaf-repo "$LEAF_REPO" --tag "$TAG")
+          fi
           if [[ "$DRY_RUN" == "true" ]]; then
             args+=(--dry-run)
           fi

@@ -48,21 +48,23 @@ func neutralContext(ctx context.Context, tx pgx.Tx, snapshot board.Snapshot, pur
 	if snapshot.Lease != nil {
 		c.LeaseID = snapshot.Lease.ID
 	}
+	var approvedPolicy string
 	err := tx.QueryRow(ctx, `SELECT fixture_revision,profile_sha256,restore_policy
 		FROM board_fixture_profiles WHERE board_id=$1`, snapshot.BoardID).
-		Scan(&c.FixtureRevision, &c.ProfileSHA256, &c.RestorePolicy)
+		Scan(&c.FixtureRevision, &c.ProfileSHA256, &approvedPolicy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, fmt.Errorf("%w: board has no approved fixture profile", ErrDenied)
 	}
 	if err != nil {
 		return c, fmt.Errorf("%w: approved fixture read: %v", ErrUnavailable, err)
 	}
+	c.RestorePolicy = approvedPolicy
 	if snapshot.Lease != nil {
 		var revision, profile, policy string
 		err = tx.QueryRow(ctx, `SELECT fixture_revision,profile_sha256,restore_policy
 			FROM board_sessions WHERE board_id=$1 AND lease_id=$2 AND ended_at IS NULL`,
 			snapshot.BoardID, snapshot.Lease.ID).Scan(&revision, &profile, &policy)
-		if errors.Is(err, pgx.ErrNoRows) || revision != c.FixtureRevision || profile != c.ProfileSHA256 || policy != c.RestorePolicy {
+		if errors.Is(err, pgx.ErrNoRows) || revision != c.FixtureRevision || profile != c.ProfileSHA256 || policy != approvedPolicy {
 			return c, fmt.Errorf("%w: fixture session differs from approved profile", ErrDenied)
 		}
 		if err != nil {
@@ -72,6 +74,9 @@ func neutralContext(ctx context.Context, tx pgx.Tx, snapshot board.Snapshot, pur
 	if purpose == "release" {
 		if snapshot.Lease == nil {
 			return c, ErrDenied
+		}
+		if board.HaltPreservedHandoffEligible(snapshot) {
+			c.RestorePolicy = board.RestorePolicyHaltPreservedHuman
 		}
 	} else if purpose == "recovery" {
 		err = tx.QueryRow(ctx, `SELECT plan_id FROM board_recovery_context

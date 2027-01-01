@@ -57,6 +57,7 @@ func (h *boardHTTP) heartbeat(w http.ResponseWriter, r *http.Request) {
 		writeBoardError(w, err)
 		return
 	}
+	h.eventsHub.publish(r.PathValue("board_id"), snapshot, events)
 	liveness, err := board.ObserveHolderLiveness(snapshot, now, h.heartbeatInterval)
 	if err != nil {
 		writeBoardError(w, err)

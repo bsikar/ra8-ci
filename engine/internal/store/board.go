@@ -31,7 +31,21 @@ type BoardActor struct {
 	certificate string
 }
 
-func (a BoardActor) ID() string { return a.id }
+func (a BoardActor) ID() string   { return a.id }
+func (a BoardActor) Kind() string { return a.kind }
+func (a BoardActor) Role() string { return a.role }
+
+// CanPublishTelemetry reports whether this authenticated board actor is allowed
+// to ingest read-only VCOM/telemetry frames for a board (board_agent or operator).
+func (a BoardActor) CanPublishTelemetry() bool {
+	return (a.kind == "board_agent" && a.role == "board_agent") ||
+		(a.kind == "human" && a.role == "operator")
+}
+
+// ListBoards returns all persisted HIL board snapshots ordered by board ID.
+func (s *Store) ListBoards(ctx context.Context) ([]board.Snapshot, error) {
+	return s.ListDashboardBoards(ctx)
+}
 
 // AuthorizeBoardPeer binds a verified TLS leaf to an active board-scoped grant.
 // Operator grants may be repository-wide; all other grants name the board.

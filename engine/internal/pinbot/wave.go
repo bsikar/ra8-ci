@@ -202,18 +202,19 @@ type PinUpdateStep struct {
 
 // Wave2Result reports the planned or executed atomic Wave 2 lockstep commit.
 type Wave2Result struct {
-	EmulatorSHA     string           `json:"emulator_sha"`
-	EmulatorURL     string           `json:"emulator_url"`
-	TargetRepo      string           `json:"target_repo"`
-	TargetBranch    string           `json:"target_branch"`
-	RollingBranch   string           `json:"rolling_branch"`
-	PRTitle         string           `json:"pr_title"`
-	DryRun          bool             `json:"dry_run"`
-	AtomicUpdates   []PinUpdateStep  `json:"atomic_updates"`
-	RootZonTouched  bool             `json:"root_zon_touched"`
-	DiamondPostPass bool             `json:"diamond_post_pass"`
-	DiamondReport   DiamondReport    `json:"diamond_report"`
-	PR              *RollingPRResult `json:"pr,omitempty"`
+	EmulatorSHA        string           `json:"emulator_sha"`
+	EmulatorURL        string           `json:"emulator_url"`
+	TargetRepo         string           `json:"target_repo"`
+	TargetBranch       string           `json:"target_branch"`
+	RollingBranch      string           `json:"rolling_branch"`
+	PRTitle            string           `json:"pr_title"`
+	DryRun             bool             `json:"dry_run"`
+	AtomicUpdates      []PinUpdateStep  `json:"atomic_updates"`
+	RootZonTouched     bool             `json:"root_zon_touched"`
+	TestsEILZonTouched bool             `json:"tests_eil_zon_touched,omitempty"`
+	DiamondPostPass    bool             `json:"diamond_post_pass"`
+	DiamondReport      DiamondReport    `json:"diamond_report"`
+	PR                 *RollingPRResult `json:"pr,omitempty"`
 }
 
 // RunWave2 executes (or plans in DryRun mode) Wave 2 atomic lockstep propagation:
@@ -242,6 +243,7 @@ func RunWave2(ctx context.Context, req Wave2Request) (Wave2Result, error) {
 	}
 	fwZonPath := filepath.Join(req.FirmwareDir, "build.zig.zon")
 	harnessZonPath := filepath.Join(req.FirmwareDir, FirmwareHarnessZonPath)
+	testsEILZonPath := filepath.Join(req.FirmwareDir, FirmwareTestsEILZonPath)
 	fwManifest, err := ParseZonFile(fwZonPath)
 	if err != nil {
 		return Wave2Result{}, err
@@ -249,6 +251,14 @@ func RunWave2(ctx context.Context, req Wave2Request) (Wave2Result, error) {
 	harnessManifest, err := ParseZonFile(harnessZonPath)
 	if err != nil {
 		return Wave2Result{}, err
+	}
+	var testsEILManifest *ZonManifest
+	if _, statErr := os.Stat(testsEILZonPath); statErr == nil {
+		m, parseErr := ParseZonFile(testsEILZonPath)
+		if parseErr != nil {
+			return Wave2Result{}, parseErr
+		}
+		testsEILManifest = &m
 	}
 
 	updates := []PinUpdateStep{
@@ -259,6 +269,17 @@ func RunWave2(ctx context.Context, req Wave2Request) (Wave2Result, error) {
 		},
 	}
 	rootTouched := false
+	testsEILTouched := false
+	if testsEILManifest != nil {
+		if _, hasEmu := testsEILManifest.Dependencies[EmulatorDepName]; hasEmu {
+			updates = append(updates, PinUpdateStep{
+				ZonFile:    FirmwareTestsEILZonPath,
+				DepName:    EmulatorDepName,
+				TarballURL: emuURL,
+			})
+			testsEILTouched = true
+		}
+	}
 	for _, leaf := range SharedDiamondLeaves() {
 		emuDep, hasEmu := emuManifest.Dependencies[leaf.DepName]
 		if !hasEmu || emuDep.URL == "" || emuDep.Hash == "" {
@@ -274,6 +295,29 @@ func RunWave2(ctx context.Context, req Wave2Request) (Wave2Result, error) {
 			})
 			rootTouched = true
 		}
+		if hDep, hasHarnessLeaf := harnessManifest.Dependencies[leaf.DepName]; hasHarnessLeaf {
+			if hDep.Hash != emuDep.Hash || hDep.URL != emuDep.URL {
+				updates = append(updates, PinUpdateStep{
+					ZonFile:    FirmwareHarnessZonPath,
+					DepName:    leaf.DepName,
+					TarballURL: emuDep.URL,
+					TargetHash: emuDep.Hash,
+				})
+			}
+		}
+		if testsEILManifest != nil {
+			if tDep, hasTestsLeaf := testsEILManifest.Dependencies[leaf.DepName]; hasTestsLeaf {
+				if tDep.Hash != emuDep.Hash || tDep.URL != emuDep.URL {
+					updates = append(updates, PinUpdateStep{
+						ZonFile:    FirmwareTestsEILZonPath,
+						DepName:    leaf.DepName,
+						TarballURL: emuDep.URL,
+						TargetHash: emuDep.Hash,
+					})
+					testsEILTouched = true
+				}
+			}
+		}
 	}
 
 	shortSHA := req.EmulatorSHA[:8]
@@ -284,31 +328,41 @@ func RunWave2(ctx context.Context, req Wave2Request) (Wave2Result, error) {
 	}
 
 	res := Wave2Result{
-		EmulatorSHA:    req.EmulatorSHA,
-		EmulatorURL:    emuURL,
-		TargetRepo:     FirmwareRepo,
-		TargetBranch:   targetBranch,
-		RollingBranch:  rollingBranch,
-		PRTitle:        prTitle,
-		DryRun:         req.DryRun,
-		AtomicUpdates:  updates,
-		RootZonTouched: rootTouched,
+		EmulatorSHA:        req.EmulatorSHA,
+		EmulatorURL:        emuURL,
+		TargetRepo:         FirmwareRepo,
+		TargetBranch:       targetBranch,
+		RollingBranch:      rollingBranch,
+		PRTitle:            prTitle,
+		DryRun:             req.DryRun,
+		AtomicUpdates:      updates,
+		RootZonTouched:     rootTouched,
+		TestsEILZonTouched: testsEILTouched,
 	}
 
 	if req.DryRun {
 		simFW := cloneManifest(fwManifest)
 		simHarness := cloneManifest(harnessManifest)
-		simHarness.Dependencies[EmulatorDepName] = ZonDependency{
-			Name: EmulatorDepName,
-			URL:  emuURL,
-			Hash: "ra8_emulator-0.0.0-dryrun-placeholder-hash",
+		var simTestsEIL *ZonManifest
+		if testsEILManifest != nil {
+			cp := cloneManifest(*testsEILManifest)
+			simTestsEIL = &cp
 		}
+		const dryRunEmuHash = "ra8_emulator-0.0.0-dryrun-placeholder-hash"
 		for _, upd := range updates {
-			if upd.ZonFile == "build.zig.zon" {
-				simFW.Dependencies[upd.DepName] = ZonDependency{
-					Name: upd.DepName,
-					URL:  upd.TarballURL,
-					Hash: upd.TargetHash,
+			hash := upd.TargetHash
+			if hash == "" && upd.DepName == EmulatorDepName {
+				hash = dryRunEmuHash
+			}
+			dep := ZonDependency{Name: upd.DepName, URL: upd.TarballURL, Hash: hash}
+			switch upd.ZonFile {
+			case "build.zig.zon":
+				simFW.Dependencies[upd.DepName] = dep
+			case FirmwareHarnessZonPath:
+				simHarness.Dependencies[upd.DepName] = dep
+			case FirmwareTestsEILZonPath:
+				if simTestsEIL != nil {
+					simTestsEIL.Dependencies[upd.DepName] = dep
 				}
 			}
 		}
@@ -316,6 +370,7 @@ func RunWave2(ctx context.Context, req Wave2Request) (Wave2Result, error) {
 			Firmware: simFW,
 			Emulator: emuManifest,
 			Harness:  &simHarness,
+			TestsEIL: simTestsEIL,
 		})
 		res.DiamondReport = report
 		res.DiamondPostPass = report.OK
@@ -332,9 +387,13 @@ func RunWave2(ctx context.Context, req Wave2Request) (Wave2Result, error) {
 	stagedFiles := []string{FirmwareHarnessZonPath}
 	for _, upd := range updates {
 		workDir := req.FirmwareDir
-		if upd.ZonFile == FirmwareHarnessZonPath {
+		switch upd.ZonFile {
+		case FirmwareHarnessZonPath:
 			workDir = filepath.Dir(harnessZonPath)
-		} else if upd.ZonFile == "build.zig.zon" {
+		case FirmwareTestsEILZonPath:
+			workDir = filepath.Dir(testsEILZonPath)
+			stagedFiles = append(stagedFiles, FirmwareTestsEILZonPath)
+		case "build.zig.zon":
 			stagedFiles = append(stagedFiles, "build.zig.zon")
 		}
 		if _, err := runner.Run(ctx, workDir, "zig", "fetch", "--save="+upd.DepName, upd.TarballURL); err != nil {
@@ -350,10 +409,19 @@ func RunWave2(ctx context.Context, req Wave2Request) (Wave2Result, error) {
 	if err != nil {
 		return res, err
 	}
+	var updatedTestsEIL *ZonManifest
+	if testsEILManifest != nil {
+		m, parseErr := ParseZonFile(testsEILZonPath)
+		if parseErr != nil {
+			return res, parseErr
+		}
+		updatedTestsEIL = &m
+	}
 	report := CheckDiamondPins(DiamondInput{
 		Firmware: updatedFW,
 		Emulator: emuManifest,
 		Harness:  &updatedHarness,
+		TestsEIL: updatedTestsEIL,
 	})
 	res.DiamondReport = report
 	res.DiamondPostPass = report.OK
