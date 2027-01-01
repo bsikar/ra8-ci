@@ -57,13 +57,18 @@ hil_bench_arm_gcc_url: "https://developer.arm.com/-/media/Files/downloads/gnu/\
   {{ hil_bench_arm_gcc_release }}/binrel/\
   arm-gnu-toolchain-{{ hil_bench_arm_gcc_release }}-aarch64-arm-none-eabi.tar.xz"
 
-# Vendor tools that are NOT apt-installable (manual SEGGER / Renesas downloads).
-# The role FAILS LOUD if they are missing rather than silently degrading -- a
-# HIL bench without these cannot flash or probe, and a green run that skipped
-# them would be a lie.
+# Native SWD debugger/programmer (`bsikar/ra8-probe`, zero SEGGER binaries).
+# Preferred by default across HIL scripts, post-run checks, and bench health.
+hil_bench_ra8_probe_version: "v0.1.0"
+hil_bench_ra8_probe_bin: "/usr/local/bin/ra8_probe"
+hil_bench_ra8_probe_binary_src: ""
+hil_bench_ra8_probe_binary_sha256: ""
+
+# Vendor tools that are NOT apt-installable (manual Renesas downloads).
+# JLinkExe is no longer mandatory when ra8_probe is installed on the bench.
+# The role FAILS LOUD if required tools or all probe backends are missing.
 hil_bench_required_vendor_tools:
-  - JLinkExe   # SEGGER J-Link (flash + SWD + VCOM)
-  - rfp-cli    # Renesas Flash Programmer (DLM recovery, option bytes)
+  - rfp-cli  # Renesas Flash Programmer (DLM recovery, option bytes)
 
 # --- linuxptp: the IEEE 1588 / 802.1AS peer on the board-facing wire --------
 # The Ethernet timing examples measure against a real PTP peer rather than
@@ -119,14 +124,30 @@ hil_bench_serial_group: dialout
 hil_bench_jlink_speed: 1000
 
 # Make a dedicated custodian account the only local account that can open the
-# RA8 J-Link, its VCOM, and Renesas RA USB boot-mode interfaces. Off by
-# default: enable per host in host_vars alongside the probe's USB serial.
+# RA8 debug probe (J-Link OB or CMSIS-DAP), its VCOM, and Renesas RA USB
+# boot-mode interfaces. Off by default: enable per host in host_vars alongside
+# the probe's USB serial.
 hil_bench_custodian_enabled: false
 hil_bench_custodian_user: ra8-custodian
 hil_bench_custodian_group: ra8-probe
 hil_bench_custodian_jlink_serial: ""
 hil_bench_custodian_renesas_boot_pids:
   - "0261"
+# CMSIS-DAP v1/v2 USB debug probes locked to the custodian group alongside
+# SEGGER J-Link OB (1366:*) and Renesas RA ROM boot (045b:0261).
+hil_bench_custodian_cmsis_dap_vid_pids:
+  - vid: "1366"
+    pid: "1008"  # SEGGER J-Link in CMSIS-DAP mode
+  - vid: "0d28"
+    pid: "0204"  # ARM DAPLink CMSIS-DAP
+  - vid: "2e8a"
+    pid: "000c"  # Raspberry Pi Debug Probe (CMSIS-DAP v2)
+  - vid: "c251"
+    pid: "f001"  # Keil ULINKplus / CMSIS-DAP
+  - vid: "1fc9"
+    pid: "0090"  # NXP MCU-Link CMSIS-DAP
+  - vid: "0483"
+    pid: "3754"  # ST-Link V3 CMSIS-DAP
 
 # Legacy bench access paths retired when custodian authority is enabled.
 hil_bench_legacy_ssh_user: ra8-hil

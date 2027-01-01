@@ -262,7 +262,6 @@ if [[ "$-" == *p* ]]; then
   }
   _ra8_bench_add_exit_trap cleanup_memprobe_tmp
   PI_TMP="${REMOTE_TMP:-$LOCAL_TMP}/memprobe.jlink"
-  REMOTE_PI_LOG="${REMOTE_TMP:-$LOCAL_TMP}/memprobe.log"
   PI_LOG="${LOCAL_TMP}/memprobe.log"
   JLINK_SCRIPT_PRE=$(
     cat <<EOF
@@ -291,14 +290,44 @@ EOF
   JLINK_SCRIPT="$(printf '%s\n%s\nq\n' "$JLINK_SCRIPT_PRE" "$JLINK_SCRIPT_POST")"
 
   if ((RUN_LOCAL)); then
-    echo "$JLINK_SCRIPT" >"$PI_TMP"
-    JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$PI_TMP" >"$PI_LOG" 2>&1 || true
+    if ra8_probe_use_native; then
+      {
+        ra8_probe memprobe read32 "0x${SYM_ADDR}" 1 --serial "${JLINK_SN}" --speed 1000 --text
+        if [[ -n "$FAIL_ADDR" ]]; then
+          ra8_probe memprobe read32 "0x${FAIL_ADDR}" 1 --serial "${JLINK_SN}" --speed 1000 --text
+        fi
+        sleep "${SECONDS_S}"
+        ra8_probe memprobe read32 "0x${SYM_ADDR}" 1 --serial "${JLINK_SN}" --speed 1000 --text
+        if [[ -n "$FAIL_ADDR" ]]; then
+          ra8_probe memprobe read32 "0x${FAIL_ADDR}" 1 --serial "${JLINK_SN}" --speed 1000 --text
+        fi
+      } >"$PI_LOG" 2>&1 || true
+    else
+      echo "$JLINK_SCRIPT" >"$PI_TMP"
+      JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$PI_TMP" >"$PI_LOG" 2>&1 || true
+    fi
   else
-    # shellcheck disable=SC2029  # ${PI_TMP} is validated above.
-    ssh "$PI_HOST" "cat > '${PI_TMP}'" <<<"$JLINK_SCRIPT"
-    # shellcheck disable=SC2029  # ${JLINK_SN}/${PI_TMP}/${REMOTE_PI_LOG} are validated local values.
-    ssh "$PI_HOST" "JLinkExe -nogui 1 -SelectEmuBySN ${JLINK_SN} -commanderscript '${PI_TMP}' > '${REMOTE_PI_LOG}' 2>&1 || true"
-    scp -q "${PI_HOST}:${REMOTE_PI_LOG}" "${PI_LOG}" 2>/dev/null || true
+    # shellcheck disable=SC2087  # local validated addresses/serial expand client-side; remote vars are escaped
+    ssh "$PI_HOST" /bin/bash -p <<REMOTE >"$PI_LOG" 2>&1 || true
+set -uo pipefail
+BACKEND="${RA8_PROBE_BACKEND:-}"
+if [[ "\$BACKEND" != "jlink" ]] && command -v ra8_probe >/dev/null 2>&1; then
+  ra8_probe memprobe read32 "0x${SYM_ADDR}" 1 --serial "${JLINK_SN}" --speed 1000 --text || true
+  if [[ -n "${FAIL_ADDR}" ]]; then
+    ra8_probe memprobe read32 "0x${FAIL_ADDR}" 1 --serial "${JLINK_SN}" --speed 1000 --text || true
+  fi
+  sleep "${SECONDS_S}"
+  ra8_probe memprobe read32 "0x${SYM_ADDR}" 1 --serial "${JLINK_SN}" --speed 1000 --text || true
+  if [[ -n "${FAIL_ADDR}" ]]; then
+    ra8_probe memprobe read32 "0x${FAIL_ADDR}" 1 --serial "${JLINK_SN}" --speed 1000 --text || true
+  fi
+else
+  cat > '${PI_TMP}' <<'JLINK'
+${JLINK_SCRIPT}
+JLINK
+  JLinkExe -nogui 1 -SelectEmuBySN '${JLINK_SN}' -commanderscript '${PI_TMP}' 2>&1 || true
+fi
+REMOTE
   fi
 
   # 3. Parse mem32 outputs. J-Link prints each as "ADDR = VALUE " on its

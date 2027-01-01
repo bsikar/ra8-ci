@@ -38,10 +38,14 @@
   ansible.builtin.shell:
     cmd: >-
       udevadm control --reload &&
-      udevadm trigger --action=change --subsystem-match=usb --subsystem-match=tty
+      udevadm trigger --action=change --subsystem-match=usb --subsystem-match=tty --subsystem-match=hidraw
       --property-match=ID_VENDOR_ID=1366 &&
       udevadm trigger --action=change --subsystem-match=usb --subsystem-match=tty
       --property-match=ID_VENDOR_ID=045b &&
+      for vid in {{ (hil_bench_custodian_cmsis_dap_vid_pids | default([]) | map(attribute='vid') | reject('equalto', '1366') | unique | list) | join(' ') }}; do
+      udevadm trigger --action=change --subsystem-match=usb --subsystem-match=tty --subsystem-match=hidraw
+      --property-match="ID_VENDOR_ID=$vid";
+      done &&
       udevadm settle --timeout=30
   changed_when: true
 

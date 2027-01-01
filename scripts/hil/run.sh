@@ -263,7 +263,8 @@ CLEANUP
   echo -e "${YELLOW}[HIL]${NC} flashing + capturing '${EXPECT}' on ${UART} (${TIMEOUT_S}s)..."
   RESULT=$(
     ssh "$PI_HOST" /bin/bash -p -s -- \
-      "$REMOTE_STAGE" "$JLINK_DEVICE" "$REMOTE_FW" "$UART" "$BAUD" "$JLINK_SN" "$TIMEOUT_S" "$EXPECT" <<'REMOTE'
+      "$REMOTE_STAGE" "$JLINK_DEVICE" "$REMOTE_FW" "$UART" "$BAUD" "$JLINK_SN" "$TIMEOUT_S" "$EXPECT" \
+      "${RA8_PROBE_BACKEND:-}" "${RA8_HIL_PROGRAM_OPTION_BYTES:-0}" <<'REMOTE'
 set -euo pipefail
 remote_stage="$1"
 jlink_device="$2"
@@ -273,6 +274,8 @@ baud="$5"
 jlink_sn="$6"
 timeout_s="$7"
 expect_str="$8"
+probe_backend="$9"
+program_option_bytes="${10}"
 
 LOG="${remote_stage}/jlink.log"
 UART_LOG="${remote_stage}/uart.log"
@@ -290,7 +293,7 @@ g
 q
 JLINK
 
-# 1. Start the UART reader BEFORE JLinkExe resets and runs the target.
+# 1. Start the UART reader BEFORE flashing resets and runs the target.
 stty -F "$uart_dev" "$baud" raw -echo cs8 -cstopb -parenb
 : > "$UART_LOG"
 setsid stdbuf -o0 cat "$uart_dev" > "$UART_LOG" 2>/dev/null &
@@ -298,23 +301,46 @@ READER_PID=$!
 # 2. Let the reader open the tty before the core is released from reset.
 sleep 0.2
 
-# 3. Flash + reset + go. The boot banner now lands in the live capture.
-JLinkExe -nogui 1 -SelectEmuBySN "$jlink_sn" -commanderscript "$TMP_SCRIPT" > "$LOG" 2>&1 || true
-if grep -qiE "\*\*\*\*\*\* Error|^Error|could not load|RAMCode did not respond|could not be halted|Cannot connect" "$LOG"; then
-    kill "$READER_PID" 2>/dev/null || true
-    pkill -f -- "cat ${uart_dev}" 2>/dev/null || true
-    echo "J-Link error log:" >&2
-    cat "$LOG" >&2
-    echo "RESULT=FLASHFAIL"
-    exit 0
-fi
-if ! grep -q "O\.K\." "$LOG"; then
-    kill "$READER_PID" 2>/dev/null || true
-    pkill -f -- "cat ${uart_dev}" 2>/dev/null || true
-    echo "J-Link did not confirm download (no 'O.K.' in log):" >&2
-    cat "$LOG" >&2
-    echo "RESULT=FLASHFAIL"
-    exit 0
+# 3. Flash + reset + go via ra8_probe (default) or JLinkExe (fallback).
+if [[ "$probe_backend" != "jlink" ]] && command -v ra8_probe >/dev/null 2>&1; then
+    ra8_flash_args=(
+        ra8_probe flash "$remote_fw"
+        --target "$jlink_device"
+        --serial "$jlink_sn"
+        --speed 1000
+        --verify
+        --reset
+        --run
+    )
+    if [[ "$program_option_bytes" == "1" ]]; then
+        ra8_flash_args+=(--allow-option-memory)
+    fi
+    if ! "${ra8_flash_args[@]}" > "$LOG" 2>&1; then
+        kill "$READER_PID" 2>/dev/null || true
+        pkill -f -- "cat ${uart_dev}" 2>/dev/null || true
+        echo "ra8_probe error log:" >&2
+        cat "$LOG" >&2
+        echo "RESULT=FLASHFAIL"
+        exit 0
+    fi
+else
+    JLinkExe -nogui 1 -SelectEmuBySN "$jlink_sn" -commanderscript "$TMP_SCRIPT" > "$LOG" 2>&1 || true
+    if grep -qiE "\*\*\*\*\*\* Error|^Error|could not load|RAMCode did not respond|could not be halted|Cannot connect" "$LOG"; then
+        kill "$READER_PID" 2>/dev/null || true
+        pkill -f -- "cat ${uart_dev}" 2>/dev/null || true
+        echo "J-Link error log:" >&2
+        cat "$LOG" >&2
+        echo "RESULT=FLASHFAIL"
+        exit 0
+    fi
+    if ! grep -q "O\.K\." "$LOG"; then
+        kill "$READER_PID" 2>/dev/null || true
+        pkill -f -- "cat ${uart_dev}" 2>/dev/null || true
+        echo "J-Link did not confirm download (no 'O.K.' in log):" >&2
+        cat "$LOG" >&2
+        echo "RESULT=FLASHFAIL"
+        exit 0
+    fi
 fi
 
 # 4. The reader has been capturing since before "g"; poll the log for EXPECT.

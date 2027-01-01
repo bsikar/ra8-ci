@@ -160,6 +160,7 @@ if [[ "$-" == *p* ]]; then
     printf -v remote_jlink_sn_q '%q' "$JLINK_SN"
     printf -v remote_jlink_device_q '%q' "$JLINK_DEVICE"
     printf -v remote_pi_repo_q '%q' "$PI_REPO"
+    printf -v remote_backend_q '%q' "${RA8_PROBE_BACKEND:-}"
     # shellcheck disable=SC2329  # registered with the shared EXIT dispatcher.
     cleanup_remote_low_power() {
       # shellcheck disable=SC2029  # The validated remote mktemp path is intentionally expanded client-side.
@@ -183,6 +184,7 @@ if [[ "$-" == *p* ]]; then
     # shellcheck disable=SC2029  # Every remote value is quoted immediately above.
     ssh "$PI_HOST" "cd ${remote_repo_q} || exit 2; \
       RA8_RIG_ENV=${remote_rig_q} RA8_BENCH_LOCK_ID=${remote_lock_q} \
+      RA8_PROBE_BACKEND=${remote_backend_q} \
       /bin/bash -p -s -- ${remote_app_q} ${remote_hex_q} ${remote_manifest_q}" \
       <"$_hil_entry"
     exit $?
@@ -231,8 +233,23 @@ JLINK
   echo "[exit-low-power] ${APP}: cycling declared root USB hub 2-1"
   ra8_hil_privileged_run_local usb-root-cycle >/dev/null 2>&1
 
+  use_ra8_probe=0
+  if ra8_probe_use_native; then
+    use_ra8_probe=1
+  fi
+
   for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
     : >"$log"
+    if ((use_ra8_probe)); then
+      if timeout 8s ra8_probe flash "$stripped_hex" --target "$JLINK_DEVICE" \
+        --serial "$JLINK_SN" --speed 1000 --verify --reset --run >"$log" 2>&1; then
+        echo "[exit-low-power] ${APP}: follow-on image installed via ra8_probe after POR (attempt ${attempt}/${MAX_ATTEMPTS})"
+        echo "[exit-low-power] evidence: ${log}"
+        exit 0
+      fi
+      sleep 0.1
+      continue
+    fi
     timeout 8s JLinkExe -nogui 1 -SelectEmuBySN "$JLINK_SN" \
       -commanderscript "$tmp_script" >"$log" 2>&1 || true
     if grep -q "Cortex-M85 identified" "$log" && grep -Eq "Downloading file|Contents already match" "$log" &&

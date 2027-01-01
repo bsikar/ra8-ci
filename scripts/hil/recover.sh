@@ -238,7 +238,15 @@ if [[ "$-" == *p* ]]; then
     ssh "$PI_HOST" /bin/bash -p <<REMOTE >"$log" 2>&1 || true
 set -uo pipefail
 TMP="${remote_dir}/jlink.cmd"
+BACKEND="${RA8_PROBE_BACKEND:-}"
 trap 'rm -rf -- "${remote_dir}"' EXIT
+if [[ "\$BACKEND" != "jlink" ]] && command -v ra8_probe >/dev/null 2>&1; then
+  if ra8_probe flash '${remote_hex}' --target '${JLINK_DEVICE}' --serial '${JLINK_SN}' \
+    --speed 1000 --verify --reset --run 2>&1; then
+    echo "RA8_PROBE_FLASH_OK"
+  fi
+  exit 0
+fi
 cat > "\$TMP" <<JLINK
 device ${JLINK_DEVICE}
 si SWD
@@ -252,6 +260,11 @@ q
 JLINK
 JLinkExe -nogui 1 -SelectEmuBySN ${JLINK_SN} -commanderscript "\$TMP" 2>&1
 REMOTE
+
+    if grep -q '^RA8_PROBE_FLASH_OK$' "$log" 2>/dev/null; then
+      printf "  backend=ra8_probe "
+      return 0
+    fi
 
     local vtref halted ramcode_err ok_count download_count
     vtref="$(grep -oE 'VTref=[0-9.]+V' "$log" | head -1 | sed 's/VTref=//' || echo '?')"

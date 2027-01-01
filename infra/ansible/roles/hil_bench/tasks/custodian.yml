@@ -147,7 +147,7 @@
     mode: "0400"
   no_log: true
 
-- name: Custodian -- only the probe group may open the RA8 J-Link, VCOM, and boot nodes
+- name: Custodian -- only the probe group may open the RA8 debug probe, VCOM, and boot nodes
   become: true
   ansible.builtin.template:
     src: ra8-custodian-jlink.rules.j2
@@ -171,10 +171,10 @@
     cmd: |
       set -euo pipefail
       found=0
-      for node in /dev/bus/usb/*/* /dev/ttyACM*; do
+      for node in /dev/bus/usb/*/* /dev/ttyACM* /dev/hidraw*; do
         [ -e "$node" ] || continue
         props=$(udevadm info -q property -n "$node" 2>/dev/null) || continue
-        grep -qx 'ID_VENDOR_ID=1366' <<<"$props" || continue
+        grep -qE '^ID_VENDOR_ID=(1366|0d28|2e8a|c251|1fc9|0483)$' <<<"$props" || continue
         grep -qx 'ID_SERIAL_SHORT={{ hil_bench_custodian_jlink_serial }}' <<<"$props" || continue
         found=$((found + 1))
         if [ -r "$node" ] || [ -w "$node" ]; then

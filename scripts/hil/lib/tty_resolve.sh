@@ -42,6 +42,8 @@
 
 # USB vendor ids, for the udev fallback path.
 RA8_TTY_VID_SEGGER="1366"
+RA8_TTY_VID_DAPLINK="0d28"
+RA8_TTY_VID_PICOPROBE="2e8a"
 RA8_TTY_VID_CH343="1a86"
 
 # /dev/serial/by-id/ globs. The serial number is deliberately NOT baked in:
@@ -49,6 +51,7 @@ RA8_TTY_VID_CH343="1a86"
 # (the same reason JLINK_SN lives in .env), and a bench with two of one kind
 # gets a clear "pin it" error rather than a coin toss.
 RA8_TTY_GLOB_SEGGER="/dev/serial/by-id/usb-SEGGER_J-Link_*-if00"
+RA8_TTY_GLOB_CMSIS_DAP="/dev/serial/by-id/usb-*CMSIS-DAP* /dev/serial/by-id/usb-ARM_DAPLink_* /dev/serial/by-id/usb-Raspberry_Pi_Debug_Probe_*"
 RA8_TTY_GLOB_CH343="/dev/serial/by-id/usb-1a86_USB_Single_Serial_*-if00"
 
 # ra8_tty_by_id GLOB [SERIAL_HINT]
@@ -131,10 +134,10 @@ ra8_tty_resolve() {
   case "$_kind" in
     console)
       _override="${RA8_CONSOLE_TTY:-}"
-      _glob="$RA8_TTY_GLOB_SEGGER"
-      _vid="$RA8_TTY_VID_SEGGER"
+      _glob="$RA8_TTY_GLOB_SEGGER $RA8_TTY_GLOB_CMSIS_DAP"
+      _vid="$RA8_TTY_VID_SEGGER $RA8_TTY_VID_DAPLINK $RA8_TTY_VID_PICOPROBE"
       _hint="${JLINK_SN:-}"
-      _what="EK-RA8D2 board console (J-Link OB VCOM)"
+      _what="EK-RA8D2 board console (J-Link OB / CMSIS-DAP VCOM)"
       _var="RA8_CONSOLE_TTY"
       ;;
     c6)
@@ -160,7 +163,10 @@ ra8_tty_resolve() {
   while [ "$_n" -lt "$_tries" ]; do
     _found="$(ra8_tty_by_id "$_glob" "$_hint")"
     if [ -z "$_found" ]; then
-      _found="$(ra8_tty_by_vid "$_vid")"
+      for _v in $_vid; do
+        _found="$(ra8_tty_by_vid "$_v")"
+        [ -n "$_found" ] && break
+      done
     fi
     if [ -n "$_found" ]; then
       printf '%s\n' "$_found"

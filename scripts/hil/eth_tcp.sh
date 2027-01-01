@@ -289,6 +289,7 @@ if [[ "$-" == *p* ]]; then
       "RA8_HIL_PRIVILEGED_EXPECTED=$expected_identity"
       "JLINK_SN=$JLINK_SN"
       "JLINK_DEVICE=$JLINK_DEVICE"
+      "RA8_PROBE_BACKEND=${RA8_PROBE_BACKEND:-}"
       /bin/bash -p -s --
       --hex "$REMOTE_HEX"
       --board-ip "$BOARD_IP"
@@ -431,19 +432,29 @@ JLINK
 
   JLINK_LOG="${RUN_TMP}/jlink.log"
   echo -e "${YELLOW}[HIL]${NC} flashing ${HEX}..."
-  JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$TMP_SCRIPT" \
-    >"${JLINK_LOG}" 2>&1
-  if grep -qE "\*\*\*\*\*\* Error|Cannot connect to the probe|could not be halted|RAMCode did not respond" "${JLINK_LOG}"; then
-    kill "${READER_PID}" 2>/dev/null || true
-    echo -e "${RED}[HIL]${NC} J-Link error -- log tail:" >&2
-    tail -20 "${JLINK_LOG}" >&2
-    exit 1
-  fi
-  if ! grep -qE "Programming flash.*Done\.|Skipped\. Contents already match" "${JLINK_LOG}"; then
-    kill "${READER_PID}" 2>/dev/null || true
-    echo -e "${RED}[HIL]${NC} flash phase missing -- log tail:" >&2
-    tail -20 "${JLINK_LOG}" >&2
-    exit 1
+  if [[ "${RA8_PROBE_BACKEND:-}" != "jlink" ]] && command -v ra8_probe >/dev/null 2>&1; then
+    if ! ra8_probe flash "${STRIPPED_HEX}" --target "${JLINK_DEVICE}" --serial "${JLINK_SN}" \
+      --speed 1000 --verify --reset --run >"${JLINK_LOG}" 2>&1; then
+      kill "${READER_PID}" 2>/dev/null || true
+      echo -e "${RED}[HIL]${NC} ra8_probe error -- log tail:" >&2
+      tail -20 "${JLINK_LOG}" >&2
+      exit 1
+    fi
+  else
+    JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$TMP_SCRIPT" \
+      >"${JLINK_LOG}" 2>&1
+    if grep -qE "\*\*\*\*\*\* Error|Cannot connect to the probe|could not be halted|RAMCode did not respond" "${JLINK_LOG}"; then
+      kill "${READER_PID}" 2>/dev/null || true
+      echo -e "${RED}[HIL]${NC} J-Link error -- log tail:" >&2
+      tail -20 "${JLINK_LOG}" >&2
+      exit 1
+    fi
+    if ! grep -qE "Programming flash.*Done\.|Skipped\. Contents already match" "${JLINK_LOG}"; then
+      kill "${READER_PID}" 2>/dev/null || true
+      echo -e "${RED}[HIL]${NC} flash phase missing -- log tail:" >&2
+      tail -20 "${JLINK_LOG}" >&2
+      exit 1
+    fi
   fi
   echo -e "${YELLOW}[HIL]${NC} flash OK"
 

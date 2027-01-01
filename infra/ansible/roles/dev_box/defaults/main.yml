@@ -74,12 +74,16 @@ dev_box_apt_base:
 
 # Gate-specific dependencies. Each one is a gate that FAILS (never skips)
 # without it, so an absent package is an unrunnable gate, not a degraded one.
-#   gdb-multiarch, openocd -- the on-desk flash/debug inner loop
+#   gdb-multiarch, openocd -- on-desk debug client / legacy fallback alongside ra8_probe
 dev_box_apt_gates:
   - gdb-multiarch
   - graphviz
   - libcurl4-openssl-dev
   - openocd
+
+# Native SWD debugger/programmer (`bsikar/ra8-probe`) pin for dev boxes.
+dev_box_ra8_probe_version: "v0.1.0"
+dev_box_ra8_probe_bin: "/usr/local/bin/ra8_probe"
 
 # The clang family, from the apt.llvm.org suites above.
 dev_box_apt_llvm:

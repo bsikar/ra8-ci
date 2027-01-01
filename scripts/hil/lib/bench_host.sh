@@ -748,7 +748,7 @@ bh_touch() {
 # registered pid. This reports; it never kills anything.
 bh_activity_scan() {
   local pat proc hits=""
-  for pat in JLinkExe JLinkGDBServer rfp-cli openocd esptool esptool.py uhubctl; do
+  for pat in ra8_probe JLinkExe JLinkGDBServer rfp-cli openocd esptool esptool.py uhubctl; do
     proc="$(pgrep -a -f "(^|/)$pat" 2>/dev/null | head -3)"
     [ -n "$proc" ] && hits="$hits
 $proc"
@@ -789,7 +789,7 @@ $dev: $proc"
 # Only PROGRAMMING and debug tools count. A console reader is a nuisance rather
 # than a hazard, and blocking every acquire behind somebody's forgotten `cat`
 # would be a cure worse than the disease -- `bh_health` already reports those.
-BH_QUIESCE_TOOLS="JLinkExe JLinkGDBServer rfp-cli openocd esptool esptool.py"
+BH_QUIESCE_TOOLS="ra8_probe JLinkExe JLinkGDBServer rfp-cli openocd esptool esptool.py"
 
 # Live programming/debug tools, one per line, or empty when the board is idle.
 bh_busy_tools() {

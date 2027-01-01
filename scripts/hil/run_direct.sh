@@ -404,6 +404,10 @@ if [[ "$-" == *p* ]]; then
     REMOTE_ENV="RA8_RIG_ENV=${REMOTE_RIG_ENV_Q} "
     [[ "${HIL_EXPECT_SHORT_OK:-0}" == "1" ]] && REMOTE_ENV+="HIL_EXPECT_SHORT_OK=1 "
     [[ "${HIL_EXPECT_OVERLAP_OK:-0}" == "1" ]] && REMOTE_ENV+="HIL_EXPECT_OVERLAP_OK=1 "
+    if [[ -n "${RA8_PROBE_BACKEND:-}" ]]; then
+      printf -v REMOTE_BACKEND_Q '%q' "$RA8_PROBE_BACKEND"
+      REMOTE_ENV+="RA8_PROBE_BACKEND=${REMOTE_BACKEND_Q} "
+    fi
     # Carry the bench hold across the ssh. Without this the Pi-side copy would
     # see no lock in its environment and try to take a SECOND one -- against the
     # hold this side is already keeping alive -- and deadlock against itself.
@@ -648,20 +652,30 @@ JLINK
   # (~13-op limit before PORST is required).  Retries make the accumulation
   # worse without recovering from it, so we fail fast and let the suite move
   # on; the user can power-cycle and rerun any failed apps.
-  JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$TMP_SCRIPT" \
-    >"${LOG_FILE}" 2>&1
+  if ra8_probe_use_native; then
+    if ! ra8_probe flash "${STRIPPED_HEX}" --target "${JLINK_DEVICE}" --serial "${JLINK_SN}" \
+      --speed 1000 --verify --reset --run >"${LOG_FILE}" 2>&1; then
+      kill "${READER_PID}" 2>/dev/null || true
+      echo -e "${RED}[HIL]${NC} ra8_probe error -- log tail:" >&2
+      tail -20 "${LOG_FILE}" >&2
+      exit 1
+    fi
+  else
+    JLinkExe -nogui 1 -SelectEmuBySN "${JLINK_SN}" -commanderscript "$TMP_SCRIPT" \
+      >"${LOG_FILE}" 2>&1
 
-  if grep -qE "\*\*\*\*\*\* Error|Cannot connect to the probe|could not be halted|RAMCode did not respond|Writing target memory failed" "${LOG_FILE}"; then
-    kill "${READER_PID}" 2>/dev/null || true
-    echo -e "${RED}[HIL]${NC} J-Link error -- log tail:" >&2
-    tail -20 "${LOG_FILE}" >&2
-    exit 1
-  fi
-  if ! grep -qE "Programming flash.*Done\.|Skipped\. Contents already match" "${LOG_FILE}"; then
-    kill "${READER_PID}" 2>/dev/null || true
-    echo -e "${RED}[HIL]${NC} flash phase missing -- log tail:" >&2
-    tail -20 "${LOG_FILE}" >&2
-    exit 1
+    if grep -qE "\*\*\*\*\*\* Error|Cannot connect to the probe|could not be halted|RAMCode did not respond|Writing target memory failed" "${LOG_FILE}"; then
+      kill "${READER_PID}" 2>/dev/null || true
+      echo -e "${RED}[HIL]${NC} J-Link error -- log tail:" >&2
+      tail -20 "${LOG_FILE}" >&2
+      exit 1
+    fi
+    if ! grep -qE "Programming flash.*Done\.|Skipped\. Contents already match" "${LOG_FILE}"; then
+      kill "${READER_PID}" 2>/dev/null || true
+      echo -e "${RED}[HIL]${NC} flash phase missing -- log tail:" >&2
+      tail -20 "${LOG_FILE}" >&2
+      exit 1
+    fi
   fi
   echo -e "${YELLOW}[HIL]${NC} flash OK"
 
