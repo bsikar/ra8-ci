@@ -132,14 +132,12 @@ def _check_proxmox_windows(root: Path, tc: dict[str, object]) -> list[str]:
     git = _require_dict(tc.get("portable_git"), "portable_git")
     git_sha = _require_dict(git.get("sha256"), "portable_git.sha256")
     deps = _require_dict(tc.get("windows_zig_deps"), "windows_zig_deps")
-    ra8_fw = _require_dict(deps.get("ra8_firmware"), "windows_zig_deps.ra8_firmware")
     zlinter = _require_dict(deps.get("zlinter"), "windows_zig_deps.zlinter")
     expected = {
         "MINGIT_ARCHIVE": f"PortableGit-{git['version']}-64-bit.7z.exe",
         "MINGIT_SHA256": str(git_sha["windows_x64"]),
         "ZIG_ARCHIVE": f"zig-x86_64-windows-{zig['version']}.zip",
         "ZIG_SHA256": str(zig_sha["windows_x86_64"]),
-        "RA8_FW_SHA256": str(ra8_fw["sha256"]),
         "ZLINTER_SHA256": str(zlinter["sha256"]),
     }
     return _check_shell_builder(root, rel_path, expected)

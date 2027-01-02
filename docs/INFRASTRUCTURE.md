@@ -64,7 +64,7 @@ and the read-only fleet dashboard ingress
 Runs the pinned verification toolchain with nested container support (`podman`
 for `just ci`) and hosts the dedicated native HIL listener (`dev-hil`).
 `just infra::apply dev` converges `gcc-14`/`g++-14` (built from source on
-Debian 12), pinned Arm GNU Toolchain, Unicorn, LLVM/clang tools, isolated Python
+Debian 12), pinned Arm GNU Toolchain, LLVM/clang tools, isolated Python
 gate venv, `/etc/profile.d/ra8-ci.sh`, shared `/var/cache/ccache-ra8` (kept
 strictly separate from `/var/cache/ccache-ra8-hil`), `~/ra8-ws` agent
 workspaces, and the workspace reaper unit.

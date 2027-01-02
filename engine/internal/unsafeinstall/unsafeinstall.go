@@ -22,10 +22,6 @@ const minimumScopedFiles = 4000
 const forbidden = "--break-" + "system-packages"
 
 var excludedPrefixes = []string{
-	"docs/sbom/upstream/",
-	"port/netxduo/",
-	"port/nimble/",
-	"port/usbx/",
 	"tests/fixtures/",
 }
 

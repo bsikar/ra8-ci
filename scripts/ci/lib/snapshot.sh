@@ -25,7 +25,7 @@
 # shellcheck disable=SC2154  # REPO_ROOT / RA8_CI_* come from scripts/ci.sh, the only thing that sources this file.
 # Run the suite against a CLEAN snapshot of committed HEAD -- exactly what CI
 # checks out. A working tree carries gitignored in-source build dirs whose
-# CMake-generated junk makes clang-format / cppcheck / check_magic_numbers
+# build-generated junk makes clang-format / cppcheck / check_magic_numbers
 # report failures CI never sees, and stale .gcda from another branch makes
 # coverage report bogus "no_working_dir_found" results.
 #
@@ -39,17 +39,13 @@
 #
 # Materialised through a SCRATCH INDEX, not `git archive`. `git archive HEAD |
 # tar -x` is not a faithful copy of HEAD, and this file and CLAUDE.md both
-# claimed it was ("exactly what CI checks out"). Measured on 2026-07-28 it was
-# 441 tracked files short, by two independent mechanisms:
+# claimed it was ("exactly what CI checks out"). It silently drops tracked
+# files by two independent mechanisms:
 #
-#   * `git archive` honours `export-ignore` in the NESTED .gitattributes of
-#     vendored trees. The ThreadX family ships one, so 37 files (every
-#     `.github/`, `.gitattributes` and `.gitignore` under levelx,
-#     netxduo, usbx and threadx) never reached the tarball at all (counts
-#     measured while the since-retired FileX snapshot was still vendored).
-#   * the following `git add -A` then respected .gitignore, dropping a further
-#     404 tracked files -- the ThreadX `example_build/` IDE projects, which are
-#     tracked in HEAD but match an ignore pattern.
+#   * `git archive` honours `export-ignore` in nested `.gitattributes` files,
+#     silently omitting tracked dotfiles and metadata from the tarball.
+#   * a subsequent plain `git add -A` then respects `.gitignore`, dropping any
+#     tracked files in HEAD that match an ignore pattern.
 #
 # Neither is visible: the snapshot looks complete, and every gate that
 # enumerates with `git ls-files` silently scanned a smaller tree than CI does.
@@ -108,9 +104,9 @@ materialise_head_snapshot() (
   # Several gates shell out to git (ls-files, rev-list), so the snapshot needs
   # a self-contained object store. Force-add tracked ignored paths, then prove
   # the built-in checkout/clean round trip recreates the exact source tree.
-  # -f, because HEAD legitimately tracks files that .gitignore matches. Without
-  # it those 404 vendored files are dropped from the snapshot's index and the
-  # snapshot stops being HEAD -- the second mechanism above.
+  # -f, because HEAD can legitimately track files that .gitignore matches.
+  # Without it tracked-but-ignored files are dropped from the snapshot's index
+  # and the snapshot stops being HEAD -- the second mechanism above.
   "$RA8_TRUSTED_GIT" -C "$work" -c core.fsmonitor=false -c core.hooksPath=/dev/null \
     -c core.attributesFile=/dev/null add -A -f
   actual_tree="$("$RA8_TRUSTED_GIT" -C "$work" -c core.fsmonitor=false \
@@ -131,8 +127,8 @@ materialise_head_snapshot() (
 # A snapshot silently short of HEAD does not fail -- it reports success over a
 # smaller tree, which is the defect class the gate-honesty epic exists for. So
 # the fidelity is DERIVED and compared on every run rather than assumed from
-# the extraction method being "obviously" faithful; the method that was
-# obviously faithful was short by 441 files.
+# the extraction method being "obviously" faithful; an archive-and-add
+# extraction silently drops export-ignored and tracked-but-ignored files.
 #
 # The reference side is HEAD's TREE, not the host INDEX. `git ls-files` reports
 # the index, which is HEAD only in a clean checkout: stage one new file and the
@@ -221,7 +217,7 @@ prepare_head_snapshot() {
 # Reclaim reproducible build trees once the full suite has consumed them.
 #
 # Static analysis, unit, UBSan, and the gcov gate each leave reproducible
-# CMake trees. No later gate consumes them after the boundary table below.
+# build trees. No later gate consumes them after the boundary table below.
 # Keeping every completed tree resident made the suite exceed the shared
 # runner's free space before the coverage gate, then again while clang-18
 # built MC/DC, even though each gate passed alone.

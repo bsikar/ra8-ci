@@ -286,11 +286,7 @@ fetch_pinned "zig-p/esp-hosted-mcu-949bb30612747a3bd9e402eda8d01fbfa1f8503e.tar.
   "https://github.com/espressif/esp-hosted-mcu/archive/949bb30612747a3bd9e402eda8d01fbfa1f8503e.tar.gz" \
   "a91f364a4011cc987437d494e735d2349e6d1b47725d931861e4b0327c998baa" || true
 
-# Emulator build.zig.zon pinned snapshots (ra8_firmware + zlinter)
-fetch_pinned "zig-p/ra8-firmware-4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz" \
-  "https://github.com/bsikar/ra8-firmware/archive/4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz" \
-  "a1e9e9dfe4a74e135c3df3885af8b8818f5e8c27597d852763e9be33c72d6abd" || true
-
+# Emulator build.zig.zon pinned snapshot (zlinter)
 fetch_pinned "zig-p/zlinter-625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz" \
   "https://github.com/KurtWagner/zlinter/archive/625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz" \
   "86c931340ee53705fd2ab3a0341d79748337b21630f735507781b1cc375f276c" || true

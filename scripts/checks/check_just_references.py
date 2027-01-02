@@ -55,7 +55,6 @@ EXCLUDED_PARTS = {
     "build",
     "generated",
     "node_modules",
-    "third_party",
     "vendor",
 }
 

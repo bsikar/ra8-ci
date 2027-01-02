@@ -77,7 +77,6 @@ AUTHORED_EXCLUDED_PARTS = frozenset(
         "build",
         "generated",
         "node_modules",
-        "third_party",
         "vendor",
     }
 )

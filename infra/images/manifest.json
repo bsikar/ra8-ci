@@ -104,11 +104,6 @@
       }
     },
     "windows_zig_deps": {
-      "ra8_firmware": {
-        "commit": "4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363",
-        "sha256": "a1e9e9dfe4a74e135c3df3885af8b8818f5e8c27597d852763e9be33c72d6abd",
-        "package_dir": "ra8_firmware-0.1.0-HagwjcH1QQpZgdU_hm60Ab2TqAPOde9mjwTWzF0GQAIl"
-      },
       "zlinter": {
         "commit": "625c00333d1c28fb102bd7f83e38bc40ba0be137",
         "sha256": "86c931340ee53705fd2ab3a0341d79748337b21630f735507781b1cc375f276c",
