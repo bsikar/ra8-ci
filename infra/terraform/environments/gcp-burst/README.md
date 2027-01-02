@@ -22,21 +22,26 @@ See [`infra/gcp/README.md`](../../../gcp/README.md) for sizing and quota rules.
   `compute.instanceAdmin.v1`, `iam.serviceAccountUser`, `storage.objectAdmin`,
   `viewer`)
 - **Optional Cache Bucket**: Regional GCS bucket (`var.enable_cache_bucket`)
-- **HIL Artifact Upload Egress (`<plane-ip>:8445`)**: Zero-cost VPC egress
-  firewall rule (`ra8-ci-allow-hil-upload-egress`) and optional overlay peer
-  route (`ra8-ci-hil-upload-overlay-route`, only created when
+- **Optional VPC Egress Rule (`var.enable_hil_upload_egress`)**: Zero-cost VPC
+  egress firewall rule (`ra8-ci-allow-hil-upload-egress`) and optional overlay
+  peer route (`ra8-ci-hil-upload-overlay-route`, only created when
   `var.hil_upload_next_hop_ip` is set). No Cloud NAT Gateway, Cloud VPN Gateway,
-  or static external IP is created (per `infra/gcp/README.md` cost rules).
+  or static external IP is created (per `infra/gcp/README.md` cost rules). At
+  runtime, `ra8-ci` enforces that remote cloud runners (Azure, GCP, AWS) are
+  **EIL-only**: `hil_artifact_upload` is forbidden on remote cloud providers
+  and HIL-publishing jobs route strictly to on-prem Proxmox (`vmbr19` ->
+  `<plane-ip>:8445`); GCP Spot runners use SSH reverse tunnels only for the
+  `:8082` Zig cache.
 
 ## Parity with `ra8ci_plane_firewall.py` (`RA8CI-364`)
 
 | Setting / Contract | Proxmox Plane (`infra/proxmox/plane/ra8ci_plane_firewall.py`) | GCP Burst (`infra/terraform/environments/gcp-burst/`) |
 | --- | --- | --- |
-| HIL upload endpoint IP | `PLANE_IP` (production `<plane-ip>`, via host env file) | `var.hil_upload_endpoint_cidr` (default `"<plane-ip>/32"`) |
+| HIL upload endpoint IP | `PLANE_IP` (production `<plane-ip>`, via host env file) | `var.hil_upload_endpoint_cidr` (optional HCL parity rule; disabled for live cloud HIL) |
 | HIL upload TCP port | `PLANE_HIL_UPLOAD_PORT` (default `8445`) | `var.hil_upload_port` (default `8445`) |
 | Source scope | `PLANE_RUNNER_BRIDGE` -> `PLANE_BRIDGE` (`oifname` accept before drop) | `var.hil_upload_target_tags` (default `["ra8-ci-runner"]`) |
-| Transport mode | Direct bridge L2/L3 forwarding for local Proxmox runners | Default: controller SSH reverse tunnel (`github_controller_bootstrap.go` binds `<plane-ip>/32` on guest `lo`); Optional: WireGuard/Tailscale overlay route via `var.hil_upload_next_hop_ip` |
-| Canary verification | `python3 -B -I infra/proxmox/plane/ra8ci_plane_firewall.py --selftest` | `python3 -B infra/images/canary_gate.py --selftest` (synthetic TCP/TLS `:8445` probe) |
+| Runtime HIL policy | Direct bridge L2/L3 forwarding for on-prem Proxmox HIL jobs | Forbidden in `ra8-ci` controller config (`IsCloudProvider`); HIL jobs route strictly to on-prem Proxmox |
+| Canary verification | `python3 -B -I infra/proxmox/plane/ra8ci_plane_firewall.py --selftest` | `python3 -B infra/images/canary_gate.py --selftest` (optional synthetic TCP/TLS probe) |
 
 ## Usage
 

@@ -38,7 +38,7 @@ Do not change these defaults as part of a routine OpenTofu test.
 
 ## State and plan encryption keys
 
-All four roots (`lab`, `lab-guest`, `ra8ci-runner`, and `ra8ci-service`)
+All four Proxmox roots (`lab`, `lab-guest`, `ra8ci-runner`, and `ra8ci-service`)
 enforce AES-GCM encryption for state and saved plans using a PBKDF2-derived
 key. On the
 controller Mac, keep each key in the login Keychain under its matching service
