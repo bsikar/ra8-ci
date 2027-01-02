@@ -87,21 +87,11 @@ OPT_OUT = "PATHREF-OK"
 # Task catalog declaring cross-repo step entrypoints.
 CATALOG_TASKS_PATH = "catalog/tasks.json"
 
-# Vendored / generated / build trees. Their prose is the upstream maintainer's
-# call, and several vendor script trees (mbedtls, zephyr) legitimately mention
-# their OWN scripts/ paths, which do not exist here and never will.
-#
-# docs/sbom/upstream/ is the same fact one step removed: those manifests are
-# generated listings of UPSTREAM file paths, and mbedtls and LevelX
-# each ship a `scripts/` directory of their own -- a row naming
-# `scripts/generate_errors.pl`  # PATHREF-OK: upstream's path, not ours
-# records what upstream publishes rather than referring to anything here, and
-# unlike prose there is no edit that could make it resolve. Those rows are not
-# unchecked either: upstream manifest parsers validate every record strictly.
+# Generated and font-data trees whose contents are not first-party authored
+# documentation or scripts.
 EXCLUDE_FRAGMENTS = (
     "libs/ra8_fonts/",
     "tools/vela/generated/",
-    "docs/sbom/upstream/",
 )
 
 # Suffixes that are binary or generated payloads -- never scanned. Anything not

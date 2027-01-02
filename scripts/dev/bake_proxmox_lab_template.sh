@@ -571,7 +571,7 @@ ZIGEOF
 )
 
 # Pre-seed pinned Zig packages (Codeberg aro/translate_c + emulator build.zig.zon
-# deps ra8_firmware/zlinter) from the lab mirror when present so ephemeral
+# dep zlinter) from the lab mirror when present so ephemeral
 # runners avoid upstream network fetches. Zig 0.17 requires zig fetch to register
 # p/<hash> and p/<hash>.tar.gz together.
 seed_zig_mirror_pkg() {
@@ -611,11 +611,6 @@ seed_zig_mirror_pkg \
   "translate_c-0.0.0-Q_BUWoFOBwAhz77Zd15HCVuhTKzdUKc94kezmCeJ7IC_" \
   "fa558558330f8c900c27c6b2c22da0ef6d481374536f1447de57eaad416b25f5" \
   "git+https://codeberg.org/ziglang/translate-c#875969d3493e245e01bf5d7860f792d8f3eb9ef5"
-seed_zig_mirror_pkg \
-  "ra8_firmware-0.1.0-HagwjcH1QQpZgdU_hm60Ab2TqAPOde9mjwTWzF0GQAIl" \
-  "a1e9e9dfe4a74e135c3df3885af8b8818f5e8c27597d852763e9be33c72d6abd" \
-  "https://github.com/bsikar/ra8-firmware/archive/4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz" \
-  "ra8-firmware-4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz"
 seed_zig_mirror_pkg \
   "zlinter-0.0.1-OjQ08ftpFgDQ3g8eA9mvbFIp_JMCkR91eyYGKXEGCiJc" \
   "86c931340ee53705fd2ab3a0341d79748337b21630f735507781b1cc375f276c" \

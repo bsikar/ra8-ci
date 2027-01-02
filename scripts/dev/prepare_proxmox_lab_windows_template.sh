@@ -82,9 +82,6 @@ MINGIT_SHA256="ab00566336b5472120f9a52d34f2e79c5406535792acb0548001ffd0bd090e5d"
 ZIG_ARCHIVE="zig-x86_64-windows-0.17.0.zip"
 ZIG_URL="https://ziglang.org/download/0.17.0/zig-x86_64-windows-0.17.0.zip"
 ZIG_SHA256="b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428"
-RA8_FW_ARCHIVE="zig-p/ra8-firmware-4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz"
-RA8_FW_URL="https://github.com/bsikar/ra8-firmware/archive/4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz"
-RA8_FW_SHA256="a1e9e9dfe4a74e135c3df3885af8b8818f5e8c27597d852763e9be33c72d6abd"
 ZLINTER_ARCHIVE="zig-p/zlinter-625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz"
 ZLINTER_URL="https://github.com/KurtWagner/zlinter/archive/625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz"
 ZLINTER_SHA256="86c931340ee53705fd2ab3a0341d79748337b21630f735507781b1cc375f276c"
@@ -420,11 +417,6 @@ function Initialize-ZigGlobalCache([string]$ToolsRoot, [string]$ZigExe) {
 
   $deps = @(
     @{
-      Archive = 'zig-p\ra8-firmware-4e97e4f1fdf7ebc9cac1c6f3397e9d31739d0363.tar.gz'
-      Sha256  = 'a1e9e9dfe4a74e135c3df3885af8b8818f5e8c27597d852763e9be33c72d6abd'
-      PkgHash = 'ra8_firmware-0.1.0-HagwjcH1QQpZgdU_hm60Ab2TqAPOde9mjwTWzF0GQAIl'
-    },
-    @{
       Archive = 'zig-p\zlinter-625c00333d1c28fb102bd7f83e38bc40ba0be137.tar.gz'
       Sha256  = '86c931340ee53705fd2ab3a0341d79748337b21630f735507781b1cc375f276c'
       PkgHash = 'zlinter-0.0.1-OjQ08ftpFgDQ3g8eA9mvbFIp_JMCkR91eyYGKXEGCiJc'
@@ -674,7 +666,6 @@ stage_pinned_windows_tools() {
   local tools_dir="$run_dir/tools"
   download_pinned_tool "$MINGIT_ARCHIVE" "$MINGIT_URL" "$MINGIT_SHA256" "$cache_dir" "$tools_dir"
   download_pinned_tool "$ZIG_ARCHIVE" "$ZIG_URL" "$ZIG_SHA256" "$cache_dir" "$tools_dir"
-  download_pinned_tool "$RA8_FW_ARCHIVE" "$RA8_FW_URL" "$RA8_FW_SHA256" "$cache_dir" "$tools_dir"
   download_pinned_tool "$ZLINTER_ARCHIVE" "$ZLINTER_URL" "$ZLINTER_SHA256" "$cache_dir" "$tools_dir"
 }
 
@@ -840,7 +831,6 @@ selftest() {
     'b5663f69581dcf391293fbf16c06cb80d81d806545ce618b4d0bab7f0eb8c428' \
     'AllowDevelopmentWithoutDevLicense' 'SeCreateSymbolicLinkPrivilege' 'core.symlinks' \
     'ZIG_GLOBAL_CACHE_DIR' 'C:\ProgramData\ra8\zig-global-cache' \
-    'ra8_firmware-0.1.0-HagwjcH1QQpZgdU_hm60Ab2TqAPOde9mjwTWzF0GQAIl' \
     'zlinter-0.0.1-OjQ08ftpFgDQ3g8eA9mvbFIp_JMCkR91eyYGKXEGCiJc'; do
     [[ "$bake_txt" == *"$req"* ]] || die "bake script missing expected token: $req"
   done

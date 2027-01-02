@@ -262,15 +262,14 @@ func TestScanFileUnreadableFileIsAFinding(t *testing.T) {
 func TestPortableSourcesWalksSourcesAndPrunesBuildTrees(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
-		"src/a.c":                   "int a;\n",
-		"inc/b.h":                   "int b;\n",
-		"src/c.zig":                 "pub const c = 1;\n",
-		"src/notes.txt":             "not a source\n",
-		"third_party/vendor.c":      "vendored\n",
-		"src/third_party/vendor2.c": "vendored at depth\n",
-		".zig-cache/ignored.zig":    "build cache\n",
-		"zig-out/ignored.c":         "build output\n",
-		"src/.git/ignored.c":        "never a source\n",
+		"src/a.c":                "int a;\n",
+		"inc/b.h":                "int b;\n",
+		"src/c.zig":              "pub const c = 1;\n",
+		"src/notes.txt":          "not a source\n",
+		"zig-pkg/ignored.zig":    "pkg cache\n",
+		".zig-cache/ignored.zig": "build cache\n",
+		"zig-out/ignored.c":      "build output\n",
+		"src/.git/ignored.c":     "never a source\n",
 	})
 	files := portableSources(root)
 	var got []string

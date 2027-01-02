@@ -9,7 +9,7 @@
 #
 # This is the catch-all HIL verifier for apps that don't have a UART scrape
 # or USB CDC echo to assert against -- LED blinkers, DAC waveform demos,
-# CAN-loopback flag-toggling, ThreadX scheduling demos, etc. It's a weaker
+# CAN-loopback flag-toggling, RTOS scheduling demos, etc. It's a weaker
 # test than UART-string assertion but it's automatic and catches the broad
 # regressions: HardFault, stack overflow, watchdog reset loop, NULL-pointer
 # dereference, locked-up scheduler.
@@ -428,7 +428,7 @@ EOF
   # A chip looping in panic_halt() or Default_Handler() also has a PC in
   # MRAM, but the chip is effectively dead. Resolve PC1 and PC2 to a
   # symbol via the matching .elf and reject any address that lands in a
-  # known fault-spinner. The .elf sits next to the .hex (CMake emits both
+  # known fault-spinner. The .elf sits next to the .hex (the build emits both
   # to .../build/<app>.{elf,hex}); skip the symbol check if .elf isn't
   # alongside.
   ELF="$(ra8_hil_resolve_elf_for_input "${ROOT:-}" "$HEX" "$APP_NAME")"

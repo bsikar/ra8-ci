@@ -171,7 +171,7 @@ func hasAllowedExtension(path string) bool {
 
 func isExempt(path string) bool {
 	path = "/" + strings.Trim(filepath.ToSlash(path), "/") + "/"
-	return strings.Contains(path, "/third_party/") || strings.Contains(path, "/ra8_fonts/")
+	return strings.Contains(path, "/ra8_fonts/")
 }
 
 func isBuildOutput(path string) bool {

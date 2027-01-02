@@ -561,7 +561,7 @@
       #   RA8_CCACHE_DIR -- scripts/ci.sh, which bind-mounts it into the
       #                     container.
       #   CCACHE_DIR     -- ccache itself, for builds run DIRECTLY on the box
-      #                     (Just/CMake outside the container). Without this
+      #                     (Just/Zig outside the container). Without this
       #                     second one, a local build silently falls back to
       #                     ~/.cache/ccache -- a private cache that shares
       #                     nothing with the container runs or with other

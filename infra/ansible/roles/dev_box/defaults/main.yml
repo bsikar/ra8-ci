@@ -59,7 +59,6 @@ dev_box_apt_base:
   - build-essential
   - ca-certificates
   - ccache
-  - cmake
   - curl
   - git
   - git-lfs
@@ -74,12 +73,11 @@ dev_box_apt_base:
 
 # Gate-specific dependencies. Each one is a gate that FAILS (never skips)
 # without it, so an absent package is an unrunnable gate, not a degraded one.
-#   gdb-multiarch, openocd -- on-desk debug client / legacy fallback alongside ra8_probe
+#   gdb-multiarch -- on-desk debug client alongside ra8_probe
 dev_box_apt_gates:
   - gdb-multiarch
   - graphviz
   - libcurl4-openssl-dev
-  - openocd
 
 # Native SWD debugger/programmer (`bsikar/ra8-probe`) pin for dev boxes.
 dev_box_ra8_probe_version: "v0.1.0"
@@ -189,14 +187,13 @@ dev_box_gcc_configure_extra: "--disable-multilib --disable-bootstrap --disable-w
 # --- Arm GNU Toolchain ------------------------------------------------------
 #
 # The cross-compiler, pinned to the release in infra/images/manifest.json and
-# on the bench (#178: the miniz inflater's codegen is version-sensitive, and the
-# EIL==HIL goldens depend on it). The URL and sha256 are NOT restated -- they
-# are read from infra/images/manifest.json at run time.
+# on the bench so EIL==HIL codegen stays reproducible. The URL and sha256 are
+# NOT restated -- they are read from infra/images/manifest.json at run time.
 #
 # Installed to /opt rather than ~/opt so every user on the box gets it and the
-# path matches infra/images/manifest.json and hil_bench. cmake/toolchain-ra8d2.cmake
-# HINTS search /opt and ~/opt both, so a box that already has the ~/opt copy
-# keeps working either way.
+# path matches infra/images/manifest.json and hil_bench. Toolchain discovery
+# searches /opt and ~/opt both, so a box that already has the ~/opt copy keeps
+# working either way.
 dev_box_arm_gcc_prefix: /opt/arm-gnu-toolchain-15.2
 
 # --- Dedicated HIL Actions runner ------------------------------------------

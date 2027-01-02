@@ -52,7 +52,7 @@ func TestStatesTheOverrideAndScanText(t *testing.T) {
 		t.Fatalf("scanText multi-break got %v, want [2 4]", got)
 	}
 
-	if !isExcluded("port/netxduo/file.py") || !isExcluded("tests/fixtures/a.txt") || isExcluded("scripts/build.py") {
+	if !isExcluded("tests/fixtures/a.txt") || isExcluded("scripts/build.py") {
 		t.Fatalf("isExcluded mismatch")
 	}
 	if !hasPath([]string{"a", self}, self) || hasPath([]string{"a"}, self) {
@@ -111,10 +111,10 @@ func TestRunScanScopedFilesAndConcurrency(t *testing.T) {
 	// scopedFiles + anti-collapse floor on a real temp git repo.
 	if _, err := exec.LookPath("git"); err == nil {
 		if err := exec.Command("git", "-C", root, "init", "-b", "main").Run(); err == nil {
-			if err := os.MkdirAll(filepath.Join(root, "port", "netxduo"), 0o755); err != nil {
-				t.Fatalf("mkdir port: %v", err)
+			if err := os.MkdirAll(filepath.Join(root, "tests", "fixtures"), 0o755); err != nil {
+				t.Fatalf("mkdir fixtures: %v", err)
 			}
-			if err := os.WriteFile(filepath.Join(root, "port", "netxduo", "skip.txt"), []byte("x"), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(root, "tests", "fixtures", "skip.txt"), []byte("x"), 0o644); err != nil {
 				t.Fatalf("write skip: %v", err)
 			}
 			if err := os.WriteFile(filepath.Join(root, self), []byte("// zig\n"), 0o644); err != nil {
@@ -124,7 +124,7 @@ func TestRunScanScopedFilesAndConcurrency(t *testing.T) {
 			if err != nil {
 				t.Fatalf("scopedFiles: %v", err)
 			}
-			if !hasPath(paths, self) || !hasPath(paths, "clean.sh") || hasPath(paths, "port/netxduo/skip.txt") {
+			if !hasPath(paths, self) || !hasPath(paths, "clean.sh") || hasPath(paths, "tests/fixtures/skip.txt") {
 				t.Fatalf("unexpected scopedFiles: %v", paths)
 			}
 			// Tiny repo below minimumScopedFiles triggers anti-collapse refusal (exit 2).

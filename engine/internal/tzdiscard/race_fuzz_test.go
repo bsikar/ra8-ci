@@ -39,7 +39,7 @@ func TestDefinesBootEntryAndScopeHelpers(t *testing.T) {
 		}
 	}
 
-	if !isExempt("libs/third_party/foo.c") || !isExempt("libs/ra8_fonts/a.c") || isExempt("libs/ra8_hal/a.c") {
+	if !isExempt("libs/ra8_fonts/a.c") || isExempt("libs/ra8_hal/a.c") {
 		t.Fatalf("isExempt mismatch")
 	}
 	if !isBuildOutput("build/a.c") || !isBuildOutput("examples/build-arm/a.c") || !isBuildOutput("libs/_deps/a.c") || isBuildOutput("libs/ra8_hal/a.c") {
@@ -72,7 +72,7 @@ func TestRunRulesDiscoveryAndConcurrency(t *testing.T) {
 
 	root := t.TempDir()
 	libsDir := filepath.Join(root, "libs", "boot")
-	exemptDir := filepath.Join(root, "libs", "third_party")
+	exemptDir := filepath.Join(root, "libs", "ra8_fonts")
 	buildDir := filepath.Join(root, "examples", "build-test")
 	for _, d := range []string{libsDir, exemptDir, buildDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -108,7 +108,7 @@ func TestRunRulesDiscoveryAndConcurrency(t *testing.T) {
 		t.Fatalf("below fileFloor expected 2, got %d", code)
 	}
 
-	// discover finds first-party files and skips third_party/build output.
+	// discover finds first-party files and skips ra8_fonts/build output.
 	discovered, err := discover(context.Background(), root)
 	if err != nil {
 		t.Fatalf("discover: %v", err)

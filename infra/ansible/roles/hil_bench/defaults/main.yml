@@ -21,10 +21,10 @@ hil_bench_python_marker: /opt/ra8-hil-python/.ra8-lock-sha256
 hil_bench_uv_cache: /opt/ra8-uv-cache
 
 # apt packages the bench needs to build + flash + probe the firmware.
-# NOTE: gcc-arm-none-eabi is deliberately NOT here -- apt ships an older GCC, but the
-# project pins Arm GNU Toolchain 15.2.rel1 (infra/images/manifest.json) for reproducible codegen (#178: the
-# miniz inflater is version-sensitive, which EIL==HIL goldens depend on). The
-# pinned toolchain is installed to /opt below, matching infra/images/manifest.json.
+# NOTE: gcc-arm-none-eabi is deliberately NOT here -- apt ships an older GCC,
+# while the project pins Arm GNU Toolchain 15.2.rel1
+# (infra/images/manifest.json) for reproducible EIL==HIL codegen. The pinned
+# toolchain is installed to /opt below, matching infra/images/manifest.json.
 hil_bench_apt_packages:
   - git
   - git-lfs
@@ -42,8 +42,8 @@ hil_bench_apt_packages:
   - jq
 
 # Pinned Arm GNU Toolchain (must match infra/images/manifest.json exactly so the
-# bench builds byte-identical firmware to CI). Installed to the /opt path the
-# CMake toolchain (cmake/toolchain-ra8d2.cmake) searches.
+# bench builds byte-identical firmware to CI). Installed to the /opt path
+# searched by the firmware build and HIL scripts.
 hil_bench_arm_gcc_release: "15.2.rel1"
 hil_bench_arm_gcc_prefix: "/opt/arm-gnu-toolchain-15.2"
 # Compatibility symlink to the prefix above (infra/images/manifest.json compat_symlink).

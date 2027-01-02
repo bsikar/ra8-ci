@@ -50,23 +50,14 @@ const (
 	maxFindingsShown = 80
 )
 
-// vendoredDirs and skipDirs are the walk exclusions: vendored trees and build
-// artifacts never carry a portable library's own edges.
-var vendoredDirs = map[string]bool{
-	"netxduo": true, "third_party": true,
-	"vendored": true, "external": true, "freertos": true,
+// skipDirs are the walk exclusions: VCS metadata and build/package caches
+// never carry a portable library's own edges.
+var skipDirs = map[string]bool{
+	".git":       true,
+	".zig-cache": true,
+	"zig-out":    true,
+	"zig-pkg":    true,
 }
-
-var skipDirs = func() map[string]bool {
-	set := map[string]bool{}
-	for name := range vendoredDirs {
-		set[name] = true
-	}
-	for _, name := range []string{".git", ".zig-cache", "zig-out", "zig-pkg"} {
-		set[name] = true
-	}
-	return set
-}()
 
 var (
 	// includeRe is the C include scanner; the group keeps " and > out and is
@@ -288,7 +279,7 @@ func scanFile(path, lib string, nonportable []string) []string {
 }
 
 // portableSources walks a library directory for its .c, .h and .zig files,
-// pruning the vendored and build trees wherever they appear. The walk is
+// pruning build and VCS trees wherever they appear. The walk is
 // lexical, which makes the finding order deterministic.
 func portableSources(libDir string) []string {
 	var files []string
