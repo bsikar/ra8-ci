@@ -523,6 +523,32 @@ func (s *Store) CountActiveRunnerVMs(ctx context.Context, provider, location str
 	return active, nil
 }
 
+// CountActiveRunnerVMsForInstances counts durable reservations on one
+// provider/location whose instance_id belongs to instanceIDs and whose state
+// is not 'released'. This scopes overflow slot accounting to a tier's allowed
+// instance pool (for example Proxmox allowed_vmids) so unrelated scale sets on
+// the same host do not starve each other.
+func (s *Store) CountActiveRunnerVMsForInstances(ctx context.Context, provider, location string, instanceIDs []string) (int, error) {
+	if s == nil || s.pool == nil || ctx == nil || !scaleset.ValidProviderName(provider) || !runnerVMNode.MatchString(location) {
+		return 0, ErrInvalid
+	}
+	if len(instanceIDs) == 0 {
+		return 0, nil
+	}
+	for _, id := range instanceIDs {
+		if !scaleset.ValidInstanceID(id) {
+			return 0, ErrInvalid
+		}
+	}
+	var active int
+	if err := s.pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM runner_vms WHERE provider=$1 AND location=$2 AND instance_id = ANY($3) AND state <> 'released'`,
+		provider, location, instanceIDs).Scan(&active); err != nil {
+		return 0, fmt.Errorf("%w: count active runner VMs for instances: %v", ErrUnavailable, err)
+	}
+	return active, nil
+}
+
 // CountActiveRunnerVMsForScaleSet counts durable reservations for one scale set
 // whose state is not 'released'.
 func (s *Store) CountActiveRunnerVMsForScaleSet(ctx context.Context, scaleSetID int64) (int, error) {

@@ -575,7 +575,7 @@ func (c *Controller) processEntry(parent context.Context, entry Message, isDefer
 		}
 	}
 	if !isDeferred {
-		if err := c.pruneDeferredCompleted(ctx, entry.Completed); err != nil {
+		if err := c.pruneDeferredSettled(ctx, entry.Started, entry.Completed); err != nil {
 			return false, err
 		}
 	}
@@ -830,9 +830,15 @@ func (c *Controller) pruneAlreadySettled(ctx context.Context, entry Message) (Me
 	return entry, nil
 }
 
-func (c *Controller) pruneDeferredCompleted(ctx context.Context, completed []Job) error {
-	if len(c.deferred) == 0 || len(completed) == 0 {
+func (c *Controller) pruneDeferredSettled(ctx context.Context, started, completed []Job) error {
+	if len(c.deferred) == 0 || (len(started) == 0 && len(completed) == 0) {
 		return nil
+	}
+	startedIDs := make(map[string]struct{})
+	for _, job := range started {
+		if isStartedJobEvent(job) {
+			startedIDs[job.JobID] = struct{}{}
+		}
 	}
 	completedIDs := make(map[string]struct{})
 	for _, job := range completed {
@@ -840,15 +846,26 @@ func (c *Controller) pruneDeferredCompleted(ctx context.Context, completed []Job
 			completedIDs[job.JobID] = struct{}{}
 		}
 	}
-	if len(completedIDs) == 0 {
+	if len(startedIDs) == 0 && len(completedIDs) == 0 {
 		return nil
+	}
+	skipDispatchIDs := make(map[string]struct{}, len(startedIDs)+len(completedIDs))
+	for id := range startedIDs {
+		skipDispatchIDs[id] = struct{}{}
+		delete(c.dispatchRetries, id)
+	}
+	for id := range completedIDs {
+		skipDispatchIDs[id] = struct{}{}
+		delete(c.dispatchRetries, id)
 	}
 	kept := c.deferred[:0]
 	for _, def := range c.deferred {
-		def.Available = filterJobsWithoutID(def.Available, completedIDs)
-		def.Assigned = filterJobsWithoutID(def.Assigned, completedIDs)
-		def.Started = filterJobsWithoutID(def.Started, completedIDs)
-		def.Completed = filterJobsWithoutID(def.Completed, completedIDs)
+		def.Available = filterJobsWithoutID(def.Available, skipDispatchIDs)
+		def.Assigned = filterJobsWithoutID(def.Assigned, skipDispatchIDs)
+		def.Started = filterJobsWithoutID(def.Started, skipDispatchIDs)
+		if len(completedIDs) > 0 {
+			def.Completed = filterJobsWithoutID(def.Completed, completedIDs)
+		}
 		if len(def.Available) == 0 && len(def.Assigned) == 0 {
 			if err := c.inbox.MarkProcessed(ctx, def); err != nil {
 				return fmt.Errorf("mark pruned deferred github message processed: %w", err)

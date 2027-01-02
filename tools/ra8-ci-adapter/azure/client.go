@@ -307,6 +307,9 @@ func classifyAzureError(err error) error {
 	if isNotFoundError(err) {
 		return fmt.Errorf("%w: %v", ErrNotFound, err)
 	}
+	if isQuotaOrRateLimitError(err) {
+		return fmt.Errorf("%w (%w): %v", ErrUnavailable, ErrQuotaExhausted, err)
+	}
 	var respErr *azcore.ResponseError
 	if errors.As(err, &respErr) {
 		switch respErr.StatusCode {
