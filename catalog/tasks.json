@@ -1036,6 +1036,47 @@
    "resource_hints": {}
   },
   {
+   "name": "eil-ra8p1",
+   "version": 1,
+   "tier": "optional",
+   "scope": "safe-local-write-working-tree",
+   "os": [
+    "linux"
+   ],
+   "capabilities": [],
+   "args_schema": {
+    "positional": [],
+    "flags": []
+   },
+   "deadline_seconds": 2700,
+   "board_policy": "none",
+   "steps": [
+    {
+     "name": "eil-run",
+     "program": "zig",
+     "args": [
+      "build",
+      "eil",
+      "-Dboard=ra8p1"
+     ]
+    },
+    {
+     "name": "eil-digest",
+     "program": "ra8ci:eil-digest",
+     "args": [
+      "zig-out/arm/*.elf"
+     ]
+    }
+   ],
+   "outputs": [
+    "zig-out/arm/*.elf"
+   ],
+   "retry": {
+    "max_attempts": 1
+   },
+   "resource_hints": {}
+  },
+  {
    "name": "hil-ek-ra8d2",
    "version": 1,
    "tier": "optional",

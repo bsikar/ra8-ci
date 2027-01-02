@@ -107,6 +107,7 @@ func TestRepositoryCatalogManifestIsValidAndCoversReviewedTools(t *testing.T) {
 		"eil-ek-ra8d2":  "ek-ra8d2",
 		"eil-fpb-ra8e1": "fpb-ra8e1",
 		"eil-fpb-ra4t1": "fpb-ra4t1",
+		"eil-ra8p1":     "ra8p1",
 	} {
 		task, ok := cat.Task(taskName)
 		if !ok || len(task.Steps) < 2 || task.Steps[0].Program != DispatchZig ||
