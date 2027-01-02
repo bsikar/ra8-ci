@@ -78,7 +78,7 @@ workspaces, and the workspace reaper unit.
 
 A Raspberry Pi 5 controls the attached physical hardware:
 
-- **EK-RA8D2** (plus `fpb-ra8e1`, `fpb-ra4t1`) over SEGGER J-Link, with `rfp-cli` for DLM recovery
+- **EK-RA8D2** (plus `fpb-ra8e1`, `fpb-ra4t1`) flashed and probed natively via `ra8_probe` over J-Link OB / CMSIS-DAP USB debug probes (zero SEGGER software binaries required), with `rfp-cli` for DLM recovery
 - **ESP32-C6** co-processor on PMOD1 with its ESP-IDF toolchain
 - **Analog Discovery 2** logic analyser probing the RA8 <-> C6 SPI lines
 - Tapo smart plugs for power-cycling the board and Pi

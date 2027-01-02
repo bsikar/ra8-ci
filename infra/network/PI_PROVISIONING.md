@@ -36,9 +36,11 @@ boot and network details:
   `/sys/devices/virtual/`).
 - Join the tailnet (`tailscaled`) before converging `hil_bench` so the route
   guard keeps local bench subnets ahead of rule `5270`.
-- Stage non-apt vendor packages (SEGGER `JLink` arm64 `.deb`, `box64` +
-  Renesas Flash Programmer `rfp-cli`, `ra8_emulator`, WaveForms `.deb` for
-  `ad2_tools`) plus out-of-tree secrets/certs (`/etc/ra8-ci/tapo.env`,
+- Stage `ra8_probe` (`/usr/local/bin/ra8_probe`, or pass
+  `hil_bench_ra8_probe_binary_src` + `hil_bench_ra8_probe_binary_sha256` to
+  Ansible; zero SEGGER software binaries required) plus non-apt vendor packages
+  (`box64` + Renesas Flash Programmer `rfp-cli`, `ra8_emulator`, WaveForms
+  `.deb` for `ad2_tools`) and out-of-tree secrets/certs (`/etc/ra8-ci/tapo.env`,
   board-agent mTLS certs/keys, neutral signing key, `hil_bench_runner_*`).
 - Converge with `just infra::apply star` -- provisions `/usr/local/bin/ra8-ci`,
   `/etc/udev/rules.d/99-uhubctl.rules`, multi-board `ra8-ci-board-agent*` units

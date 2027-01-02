@@ -53,7 +53,7 @@
     <text x="560" y="151" text-anchor="middle" fill="#1b1f24" font-size="9">-&gt; starting -&gt; running</text>
     <text x="560" y="168" text-anchor="middle" fill="#57606a" font-size="9">PrepareGuestSSH + JIT</text>
     <text x="560" y="183" text-anchor="middle" fill="#57606a" font-size="9">Zig cache prefetch</text>
-    <text x="560" y="198" text-anchor="middle" fill="#57606a" font-size="9">SSH -R :8445 (main)</text>
+    <text x="560" y="198" text-anchor="middle" fill="#57606a" font-size="9">HIL :8445 (on-prem main)</text>
     <text x="560" y="216" text-anchor="middle" fill="#1a7f37" font-size="9">state = 'registered'</text>
 
     <!-- Stage 4: Run -->

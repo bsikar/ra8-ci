@@ -75,8 +75,8 @@ applying. Never publish secret diffs or private inventory dumps.
 
 `controller-units.yml` renders explicit provider-suffixed controller JSON files
 (`/etc/ra8-ci/controller-<scale-set>-<provider>.json`, supporting
-`-proxmox.json`, `-azure.json`, `-azure-students.json`, and `-gcp.json`, mode
-`0600`). `/etc/ra8-ci/controller-<scale-set>.env` sets
+`-proxmox.json`, `-azure.json`, `-azure-students.json`, `-gcp.json`, and
+`-hyperv.json`, mode `0600`). `/etc/ra8-ci/controller-<scale-set>.env` sets
 `RA8_CI_CONTROLLER_CONFIG_FILE` to the controller's `active_provider` (default
 `proxmox`), and `fallback_config_file` / `overflow_tiers` always point directly
 at explicit provider-suffixed files (switched via

@@ -36,12 +36,13 @@ internet for DNS, NTP, HTTP and HTTPS only. Everything else from or to the bridg
 including any private range and the host itself, is dropped. When `PLANE_RUNNER_BRIDGE` and
 `PLANE_HIL_UPLOAD_PORT` (default `8445`) are set together, local ephemeral
 runners may upload HIL ELF artifacts to `PLANE_IP:PLANE_HIL_UPLOAD_PORT`
-(production endpoint `<plane-ip>:8445`). Remote cloud burst runners (GCP,
-Azure) keep `PLANE_HIL_UPLOAD_PORT` unexposed on the WAN and reach
-`<plane-ip>:8445` either via the controller's SSH reverse tunnel or an
-explicit WireGuard/Tailscale overlay peer route; see
+(production endpoint `<plane-ip>:8445`). Remote cloud burst runners (Azure, GCP, AWS) are EIL-only: `ra8-ci`
+forbids `hil_artifact_upload` on remote cloud providers, never opens WAN or
+cloud tunnels to `:8445`, and routes HIL-publishing jobs directly to on-prem
+Proxmox (`vmbr19` -> `<plane-ip>:8445`). See
+[`infra/azure/CONNECTIVITY.md`](../../azure/CONNECTIVITY.md) and
 [`infra/terraform/environments/gcp-burst/README.md`](../../terraform/environments/gcp-burst/README.md)
-for parity details.
+for cloud boundary details.
 
 ```sh
 python3 -I ra8ci_plane_firewall.py --selftest   # offline; as root also asks nft -c

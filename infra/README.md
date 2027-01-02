@@ -149,8 +149,11 @@ skipping:
   `~/Downloads` and re-run; adopted into `/var/cache/ra8-bench/`, verified by
   SHA-256 + version, extracted headlessly (verified via `objdump`), and
   smoke-tested.
-- **`JLinkExe` and `rfp-cli` (`hil_bench`):** Asserted present rather than
-  auto-installed.
+- **`rfp-cli` (`hil_bench`):** Asserted present rather than auto-installed
+  (Renesas Flash Programmer for DLM recovery and option bytes). SWD flashing
+  and probing default to the native `ra8_probe` binary (`/usr/local/bin/ra8_probe`,
+  staged via `hil_bench_ra8_probe_binary_src` + SHA-256 verification;
+  `JLinkExe` is no longer required).
 
 ## Toolchain source of truth
 
