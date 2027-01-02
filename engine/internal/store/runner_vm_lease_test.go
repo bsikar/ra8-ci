@@ -266,6 +266,18 @@ func TestRepoScopedScaleSetIsolationAndPostBootTighten(t *testing.T) {
 	if n, err := st.CountActiveRunnerVMsForRepoScaleSet(ctx, "bsikar/ra8-firmware", 1); err != nil || n != 1 {
 		t.Fatalf("CountActiveRunnerVMsForRepoScaleSet(fw) = (%d, %v), want 1", n, err)
 	}
+	if n, err := st.CountActiveRunnerVMsForInstances(ctx, "proxmox", "pve1", []string{"9021"}); err != nil || n != 0 {
+		t.Fatalf("CountActiveRunnerVMsForInstances([9021]) = (%d, %v), want 0 (unoccupied while 9020/9025 active)", n, err)
+	}
+	if n, err := st.CountActiveRunnerVMsForInstances(ctx, "proxmox", "pve1", []string{"9025"}); err != nil || n != 1 {
+		t.Fatalf("CountActiveRunnerVMsForInstances([9025]) = (%d, %v), want 1", n, err)
+	}
+	if n, err := st.CountActiveRunnerVMsForInstances(ctx, "proxmox", "pve1", []string{"9020", "9021", "9025"}); err != nil || n != 2 {
+		t.Fatalf("CountActiveRunnerVMsForInstances([9020,9021,9025]) = (%d, %v), want 2", n, err)
+	}
+	if n, err := st.CountActiveRunnerVMsForInstances(ctx, "proxmox", "pve1", nil); err != nil || n != 0 {
+		t.Fatalf("CountActiveRunnerVMsForInstances(nil) = (%d, %v), want 0", n, err)
+	}
 
 	// Expire only firmware VM and verify emulator VM is not listed.
 	if _, changed, err := st.ExpireUnclaimedRunnerVM(ctx, "test", fwVM.ID); err != nil || !changed {

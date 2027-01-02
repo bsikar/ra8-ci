@@ -199,6 +199,13 @@ func TestEdgeCasesErrorClassificationAndLeftoverCleanup(t *testing.T) {
 	}) {
 		t.Fatal("PublicIPCountLimitReached must trigger multi-region/tier failover")
 	}
+	pipClassified := classifyAzureError(&azcore.ResponseError{
+		StatusCode: http.StatusBadRequest,
+		ErrorCode:  "PublicIPCountLimitReached",
+	})
+	if !errors.Is(pipClassified, ErrUnavailable) || !errors.Is(pipClassified, ErrQuotaExhausted) || errors.Is(pipClassified, ErrInvalid) {
+		t.Fatalf("classifyAzureError(PublicIPCountLimitReached) = %v, want ErrUnavailable+ErrQuotaExhausted (not ErrInvalid)", pipClassified)
+	}
 	if !isQuotaOrAllocationError(&azcore.ResponseError{ErrorCode: "AllocationFailed"}) {
 		t.Fatal("AllocationFailed should match quota/allocation error")
 	}

@@ -35,6 +35,14 @@ func effectiveScaleSetCapacity(maxRunners, globalCap, totalActive, myActive int)
 	return min(maxRunners, max(myActive, max(0, globalCap-max(0, totalActive-myActive))))
 }
 
+type activeRunnerVMCounter interface {
+	CountActiveRunnerVMs(ctx context.Context, provider, location string) (int, error)
+	CountActiveRunnerVMsForInstances(ctx context.Context, provider, location string, instanceIDs []string) (int, error)
+	CountActiveRunnerVMsForRepoScaleSetProvider(ctx context.Context, repository string, scaleSetID int64, provider string) (int, error)
+}
+
+var _ activeRunnerVMCounter = (*store.Store)(nil)
+
 func countAvailableOverflowSlotsForRepo(
 	ctx context.Context,
 	ovStack *controllerStack,
@@ -45,11 +53,28 @@ func countAvailableOverflowSlotsForRepo(
 	scaleSetID int64,
 	maxPerRepo int,
 ) (int, error) {
-	free, err := countAvailableOverflowSlots(ctx, ovStack, ovCfg, ovCap, st, ovProv, ovLoc)
-	if err != nil || free <= 0 || maxPerRepo <= 0 || st == nil || repoSlug == "" || scaleSetID <= 0 {
+	var counter activeRunnerVMCounter
+	if st != nil {
+		counter = st
+	}
+	return countAvailableOverflowSlotsForRepoWithCounter(ctx, ovStack, ovCfg, ovCap, counter, ovProv, ovLoc, repoSlug, scaleSetID, maxPerRepo)
+}
+
+func countAvailableOverflowSlotsForRepoWithCounter(
+	ctx context.Context,
+	ovStack *controllerStack,
+	ovCfg controllerConfig,
+	ovCap int,
+	counter activeRunnerVMCounter,
+	ovProv, ovLoc, repoSlug string,
+	scaleSetID int64,
+	maxPerRepo int,
+) (int, error) {
+	free, err := countAvailableOverflowSlotsWithCounter(ctx, ovStack, ovCfg, ovCap, counter, ovProv, ovLoc)
+	if err != nil || free <= 0 || maxPerRepo <= 0 || counter == nil || repoSlug == "" || scaleSetID <= 0 {
 		return free, err
 	}
-	repoActive, err := st.CountActiveRunnerVMsForRepoScaleSetProvider(ctx, repoSlug, scaleSetID, ovProv)
+	repoActive, err := counter.CountActiveRunnerVMsForRepoScaleSetProvider(ctx, repoSlug, scaleSetID, ovProv)
 	if err != nil {
 		return 0, err
 	}
@@ -65,6 +90,21 @@ func countAvailableOverflowSlots(
 	st *store.Store,
 	ovProv, ovLoc string,
 ) (int, error) {
+	var counter activeRunnerVMCounter
+	if st != nil {
+		counter = st
+	}
+	return countAvailableOverflowSlotsWithCounter(ctx, ovStack, ovCfg, ovCap, counter, ovProv, ovLoc)
+}
+
+func countAvailableOverflowSlotsWithCounter(
+	ctx context.Context,
+	ovStack *controllerStack,
+	ovCfg controllerConfig,
+	ovCap int,
+	counter activeRunnerVMCounter,
+	ovProv, ovLoc string,
+) (int, error) {
 	if ovCap <= 0 {
 		return 0, nil
 	}
@@ -78,8 +118,16 @@ func countAvailableOverflowSlots(
 		}
 	}
 	dbFree := ovCap
-	if st != nil {
-		active, err := st.CountActiveRunnerVMs(ctx, ovProv, ovLoc)
+	if counter != nil {
+		var (
+			active int
+			err    error
+		)
+		if len(ovCfg.topology.InstanceIDs) > 0 {
+			active, err = counter.CountActiveRunnerVMsForInstances(ctx, ovProv, ovLoc, ovCfg.topology.InstanceIDs)
+		} else {
+			active, err = counter.CountActiveRunnerVMs(ctx, ovProv, ovLoc)
+		}
 		if err != nil {
 			return 0, err
 		}

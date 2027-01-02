@@ -847,3 +847,146 @@ func TestControllerDrainsDeferredOnEmptyPollAfterCapacityOpens(t *testing.T) {
 		t.Fatalf("inbox.marked = %v, want [1]", inbox.marked)
 	}
 }
+
+func TestControllerPrunesDeferredJobOnCrossJobStart(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	var observedCaps []int
+
+	handler := &capacityBackpressureHandler{atCapacity: true}
+	inbox := &trackingInbox{}
+
+	// Message 1: job-a and job-b are assigned while at capacity -> both deferred.
+	// Message 2: GitHub hands job-b to a runner provisioned for another job (JobStarted(job-b)).
+	// job-b must be pruned from c.deferred immediately while job-a remains deferred (no duplicate
+	// dispatch of job-b).
+	// Message 3: JobCompleted(job-b) frees capacity -> job-a drains cleanly without re-dispatching job-b.
+	poll := 0
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(_ context.Context, _ int, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+			poll++
+			observedCaps = append(observedCaps, maxCapacity)
+			switch poll {
+			case 1:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  1,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobAssignedMessages: []*scaleset.JobAssigned{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-a", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator"}},
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-b", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator"}},
+					},
+				}, nil
+			case 2:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  2,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobStartedMessages: []*scaleset.JobStarted{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-b", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator"}, RunnerID: 41, RunnerName: "runner-9021"},
+					},
+				}, nil
+			case 3:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  3,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobCompletedMessages: []*scaleset.JobCompleted{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-b", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator"}, RunnerID: 41, RunnerName: "runner-9021", Result: "succeeded"},
+					},
+				}, nil
+			default:
+				return nil, stopErr
+			}
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+	if len(ctrl.deferred) != 0 {
+		t.Fatalf("expected deferred queue empty, got %+v", ctrl.deferred)
+	}
+	if !slices.Equal(observedCaps, []int{4, 0, 0, 4}) {
+		t.Fatalf("observed GetMessage maxCapacity = %v, want [4 0 0 4]", observedCaps)
+	}
+	if !slices.Equal(handler.processed, []string{"completed:job-b", "assigned:job-a"}) {
+		t.Fatalf("handler.processed = %v, want [completed:job-b assigned:job-a]", handler.processed)
+	}
+	if !slices.Equal(inbox.marked, []int{2, 3, 1}) {
+		t.Fatalf("inbox.marked = %v, want [2 3 1]", inbox.marked)
+	}
+}
+
+func TestControllerPrunesSingleDeferredJobImmediatelyOnCrossJobStart(t *testing.T) {
+	stopErr := errors.New("stop loop")
+	var observedCaps []int
+
+	handler := &capacityBackpressureHandler{atCapacity: true}
+	inbox := &trackingInbox{}
+
+	// Single deferred job-b picked up by a runner provisioned for another job:
+	// JobStarted(job-b) must prune c.deferred immediately and restore maxCapacity
+	// without waiting for JobCompleted(job-b).
+	poll := 0
+	client := &stubListenerClient{
+		session: scaleset.RunnerScaleSetSession{
+			SessionID:      uuid.New(),
+			RunnerScaleSet: &scaleset.RunnerScaleSet{ID: 7},
+			Statistics:     &scaleset.RunnerScaleSetStatistic{},
+		},
+		getMessage: func(_ context.Context, _ int, maxCapacity int) (*scaleset.RunnerScaleSetMessage, error) {
+			poll++
+			observedCaps = append(observedCaps, maxCapacity)
+			switch poll {
+			case 1:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  1,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobAssignedMessages: []*scaleset.JobAssigned{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-b", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator"}},
+					},
+				}, nil
+			case 2:
+				return &scaleset.RunnerScaleSetMessage{
+					MessageID:  2,
+					Statistics: &scaleset.RunnerScaleSetStatistic{},
+					JobStartedMessages: []*scaleset.JobStarted{
+						{JobMessageBase: scaleset.JobMessageBase{JobID: "job-b", WorkflowRunID: 100, OwnerName: "bsikar", RepositoryName: "ra8-emulator"}, RunnerID: 41, RunnerName: "runner-9021"},
+					},
+				}, nil
+			default:
+				return nil, stopErr
+			}
+		},
+	}
+
+	ctrl, err := NewController(client, inbox, handler, stubAdmission{}, 7, 4, time.Minute)
+	if err != nil {
+		t.Fatalf("NewController() error = %v", err)
+	}
+
+	err = ctrl.Run(context.Background())
+	if !errors.Is(err, stopErr) {
+		t.Fatalf("ctrl.Run() error = %v, want %v", err, stopErr)
+	}
+	if len(ctrl.deferred) != 0 {
+		t.Fatalf("expected deferred queue empty after JobStarted, got %+v", ctrl.deferred)
+	}
+	if !slices.Equal(observedCaps, []int{4, 0, 4}) {
+		t.Fatalf("observed GetMessage maxCapacity = %v, want [4 0 4]", observedCaps)
+	}
+	if len(handler.processed) != 0 {
+		t.Fatalf("handler.processed = %v, want empty (no duplicate dispatch)", handler.processed)
+	}
+	if !slices.Equal(inbox.marked, []int{1, 2}) {
+		t.Fatalf("inbox.marked = %v, want [1 2]", inbox.marked)
+	}
+}

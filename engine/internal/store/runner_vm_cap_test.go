@@ -39,6 +39,12 @@ func TestCountActiveRunnerVMsValidation(t *testing.T) {
 	if _, err := s.CountActiveRunnerVMs(ctx, "proxmox", "node1"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("CountActiveRunnerVMs with nil pool = %v, want ErrInvalid", err)
 	}
+	if _, err := s.CountActiveRunnerVMsForInstances(ctx, "proxmox", "node1", []string{"9021"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("CountActiveRunnerVMsForInstances with nil pool = %v, want ErrInvalid", err)
+	}
+	if _, err := s.CountActiveRunnerVMsForInstances(ctx, "proxmox", "node1", []string{"bad id!"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("CountActiveRunnerVMsForInstances with invalid instance ID = %v, want ErrInvalid", err)
+	}
 	if _, err := s.CountActiveRunnerVMsForScaleSet(ctx, 1); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("CountActiveRunnerVMsForScaleSet with nil pool = %v, want ErrInvalid", err)
 	}

@@ -821,3 +821,126 @@ func TestHybridControllerReapsFailedPrimaryReservationBeforeOverflow(t *testing.
 		}
 	})
 }
+
+type fakeActiveRunnerVMCounter struct {
+	mu   sync.RWMutex
+	rows []store.RunnerVM
+}
+
+func (f *fakeActiveRunnerVMCounter) CountActiveRunnerVMs(_ context.Context, provider, location string) (int, error) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	n := 0
+	for _, row := range f.rows {
+		if row.Provider == provider && row.Location == location && row.State != "released" {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (f *fakeActiveRunnerVMCounter) CountActiveRunnerVMsForInstances(_ context.Context, provider, location string, instanceIDs []string) (int, error) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	allowed := make(map[string]struct{}, len(instanceIDs))
+	for _, id := range instanceIDs {
+		allowed[id] = struct{}{}
+	}
+	n := 0
+	for _, row := range f.rows {
+		if row.Provider != provider || row.Location != location || row.State == "released" {
+			continue
+		}
+		if _, ok := allowed[row.InstanceID]; ok {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (f *fakeActiveRunnerVMCounter) CountActiveRunnerVMsForRepoScaleSetProvider(_ context.Context, repository string, scaleSetID int64, provider string) (int, error) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	n := 0
+	for _, row := range f.rows {
+		if row.Repository == repository && row.ScaleSetID == scaleSetID && row.Provider == provider && row.State != "released" {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func TestCountAvailableOverflowSlotsScopedToAllowedVMIDs(t *testing.T) {
+	ctx := context.Background()
+	counter := &fakeActiveRunnerVMCounter{
+		rows: []store.RunnerVM{
+			{
+				State: "running",
+				RunnerVMInput: store.RunnerVMInput{
+					Repository: "bsikar/ra8-firmware",
+					ScaleSetID: 5,
+					Provider:   "proxmox",
+					Location:   "pve1",
+					InstanceID: "9025",
+				},
+			},
+		},
+	}
+
+	winCfg := controllerConfig{Provider: "proxmox"}
+	winCfg.topology.Location = "pve1"
+	winCfg.topology.InstanceIDs = []string{"9021"}
+
+	linuxCfg := controllerConfig{Provider: "proxmox"}
+	linuxCfg.topology.Location = "pve1"
+	linuxCfg.topology.InstanceIDs = []string{"9020", "9022", "9025", "9026"}
+
+	// Active scale_set_id=5 VM on VMID 9025 must NOT starve scale_set_id=4 overflow on allowed_vmids=[9021].
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			free, err := countAvailableOverflowSlotsForRepoWithCounter(
+				ctx, nil, winCfg, 1, counter, "proxmox", "pve1", "bsikar/ra8-emulator", 4, 1,
+			)
+			if err != nil || free != 1 {
+				t.Errorf("windows overflow free = (%d, %v), want (1, nil)", free, err)
+			}
+			linuxFree, err := countAvailableOverflowSlotsForRepoWithCounter(
+				ctx, nil, linuxCfg, 4, counter, "proxmox", "pve1", "bsikar/ra8-firmware", 5, 4,
+			)
+			if err != nil || linuxFree != 3 {
+				t.Errorf("linux overflow free = (%d, %v), want (3, nil)", linuxFree, err)
+			}
+		}()
+	}
+	wg.Wait()
+
+	// Once VMID 9021 itself is occupied, scale_set_id=4 reports 0 free slots.
+	counter.mu.Lock()
+	counter.rows = append(counter.rows, store.RunnerVM{
+		State: "running",
+		RunnerVMInput: store.RunnerVMInput{
+			Repository: "bsikar/ra8-emulator",
+			ScaleSetID: 4,
+			Provider:   "proxmox",
+			Location:   "pve1",
+			InstanceID: "9021",
+		},
+	})
+	counter.mu.Unlock()
+
+	free, err := countAvailableOverflowSlotsForRepoWithCounter(
+		ctx, nil, winCfg, 1, counter, "proxmox", "pve1", "bsikar/ra8-emulator", 4, 1,
+	)
+	if err != nil || free != 0 {
+		t.Fatalf("windows overflow free after 9021 occupied = (%d, %v), want (0, nil)", free, err)
+	}
+
+	// Empty topology InstanceIDs preserves fallback to provider/location-wide counting.
+	fallbackFree, err := countAvailableOverflowSlotsWithCounter(ctx, nil, controllerConfig{}, 2, counter, "proxmox", "pve1")
+	if err != nil || fallbackFree != 0 {
+		t.Fatalf("fallback overflow free = (%d, %v), want (0, nil)", fallbackFree, err)
+	}
+}
