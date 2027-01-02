@@ -91,7 +91,7 @@ func TestReviewedZigSubpackageCommands(t *testing.T) {
 }
 
 func TestReviewedZigEILCommands(t *testing.T) {
-	for _, board := range []string{"ek-ra8d2", "fpb-ra8e1", "fpb-ra4t1"} {
+	for _, board := range []string{"ek-ra8d2", "fpb-ra8e1", "fpb-ra4t1", "ra8p1"} {
 		step := Step{Name: "eil-run", Program: DispatchZig, Args: []string{"build", "eil", "-Dboard=" + board}}
 		if err := ValidateStepDispatch(step); err != nil {
 			t.Fatalf("reviewed EIL command for %s rejected: %v", board, err)

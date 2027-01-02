@@ -20,7 +20,7 @@ This document describes the `ra8-ci` control-plane, catalog, and CLI components 
 - **Fast Path (`eil_harness_dirty == false`, 95%+ of firmware PRs):** `eil-harness` is skipped completely; affected `eil-*` jobs pull prebuilt `ra8_eil.zst` from Layer-2 `ra8-ci-cache` (`/v1/cache/bsikar/ra8-firmware/artifacts/ra8_eil/<content_key>.zst`) in under 0.5 seconds.
 - **Cold Path (`eil_harness_dirty == true` or `--test-only`):** `eil-harness` builds `ra8_eil` once (never 3x), runs self-tests, and publishes `ra8_eil.zst` to Layer-2 cache; all affected `eil-*` jobs pull and run in parallel.
 - **Catalog & Policy Integration:**
-  - `catalog/tasks.json` and `catalog/github-correspondence-firmware.json` register `eil-harness-build` and `emu-cli-canary` alongside `eil-ek-ra8d2`, `eil-fpb-ra8e1`, and `eil-fpb-ra4t1` (preserving `ra8ci:eil-digest` for `star-hil` and `.eil-report/*.json` telemetry via `ra8ci:telemetry-emit`).
+  - `catalog/tasks.json` and `catalog/github-correspondence-firmware.json` register `eil-harness-build` and `emu-cli-canary` alongside `eil-ek-ra8d2`, `eil-fpb-ra8e1`, `eil-fpb-ra4t1`, and `eil-ra8p1` (preserving `ra8ci:eil-digest` for `star-hil` and `.eil-report/*.json` telemetry via `ra8ci:telemetry-emit`).
   - Controller workflow rules (`infra/ansible/ra8ci-service/templates/controller-ra8-firmware-*.json.j2` and example configs) admit `eil-harness` and `emu-cli-canary`.
 
 ---

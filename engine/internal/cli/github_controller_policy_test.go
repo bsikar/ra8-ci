@@ -68,8 +68,8 @@ func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
 			"repository":"example-firmware",
 			"labels":["ra8-ci-linux"],
 			"workflow_rules":[
-				{"workflow_ref":"example-org/example-firmware/.github/workflows/ci.yml@refs/heads/dev","events":["pull_request","push","workflow_dispatch"],"job_names":["regen-drift","firmware-pr","eil-ek-ra8d2","eil-fpb-ra8e1","eil-fpb-ra4t1"]},
-				{"workflow_ref":"example-org/example-firmware/.github/workflows/ci.yml@refs/heads/main","events":["push","workflow_dispatch"],"job_names":["firmware-main","eil-ek-ra8d2","eil-fpb-ra8e1","eil-fpb-ra4t1","hil-ek-ra8d2","hil-fpb-ra8e1","hil-fpb-ra4t1"]}
+				{"workflow_ref":"example-org/example-firmware/.github/workflows/ci.yml@refs/heads/dev","events":["pull_request","push","workflow_dispatch"],"job_names":["regen-drift","firmware-pr","eil-ek-ra8d2","eil-fpb-ra8e1","eil-fpb-ra4t1","eil-ra8p1"]},
+				{"workflow_ref":"example-org/example-firmware/.github/workflows/ci.yml@refs/heads/main","events":["push","workflow_dispatch"],"job_names":["firmware-main","eil-ek-ra8d2","eil-fpb-ra8e1","eil-fpb-ra4t1","eil-ra8p1","hil-ek-ra8d2","hil-fpb-ra8e1","hil-fpb-ra4t1"]}
 			]
 		}`), &cfg)
 		if err != nil {
@@ -88,10 +88,12 @@ func TestControllerPolicyBranchRoutingRA8(t *testing.T) {
 			{"dev PR eil-ek-ra8d2", "dev", "pull_request", "eil-ek-ra8d2", true},
 			{"dev push eil-fpb-ra8e1", "dev", "push", "eil-fpb-ra8e1", true},
 			{"dev dispatch eil-fpb-ra4t1", "dev", "workflow_dispatch", "eil-fpb-ra4t1", true},
+			{"dev push eil-ra8p1", "dev", "push", "eil-ra8p1", true},
 			{"dev PR refuses hil", "dev", "pull_request", "hil-ek-ra8d2", false},
 			{"dev push refuses hil", "dev", "push", "hil-ek-ra8d2", false},
 			{"main push firmware-main", "main", "push", "firmware-main", true},
 			{"main push eil-ek-ra8d2", "main", "push", "eil-ek-ra8d2", true},
+			{"main push eil-ra8p1", "main", "push", "eil-ra8p1", true},
 			{"main push hil-ek-ra8d2", "main", "push", "hil-ek-ra8d2", true},
 			{"main dispatch hil-fpb-ra8e1", "main", "workflow_dispatch", "hil-fpb-ra8e1", true},
 			{"main push hil-fpb-ra4t1", "main", "push", "hil-fpb-ra4t1", true},

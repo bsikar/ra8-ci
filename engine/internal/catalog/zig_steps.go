@@ -116,7 +116,8 @@ func validateZigStepDispatch(step Step) error {
 	}
 	if target == "eil" {
 		if len(step.Args) == 3 && (step.Args[2] == "-Dboard=ek-ra8d2" ||
-			step.Args[2] == "-Dboard=fpb-ra8e1" || step.Args[2] == "-Dboard=fpb-ra4t1") {
+			step.Args[2] == "-Dboard=fpb-ra8e1" || step.Args[2] == "-Dboard=fpb-ra4t1" ||
+			step.Args[2] == "-Dboard=ra8p1") {
 			return nil
 		}
 		return fmt.Errorf("%w: step %q runs %q with unreviewed EIL arguments %v: %w",
